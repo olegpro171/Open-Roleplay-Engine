@@ -1,3 +1,4 @@
+import type { InputLimit as MemoryInputBudget } from '../shared/memory-mode.js';
 import { blockedText, message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from './errors.js';
 import type { Turn } from '../shared/contracts.js';
@@ -67,11 +68,6 @@ export function belowMinimumTail(turns: Turn[], state: ContextState, minimum: nu
   return state.archivedTurnIds.length > 0 && turns.slice(state.archivedTurnIds.length).filter(turn => turn.complete).length < minimum;
 }
 
-export function memoryInputBudget(target: number, connectionLimit: number) {
-  return { limit: Math.min(target, connectionLimit), connectionLimited: connectionLimit <= target };
-}
-
-type MemoryInputBudget = ReturnType<typeof memoryInputBudget>;
 type TargetWarning =
   | 'diagnostics.the_required_verbatim_tail_pending_input_and_prompt'
   | 'diagnostics.no_input_capacity_remains_for_summaries_covering_archived'
@@ -79,7 +75,7 @@ type TargetWarning =
   | 'diagnostics.the_selected_summaries_and_prompt_cannot_fit_the';
 
 export function memoryBudgetWarning(budget: MemoryInputBudget, targetWarning: TargetWarning): LocalizedMessage {
-  return message(budget.connectionLimited ? 'diagnostics.memory_connection_input_limit' : targetWarning);
+  return message(budget.kind === 'capacity' ? 'diagnostics.memory_connection_input_limit' : targetWarning);
 }
 
 /** Budget-driven state transition; callers measure and commit the actual replacement. */

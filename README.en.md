@@ -65,7 +65,7 @@ The guiding principle of this project is simplicity. I prefer to add only featur
 
 To keep a long story within the input budget, ORE summarizes older turns and sends recent turns to the model verbatim. As the story grows, ORE combines groups of summaries into more compact summaries at the next level.
 
-The input target is set per chat. In the context preset, you can set the minimum number of verbatim turns, group sizes, and summarization prompts. Under **Inspect memory**, you can read a summary, check it against the original turns, and make corrections.
+In **Chat settings → Context**, choose **Fit input target** or **Maximum compression**. Maximum compression keeps the newest protected turns and summarizes older history as soon as complete groups become available. The first Send waits for any outstanding compression. In the context preset, you can set the minimum number of verbatim turns, group sizes, and summarization prompts. Under **Inspect memory**, you can read a summary, check it against the original turns, and make corrections.
 
 How well the system works depends on the AI model’s ability to extract facts from text and compress earlier summaries while keeping important facts and dropping unnecessary details.
 

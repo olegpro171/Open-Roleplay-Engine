@@ -8,7 +8,7 @@ import { fitsInputTarget } from '../core/input-target.js';
 import { setImmediate as yieldForCommands, setTimeout as delay } from 'node:timers/promises';
 import { AppError } from '../core/errors.js';
 import { contextPlan, summaryRequest } from '../core/context-plan.js';
-import { PreparationReplay, type ReplayFrame } from '../core/context-replay.js';
+import { replayChangesSelection, PreparationReplay, type ReplayFrame } from '../core/context-replay.js';
 import { belowMinimumTail, minimumTailDiagnostic, nextRepair } from '../core/context.js';
 import { generateSummary, RefusedSummaryError } from './summarizer.js';
 import type { Store } from '../persistence/store.js';
@@ -120,15 +120,31 @@ export class ContextCoordinator {
     this.changed(chatId);
     return task;
   }
+  private savedLayout(snapshot: EngineSnapshot, generationId?: string | null) {
+    return generationId && this.store.generation(generationId)?.kind === 'regeneration'
+      ? this.store.contexts.savedState(snapshot.id) : snapshot.context;
+  }
+
+  private async needsMaximumPreparation(snapshot: EngineSnapshot, generationId?: string, signal?: AbortSignal) {
+    const replay = new PreparationReplay(snapshot, this.savedLayout(snapshot, generationId));
+    for (let reused = 1; replay.advanceSaved(); reused++) {
+      if (reused % 32 === 0) await yieldForCommands();
+      if (signal?.aborted || this.stopping) return false;
+    }
+    const frame = replay.next();
+    return !frame.plan.ready || replayChangesSelection(frame, snapshot.context);
+  }
+
   async prepareForGeneration(chatId: string, generationId: string, signal: AbortSignal, behavior: ChatBehavior) {
     if (signal.aborted || this.stopping) return;
     const snapshot = { ...this.store.generationSnapshot(generationId), loreResolution: this.store.loreOperation(generationId) };
     if (!snapshot.connection || !hasPromptMarker(snapshot.sources.prompt, 'summary') || !snapshot.context.preset) return;
-    // Physical overflow is validated by final request assembly. It never adds
-    // a preparation trigger when the working target permits this input.
+    // Target mode only triggers on target pressure. Final assembly always checks physical capacity.
     const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context,
       { validateLimits: false, lore: snapshot.loreResolution, turnInstruction: snapshot.turnInstruction });
-    if (fitsInputTarget(request.budget.inputTokens, snapshot.settings.targetInputTokens, behavior)) {
+    if (request.budget.memoryMode === 'maximum') {
+      if (!await this.needsMaximumPreparation(snapshot, generationId, signal) || signal.aborted || this.stopping) return;
+    } else if (fitsInputTarget(request.budget.inputTokens, snapshot.settings.targetInputTokens, behavior)) {
       if (hasPromptMarker(snapshot.sources.prompt, 'messages') && belowMinimumTail(snapshot.turns, snapshot.context, snapshot.context.preset.minTail)) {
         throw new AppError(422, 'context_blocked', minimumTailDiagnostic);
       }
@@ -148,7 +164,9 @@ export class ContextCoordinator {
     try {
       if (snapshot.sources.lorebook) lore = await this.resolveLore(chatId);
       const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context, { validateLimits: false, allowStale: true, lore });
-      if (request.budget.inputTokens <= snapshot.settings.targetInputTokens) return;
+      if (request.budget.memoryMode === 'maximum') {
+        if (!await this.needsMaximumPreparation({ ...snapshot, loreResolution: lore })) return;
+      } else if (request.budget.inputTokens <= snapshot.settings.targetInputTokens) return;
     } catch (error) {
       failure = error instanceof AppError ? error.localized ?? error.message : message('diagnostics.memory_preparation_failed_check_the_connection_and_retry');
     }
@@ -187,9 +205,7 @@ export class ContextCoordinator {
         if (job.status !== 'running') return;
         let committed = this.store.contexts.operationSnapshot(id);
         if (job.mode === 'prepare' && !replay) {
-          const savedLayout = job.generationId && this.store.generation(job.generationId)?.kind === 'regeneration'
-            ? this.store.contexts.savedState(job.chatId) : committed.context;
-          replay = new PreparationReplay(committed, savedLayout);
+          replay = new PreparationReplay(committed, this.savedLayout(committed, job.generationId));
           this.store.contexts.trackPlan(id, replay.next().plan);
           this.changed(chatId);
         }

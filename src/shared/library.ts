@@ -1,3 +1,4 @@
+import { memoryModeSchema } from './memory-mode.js';
 import { message, type LocalizedMessage } from './localization.js';
 import { pictureMutationSchema, type CharacterPicture } from './pictures.js';
 import { tagIdsSchema, type Tag, type CharacterTag } from './tags.js';
@@ -141,6 +142,7 @@ export function promptWarningMessages(prompt: PromptPreset): LocalizedMessage[] 
 export function promptWarnings(prompt: PromptPreset): string[] { return promptWarningMessages(prompt).map(value => value.fallback); }
 
 export const selectionsSchema = z.object({
+  memoryMode: memoryModeSchema.optional(),
   title: name, targetInputTokens: z.number().int().positive().max(10_000_000),
   connectionId: z.string().min(1).max(100).nullable(), promptId: z.string().min(1).max(100),
   characterId: z.string().min(1).max(100).nullable(), personaId: z.string().min(1).max(100).nullable(),

@@ -1,3 +1,6 @@
+import { MemoryModeField } from './MemoryModeField';
+import { hasPromptMarker } from '../shared/library';
+import { usesMaximumCompression } from '../shared/memory-mode';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { StorySnapshot } from '../shared/transcript';
 import type { LibraryKind, LibrarySnapshot, selectionsSchema } from '../shared/library';
@@ -11,18 +14,18 @@ import { Icon } from './Icon';
 import type { LibraryTarget } from './Libraries';
 import { sameDraftValue } from './library-draft';
 import { sortLibraryRecords } from './library-sorting';
-import { errorText, formatMessage, locale, message as msg, t, useLocale, type MessageText } from './localization';
+import { errorText, formatMessage, message as msg, t, useLocale, type MessageText } from './localization';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { WarningDetails } from './WarningDialog';
 
 type Selection = ReturnType<typeof selectionsSchema.parse>;
-type SelectionKey = Exclude<keyof Selection, 'title' | 'targetInputTokens'>;
-type SavedInput = { tokens: number } | { status: string };
+type SelectionKey = Exclude<keyof Selection, 'title' | 'targetInputTokens' | 'memoryMode'>;
 
 function selection(snapshot: StorySnapshot): Selection {
   const settings = snapshot.settings;
   return {
     title: settings.title,
+    memoryMode: settings.memoryMode ?? 'target',
     targetInputTokens: settings.targetInputTokens,
     connectionId: settings.connectionId ?? null,
     promptId: settings.promptId ?? 'default',
@@ -42,14 +45,13 @@ function libraryDropdownOptions(library: LibrarySnapshot, kind: Exclude<LibraryK
   ];
 }
 
-export function ChatSetup({ snapshot, library, busy, working, run, sidebar, savedInput, returnToChat, openLibraryItem, addConnection, leaveGuard }: {
+export function ChatSetup({ snapshot, library, busy, working, run, sidebar, returnToChat, openLibraryItem, addConnection, leaveGuard }: {
   snapshot: StorySnapshot;
   library: LibrarySnapshot;
   busy: boolean;
   working: boolean;
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   sidebar: ReactNode;
-  savedInput: SavedInput;
   addConnection: () => void;
   returnToChat: () => void;
   openLibraryItem: (target: LibraryTarget) => void;
@@ -82,6 +84,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, save
     });
     return () => controller.abort();
   }, [snapshot.id, snapshot.revision, diagnosticsKey, useSavedDiagnostics]);
+  const summariesEnabled = hasPromptMarker(library.prompts.find(prompt => prompt.id === value.promptId), 'summary');
+  const maximum = usesMaximumCompression(value.memoryMode, summariesEnabled, Boolean(value.contextPresetId));
   const formId = useId();
   const mounted = useRef(true);
   const submitting = useRef(false);
@@ -177,19 +181,17 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, save
         </section>
         <section className="chat-settings-group" aria-labelledby={`${formId}-context`}>
           <h2 id={`${formId}-context`}>{t('chat_setup.context')}</h2>
-          <div className="form-grid">
+          <div className="memory-settings-fields">
             {selector('contextPresetId', t('libraries.context_preset'), libraryDropdownOptions(library, 'contexts'))}
-            <div className="chat-settings-field">
-              <label>{t('libraries.target_input_tokens')}
-                <NumberDraftContext.Provider value={numberDraft}>
-                  <NumberInput draftField="targetInputTokens" required disabled={fieldsDisabled} aria-describedby={`${formId}-estimate`} value={value.targetInputTokens}
-                    onChange={targetInputTokens => setValue({ ...value, targetInputTokens })} />
-                </NumberDraftContext.Provider>
-              </label>
-              <small id={`${formId}-estimate`} className="muted">{'tokens' in savedInput
-                ? t('chat_setup.saved_input_estimate', { tokens: savedInput.tokens.toLocaleString(locale()) })
-                : savedInput.status}</small>
-            </div>
+            <MemoryModeField mode={value.memoryMode ?? 'target'} onChange={memoryMode => setValue({ ...value, memoryMode })}
+              disabled={fieldsDisabled} summariesEnabled={summariesEnabled} hasPreset={Boolean(value.contextPresetId)} />
+            {!maximum && <label className="memory-number-field">
+              <span>{t('libraries.target_input_tokens')}</span>
+              <NumberDraftContext.Provider value={numberDraft}>
+                <NumberInput draftField="targetInputTokens" required disabled={fieldsDisabled} value={value.targetInputTokens}
+                  onChange={targetInputTokens => setValue({ ...value, targetInputTokens })} />
+              </NumberDraftContext.Provider>
+            </label>}
           </div>
         </section>
       </form>

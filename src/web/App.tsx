@@ -1,3 +1,4 @@
+import { requestInputLimit, usesMaximumCompression } from '../shared/memory-mode';
 import { ActionMenu } from './ActionMenu';
 import { impersonate, SuggestionPanel } from './Impersonation';
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
@@ -10,7 +11,7 @@ import { LocalizedError, formatMessage, useTextState, errorText, t, message as m
 import { chatBehaviorStatusSchema, type ChatBehaviorStatus } from '../shared/chat-behavior';
 import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet } from './composer-shortcuts';
 import { appearanceStatusSchema, defaultAppearance, type AppearanceStatus } from '../shared/appearance';
-import { chatDefaultsStatusSchema, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults';
+import { roleplayConnectionId, chatDefaultsStatusSchema, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults';
 import { newId } from './uuid';
 import { Icon } from './Icon';
 import { PersonaIcon } from './PersonaIcon';
@@ -37,7 +38,7 @@ import { appendContinuation, trimBoundaryNewlines } from '../shared/text';
 import { Memory } from './Memory';
 import { PreparationStatus, TranscriptNotices } from './PreparationStatus';
 import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot } from '../shared/transcript';
-import { BudgetBreakdown, InputMeter, PromptPeek, LoreInspection, requestWarnings } from './PromptPeek';
+import { BudgetBreakdown, InputMeter, RequestInputGauge, PromptPeek, LoreInspection, requestWarnings } from './PromptPeek';
 import { WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
 import { useTranscriptScroll } from './useTranscriptScroll';
 import { TranscriptFrame } from './TranscriptFrame';
@@ -652,10 +653,15 @@ export function App() {
   }, [tab, snapshot?.id, generationId, savedRequestPresent, savedInspectionRetry]);
   const matchingSavedInspection = savedInspection?.chatId === snapshot?.id && savedInspection?.generationId === generationId ? savedInspection : null;
   const shownRequest = generationId ? matchingSavedInspection?.request : preview.request;
-  const inputLimit = currentRequest ? Math.min(currentRequest.budget.targetInputTokens, currentRequest.budget.contextWindow - currentRequest.budget.reservedOutputTokens) : 0;
+  const savedConnection = library?.connections.find(item => item.id === roleplayConnectionId(snapshot?.settings.connectionId));
+  const sidebarBudget = currentRequest?.budget ?? (snapshot && savedConnection ? {
+    memoryMode: usesMaximumCompression(snapshot.settings.memoryMode, summariesEnabled, Boolean(snapshot.settings.contextPresetId)) ? 'maximum' as const : undefined,
+    targetInputTokens: snapshot.settings.targetInputTokens, contextWindow: savedConnection.contextWindow, reservedOutputTokens: savedConnection.maxOutputTokens,
+  } : null);
+  const sidebarLimit = sidebarBudget ? requestInputLimit(sidebarBudget) : null;
   const inspectedBudget = inspectionCurrent ? currentRequest?.budget : undefined;
   const physicalOverflow = Boolean(inspectedBudget && inspectedBudget.inputTokens + inspectedBudget.reservedOutputTokens > inspectedBudget.contextWindow);
-  const targetOverflow = Boolean(inspectedBudget && inspectedBudget.inputTokens > inspectedBudget.targetInputTokens);
+  const targetOverflow = Boolean(inspectedBudget && inspectedBudget.memoryMode !== 'maximum' && inspectedBudget.inputTokens > inspectedBudget.targetInputTokens);
   const pinsIncluded = Boolean(currentRequest?.allocations.pinned);
   const pinBudgetWarning = physicalOverflow ? 'pins.physical_budget'
     : targetOverflow && !summariesEnabled ? 'pins.required_budget' : null;
@@ -859,20 +865,20 @@ export function App() {
       <div title={t('app.saved_turns_kept_verbatim_in_the_current')}><dt>{t('app.active_turns')}</dt>
         <dd>{(currentRequest?.history?.verbatimTurns ?? snapshot.totalTurns - snapshot.memory.archivedCount).toLocaleString(locale())}</dd></div>
       <div><dt>{t('chat_workspace.input')}</dt>
-        <dd className={currentRequest && currentRequest.budget.inputTokens > inputLimit ? 'over-limit' : ''}>
-          {currentRequest ? t('chat_workspace.input_estimate_value', {
+        <dd className={currentRequest && sidebarLimit && currentRequest.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : ''}>
+          {currentRequest && sidebarLimit ? t('chat_workspace.input_estimate_value', {
             estimate: currentRequest.budget.inputTokens.toLocaleString(locale()),
-            target: snapshot.settings.targetInputTokens.toLocaleString(locale()),
-          }) : t('chat_workspace.input_estimate_unavailable', {
-            target: snapshot.settings.targetInputTokens.toLocaleString(locale()),
-          })}
+            target: sidebarLimit.limit.toLocaleString(locale()),
+          }) : sidebarLimit ? t('chat_workspace.input_estimate_unavailable', {
+            target: sidebarLimit.limit.toLocaleString(locale()),
+          }) : '—'}
         </dd></div>
     </dl>
     <details className="context-dropdown" open={contextExpanded} onToggle={event => setContextExpanded(event.currentTarget.open)}>
       <summary>{t('app.context')}<span>{!summariesEnabled ? t('app.summaries_are_disabled')
         : snapshot.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history')}</span></summary>
-      {currentRequest ? <>
-        <InputMeter input={currentRequest.budget.inputTokens} limit={inputLimit} />
+      {currentRequest && sidebarLimit ? <>
+        <InputMeter input={currentRequest.budget.inputTokens} {...sidebarLimit} />
         <BudgetBreakdown request={currentRequest} />
         <button type="button" className="secondary" disabled={!inspectionCurrent} onClick={() => setPeek(true)}>{t('app.prompt_peek')}</button>
       </> : <p className="small muted">{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
@@ -1122,9 +1128,6 @@ export function App() {
     </LibraryDraftContext.Provider>}
     {tab === 'settings' && snapshot && <ChatSetup key={snapshot.id} snapshot={snapshot} library={library}
       busy={busy} working={working} run={command} sidebar={sidebar} returnToChat={returnToChat} leaveGuard={chatSettingsLeave}
-      savedInput={currentRequest
-        ? { tokens: currentRequest.budget.inputTokens }
-        : { status: inspectionError || t(snapshot.connection ? 'app.counting_current_input' : 'chat_setup.estimate_requires_connection') }}
       addConnection={() => openLibrary({ kind: 'connections', action: 'create', returnTo: 'settings' })}
       openLibraryItem={openLibrary} />}
     {tab === 'memory' && snapshot && toolSnapshot?.id === snapshot.id && <ChatWorkspace sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><Memory behavior={behaviorEditor} key={snapshot.id} snapshot={toolSnapshot} library={library} busy={busy} run={command} openPins={openPins} preparation={preparing} editPreset={id => { setLibraryTarget({ kind: 'contexts', id }); setTab('library'); }} /></ChatWorkspace>}
@@ -1145,7 +1148,7 @@ export function App() {
         {preview.error && <button type="button" className="secondary" onClick={preview.retry}>{t("app.retry_preview")}</button>}
       </div>}{generationId && matchingSavedInspection?.error && <p role="alert">{formatMessage(matchingSavedInspection.error)} <button type="button" className="secondary" onClick={() => setSavedInspectionRetry(value => value + 1)}>{t("app.retry_loading")}</button></p>}
       {shownGeneration?.usage && <p className="small">{t("app.provider_reported_input_output_tokens", { value: shownGeneration.usage.inputTokens.toLocaleString(locale()), value2: shownGeneration.usage.outputTokens.toLocaleString(locale()) })}</p>}
-      {shownRequest && <><div className="budget"><strong>{t("app.estimated_input_2", { value: shownRequest.budget.inputTokens.toLocaleString(locale()), value2: shownRequest.budget.targetInputTokens.toLocaleString(locale()) })}</strong><InputMeter input={shownRequest.budget.inputTokens} limit={Math.min(shownRequest.budget.targetInputTokens, shownRequest.budget.contextWindow - shownRequest.budget.reservedOutputTokens)} /><span>{t("app.reserved_output_model_window", { value: shownRequest.budget.reservedOutputTokens.toLocaleString(locale()), value2: shownRequest.budget.contextWindow.toLocaleString(locale()) })}</span></div>{shownRequest.layout && <BudgetBreakdown request={shownRequest} />}<LoreInspection request={shownRequest} historical={Boolean(generationId)} /><details className="request-details"><summary>{t("app.endpoint_and_request_body")}</summary><h2>{t("app.endpoint")}</h2><pre>{shownRequest.endpoint}</pre><h2>{t("app.request_body")}</h2><pre data-testid="request-body">{JSON.stringify(shownRequest.body, null, 2)}</pre></details><details><summary>{t("app.turn_identities_and_source_revisions")}</summary><pre>{JSON.stringify(shownRequest.coverage, null, 2)}</pre></details></>}
+      {shownRequest && <><div className="budget"><RequestInputGauge budget={shownRequest.budget} /><span>{t("app.reserved_output_model_window", { value: shownRequest.budget.reservedOutputTokens.toLocaleString(locale()), value2: shownRequest.budget.contextWindow.toLocaleString(locale()) })}</span></div>{shownRequest.layout && <BudgetBreakdown request={shownRequest} />}<LoreInspection request={shownRequest} historical={Boolean(generationId)} /><details className="request-details"><summary>{t("app.endpoint_and_request_body")}</summary><h2>{t("app.endpoint")}</h2><pre>{shownRequest.endpoint}</pre><h2>{t("app.request_body")}</h2><pre data-testid="request-body">{JSON.stringify(shownRequest.body, null, 2)}</pre></details><details><summary>{t("app.turn_identities_and_source_revisions")}</summary><pre>{JSON.stringify(shownRequest.coverage, null, 2)}</pre></details></>}
     </section></ChatWorkspace>}
     {branchDialog && activeBranch?.id === chatId && tab === 'story' && <ChatBranches key={activeBranch.id} current={{ ...activeBranch, revision: snapshot?.revision ?? activeBranch.revision }}
       branches={chatBranches} fork={branchDialog.through} locked={authorNote.pending} close={() => setBranchDialog(null)}

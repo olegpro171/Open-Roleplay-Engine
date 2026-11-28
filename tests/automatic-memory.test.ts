@@ -43,7 +43,7 @@ function fixture(behavior: Partial<ChatBehavior> = {}, completedTurns = 8) {
   seedTranscript(store, store.snapshot(chatId).revision, chatId, Array.from({ length: completedTurns }, (_, index) => ({ user: sourceText(index), assistant: 'Leon waits by the door. '.repeat(12), complete: true })));
   let coordinator = new GenerationCoordinator(store, provider, () => settings);
   const state = () => store.snapshot(chatId);
-  const target = (value: number) => store.updateChat(state().revision, chatId, { ...state().settings, connectionId: storyId, promptId: 'default', characterId: null, personaId: null, contextPresetId: presetId, targetInputTokens: value });
+  const target = (value: number, memoryMode = state().settings.memoryMode) => store.updateChat(state().revision, chatId, { ...state().settings, connectionId: storyId, promptId: 'default', characterId: null, personaId: null, contextPresetId: presetId, memoryMode, targetInputTokens: value });
   const estimate = (text?: string) => {
     const snapshot = state();
     const turns = text === undefined ? snapshot.turns : [...snapshot.turns, { id: 'draft', position: completedTurns + 1, complete: false, user: { id: 'draft-u', text, revision: 0 }, assistant: { id: 'draft-a', text: '', revision: 0 } }];
@@ -408,4 +408,133 @@ it.each(['stop', 'restart'] as const)('keeps the previous reply and reusable res
   expect(resumed.turns.at(-1)).toEqual(committed.turns.at(-1));
   f.coordinator.cancel(retryId);
   await f.idle();
+});
+
+it('finishes every eligible extraction and promotion before Send and only prepares again at the next batch boundary', async () => {
+  const f = fixture();
+  f.target(20_000, 'maximum');
+  expect(contextPlan(f.state()).inputTokens).toBeLessThan(20_000);
+  expect(f.calls).toEqual([]);
+  f.send();
+  await f.idle();
+  const state = f.state();
+  expect(f.calls).toEqual(['summary', 'summary', 'summary', 'summary', 'story']);
+  const request = state.generations[0].request!;
+  expect(request.context?.archivedTurnIds).toEqual(state.turns.slice(0, 6).map(turn => turn.id));
+  expect(request.body.messages.filter(message => message.content.includes('[Memory')).map(message => message.content))
+    .toEqual([expect.stringMatching(/\[Memory L2 · turns 1–4\][\s\S]*\[Memory L1 · turns 5–6\]/)]);
+  expect(request.body.messages.at(-1)?.content).toBe('Mira opens the door.');
+  expect(request.budget).toMatchObject({ memoryMode: 'maximum', targetInputTokens: 20_000 });
+  expect(state.context.jobs).toHaveLength(1);
+  expect(contextPlan(state)).toMatchObject({ ready: true, effectiveLimit: 99_000 });
+  await f.restart();
+  expect(f.state().settings.memoryMode).toBe('maximum');
+  f.send('One more turn.');
+  await f.idle();
+  expect(f.calls.slice(5)).toEqual(['story', 'summary']);
+  expect(f.state().context.jobs[0]).toMatchObject({ automatic: true, status: 'succeeded', generatedCount: 1 });
+  expect(() => validateContent(f.store.sqlite)).not.toThrow();
+  f.target(20_000, 'target');
+  f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'prepare');
+  await f.idle();
+  expect(f.state().context.selected).toEqual([]);
+  const saved = f.state().context.summaries;
+  f.target(20_000, 'maximum');
+  f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'prepare');
+  await f.idle();
+  expect(f.state().context.archivedTurnIds).toHaveLength(8);
+  expect(f.state().context.summaries).toEqual(saved);
+  expect(f.calls).toHaveLength(7);
+  expect(f.store.generation(state.generations[0].id)?.request).toEqual(request);
+});
+
+it('keeps completed compression and the pending Send on interruption without dispatching a roleplay request', async () => {
+  const f = fixture();
+  f.target(20_000, 'maximum');
+  f.hold(2);
+  f.send();
+  await expect.poll(() => f.calls).toEqual(['summary', 'summary']);
+  await f.restart();
+  const state = f.state();
+  expect(state.context.archivedTurnIds).toEqual(state.turns.slice(0, 2).map(turn => turn.id));
+  expect(state.context.jobs[0].status).toBe('interrupted');
+  expect(state.turns.at(-1)?.complete).toBe(false);
+  expect(state.generations[0].request).toBeNull();
+  expect(f.calls).toEqual(['summary', 'summary']);
+});
+
+it('ignores the saved target in maximum mode and reports exhausted compression at the physical limit', async () => {
+  const f = fixture({ allowInputOvershoot: false }, 2);
+  f.target(1, 'maximum');
+  f.send();
+  await f.idle();
+  expect(f.calls).toEqual(['story']);
+  f.physicalWindow(1_010);
+  f.send();
+  await f.idle();
+  const state = f.state();
+  expect(state.generations[0]).toMatchObject({ status: 'failed', request: null });
+  expect(state.context.jobs[0].errorMessage?.key).toBe('memory.compact_over_capacity');
+  const plan = contextPlan(state);
+  expect(plan.blockedMessage?.params?.excess).toBe(plan.inputTokens - 10);
+  expect(plan.overflowEstimate?.budget.inputTokens).toBe(plan.inputTokens);
+  expect(plan.overflowEstimate?.allocations.history).toBeGreaterThan(0);
+  expect(f.calls).toEqual(['story']);
+});
+
+it('uses the saved target for recent history when Summary is disabled in a maximum-compression chat', async () => {
+  const f = fixture();
+  f.target(300, 'maximum');
+  f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...compactPrompt,
+    blocks: compactPrompt.blocks.map(block => block.kind === 'marker' && block.marker === 'summary' ? { ...block, enabled: false } : block) }, 'default');
+  f.send();
+  await f.idle();
+  expect(f.calls).toEqual(['story']);
+  const request = f.state().generations[0].request!;
+  expect(request.history?.mode).toBe('recent');
+  expect(request.history!.verbatimTurnIds.length).toBeLessThan(8);
+  expect(request.budget.inputTokens).toBeLessThanOrEqual(300);
+  expect(request.budget.memoryMode).toBeUndefined();
+});
+
+it.each(['regenerate', 'continue', 'impersonate'] as const)('finishes eligible compression for the %s request view before dispatch', async action => {
+  const f = fixture();
+  f.target(20_000, 'maximum');
+  const latest = f.state().turns.at(-1)!;
+  const revision = f.state().revision;
+  const id = action === 'regenerate' ? f.regenerate() : action === 'continue'
+    ? f.coordinator.continueResponse(revision, randomUUID(), latest.id, f.chatId).generationId
+    : f.coordinator.impersonate(revision, randomUUID(), f.chatId, randomUUID(), 'Mention the key.').generationId;
+  await f.idle();
+  const generation = f.store.generation(id);
+  expect(generation?.status).toBe('succeeded');
+  const request = generation!.request!;
+  const cutoff = action === 'regenerate' ? 4 : 6;
+  expect(request.context?.archivedTurnIds).toEqual(f.state().turns.slice(0, cutoff).map(turn => turn.id));
+  expect(request.budget.memoryMode).toBe('maximum');
+  expect(f.calls.indexOf('story')).toBe(action === 'regenerate' ? 2 : 4);
+  if (action === 'impersonate') {
+    expect(f.state().turns.at(-1)).toEqual(latest);
+    expect(f.state().context.jobs).toHaveLength(1);
+  }
+});
+
+it('saves one below-target step at a time and promotes only the archived prefix for Summary-only input', async () => {
+  const f = fixture({}, 12);
+  f.target(20_000, 'maximum');
+  for (let i = 1; i <= 3; i++) {
+    f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'step');
+    await f.idle();
+    expect(f.state().context.archivedTurnIds).toHaveLength(i * 2);
+    expect(f.calls).toHaveLength(i);
+  }
+  f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...compactPrompt,
+    blocks: compactPrompt.blocks.filter(block => block.kind !== 'marker' || block.marker !== 'messages') }, 'default');
+  const plan = contextPlan(f.state());
+  expect(plan.next).toMatchObject({ level: 2, turnIds: f.state().context.archivedTurnIds.slice(0, 4) });
+  f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'prepare');
+  await f.idle();
+  expect(f.state().context.archivedTurnIds).toHaveLength(6);
+  expect(contextPlan(f.state())).toMatchObject({ next: null, ready: true, verbatimTurnIds: [] });
+  expect(f.calls).toEqual(['summary', 'summary', 'summary', 'summary']);
 });

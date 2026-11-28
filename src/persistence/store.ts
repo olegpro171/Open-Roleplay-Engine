@@ -1391,7 +1391,7 @@ export class Store {
         target: schema.connections.id, set: { updatedAt: new Date().toISOString(), settings: settingsToSave, revision },
       }).run();
       if (apiKey !== undefined) this.db.insert(schema.credentials).values({ id: connectionId, apiKey }).onConflictDoUpdate({ target: schema.credentials.id, set: { apiKey } }).run();
-      this.saveSharedSettings(chatId, { ...settings, authorNote: settings.authorNote ?? previous.authorNote, connectionId,
+      this.saveSharedSettings(chatId, { ...settings, memoryMode: settings.memoryMode ?? previous.memoryMode, authorNote: settings.authorNote ?? previous.authorNote, connectionId,
         lorebookId: settings.lorebookId === undefined ? previous.lorebookId ?? null : settings.lorebookId,
         contextPresetId: settings.contextPresetId === undefined ? previous.contextPresetId ?? null : settings.contextPresetId }, memoryImpactToken);
       this.bumpAffected('connections', connectionId, groupId);

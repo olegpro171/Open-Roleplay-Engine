@@ -52,7 +52,7 @@ import { trimBoundaryNewlines } from '../shared/text.js';
 import { Auth, sessionSeconds } from './auth.js';
 import { GenerationCoordinator } from './coordinator.js';
 import { contextPlan } from '../core/context-plan.js';
-import { inspectPreparation } from '../core/context-replay.js';
+import { inspectPreparation, replayChangesSelection } from '../core/context-replay.js';
 import { importLorebook, exportLorebook } from '../core/lorebook-formats.js';
 import { resolveRequestLore } from './lore-resolution.js';
 import { LanAccess } from './lan.js';
@@ -829,8 +829,9 @@ export async function createApp(options: {
     const checkpoint = contextPlan(resolved);
     if (!resolved.context.preset || !hasPromptMarker(resolved.sources.prompt, 'summary')
       || resolved.context.jobs.some(job => job.mode === 'prepare' && job.status === 'running')) return checkpoint;
-    const { inputTokens, next, ready, blocked, blockedMessage } = inspectPreparation(resolved).plan;
-    return { ...checkpoint, preparation: { inputTokens, next, ready, blocked, blockedMessage } };
+    const frame = inspectPreparation(resolved);
+    const { inputTokens, next, ready, blocked, blockedMessage } = frame.plan;
+    return { ...checkpoint, preparation: { inputTokens, next, ready, blocked, blockedMessage, selectionChanged: replayChangesSelection(frame, resolved.context) } };
   });
   app.get('/api/chats/:chatId/generations/:id/request', async request => {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);

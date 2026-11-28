@@ -1,3 +1,5 @@
+import { type MemoryMode, usesMaximumCompression } from '../shared/memory-mode';
+import { MemoryModeField } from './MemoryModeField';
 import { stateLabel } from './localization-labels';
 import { sortLibraryRecords } from './library-sorting';
 import type { MessageText } from './localization';
@@ -16,7 +18,7 @@ import { staleSummarySources } from '../core/context';
 import { api, datasetChanged } from './api';
 import { Dropdown, NumberInput } from './Controls';
 import { Icon } from './Icon';
-import { InputMeter } from './PromptPeek';
+import { BudgetBreakdown, EstimatedInput } from './PromptPeek';
 import { SummaryInspection } from './SummaryInspection';
 import { MemoryTimeline } from './MemoryTimeline';
 import { RefusalReview } from './RefusalReview';
@@ -38,7 +40,7 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   useLocale();
   const confirmAction = useConfirmation(snapshot.id);
   const reviewMemoryCleanup = useMemoryCleanup(run, snapshot.id);
-  const inputTargetId = useId();
+  const retryHelpId = useId();
   const retryControls = useRef<HTMLFieldSetElement>(null);
   const retrySettings = useSettingsState(behavior);
   const autoRetry = retrySettings.draft?.autoRetryMemory ?? true;
@@ -58,6 +60,8 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   const planCurrent = calculation.key === planKey && !calculation.error;
   const calculationError = calculation.key === planKey ? formatMessage(calculation.error) : plan ? '' : t("app.counting_current_input");
   const savedPresetId = snapshot.settings.contextPresetId;
+  const savedMode = snapshot.settings.memoryMode ?? 'target';
+  const [mode, setMode] = useState<MemoryMode>(savedMode);
   const [presetId, setPresetId] = useState(savedPresetId ?? ''), [target, setTarget] = useState(snapshot.settings.targetInputTokens);
   const [historyId, setHistoryId] = useState(''), [details, setDetails] = useState<JobDetails | null>(null), [frame, setFrame] = useState(0);
   const [repairSession, setRepairSession] = useState('');
@@ -100,7 +104,7 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   const active = snapshot.context.jobs.find(job => job.status === 'running');
   const awaiting = snapshot.context.jobs.find(job => job.status === 'awaiting_review');
   const locked = busy || Boolean(active) || snapshot.generating;
-  useEffect(() => { setPresetId(savedPresetId ?? ''); setTarget(snapshot.settings.targetInputTokens); }, [savedPresetId, snapshot.settings.targetInputTokens]);
+  useEffect(() => { setMode(savedMode); setPresetId(savedPresetId ?? ''); setTarget(snapshot.settings.targetInputTokens); }, [savedMode, savedPresetId, snapshot.settings.targetInputTokens]);
   useEffect(() => {
     let current = true;
     if (!historyId) { setDetails(null); return; }
@@ -137,8 +141,24 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   const replay = currentPlan?.preparation;
   const blocked = plan?.blockedMessage ? formatMessage(plan.blockedMessage) : plan?.blocked;
   const replayBlocked = replay?.blockedMessage ? formatMessage(replay.blockedMessage) : replay?.blocked;
-  const status = summariesEnabled && active ? t("memory.preparing_memory_steps_started_preparation_continues_if", { stepCount: active.stepCount })
-    : blocked || (!summariesEnabled ? t("memory.summaries_are_disabled") : plan?.ready ? t("memory.ready_the_current_assembled_input_fits_the") : '');
+  const maximum = usesMaximumCompression(savedMode, summariesEnabled, Boolean(savedPresetId));
+  function memoryStatus() {
+    if (summariesEnabled && active) return t('memory.preparing_memory_steps_started_preparation_continues_if', { stepCount: active.stepCount });
+    if (blocked) return blocked;
+    if (!summariesEnabled) return t('memory.summaries_are_disabled');
+    if (!maximum) return plan?.ready ? t('memory.ready_the_current_assembled_input_fits_the') : '';
+    if (!currentPlan || replayBlocked) return '';
+    const next = currentPlan.next ?? replay?.next;
+    if (next) {
+      const position = (id: string | undefined) => snapshot.turnSources.findIndex(source => source.turnId === id) + 1;
+      return t(next.level === 1 ? 'memory.batch_available' : 'memory.promotion_available', {
+        first: position(next.turnIds[0]), last: position(next.turnIds.at(-1)),
+      });
+    }
+    if (replay?.selectionChanged) return t('memory.saved_ready');
+    return currentPlan.ready ? t('memory.compacted', { turns: currentPlan.verbatimTurnIds.length }) : '';
+  }
+  const status = memoryStatus();
   const operation = !historyId ? currentPlan?.next : frame === 0 || !selectedFrame?.after ? selectedFrame?.operation : null;
   const reusable = !historyId ? currentPlan?.reusable
     : selectedFrame && 'reused' in selectedFrame && selectedFrame.reused ? selectedFrame.result : null;
@@ -153,11 +173,12 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   });
   const prepared = latestJob?.sourceRevision === snapshot.revision && latestJob.status === 'succeeded' && latestJob.outcome ? latestJob : null;
   const selectionReport = prepared?.finalRefresh ?? prepared?.refresh;
-  const unsavedSettings = presetId !== (savedPresetId ?? '') || target !== snapshot.settings.targetInputTokens;
+  const draftMaximum = usesMaximumCompression(mode, summariesEnabled, Boolean(presetId));
+  const unsavedSettings = mode !== savedMode || presetId !== (savedPresetId ?? '') || target !== snapshot.settings.targetInputTokens;
   function saveMemorySettings() {
     const { id, revision } = snapshot;
     const contextPresetId = presetId || null;
-    const settings = { title: snapshot.settings.title, targetInputTokens: target, connectionId: snapshot.settings.connectionId ?? null,
+    const settings = { title: snapshot.settings.title, memoryMode: mode, targetInputTokens: target, connectionId: snapshot.settings.connectionId ?? null,
       promptId: snapshot.settings.promptId ?? 'default', characterId: snapshot.settings.characterId ?? null,
       personaId: snapshot.settings.personaId ?? null, contextPresetId };
     const commit = (memoryImpactToken?: string) => api(`/chats/${id}/selections`, 'PUT', { revision, settings, memoryImpactToken });
@@ -174,8 +195,7 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
     {plan ? <div className="budget memory-overview">
       <div className="memory-measurements">
         <div className="memory-estimate">
-          <strong>{t("app.estimated_input_2", { value: plan.inputTokens.toLocaleString(locale()), value2: plan.effectiveLimit.toLocaleString(locale()) })}</strong>
-          <InputMeter input={plan.inputTokens} limit={plan.effectiveLimit} />
+          <EstimatedInput input={plan.inputTokens} limit={plan.effectiveLimit} kind={plan.limitKind ?? 'target'} />
         </div>
         <dl className="memory-counts">
           <div><dt>{t("memory.verbatim_count")}</dt><dd>{plan.verbatimTurnIds.length.toLocaleString(locale())}</dd></div>
@@ -187,7 +207,8 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
       </div>
       {status && <p role="status" data-testid="memory-status">{status}</p>}
       {replayBlocked && !active && replayBlocked !== blocked && <p role="status">{replayBlocked}</p>}
-      {plan.blockedMessage?.key === 'pins.required_budget' && <button type="button" className="secondary" onClick={openPins}>{t('pins.title')}</button>}
+      {plan.overflowEstimate && <BudgetBreakdown request={plan.overflowEstimate} />}
+      {(plan.blockedMessage?.key === 'pins.required_budget' || Boolean(plan.overflowEstimate?.allocations.pinned)) && <button type="button" className="secondary" onClick={openPins}>{t('pins.title')}</button>}
     </div> : status && <p role="status" data-testid="memory-status">{status}</p>}
     {(planError || calculationError) && <p role="status">{planError || calculationError}</p>}
     {latestJob?.error && latestJob.sourceRevision === snapshot.revision && !plan?.ready && <p className="memory-failure" role="status">{latestJob.status === 'interrupted' ? formatMessage(latestJob.errorMessage ?? latestJob.error) : t("memory.last_preparation_stopped", { error: formatMessage(latestJob.errorMessage ?? latestJob.error) })}</p>}
@@ -255,31 +276,52 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
       <form className="memory-selection" onSubmit={e => { e.preventDefault(); if (!locked && unsavedSettings) saveMemorySettings(); }}>
         <fieldset disabled={locked}>
           <legend>{t("memory.preparation_settings")}</legend>
-          <div className="memory-setting-fields">
-            <label className="memory-preset-field">
-              <span>{t("libraries.context_preset")}</span>
-              <Dropdown fadeLabel aria-label={t("libraries.context_preset")} value={presetId} onChange={setPresetId} options={[
-                { value: '', label: t("memory.no_context_preset") },
-                ...sortLibraryRecords(library.contexts, 'contexts', library.dates).map(item => ({ value: item.id, label: item.name })),
-              ]} />
-            </label>
-            {snapshot.context.preset && savedPresetId && summariesEnabled &&
-              <button type="button" className="quiet text-link memory-edit-preset" disabled={unsavedSettings} onClick={() => editPreset(savedPresetId)}>
-                <Icon name="EditOutline" />{t("memory.edit_context_preset")}
-              </button>}
-            <label htmlFor={inputTargetId}>{t("app.input_target")}</label>
-            <div className="memory-target-actions">
-              <NumberInput id={inputTargetId} required value={target} onChange={setTarget} />
-              <button type="submit" className="secondary" disabled={!unsavedSettings}>{t("editor_actions.save")}</button>
+          <div className="memory-settings-fields">
+            <div className="memory-preset-row">
+              <label>
+                <span>{t("libraries.context_preset")}</span>
+                <Dropdown fadeLabel aria-label={t("libraries.context_preset")} value={presetId} onChange={setPresetId} options={[
+                  { value: '', label: t("memory.no_context_preset") },
+                  ...sortLibraryRecords(library.contexts, 'contexts', library.dates).map(item => ({ value: item.id, label: item.name })),
+                ]} />
+              </label>
+              {snapshot.context.preset && savedPresetId && summariesEnabled &&
+                <button type="button" className="quiet text-link memory-edit-preset" disabled={unsavedSettings} onClick={() => editPreset(savedPresetId)}>
+                  <Icon name="EditOutline" />{t("memory.edit_context_preset")}
+                </button>}
             </div>
+            <MemoryModeField mode={mode} onChange={setMode} summariesEnabled={summariesEnabled} hasPreset={Boolean(presetId)} />
+            {!draftMaximum && <label className="memory-number-field">
+              <span>{t("app.input_target")}</span>
+              <NumberInput required value={target} onChange={value => { if (value >= 1 && value <= 10_000_000) setTarget(value); }} />
+            </label>}
+            <button type="submit" className="secondary memory-save-settings" disabled={!unsavedSettings}>{t("editor_actions.save")}</button>
           </div>
         </fieldset>
       </form>
-      {summariesEnabled && <fieldset ref={retryControls} disabled={locked || !retrySettings.draft} className="summary-retry-controls"><legend>{t("memory.preparation_retries")}</legend>
-        <SettingsSaveStatus saving={retrySettings.saving} error={retrySettings.error} retry={behavior.retry} />
-        <label className="checkbox"><input type="checkbox" checked={autoRetry} onChange={event => behavior.update({ autoRetryMemory: event.target.checked })} />{t("memory.auto_retry_failed_or_refused_requests")}</label>
-        {autoRetry && <label className="library-editor-setting"><span>{t("memory.maximum_retries")}<small>{t("memory.retries_after_the_initial_attempt_per_request", { defaultRetries: defaultChatBehavior.memoryMaxRetries, runLimit: preparationRunLimit })}</small></span><NumberInput required aria-label={t("memory.maximum_retries")} min={0} max={Number.MAX_SAFE_INTEGER} value={maxRetries} onChange={value => { if (Number.isSafeInteger(value) && value >= 0) behavior.update({ memoryMaxRetries: value }); }} /></label>}
-      </fieldset>}
+      {summariesEnabled && <div className="memory-retry-section">
+        <fieldset ref={retryControls} disabled={locked || !retrySettings.draft}>
+          <legend>{t("memory.preparation_retries")}</legend>
+          <div className="summary-retry-controls">
+            <small className="muted">{t('memory.retry_scope')}</small>
+            <SettingsSaveStatus saving={retrySettings.saving} error={retrySettings.error} retry={behavior.retry} />
+            <label className="checkbox">
+              <input type="checkbox" checked={autoRetry} onChange={event => behavior.update({ autoRetryMemory: event.target.checked })} />
+              <span>{t("memory.auto_retry_failed_or_refused_requests")}</span>
+            </label>
+            {autoRetry && <>
+              <label className="memory-number-field">
+                <span>{t("memory.maximum_retries")}</span>
+                <NumberInput required min={0} max={Number.MAX_SAFE_INTEGER} aria-describedby={retryHelpId} value={maxRetries}
+                  onChange={value => { if (Number.isSafeInteger(value) && value >= 0) behavior.update({ memoryMaxRetries: value }); }} />
+              </label>
+              <small id={retryHelpId} className="muted">{t("memory.retries_after_the_initial_attempt_per_request", {
+                defaultRetries: defaultChatBehavior.memoryMaxRetries, runLimit: preparationRunLimit,
+              })}</small>
+            </>}
+          </div>
+        </fieldset>
+      </div>}
     </div>
     {snapshot.context.summaries.length > 0 || snapshot.context.jobs.length > 0 ? <details className="restore-memory"><summary>{t("memory.clear_memory")}</summary><button className="danger" disabled={locked} onClick={() => { confirmAction({ title: t("memory.clear_memory_2"), message: t("memory.clear_all_memory_layers_and_preparation_records"), actionLabel: t("memory.clear_memory"), onConfirm: () => { void run(async () => { await api(`/chats/${snapshot.id}/context/clear`, 'POST', { revision: snapshot.revision }); setHistoryId(''); setDetails(null); setInspected(null); setPlanError(''); }); } }); }}>{t("memory.clear_memory")}</button></details> : null}
   </section>;

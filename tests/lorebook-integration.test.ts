@@ -214,6 +214,16 @@ describe('frozen lore across request and memory representations', () => {
     expect(request.layout?.at(-1)).toMatchObject({ kind: 'pinned', pinnedSources: [{ ordinal: 1 }] });
   });
 
+  it('uses input capacity for optional lore in maximum mode, even with a lower saved target', async () => {
+    const f = fixture([loreEntry('optional', { content: '@@ignore_on_max_context\nA lantern marks the vault.' })]);
+    const base = f.snapshot();
+    const settings = { ...base.settings, memoryMode: 'maximum' as const, targetInputTokens: 1 };
+    const roomy = await f.withLore({ ...base, settings });
+    expect(roomy.loreResolution?.outcomes[0].status).toBe('admitted');
+    const tight = await f.withLore({ ...base, settings, connection: { ...connection, contextWindow: 120 } });
+    expect(tight.loreResolution?.outcomes[0]).toMatchObject({ status: 'excluded', reason: 'pressure' });
+  });
+
   it('recomputes pressure-optional recursion once, then freezes exclusions under later representations', async () => {
     const f = fixture([loreEntry('optional', { content: '@@ignore_on_max_context\nrecursive-child-key ' + 'Long optional lore. '.repeat(100) }), loreEntry('child', { keys: ['recursive-child-key'], content: 'Dependent recursive lore.' })]);
     const base = f.snapshot();

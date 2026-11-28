@@ -1,3 +1,5 @@
+import { memoryInputBudget } from '../shared/memory-mode.js';
+import { inspectPreparation, replayChangesSelection } from './context-replay.js';
 import { limitationText, message } from '../shared/localization.js';
 import type { EngineSnapshot } from '../shared/contracts.js';
 import { type ContextRefresh, type ContextState, type SummaryNode } from '../shared/context.js';
@@ -17,12 +19,28 @@ export function refreshContext(snapshot: EngineSnapshot, options: { allowOverflo
   if (!config) throw new AppError(422, 'context_required', message("errors.select_a_context_preset_before_refreshing_memory"));
   if (!connection) throw new AppError(422, 'connection_required', message("errors.select_a_roleplay_connection_before_refreshing_memory"));
   const current = selectedContext(turns, original); // Repair comes before restoration.
-  const limit = Math.min(settings.targetInputTokens, connection.contextWindow - connection.maxOutputTokens);
+  const limit = memoryInputBudget(settings.targetInputTokens, connection.contextWindow - connection.maxOutputTokens, settings.memoryMode).limit;
   const measure = (state: ContextState) => assembleRequest(connection, settings, turns, sources, state,
     { validateLimits: false, allowStale: true, lore: snapshot.loreResolution }).budget.inputTokens;
   const inputBefore = measure(original);
   const before = { selected: original.selected, archivedTurnIds: original.archivedTurnIds };
   const hasMessages = hasPromptMarker(sources.prompt, 'messages');
+  if (settings.memoryMode === 'maximum') {
+    const frame = inspectPreparation(snapshot);
+    if (frame.plan.blocked && !(options.allowOverflowFallback && frame.plan.blockedMessage?.key === 'memory.compact_over_capacity')) {
+      throw new AppError(422, 'refresh_unavailable', frame.plan.blockedMessage ?? frame.plan.blocked);
+    }
+    if (!options.allowOverflowFallback && frame.plan.inputTokens > limit) {
+      throw new AppError(422, 'refresh_unavailable', message('errors.saved_summaries_cannot_produce_a_fitting_chronological_selection'));
+    }
+    const after = { selected: frame.snapshot.context.selected, archivedTurnIds: frame.snapshot.context.archivedTurnIds };
+    const changed = replayChangesSelection(frame, original);
+    return { state: { ...original, ...after, revision: original.revision + Number(changed) }, report: {
+      before, after, inputBefore, inputAfter: frame.plan.inputTokens, changed, protectedSummaries: 0,
+      verbatimBefore: hasMessages ? current.verbatim.length : 0, verbatimAfter: frame.plan.verbatimTurnIds.length,
+      limited: Boolean(frame.next) || frame.plan.inputTokens > limit,
+    } };
+  }
   const summaryOnly = !hasMessages;
   if (summaryOnly && inputBefore <= limit) {
     return { state: original, report: { before, after: before, inputBefore, inputAfter: inputBefore, verbatimBefore: 0, verbatimAfter: 0,

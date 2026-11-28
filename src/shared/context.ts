@@ -97,12 +97,14 @@ export type ContextJobDetails = {
 export type ContextPlan = {
   blockedMessage?: import('./localization.js').LocalizedMessage;
   method?: string; counting?: import('./contracts.js').TokenCounting;
+  limitKind?: import('./memory-mode.js').InputLimitKind;
+  overflowEstimate?: import('./contracts.js').RequestEstimate;
   inputTokens: number; targetInputTokens: number; effectiveLimit: number; verbatimTurnIds: string[];
   next: ContextOperation | null; ready: boolean; blocked: string | null; stale: SummaryRef[];
   reusable?: SummaryRef;
   repairCount?: number;
 };
 export type ContextInspection = ContextPlan & {
-  preparation?: Pick<ContextPlan, 'inputTokens' | 'next' | 'ready' | 'blocked' | 'blockedMessage'>;
+  preparation?: Pick<ContextPlan, 'inputTokens' | 'next' | 'ready' | 'blocked' | 'blockedMessage'> & { selectionChanged?: boolean };
 };
 export const refKey = (ref: SummaryRef) => `${ref.id}:${ref.revision}`;
