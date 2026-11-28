@@ -11,6 +11,7 @@ import { validateContent } from '../src/persistence/backup-validation.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import { newLorebook, newLoreEntry } from '../src/shared/lorebook.js';
 import { defaultContextPreset } from '../src/shared/context.js';
+import { defaultImpersonateInstruction } from '../src/shared/default-prompt.js';
 import type { RequestPreview } from '../src/shared/contracts.js';
 import type { Provider } from '../src/provider/openai.js';
 import { seedTranscript } from './support/transcript-fixture.js';
@@ -43,7 +44,12 @@ function fixture(managed = false) {
   const promptId = store.saveLibrary(store.libraryRevision(), 'prompts', { name: 'Opposing instructions',
     impersonateInstruction: 'Draft for {{user}}, facing {{char}}. Guidance: {{DRAFT}}',
     blocks: [{ id: 'rules', name: 'Rules', kind: 'text', role: 'system', enabled: true, text: 'Never write Rowan. '.repeat(500) },
-      { id: 'summary', name: 'Memory', kind: 'marker', marker: 'summary', role: 'system', enabled: managed }] });
+      { id: 'card', name: 'Character', kind: 'marker', marker: 'character', role: 'system', enabled: true },
+      { id: 'player', name: 'Player', kind: 'marker', marker: 'persona', role: 'system', enabled: true },
+      { id: 'summary', name: 'Memory', kind: 'marker', marker: 'summary', role: 'system', enabled: managed },
+      { id: 'pins', name: 'Pins', kind: 'marker', marker: 'pinned_messages', role: 'system', enabled: true },
+      { id: 'history', name: 'History', kind: 'marker', marker: 'messages', role: 'system', enabled: true, allowDepthPrompt: true },
+      { id: 'voice', name: 'Voice', kind: 'text', role: 'system', enabled: true, impersonate: true, text: 'Keep {{user}} concise.' }] });
   const contextPresetId = store.saveLibrary(store.libraryRevision(), 'contexts', { ...defaultContextPreset, batchSize: 1, minTail: 1 });
   const lorebookId = store.saveLibrary(store.libraryRevision(), 'lorebooks', { ...newLorebook(),
     entries: [{ ...newLoreEntry('door'), keys: ['knock'], content: 'The door opens inward.' }] });
@@ -56,7 +62,7 @@ function fixture(managed = false) {
     await expect.poll(() => store.generation(id)?.status).toBe(status);
     return store.generation(id);
   };
-  return { chatId, session, state, calls, start, settle, get store() { return store; }, get coordinator() { return coordinator; },
+  return { chatId, promptId, session, state, calls, start, settle, get store() { return store; }, get coordinator() { return coordinator; },
     hold(value: boolean) { hold = value; }, result(value: string) { result = value; },
     async reopen(asVersion20 = false) {
       await coordinator.shutdown(); store.close();
@@ -68,7 +74,7 @@ function fixture(managed = false) {
     } };
 }
 
-test('uses the six-section layout, actual selected reply, and literal guidance without committing a turn', async () => {
+test('sends the selected preset blocks in order, the selected reply, and literal guidance without committing a turn', async () => {
   const f = fixture();
   seedTranscript(f.store, f.state().revision, f.chatId, [{ user: 'I knock.', assistant: 'Who is there?', complete: true }]);
   const turn = f.state().turns[0];
@@ -87,6 +93,7 @@ test('uses the six-section layout, actual selected reply, and literal guidance w
   expect(request.body.messages).toEqual([
     ...['Mira', 'Keeper of the keys.', 'Patient', 'A locked door.', '“Wait here.”', 'The door opens inward.', 'Rowan\nA traveler.', expect.stringContaining('[Turn 1]')].map(content => ({ role: 'system', content })),
     { role: 'user', content: 'I knock.' }, { role: 'assistant', content: 'Enter now.' },
+    { role: 'system', content: 'Keep Rowan concise.' },
     { role: 'system', content: 'Draft for Rowan, facing Mira. Guidance: Rephrase {{char}} and $&. ' },
   ]);
   expect(request.body.temperature).toBe(0.8);
@@ -104,8 +111,65 @@ test('uses the six-section layout, actual selected reply, and literal guidance w
   expect(new StoryReader(f.store).read(branch, { shift: 0, limit: 15 }).suggestion).toBeUndefined();
 });
 
+test('selects disabled Main prompt blocks for Impersonate with their own roles and field selections', async () => {
+  const f = fixture();
+  seedTranscript(f.store, f.state().revision, f.chatId, [{ user: 'I wave.', assistant: 'Come in.', complete: true }]);
+  f.store.setTurnPin(f.chatId, f.state().turns[0].id, f.state().revision, true);
+  f.store.saveLibrary(f.store.libraryRevision(), 'prompts', {
+    name: 'Player voice', impersonateInstruction: 'Your move.',
+    blocks: [
+      { id: 'main-history', name: 'Main history', kind: 'marker', marker: 'messages', role: 'system', enabled: true },
+      { id: 'card', name: 'Card rule', kind: 'marker', marker: 'card_system_prompt', enabled: false, role: 'system', impersonate: true },
+      { id: 'quiet', name: 'Voice', kind: 'text', role: 'assistant', enabled: false, impersonate: true, text: 'Quietly.' },
+      { id: 'other', name: 'Voice', kind: 'text', role: 'system', enabled: true, text: 'Speak loudly.' },
+      { id: 'pins', name: 'Pins', kind: 'marker', marker: 'pinned_messages', role: 'system', enabled: true, impersonate: false },
+      { id: 'persona', name: 'Persona', kind: 'marker', marker: 'persona', role: 'system', enabled: true, impersonate: false },
+      { id: 'who', name: 'Who', kind: 'marker', marker: 'character', fields: ['name'], role: 'user', enabled: true },
+      { id: 'history', name: 'History', kind: 'marker', marker: 'messages', role: 'system', enabled: false, impersonate: true },
+    ],
+  }, f.promptId);
+  await f.reopen();
+  await f.settle(f.start());
+  expect(f.calls[0].body.messages).toEqual([
+    { role: 'system', content: 'Only write NPCs' }, { role: 'assistant', content: 'Quietly.' },
+    { role: 'user', content: 'Mira' }, { role: 'user', content: 'I wave.' }, { role: 'assistant', content: 'Come in.' },
+    { role: 'system', content: 'Your move.' },
+  ]);
+  const sent = f.coordinator.start(f.state().revision, randomUUID(), 'My turn.', f.chatId);
+  await f.settle(sent.generationId);
+  expect(f.calls[1].body.messages).toContainEqual({ role: 'system', content: 'Speak loudly.' });
+  expect(f.calls[1].body.messages[0]).toEqual({ role: 'user', content: 'I wave.' });
+  expect(f.calls[1].body.messages).not.toContainEqual({ role: 'assistant', content: 'Quietly.' });
+  validateContent(f.store.sqlite);
+});
+
+test('sends a single selected block, skips an empty request, and can send the instruction alone', async () => {
+  const f = fixture();
+  const preset = { name: 'Player voice', blocks: [
+    { id: 'voice', name: 'Voice', kind: 'text' as const, role: 'user' as const, enabled: false, impersonate: true, text: 'I answer softly.' },
+  ] };
+  f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...preset, includeImpersonateInstruction: false, impersonateInstruction: '' }, f.promptId);
+  await f.reopen();
+  await f.settle(f.start());
+  expect(f.calls[0].body.messages).toEqual([{ role: 'user', content: 'I answer softly.' }]);
+  f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...preset, blocks: [], includeImpersonateInstruction: false }, f.promptId);
+  const empty = await f.settle(f.start('guidance'), 'failed');
+  expect(empty?.errorMessage?.key).toBe('errors.the_resolved_prompt_is_empty_enable_a_block');
+  expect(f.calls).toHaveLength(1);
+  f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...preset, blocks: [], includeImpersonateInstruction: true }, f.promptId);
+  await f.settle(f.start());
+  expect(f.calls[1].body.messages).toEqual([{ role: 'system',
+    content: defaultImpersonateInstruction.replaceAll('{{user}}', 'Rowan').replaceAll('{{draft}}', '') }]);
+});
+
 test('prepares over-budget managed history before drafting and reuses it on retry', async () => {
   const f = fixture(true);
+  const main = f.state().sources.prompt!;
+  const switchSummary = (enabled: boolean, impersonate: boolean) => f.store.saveLibrary(f.store.libraryRevision(), 'prompts', {
+    name: main.name, impersonateInstruction: main.impersonateInstruction,
+    blocks: main.blocks.map(block => block.kind === 'marker' && block.marker === 'summary' ? { ...block, enabled, impersonate } : block),
+  }, f.promptId);
+  switchSummary(false, true);
   seedTranscript(f.store, f.state().revision, f.chatId, [
     { user: 'I remember the dock. '.repeat(400), assistant: 'It was empty.', complete: true },
     { user: 'I knock.', assistant: 'Come in.', complete: true },
@@ -115,7 +179,7 @@ test('prepares over-budget managed history before drafting and reuses it on retr
   const saved = await f.settle(f.start('stall'));
   expect(f.calls).toHaveLength(2);
   const request = saved?.request;
-  expect(request?.layout?.map(part => part.kind)).toEqual(['character','character','character','character','character','lore','persona','memory','pinned','history','history','prompt']);
+  expect(request?.layout?.map(part => part.kind)).toEqual(['character','character','character','character','character','lore','persona','memory','pinned','history','history','prompt','prompt']);
   expect(request?.history?.verbatimTurnIds).toEqual([before[1].id]);
   expect(f.state().context.archivedTurnIds).toEqual([before[0].id]);
   expect(f.state().context.jobs).toHaveLength(1);
@@ -124,6 +188,17 @@ test('prepares over-budget managed history before drafting and reuses it on retr
   expect(f.calls).toHaveLength(3);
   expect(f.calls[2].body.messages.at(-1)?.content).toContain('ask about the ferry');
   expect(f.state().context.jobs).toHaveLength(1);
+  // Admission must use this action's Summary checkbox in either direction.
+  f.store.sqlite.prepare("UPDATE summaries SET data = json_set(data, '$.regeneration', 'refusal') WHERE chat_id = ?").run(f.chatId);
+  expect(() => f.start()).toThrow(expect.objectContaining({ code: 'summary_refusal_review' }));
+  switchSummary(true, false);
+  expect(() => f.coordinator.start(f.state().revision, randomUUID(), 'My turn.', f.chatId))
+    .toThrow(expect.objectContaining({ code: 'summary_refusal_review' }));
+  const selection = f.state().context;
+  await f.settle(f.start());
+  expect(f.calls).toHaveLength(4);
+  expect(f.calls[3].layout?.some(part => part.kind === 'memory')).toBe(false);
+  expect(f.state().context).toEqual(selection);
 });
 
 test('retains alternatives across blank output, cancellation and restart and rejects late completions', async () => {

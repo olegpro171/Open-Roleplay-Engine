@@ -183,17 +183,40 @@ test('edits the action instruction and displays the suggestion in every theme an
     await page.getByRole('button', { name: 'Libraries', exact: true }).click();
     await selectLibraryCategory(page, 'Prompts');
     await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
+    if (theme === themeSchema.options.at(-1)) {
+      await page.getByRole('checkbox', { name: 'Enable block 2', exact: true }).uncheck();
+      await page.getByRole('checkbox', { name: 'Enable block 7', exact: true }).uncheck();
+    }
     await page.getByRole('tab', { name: 'Action instructions' }).click();
     await page.getByRole('tabpanel', { name: 'Action instructions' }).getByText('Impersonate', { exact: true }).click();
     const instruction = page.getByRole('textbox', { name: 'Impersonation instruction' });
     await expect(instruction).toHaveValue(defaultPrompt.impersonateInstruction ?? '');
+    const blockList = page.getByRole('group', { name: 'Included prompt blocks' });
+    const rules = blockList.getByRole('checkbox', { name: 'Инструкции', exact: true });
+    const character = blockList.getByRole('checkbox', { name: 'Персонаж', exact: true });
+    await page.getByText('Included prompt blocks', { exact: true }).click();
+    await expect(rules).not.toBeChecked();
+    await expect(character).toBeChecked();
+    for (const name of ['Сводка', 'Сообщения', 'Impersonation instruction']) {
+      const option = blockList.getByRole('checkbox', { name, exact: true });
+      await expect(option).toBeChecked({ checked: name !== 'Сводка' || theme !== themeSchema.options.at(-1) });
+      await expect(option).toBeEnabled();
+    }
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
+      await blockList.screenshot({ path: info.outputPath(`blocks-${theme}-${width}.png`) });
       await instruction.scrollIntoViewIfNeeded();
       await expect(instruction).toBeInViewport();
       await page.screenshot({ path: info.outputPath(`instruction-${theme}-${width}.png`) });
     }
     if (theme === themeSchema.options.at(-1)) {
+      await rules.focus();
+      await rules.press('Space');
+      await expect(rules).toBeChecked();
+      await character.uncheck();
+      await blockList.getByRole('checkbox', { name: 'Сводка', exact: true }).check();
+      await blockList.getByRole('checkbox', { name: 'Сообщения', exact: true }).uncheck();
+      await blockList.getByRole('checkbox', { name: 'Impersonation instruction', exact: true }).uncheck();
       await instruction.fill('Player {{user}}. {{draft}}');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(instruction).toHaveCount(0);
@@ -203,6 +226,28 @@ test('edits the action instruction and displays the suggestion in every theme an
   await page.getByRole('textbox', { name: 'Your next turn' }).fill('I stay.');
   await more.click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  const selectedRule = defaultPrompt.blocks.find(block => block.id === 'instructions');
+  if (selectedRule?.kind !== 'text') throw new Error('Missing factory instructions');
+  await expect.poll(async () => (await f.calls()).at(-1)?.body.messages).toEqual([
+    { role: 'system', content: selectedRule.text.replaceAll('{{char}}', 'Mira').replaceAll('{{user}}', 'You') },
+  ]);
+  const prompt = (await f.state()).sources.prompt!;
+  expect(prompt.impersonateInstruction).toBe('Player {{user}}. {{draft}}');
+  expect(prompt.blocks.find(block => block.id === 'instructions')).toMatchObject({ enabled: false, impersonate: true });
+  await expect(panel.getByRole('button', { name: 'Next suggestion' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await selectLibraryCategory(page, 'Prompts');
+  await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
+  await page.getByRole('tab', { name: 'Action instructions' }).click();
+  await page.getByText('Impersonate', { exact: true }).click();
+  await page.getByText('Included prompt blocks', { exact: true }).click();
+  const includeInstruction = page.getByRole('checkbox', { name: 'Impersonation instruction', exact: true });
+  await expect(includeInstruction).not.toBeChecked();
+  await includeInstruction.check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(includeInstruction).toHaveCount(0);
+  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect.poll(async () => (await f.calls()).at(-1)?.body.messages.at(-1)).toEqual({ role: 'system', content: 'Player You. I stay.' });
 });
 

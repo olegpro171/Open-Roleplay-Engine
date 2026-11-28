@@ -47,7 +47,8 @@ export function markerLabel(marker: typeof markers[number]): string {
   if (marker === 'card_post_history_instructions') return 'Card post-history instructions';
   return marker[0].toUpperCase() + marker.slice(1);
 }
-const blockBase = { id: z.string().min(1).max(100), name, enabled: z.boolean() };
+const blockBase = { id: z.string().min(1).max(100), name, enabled: z.boolean(), impersonate: z.boolean().optional() };
+export const singlePromptMarkers: ReadonlySet<typeof markers[number]> = new Set(['messages', 'summary', 'card_system_prompt', 'card_post_history_instructions', 'pinned_messages']);
 export const promptBlockSchema = z.discriminatedUnion('kind', [
   z.object({ ...blockBase, kind: z.literal('text'), role: z.enum(['system', 'user', 'assistant']), text }).strict(),
   z.object({ ...blockBase, kind: z.literal('marker'), role: z.enum(['system', 'user', 'assistant']), marker: z.enum(markers), fields: z.array(z.enum(characterFields)).max(characterFields.length).optional(), fallback: text.optional(), allowDepthPrompt: z.boolean().optional() }).strict().superRefine((block, ctx) => {
@@ -60,11 +61,10 @@ export const promptBlockSchema = z.discriminatedUnion('kind', [
 export const promptSchema = z.strictObject({
   name, blocks: z.array(promptBlockSchema).max(100),
   continuationInstruction: text.optional(), openingInstruction: text.optional(), impersonateInstruction: text.optional(),
+  includeImpersonateInstruction: z.boolean().optional(),
 }).superRefine((value, ctx) => {
   if (new Set(value.blocks.map(b => b.id)).size !== value.blocks.length) ctx.addIssue({ code: 'custom', message: 'Block identities must be unique.' });
-  if (value.blocks.filter(b => b.enabled && b.kind === 'marker' && b.marker === 'messages').length > 1) ctx.addIssue({ code: 'custom', message: 'Use at most one enabled Messages marker.' });
-  if (value.blocks.filter(b => b.enabled && b.kind === 'marker' && b.marker === 'summary').length > 1) ctx.addIssue({ code: 'custom', message: 'Use at most one enabled Summary marker.' });
-  for (const marker of ['card_system_prompt', 'card_post_history_instructions', 'pinned_messages'] as const) {
+  for (const marker of singlePromptMarkers) {
     if (value.blocks.filter(b => b.enabled && b.kind === 'marker' && b.marker === marker).length > 1) ctx.addIssue({ code: 'custom', message: `Use at most one enabled ${markerLabel(marker)} marker.` });
   }
 });
@@ -81,6 +81,26 @@ export function readCharacterAlternateGreetings(card: Pick<Character, 'alternate
 }
 export type PromptPreset = z.infer<typeof promptSchema>;
 export type PromptBlock = z.infer<typeof promptBlockSchema>;
+
+export function impersonateBlockIds(blocks: readonly PromptBlock[]): Set<string> {
+  const selected = new Set<string>();
+  const single = new Map<typeof markers[number], PromptBlock>();
+  for (const block of blocks) {
+    const defaultOn = block.enabled && block.kind === 'marker' && block.marker !== 'card_system_prompt' && block.marker !== 'card_post_history_instructions';
+    if (!(block.impersonate ?? defaultOn)) continue;
+    if (block.kind === 'marker' && singlePromptMarkers.has(block.marker)) {
+      // An explicit choice takes precedence over a newly enabled Main prompt default.
+      // Older presets can carry multiple overrides once disabled blocks become eligible.
+      const previous = single.get(block.marker);
+      if (previous && (previous.impersonate || !block.impersonate)) continue;
+      if (previous) selected.delete(previous.id);
+      single.set(block.marker, block);
+    }
+    selected.add(block.id);
+  }
+  return selected;
+}
+
 export const libraryKindSchema = z.enum(['connections', 'prompts', 'contexts', 'lorebooks', 'characters', 'personas']);
 export type LibraryKind = z.infer<typeof libraryKindSchema>;
 export type Saved<T> = T & { id: string; revision: number };

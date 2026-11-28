@@ -1444,7 +1444,8 @@ export class Store {
       this.checkRevision(expected, chatId); this.ensureIdle(chatId);
       const snapshot = this.engineSnapshot(chatId);
       if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.save_a_connection_before_sending_a_turn"));
-      if (hasPromptMarker(snapshot.sources.prompt, 'summary')) assertRefusalSelection(snapshot.context);
+      const prompt = input.kind === 'impersonate' ? impersonationView(snapshot, input.draft).sources.prompt : snapshot.sources.prompt;
+      if (hasPromptMarker(prompt, 'summary')) assertRefusalSelection(snapshot.context);
       const turn = snapshot.turns.at(-1);
       let turnId: string | null;
       if (input.kind === 'impersonate') {

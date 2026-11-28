@@ -595,7 +595,10 @@ export function App() {
     void latestRefresh.current(fullRefresh, deferred?.resume);
   });
   const summariesEnabled = hasPromptMarker(snapshot?.sources.prompt, 'summary');
-  const memoryStale = summariesEnabled && Boolean(snapshot?.memory.stale || snapshot?.memory.refusalBlocked);
+  const memoryNeedsReview = Boolean(snapshot?.memory.stale || snapshot?.memory.refusalBlocked);
+  const memoryStale = summariesEnabled && memoryNeedsReview;
+  const impersonateUsesSummary = snapshot?.sources.prompt?.blocks.some(block => block.marker === 'summary' && block.impersonate) ?? summariesEnabled;
+  const impersonateMemoryStale = impersonateUsesSummary && memoryNeedsReview;
   const pending = snapshot?.latestTurn?.complete === false;
   const latest = snapshot?.latestGeneration;
   const suggestion = snapshot?.suggestion;
@@ -688,9 +691,9 @@ export function App() {
   const canSubmit = Boolean(snapshot?.connection && !connectionWarning && !busy && !pending && !working && !memoryStale && !authorNote.pending
     && !dataChanged && drafts.ready && !drafts.reviewReason && !recoveredEdit && (hasDraft || continuationTarget && !continuationBlocked && !edit));
   const canStartAction = Boolean(snapshot?.connection && !connectionWarning && !busy && !working
-    && !memoryStale && !authorNote.pending && !dataChanged && drafts.ready && !drafts.reviewReason && !edit);
-  const canGenerateOpening = canStartAction && snapshot?.totalTurns === 0;
-  const canImpersonate = canStartAction && !pending && !drafts.unconfirmed;
+    && !authorNote.pending && !dataChanged && drafts.ready && !drafts.reviewReason && !edit);
+  const canGenerateOpening = canStartAction && !memoryStale && snapshot?.totalTurns === 0;
+  const canImpersonate = canStartAction && !impersonateMemoryStale && !pending && !drafts.unconfirmed;
   const canSaveEdit = Boolean(edit && snapshot?.id === chatId && !busy && !working && !dataChanged);
   const enterKeyBehavior = chatBehaviorError ? 'button-only' : chatBehavior?.settings.enterKeyBehavior ?? 'button-only';
   const mobileKeyboard = isPhoneOrTablet(navigator);
@@ -1032,10 +1035,10 @@ export function App() {
             <button type="button" className="secondary" onClick={cancelEdit}>{t("app.close_edit")}</button>
           </div>}
         </div>
-          {(preparing || snapshot.memory.refusalCount > 0 || memoryStale) && <TranscriptNotices transcript={transcript} hasOlderTurns={snapshot.page.hasOlder}>
+          {(preparing || snapshot.memory.refusalCount > 0 || memoryStale || impersonateMemoryStale) && <TranscriptNotices transcript={transcript} hasOlderTurns={snapshot.page.hasOlder}>
             {snapshot.memory.refusalCount > 0 ? <WarningDetails label={t('refusals.review')} message={msg('refusals.notice', { count: snapshot.memory.refusalCount })}
               actions={() => <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>} />
-              : memoryStale && <WarningDetails label={t("app.memory_needs_review")} message={msg("app.archived_history_changed_repair_the_affected_summaries")}
+              : (memoryStale || impersonateMemoryStale) && <WarningDetails label={t("app.memory_needs_review")} message={msg("app.archived_history_changed_repair_the_affected_summaries")}
                 actions={() => <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>} />}
             {preparing && <PreparationStatus preparation={preparing} disabled={busy || dataChanged} openMemory={() => setTab('memory')}
               stop={() => void command(() => api(preparing.generationId ? `/generations/${preparing.generationId}/cancel` : `/context/jobs/${preparing.id}/cancel`, 'POST', {}))} />}

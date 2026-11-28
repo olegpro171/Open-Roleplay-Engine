@@ -40,7 +40,7 @@ export type StoryPreparation = Pick<ContextJob, 'id' | 'generationId' | 'mode' |
 export type StorySnapshot = Pick<ChatSnapshot, 'id' | 'revision' | 'settings' | 'hasApiKey'> & {
   connection: Pick<Connection, 'name' | 'model'> | null;
   sources: {
-    prompt: { blocks: { enabled: boolean; kind: 'marker'; marker: typeof markers[number] }[] } | null;
+    prompt: { blocks: { enabled: boolean; impersonate: boolean; kind: 'marker'; marker: typeof markers[number] }[] } | null;
     character: { name: string } | null;
     persona: { name: string } | null;
   };

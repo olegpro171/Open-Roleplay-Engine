@@ -2,22 +2,28 @@ import { AppError } from './errors.js';
 import { modelText } from './model-text.js';
 import { message } from '../shared/localization.js';
 import { defaultImpersonateInstruction } from '../shared/default-prompt.js';
-import { hasPromptMarker, type PromptBlock } from '../shared/library.js';
+import { impersonateBlockIds } from '../shared/library.js';
+import { inlineSettingsPrompt } from './inline-prompt.js';
 import type { EngineSnapshot } from '../shared/contracts.js';
 
 // Project the request sources before preparation so every replay/measurement sees
 // the same layout as the final provider request. Stored sources remain untouched.
 export function impersonationView(snapshot: EngineSnapshot, draft: string): EngineSnapshot {
   const { prompt } = snapshot.sources;
-  const markers = ['character', 'persona', 'summary', 'pinned_messages', 'messages'] as const;
-  const blocks: PromptBlock[] = markers.filter(marker => marker !== 'summary' || hasPromptMarker(prompt, marker))
-    .map(marker => ({ id: marker, name: marker, marker, role: 'system', enabled: true, kind: 'marker' }));
+  const main = prompt ?? inlineSettingsPrompt(snapshot.settings.instructions);
+  const selected = impersonateBlockIds(main.blocks);
+  const blocks = main.blocks.filter(block => selected.has(block.id)).map(block => {
+    // Card depth notes are instructions for the character's reply.
+    if (block.kind === 'marker' && block.marker === 'messages') return { ...block, enabled: true, allowDepthPrompt: false };
+    return block.enabled ? block : { ...block, enabled: true };
+  });
   return {
     ...snapshot,
     settings: { ...snapshot.settings, authorNote: undefined },
     sources: { ...snapshot.sources, prompt: {
       id: prompt?.id ?? 'impersonate', revision: prompt?.revision ?? 0, name: 'Impersonate', blocks,
       impersonateInstruction: prompt?.impersonateInstruction,
+      includeImpersonateInstruction: prompt?.includeImpersonateInstruction,
     } },
     turnInstruction: { kind: 'impersonate', draft },
   };

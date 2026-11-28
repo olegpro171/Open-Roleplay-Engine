@@ -9,7 +9,7 @@ import { refusalAffected, refusalFindings } from '../core/summary-refusals.js';
 import { transcriptQuerySchema, type PinList, type StoryGeneration, type StoryPreparation, type StorySnapshot, type TranscriptQuery } from '../shared/transcript.js';
 import { pinnedExcerpts } from '../core/pinned-turns.js';
 import { continuationBlock } from '../core/continuation.js';
-import { hasPromptMarker } from '../shared/library.js';
+import { hasPromptMarker, impersonateBlockIds } from '../shared/library.js';
 import type { Store } from './store.js';
 import * as schema from './schema.js';
 
@@ -80,11 +80,12 @@ export class StoryReader {
       }
       const { connection, sources: promptSources, ...storyHeader } = header;
       const { prompt, character, persona } = promptSources;
+      const impersonateBlocks = impersonateBlockIds(prompt?.blocks ?? []);
       return {
         ...storyHeader, connection: connection && { name: connection.name, model: connection.model },
         sources: {
           prompt: prompt && { blocks: prompt.blocks.flatMap(block => block.kind === 'marker'
-            ? [{ kind: block.kind, enabled: block.enabled, marker: block.marker }] : []) },
+            ? [{ kind: block.kind, enabled: block.enabled, marker: block.marker, impersonate: impersonateBlocks.has(block.id) }] : []) },
           character: character && { name: character.name }, persona: persona && { name: persona.name },
         },
         promptDiagnostics: promptDiagnostics(promptSources, header.settings.authorNote, pinCount > 0),

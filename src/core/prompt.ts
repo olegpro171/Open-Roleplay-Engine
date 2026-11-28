@@ -87,6 +87,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const preset = sources?.prompt ? promptSchema.parse({
     name: sources.prompt.name, blocks: sources.prompt.blocks,
     continuationInstruction: sources.prompt.continuationInstruction, openingInstruction: sources.prompt.openingInstruction, impersonateInstruction: sources.prompt.impersonateInstruction,
+    includeImpersonateInstruction: sources.prompt.includeImpersonateInstruction,
   }) : inlineSettingsPrompt(settings.instructions);
   const summariesEnabled = hasPromptMarker(preset, 'summary');
   const resolved = summariesEnabled && context ? selectedContext(turns, context, options.allowStale) : { summaries: [], verbatim: turns };
@@ -103,8 +104,10 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const continuationTurnId = instruction?.kind === 'continuation' ? instruction.turnId : undefined;
   let nextInput: Entry | null = null;
   if (instruction?.kind === 'impersonate') {
-    const content = impersonationInstruction(preset.impersonateInstruction, instruction.draft, sources?.persona?.name ?? 'You', card?.name ?? 'Character');
-    nextInput = { message: { role: 'system', content }, kind: 'prompt', ...promptLabel(message('impersonate.instruction')) };
+    if (preset.includeImpersonateInstruction !== false) {
+      const content = impersonationInstruction(preset.impersonateInstruction, instruction.draft, sources?.persona?.name ?? 'You', card?.name ?? 'Character');
+      nextInput = { message: { role: 'system', content }, kind: 'prompt', ...promptLabel(message('impersonate.instruction')) };
+    }
   } else if (instruction) {
     const opening = instruction.kind === 'opening';
     if (opening) requireOpeningMessages(preset);
@@ -257,10 +260,6 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     entries = entries.slice(0, historyIndex).concat(expanded, entries.slice(historyIndex));
   }
   if (nextInput && instruction?.kind === 'impersonate') entries.push(nextInput);
-  if (options.validateLimits !== false && instruction?.kind === 'impersonate' && entries.length === 1
-    && !preset.impersonateInstruction?.trim() && !modelText(instruction.draft).trim()) {
-    throw new AppError(422, 'missing_scene', message('impersonate.missing_scene'));
-  }
   const messages = entries.map(entry => entry.message);
   const layout: PromptEntry[] = entries.map(({ message: _message, ...entry }, messageIndex) => ({ ...entry, messageIndex, tokens: 0 }));
   if (options.validateLimits !== false && !messages.length) throw new AppError(422, 'empty_prompt', message("errors.the_resolved_prompt_is_empty_enable_a_block"));
