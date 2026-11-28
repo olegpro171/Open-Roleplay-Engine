@@ -787,12 +787,9 @@ button.turn-action, .turn-actions > .action-menu-trigger { display: inline-flex;
 .variant-selector .variant-number:focus { color: var(--text); }
 .variant-selector .variant-number[aria-invalid=true] { border-color: var(--danger-border); }
 .variant-total { padding-right: .2rem; white-space: nowrap; font-size: 15px; }
-/* Both composer labels occupy the same slot when the draft changes. */
-.turn-action-label[data-alternate]{display:inline-grid}
-.turn-action-label[data-alternate]::after{content:attr(data-alternate);height:0;visibility:hidden}
 @container (max-width: 820px) {
   .turn-controls { column-gap: 8px; }
-  .turn-action-label, .turn-action-label[data-alternate] { display: none; }
+  .turn-action-label { display: none; }
 }
 @container (max-width: 420px) {
   .turn-controls { column-gap: 4px; }

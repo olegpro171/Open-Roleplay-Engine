@@ -102,8 +102,7 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
       <div className="turn-actions">
         <TurnActionButton action="cancel" label={t('character_import.cancel')} aria-hidden={!running || undefined}
           disabled={!running || actionsBlocked} onClick={stop} />
-        <TurnActionButton action="apply" label={t(draft ? 'impersonate.replace' : 'impersonate.use')}
-          alternateLabel={t(draft ? 'impersonate.use' : 'impersonate.replace')} disabled={!canApply}
+        <TurnActionButton action="apply" label={t(draft ? 'impersonate.replace' : 'impersonate.use')} disabled={!canApply}
           onClick={() => { if (visibleChoice) void apply(visibleChoice.text); }} />
         <TurnActionButton action="dismiss" label={t('app.dismiss')} disabled={running || actionsBlocked} onClick={dismiss} />
       </div>

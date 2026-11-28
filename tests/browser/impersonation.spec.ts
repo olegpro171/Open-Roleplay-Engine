@@ -302,7 +302,7 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   const dismiss = panel.getByRole('button', { name: 'Dismiss' });
   await expect(apply).toBeVisible();
   await expect(dismiss).toBeVisible();
-  const fixed = await positions();
+  const emptyDraftPositions = await positions();
   expect((await cancel.boundingBox())!.x).toBeLessThan((await apply.boundingBox())!.x);
   expect((await apply.boundingBox())!.x).toBeLessThan((await dismiss.boundingBox())!.x);
   await expect.poll(async () => (await f.calls()).length).toBe(1);
@@ -316,9 +316,23 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
   await expect(panel.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
   await expect(version).toHaveValue('1');
+  await expect(apply).toBeEnabled();
+  expect(await positions()).toEqual(emptyDraftPositions);
+  const useDraftBounds = (await apply.boundingBox())!;
+  const dismissBounds = (await dismiss.boundingBox())!;
   await composer.fill('Give Mira a moment.');
-  await expect(next).toBeEnabled();
-  expect(await positions()).toEqual(fixed);
+  const replace = panel.getByRole('button', { name: 'Replace draft' });
+  await expect(replace).toBeEnabled();
+  const fixed = await positions();
+  if (width === 1440) {
+    const replaceBounds = (await replace.boundingBox())!;
+    const nextDismissBounds = (await dismiss.boundingBox())!;
+    expect(replaceBounds.width).toBeGreaterThan(useDraftBounds.width);
+    expect(nextDismissBounds.x - (replaceBounds.x + replaceBounds.width))
+      .toBeCloseTo(dismissBounds.x - (useDraftBounds.x + useDraftBounds.width));
+  } else {
+    expect(fixed).toEqual(emptyDraftPositions);
+  }
   await f.setMode('reasoning');
   await next.click();
   await expect(panel.getByRole('status')).toHaveText('Reasoning…');
@@ -348,6 +362,9 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   expect(await positions()).toEqual(fixed);
   await expect(composer).toHaveValue('Give Mira a moment.');
   expect(await f.calls()).toHaveLength(3);
+  await composer.clear();
+  await expect(apply).toBeEnabled();
+  expect(await positions()).toEqual(emptyDraftPositions);
 });
 
 test('recovers a failed version read through the selector without generating another suggestion', async ({ page }) => {
