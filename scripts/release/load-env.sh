@@ -31,3 +31,16 @@ ore_load_env() {
     fi
   done < "$ore_env_file"
 }
+
+# Source entries share the installation's established database and configuration.
+ore_load_checkout_settings() {
+  ore_load_env "$1/.env"
+  ore_load_env "$1/ore-development/.env"
+  unset NODE_OPTIONS NODE_PATH
+  if [ "${ROLEPLAY_DATABASE+x}" = x ] && [[ ! "$ROLEPLAY_DATABASE" =~ [^[:space:]] ]]; then
+    echo 'ROLEPLAY_DATABASE must name a database file.' >&2
+    return 1
+  fi
+  case "${ROLEPLAY_DATABASE-}" in ''|/*) ;; *) export ROLEPLAY_DATABASE="$PWD/$ROLEPLAY_DATABASE";; esac
+  export ORE_DATABASE_DEFAULT=repository
+}

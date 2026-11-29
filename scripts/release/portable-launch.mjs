@@ -11,6 +11,7 @@ import { releaseLostControllerLock } from './launcher-lock.mjs';
 
 const application = resolve(process.argv[3] ?? resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
 const home = resolve(process.argv[2] ?? '');
+const workingTree = process.argv[4] === '--working-tree';
 const concise = typeof process.env.ORE_LAUNCH_REPORT === 'string';
 const language = process.env.ORE_LAUNCH_LANGUAGE === 'ru' ? 'ru' : 'en';
 let report;
@@ -28,9 +29,10 @@ const readyReceipt = receipt && process.platform === 'win32' &&
   dirname(receipt) === resolve(home, 'cache') &&
   /^ready-[a-f0-9-]{36}\.tmp$/u.test(basename(receipt)) ? receipt : null;
 const startupStarted = performance.now();
-// Only the interactive Windows package presenter opts in. Child stdout and
-// stderr still go directly to the private diagnostic report.
-const terminalEvents = concise && process.platform === 'win32' && process.argv[4] === '--terminal-events';
+// The source and Windows package presenters opt in. Raw child output stays in the report.
+const terminalEvents = concise && (process.platform === 'win32'
+  ? process.argv[4] === '--terminal-events'
+  : process.env.ORE_LAUNCH_EVENTS === '1');
 function say(id, params = {}) {
   if (terminalEvents) {
     if (id === 'openUrl') console.log('openUrl ' + params.url);
@@ -81,7 +83,7 @@ try {
 let legacyDatabase;
 let recordLegacyReady = () => {};
 try {
-  const info = verifyApplication(application);
+  const info = workingTree ? (await import('../../dist/server/server/installation.js')).buildInfo() : verifyApplication(application);
   if (!concise) console.log(`Starting ORE · commit ${info.commit}`);
   diagnostic(`Commit ${info.commit}; schema ${info.schema}; runtime ${info.node}\n`);
   // Retained old payloads lack application-start. This explicit compatibility
@@ -99,7 +101,7 @@ try {
   // selected application's helper files are incomplete. The target application
   // still owns its server, schema maximum and native SQLite implementation.
   const startupBoundary = resolve(dirname(fileURLToPath(import.meta.url)), 'application-start.mjs');
-  child = fork(legacyDatabase ? resolve(application, 'dist/server/server/main.js') : startupBoundary, legacyDatabase ? [] : [home, application], {
+  child = fork(legacyDatabase ? resolve(application, 'dist/server/server/main.js') : startupBoundary, legacyDatabase ? [] : [home, application, ...(workingTree ? ['--working-tree'] : [])], {
     execPath: process.execPath, execArgv: [], cwd: application,
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env: { ...process.env, ORE_PARENT_IPC: '1', ORE_HOME: home, ...(legacyDatabase ? { ROLEPLAY_DATABASE: legacyDatabase.path, ORE_DATABASE_MUST_EXIST: legacyDatabase.mustExist ? '1' : '0' } : {}), TMPDIR: resolve(home, 'cache'), TMP: resolve(home, 'cache'), TEMP: resolve(home, 'cache') },
@@ -126,7 +128,7 @@ try {
       if (legacyDatabase) {
         recordLegacyReady();
       }
-      markWorking(home, application);
+      if (!workingTree) markWorking(home, application);
       if (!diagnostic(`Ready ${value.url}\n`)) return;
       ready = true;
       process.send?.({ type: 'ready', url: value.url }, error => { if (error) stop(); });

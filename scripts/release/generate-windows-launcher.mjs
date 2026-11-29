@@ -37,7 +37,18 @@ const installed = 'param([switch]$Installed,[string]$Installation,[string]$Invok
   + generated + messages(entries) + shared + sources(['windows-package-update.ps1', 'windows-package-body.ps1']);
 // cmd.exe requires a CRLF batch envelope even when generation runs on POSIX.
 const external = (batch + bootstrap).replaceAll('\r\n', '\n').replaceAll('\n', '\r\n');
-for (const [name, content] of [['ORE-launcher.bat', external], ['scripts/release/windows-package-launcher.ps1', '\ufeff' + installed]]) {
+// The source menu must also work before the first private Node is installed.
+const sourceIds = `menuSettings menuBrowserWhenReady menuBrowserDefault menuBrowserShortcut menuBrowserNone
+  menuBrowserOverride menuSettingsInvalid menuHome menuStart menuStartCountdown menuManage menuKeys menuFixed
+  menuPin menuBack menuLastWorking menuPreviousWorking menuSelected menuLocate menuVerifying menuDatabaseOverride
+  menuRecoveryHint menuDatabaseHint firstInstall launching running launchStopped sessionEnded starting stopped
+  ready openUrl sessionHint updatesLabel browserFailed portConflict alreadyRunning startupFailed logFailed`.split(/\s+/u);
+const shellQuote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+const shellMessages = '# Generated from launcher-messages.json by generate-windows-launcher.mjs.\n' +
+  'if [ "$ORE_LAUNCH_LANGUAGE" = ru ]; then\n' +
+  ['ru', 'en'].map(language => sourceIds.map(id => `  ore_msg_${id}=${shellQuote(catalog[id][language])}\n`).join('')).join('else\n') +
+  'fi\n';
+for (const [name, content] of [['scripts/release/source-messages.sh', shellMessages], ['ORE-launcher.bat', external], ['scripts/release/windows-package-launcher.ps1', '\ufeff' + installed]]) {
   const path = resolve(root, name);
   if (process.argv.includes('--check')) {
     const actual = readFileSync(path, 'utf8');

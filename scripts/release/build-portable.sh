@@ -5,8 +5,15 @@ umask 077
 ore_source=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
 fail() { echo "ORE build: $*" >&2; exit 1; }
 mode=${1:-}
+source_state=''
 case "$mode" in
   --release) [ "$#" -eq 3 ] || fail 'Usage: build-portable.sh --release FULL_COMMIT INSTALL_DIRECTORY'; commit=$2; destination=$3 ;;
+  --source-clean|--source-local)
+    [ "$#" -eq 2 ] || fail "Usage: build-portable.sh $mode INSTALL_DIRECTORY"
+    source_state=${mode#--source-}
+    mode=--local-development
+    commit=$(git -C "$ore_source" rev-parse HEAD)
+    destination=$2 ;;
   --development|--local-development) [ "$#" -eq 2 ] || fail "Usage: build-portable.sh $mode INSTALL_DIRECTORY"; commit=$(git -C "$ore_source" rev-parse HEAD); destination=$2 ;;
   *) fail 'Choose --release FULL_COMMIT INSTALL_DIRECTORY, --development INSTALL_DIRECTORY or --local-development INSTALL_DIRECTORY.' ;;
 esac
@@ -94,7 +101,7 @@ node="$ore_home/runtime/$runtime/bin/node"
 npm="$ore_home/runtime/$runtime/lib/node_modules/npm/bin/npm-cli.js"
 [ "$("$node" --version)" = "v$ORE_NODE_VERSION" ] || fail 'Installed private runtime is invalid; restore it from the verified archive.'
 work="$stage/source"
-if [ "$mode" = '--release' ]; then
+if [ "$mode" = '--release' ] || [ "$source_state" = clean ]; then
   mkdir "$work"
   git -C "$ore_source" archive "$commit" -- "${inputs[@]}" | tar -xf - -C "$work"
 else
@@ -118,7 +125,7 @@ echo '[Build 5/6] Preparing the packages needed to run the finished app...'
 echo '[Build 6/6] Staging and verifying the new app before activation...'
 transfer=copy
 if [ "$mode" = '--local-development' ]; then transfer=move-dependencies; fi
-"$node" scripts/release/stage.mjs install "$work" "$ore_home" "$mode" "$commit" "$runtime" "$expected" "$stage/notices" "$transfer"
+"$node" scripts/release/stage.mjs install "$work" "$ore_home" "$mode" "$commit" "$runtime" "$expected" "$stage/notices" "$transfer" "$source_state"
 echo "ORE installed in $ore_home"
 echo "Start (also offline): $ore_home/start.command"
 if [ "$mode" != '--local-development' ]; then

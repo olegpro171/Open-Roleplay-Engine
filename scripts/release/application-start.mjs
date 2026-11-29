@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { resolveDatabase, recordDatabaseReady } from './database-location.mjs';
 import { inspectDatabase } from './check-database.mjs';
 
-const [home, application] = process.argv.slice(2);
+const [home, application, mode] = process.argv.slice(2);
 let child;
 let stopping = !process.connected;
 function stop() { stopping = true; if (child?.connected) child.disconnect(); }
@@ -24,7 +24,7 @@ try {
   delete establishedEnvironment.ORE_LAUNCH_EVENTS;
   delete establishedEnvironment.ORE_LAUNCH_LOCK_TOKEN;
   delete establishedEnvironment.ORE_WINDOWS_BUILD_EVENTS;
-  const info = JSON.parse(readFileSync(resolve(application, 'build-info.json'), 'utf8'));
+  const info = mode === '--working-tree' ? (await import('../../dist/server/server/installation.js')).buildInfo() : JSON.parse(readFileSync(resolve(application, 'build-info.json'), 'utf8'));
   send({ type: 'startup-progress', stage: 'checking-database' });
   if (existsSync(database.path)) inspectDatabase(application, database.path, info.schema);
   if (!stopping) {

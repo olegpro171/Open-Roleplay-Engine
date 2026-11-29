@@ -23,7 +23,7 @@ Find your provider’s API base URL and get an API key if required.
 Next, install **Open Roleplay Engine**.
 
 - **Windows x64.** Download `ORE-launcher.bat` from [Releases](https://github.com/olegpro171/Open-Roleplay-Engine/releases) and run it. Press **Enter** on **Start ORE**.
-- **Linux/macOS.** Build from source manually or use the `./start-dev.sh` script. See the [guide to running from source](docs/RELEASES.md#working-tree-development).
+- **macOS / Linux.** Clone the repository and start `ORE-launcher.command` on macOS or `./ORE-launcher.sh` on glibc Linux. [Source setup](#running-from-a-source-checkout)
 
 After ORE starts, open the displayed address and create the owner password. You’ll need this password to access the app from other devices on your local network.
 
@@ -93,16 +93,21 @@ On Windows x64, the launcher uses the built-in 64-bit Windows PowerShell 5.1 and
 
 ### Running from a source checkout
 
-Clone the repository and run the script for your platform from its top-level folder.
+On macOS or glibc Linux, install Git, then run:
 
-| Platform | Command |
-| --- | --- |
-| Windows x64 | `.\start-dev.bat` (or double-click the file) |
-| macOS or Linux with glibc | `./start-dev.sh` |
+```sh
+git clone https://github.com/olegpro171/Open-Roleplay-Engine.git
+cd Open-Roleplay-Engine
+./ORE-launcher.sh
+```
 
-Both scripts build your current checkout, including local edits, into `ore-development/` using a private Node.js runtime, then start the app. Stop the running development session with **Ctrl+C** before rebuilding. [Source build requirements](docs/RELEASES.md#working-tree-development)
+The launcher opens with **Start ORE**, **Manage versions** and **Launcher settings**. ORE starts after three idle seconds. Press an arrow key to choose another action. In **Manage versions** you can pin an installed build, choose the stable or early access channel, or select a moved database. In **Launcher settings** choose the default browser, an installed ORE web app (macOS `.app` or Linux `.desktop`), or **Open nothing**.
 
-If you built a separate portable installation on macOS or Linux, run `./start.command` from that installation folder to start the selected build.
+On macOS you can also double-click `ORE-launcher.command` in the clone. First launch downloads a private Node runtime and compiles ORE. Later launches reuse the matching build. A clean `main` follows the stable channel. For early access, stop ORE and choose **Manage versions → Early access (develop)**, then **Start ORE**. Choose **Stable (main)** to switch back. Switching requires a clean official checkout and an internet connection. Selecting a channel resumes updates if a build was pinned. An older build must support your saved database schema.
+
+Local edits are built on each launch and pause updates. Other branches and forks run locally. If a build fails, use `./ORE-launcher.sh --installed` to explicitly start the installed version. On a headless machine set `ORE_OPEN_BROWSER=0`.
+
+**For development**, run `.\start-dev.bat` on Windows or `./start-dev.sh` on macOS/Linux. These scripts use system Node 22.14+ (22.x) or 24.x and npm, build the working tree on every launch and skip Git updates. Stop ORE with **Ctrl+C** before restarting. [Source build and recovery details](docs/RELEASES.md#working-tree-development)
 
 ## Troubleshooting
 
@@ -142,7 +147,7 @@ You can move ORE to another folder. Your chats, settings, and other data move wi
 
 1. To keep your chats, memory, libraries, and Connections, create a backup in **Settings → Data backup** and save it outside the folder you plan to delete. Copy any custom language packs you want to keep separately. See [what a backup contains](docs/DATA.md#content-backups).
 2. Press **Ctrl+C** in the terminal or launcher window where ORE is running and wait for it to stop. Closing the browser tab leaves the server running.
-3. **Windows.** Delete `ORE-launcher.bat` and the `ORE-internal/` folder. This deletes the app and its saved data. **If you ran ORE from source**, delete the repository folder. To remove only the build created by `start-dev.bat` or `start-dev.sh`, delete `ore-development/`.
+3. **Windows.** Delete `ORE-launcher.bat` and the `ORE-internal/` folder. This deletes the app and its saved data. **If you ran ORE from source**, delete the repository folder.
 
 **Temporary files.** If the Windows launcher is interrupted, it can leave `ore-types-*` folders in `%TEMP%`. You can delete these folders manually once ORE has stopped.
 
