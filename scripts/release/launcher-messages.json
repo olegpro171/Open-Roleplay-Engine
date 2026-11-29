@@ -307,6 +307,10 @@
     "en": "Update ready. Restart ORE to use the new version.",
     "ru": "Обновление готово. Перезапустите ORE, чтобы перейти на новую версию."
   },
+  "updateReadyOnShutdown": {
+    "en": "Update ready. Start ORE again to use the new version.",
+    "ru": "Обновление готово. Запустите ORE снова, чтобы перейти на новую версию."
+  },
   "preparedUpdateFailed": {
     "en": "Couldn't activate the prepared update. Starting the installed version.",
     "ru": "Не удалось активировать подготовленное обновление. Запускается установленная версия."

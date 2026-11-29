@@ -80,6 +80,7 @@ $OreMessages = @{
     'assistance' = @{en='For technical assistance, share this log file:';ru='Для получения технической помощи отправьте этот файл журнала:'}
     'backgroundUpdateFailed' = @{en='Couldn''t prepare an update. You can continue using ORE.';ru='Не удалось подготовить обновление. Вы можете продолжить работу с ORE.'}
     'updateReadyOnRestart' = @{en='Update ready. Restart ORE to use the new version.';ru='Обновление готово. Перезапустите ORE, чтобы перейти на новую версию.'}
+    'updateReadyOnShutdown' = @{en='Update ready. Start ORE again to use the new version.';ru='Обновление готово. Запустите ORE снова, чтобы перейти на новую версию.'}
     'preparedUpdateFailed' = @{en='Couldn''t activate the prepared update. Starting the installed version.';ru='Не удалось активировать подготовленное обновление. Запускается установленная версия.'}
     'updatesPaused' = @{en='Updates are paused. Starting the installed version.';ru='Обновления приостановлены. Запускается установленная версия.'}
     'downloadFailed' = @{en='ORE couldn''t finish downloading. Check your internet connection and try again.';ru='Не удалось завершить загрузку ORE. Проверьте подключение к интернету и повторите попытку.'}
@@ -1442,6 +1443,7 @@ $lockStream = $null
 $script:OreMaintenance = $null
 $script:OreMaintenanceStarted = $false
 $readyReceipt = $null
+$preparedOnShutdown = $false
 $result = 1
 $script:OreTerminal = New-OreTerminal
 $script:OrePendingUpdates = $null
@@ -1526,7 +1528,22 @@ try {
         Stop-OrePackageMaintenance $script:OreMaintenance
         if ($readyReceipt) { [IO.File]::Delete($readyReceipt) }
     } catch { if ($script:OreReport) { Write-OreDiagnostic ($_.Exception.ToString()) } }
-    finally { if ($lockStream) { $lockStream.Dispose() } }
+    finally {
+        if ($lockStream) {
+            # The installer publishes this directory atomically after preparation.
+            # Check under the lease after the worker stops, even if its last message was never displayed.
+            $preparedOnShutdown = $result -eq 0 -and $checkForUpdate -and [IO.Directory]::Exists($prepared)
+            $lockStream.Dispose()
+        }
+    }
+}
+if ($preparedOnShutdown) {
+    if ($script:OreTerminal.Title -eq 'sessionEnded') {
+        $script:OreTerminal.Notice = Get-OreMessage 'updateReadyOnShutdown'
+        Write-OreTerminalPanel
+    } elseif (!$script:OreTerminal -and ![Console]::IsOutputRedirected) {
+        Show-OreMessage 'updateReadyOnShutdown'
+    }
 }
 Wait-OreFailure $result
 exit $result

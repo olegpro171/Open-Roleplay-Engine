@@ -459,6 +459,84 @@ Show-OreMessage upToDate`, {
     expect(frames.slice(9).join('')).not.toContain(url);
     expect(frames.slice(9).join('')).not.toContain('update.txt');
   });
+  it.each([
+    ['en', 'prepared at shutdown', 'Update ready. Start ORE again to use the new version.'],
+    ['ru', 'prepared at shutdown', 'Обновление готово. Запустите ORE снова, чтобы перейти на новую версию.'],
+    ['en', 'prepared while running', 'Update ready. Start ORE again to use the new version.'],
+    ['en', 'interrupted', ''],
+    ['en', 'paused', ''],
+  ] as const)('shows the shutdown notice for the right update state (%s, %s)', (language, update, notice) => {
+    const root = mkdtempSync(join(tmpdir(), 'ORE-shutdown-update-')); roots.push(root);
+    mkdirSync(join(root, 'cache', 'staging'), { recursive: true });
+    writeFileSync(join(root, 'portable-launch.mjs'), '// ORE terminal events 1\n');
+    if (update === 'paused') {
+      mkdirSync(join(root, 'cache', 'prepared-update'));
+      writeFileSync(join(root, 'updates-paused'), '');
+    }
+    const helper = join(root, 'windows-package-launcher.ps1');
+    const source = readFileSync(resolve('scripts/release/windows-package-launcher.ps1'), 'utf8');
+    const body = '# The installed helper owns the lease';
+    const overrides = `function New-OreTerminal { return @{Title='launching'; Role='accent'; Symbol=''; Color=$false} }
+function Write-OreTerminalPanel {
+    $frames = @(@(Get-OreTerminalLines 42) -join "\`n"; @(Get-OreTerminalLines 80) -join "\`n")
+    [Console]::WriteLine((ConvertTo-Json -Compress -InputObject $frames))
+}
+function Assert-OreWindows { }
+function Initialize-OreStandaloneHome($HomePath) { return $HomePath }
+function Open-OrePackageReport { }
+function Acquire-OrePackageLease($HomePath) { return [IO.File]::Create((Join-Path $HomePath 'cache/launcher.lease')) }
+function Initialize-OreCancellation { }
+function Assert-OreLegacyQuiescent { }
+function Initialize-OrePackageEnvironment { }
+function Test-OreInstalled { }
+function Get-OreSelection { return @{Application=$Installation; Node='synthetic-node'} }
+function Write-OreDiagnostic { }
+function Invoke-OreProcess($Executable, $Arguments, $Report, [switch]$Console, $WhileRunning, $OnOutputLine) {
+    & $OnOutputLine 'openUrl http://127.0.0.1:39172'
+    [IO.File]::WriteAllText($env:ORE_LAUNCH_READY_RECEIPT, '')
+    & $WhileRunning
+    & $WhileRunning
+    & $OnOutputLine 'stopping'
+    & $OnOutputLine 'stopped'
+    return 0
+}
+function Start-OrePackageMaintenance($Installation, $Selection, $LauncherVersion, $CheckForUpdate) {
+    if (!$CheckForUpdate) { return }
+    $cache = Join-Path $Installation 'cache'
+    if ($env:ORE_TEST_UPDATE -eq 'prepared while running') {
+        [IO.Directory]::Move((Join-Path $cache 'staging'), (Join-Path $cache 'prepared-update'))
+        $script:OrePendingUpdates.Enqueue(@{Id='updateReadyOnRestart'; Parameters=@{}})
+    }
+    return @{Cache=$cache}
+}
+function Stop-OrePackageMaintenance($Maintenance) {
+    if ($Maintenance -and $env:ORE_TEST_UPDATE -eq 'prepared at shutdown') {
+        # The installer can publish its atomic receipt after the last foreground poll.
+        [IO.Directory]::Move((Join-Path $Maintenance.Cache 'staging'), (Join-Path $Maintenance.Cache 'prepared-update'))
+    }
+}`;
+    writeFileSync(helper, source.replace(body, () => overrides+'\n'+body));
+    const result = powershell(`$ErrorActionPreference='Stop'
+& $env:ORE_TEST_HELPER -Installed -Installation $env:ORE_TEST_ROOT -Invoking $env:ORE_TEST_ROOT -Language $env:ORE_TEST_LANGUAGE
+exit $LASTEXITCODE`, {
+      ORE_TEST_HELPER: helper, ORE_TEST_ROOT: root,
+      ORE_TEST_LANGUAGE: language, ORE_TEST_UPDATE: update, ORE_SKIP_UPDATE: '0',
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(existsSync(join(root, 'cache', 'prepared-update'))).toBe(update !== 'interrupted');
+    const screens: string[][] = result.stdout.trim().split(/\r?\n/u).map(line => JSON.parse(line));
+    if (update === 'prepared while running') expect(screens.flat().join('\n')).toContain(messages.updateReadyOnRestart[language]);
+    const shutdown = screens.at(-1) ?? [];
+    expect(shutdown).toHaveLength(2);
+    for (const frame of shutdown) {
+      expect(frame).toContain(messages.sessionEnded[language]);
+      expect(frame).toContain(messages.stopped[language]);
+      expect(frame).not.toContain('127.0.0.1');
+      expect(frame).not.toContain(messages.updateReadyOnRestart[language]);
+      if (notice) expect(frame).toContain(notice);
+      else expect(frame).not.toContain('Update ready');
+    }
+  });
   it('runs the real Release builder with Git outside its sanitized PATH and retains clean-source guards',()=>{
     const f=fixture();f.copySource(a,source=>{
       for(const directory of ['src','public'])writeFileSync(join(source,directory,'sentinel.txt'),'tracked build input');

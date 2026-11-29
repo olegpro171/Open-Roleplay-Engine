@@ -10,6 +10,7 @@ $lockStream = $null
 $script:OreMaintenance = $null
 $script:OreMaintenanceStarted = $false
 $readyReceipt = $null
+$preparedOnShutdown = $false
 $result = 1
 $script:OreTerminal = New-OreTerminal
 $script:OrePendingUpdates = $null
@@ -94,7 +95,22 @@ try {
         Stop-OrePackageMaintenance $script:OreMaintenance
         if ($readyReceipt) { [IO.File]::Delete($readyReceipt) }
     } catch { if ($script:OreReport) { Write-OreDiagnostic ($_.Exception.ToString()) } }
-    finally { if ($lockStream) { $lockStream.Dispose() } }
+    finally {
+        if ($lockStream) {
+            # The installer publishes this directory atomically after preparation.
+            # Check under the lease after the worker stops, even if its last message was never displayed.
+            $preparedOnShutdown = $result -eq 0 -and $checkForUpdate -and [IO.Directory]::Exists($prepared)
+            $lockStream.Dispose()
+        }
+    }
+}
+if ($preparedOnShutdown) {
+    if ($script:OreTerminal.Title -eq 'sessionEnded') {
+        $script:OreTerminal.Notice = Get-OreMessage 'updateReadyOnShutdown'
+        Write-OreTerminalPanel
+    } elseif (!$script:OreTerminal -and ![Console]::IsOutputRedirected) {
+        Show-OreMessage 'updateReadyOnShutdown'
+    }
 }
 Wait-OreFailure $result
 exit $result
