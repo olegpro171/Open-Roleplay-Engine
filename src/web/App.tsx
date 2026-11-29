@@ -1178,6 +1178,7 @@ export function App() {
               </div>}
               <ChatTextarea textIdentity={composerEdit?.turnId} autoSize textScale={appearance.settings.chatTextScale}
                 speechColor={composerEdit?.part === 'assistant' ? characterSpeechColor : personaSpeechColor}
+                sharedScroll={isIOS}
                 rows={1} id="turn-input" enterKeyHint="enter"
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
                 onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}

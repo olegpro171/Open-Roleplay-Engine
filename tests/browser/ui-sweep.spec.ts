@@ -124,7 +124,7 @@ test.describe('iPhone turn editing', () => {
   test('touch scrolling a long edit leaves its controls in reach', async ({ page }) => {
     await setup(page);
     await page.getByRole('button', { name: 'Edit response', exact: true }).click();
-    const scroller = page.getByLabel('Edit assistant text');
+    const scroller = page.locator('.composer-scrollport').filter({ has: page.getByLabel('Edit assistant text') });
     await scroller.evaluate(node => { node.scrollTop = 0; });
     const bounds = await scroller.boundingBox();
     if (!bounds) throw new Error('Edit field must be visible');

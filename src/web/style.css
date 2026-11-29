@@ -493,7 +493,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .composer-edit-preview strong{display:block;color:var(--header-highlight)}
 .composer-edit-preview span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary)}
 .composer-edit-header button{width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
-.composer-field:has(.composer-edit-header) textarea {
+.composer-field:has(.composer-edit-header) :is(textarea,.composer-scrollport) {
   max-height:min(calc(14lh + 8px), calc(var(--draft-height-limit) - 52px));
 }
 .composer :is(.send-turn,.action-menu-trigger){
@@ -513,11 +513,23 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 }
 .composer-speech {
   position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;
-  unicode-bidi:plaintext;
 }
+.composer-speech-text{unicode-bidi:plaintext}
 /* Preserve the empty last line and the native caret's character widths. */
-.composer-speech::after{content:"\200b"}
+.composer-speech-text::after{content:"\200b"}
 .composer-speech .direct-speech{color:var(--direct-speech-color);-webkit-text-stroke:.035em currentColor}
+.composer-text-timeline:has(> .composer-speech){timeline-scope:--composer-scroll}
+/* The temporary sizing textarea follows the live field in the DOM. */
+.composer-text-timeline:has(> .composer-speech) > textarea:first-child{scroll-timeline:--composer-scroll y}
+.composer-text-timeline > .composer-speech{overflow:clip}
+.composer-text-timeline .composer-speech-text {
+  animation:composer-speech-scroll linear both;
+  animation-timeline:--composer-scroll;
+}
+@keyframes composer-speech-scroll {
+  from{transform:translateY(0)}
+  to{transform:translateY(var(--composer-speech-scroll-end,0px))}
+}
 @media (forced-colors:none) {
   .composer-text:has(> .composer-speech) textarea{color:transparent;caret-color:var(--text)}
   .composer-text:has(> .composer-speech) textarea::selection{color:var(--text);background:var(--text-selection)}
@@ -529,6 +541,12 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   border:0;border-radius:0;background:transparent;
   resize:none;overflow-x:hidden;overflow-y:auto;
 }
+.composer-scrollport {
+  min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;
+  font-size:calc(16px * var(--chat-text-scale,1));line-height:calc(22px * var(--chat-text-scale,1));
+  max-height:min(calc(14lh + 8px), var(--draft-height-limit));
+}
+.composer-scrollport #turn-input{max-height:none;overflow:clip}
 .composer textarea:focus-visible{outline:none}
 .suggestion-panel{display:flex;flex-direction:column;min-block-size:0;container-type:inline-size;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:10px 14px}
 .suggestion-content{margin-block:8px;max-height:22dvh;overflow-y:auto;overflow-anchor:none;overscroll-behavior-y:contain;scrollbar-color:var(--scrollbar) transparent}

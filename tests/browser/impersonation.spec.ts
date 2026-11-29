@@ -192,7 +192,7 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
     field.scrollTop = field.scrollHeight;
   });
   await expect.poll(() => draft.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  await expect.poll(() => mirror.evaluate(node => node.scrollTop)).toBe(await draft.evaluate(node => node.scrollTop));
+  await expect(mirror.locator('.direct-speech').last()).toBeInViewport();
   await draft.pressSequentially('"Done."');
   await expect(mirror.locator('.direct-speech').last()).toHaveText('"Done."');
   await draft.press('Backspace');

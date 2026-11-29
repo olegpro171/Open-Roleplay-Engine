@@ -33,6 +33,7 @@ Use the sections relevant to the task:
 
 ## Implementation and data safety
 
+- Before recreating behavior the platform or an existing project control provides, try the built-in behavior against the reported case. Add custom logic only for a specific requirement the built-in approach cannot meet. If a fix needs another workaround, revisit that choice first.
 - Fix the rule in its owning module across equivalent inputs and workflows. Reuse shared schemas, request assembly and token measurement. Special cases need a domain or compatibility reason. Preserve user input on validation failure.
 - Use readable control flow, names and explicit states. Keep TypeScript strict. Narrow or validate uncertain values with Zod or the established boundary parser. Explain any necessary local type exception. Update producers and consumers together.
 - Keep refactoring distinguishable from behavior changes. Extract helpers for a distinct responsibility or shared policy. Explain non-obvious invariants, remove obsolete paths, and keep required paths free of placeholders and test-only branches. Update the lockfile for authorized dependency changes.

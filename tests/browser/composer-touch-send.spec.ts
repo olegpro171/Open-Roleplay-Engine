@@ -289,7 +289,7 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
       await field.tap();
       await openKeyboard();
       await expect.poll(bottomGap).toBeLessThan(2);
-      await expect.poll(() => field.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+      await expect.poll(() => page.locator('.composer-scrollport').evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
       const more = page.getByRole('button', { name: 'Composer actions' });
       await more.tap();
       const impersonate = page.getByRole('menuitem', { name: 'Impersonate' });

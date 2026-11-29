@@ -165,21 +165,22 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
     await expectAtKeyboard();
     await input.fill('Mira listens.\n'.repeat(24));
     await viewport(0);
-    const normalHeight = (await input.boundingBox())!.height;
+    const scrollport = platform === 'iPhone' ? page.locator('.composer-scrollport') : input;
+    const normalHeight = (await scrollport.boundingBox())!.height;
     await viewport(await page.evaluate(() => innerHeight - 510));
-    await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThanOrEqual(12 * 22 + 8);
+    await expect.poll(async () => (await scrollport.boundingBox())!.height).toBeGreaterThanOrEqual(12 * 22 + 8);
     // A shorter keyboard viewport still leaves space to read the scene.
     await viewport(await page.evaluate(() => innerHeight - 360));
-    await expect.poll(async () => (await input.boundingBox())!.height).toBeLessThan(normalHeight);
+    await expect.poll(async () => (await scrollport.boundingBox())!.height).toBeLessThan(normalHeight);
     const send = page.getByRole('button', { name: 'Send', exact: true });
     const target = (await send.boundingBox())!;
     expect(target.y + target.height).toBeLessThanOrEqual(360);
-    expect((await input.boundingBox())!.height).toBeGreaterThanOrEqual(8 * 22 + 8);
+    expect((await scrollport.boundingBox())!.height).toBeGreaterThanOrEqual(8 * 22 + 8);
     const transcriptTop = (await page.locator('.transcript').boundingBox())!.y;
     expect((await panel.boundingBox())!.y - transcriptTop).toBeGreaterThan(80);
     await expect(input).toBeFocused();
     await viewport(0);
-    await expect.poll(async () => (await input.boundingBox())!.height).toBe(normalHeight);
+    await expect.poll(async () => (await scrollport.boundingBox())!.height).toBe(normalHeight);
     await input.fill(draft);
 
     await viewport(0); // iOS can dismiss its keyboard without blurring the field.
@@ -212,12 +213,14 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
         target.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
         return move.defaultPrevented;
       };
+      const scrollport = field.closest('.composer-scrollport');
+      if (!scrollport) throw new Error('Missing composer scrollport');
       field.setSelectionRange(0, 0);
-      field.scrollTop = 50;
+      scrollport.scrollTop = 50;
       const inside = gesture(field, 0, -25);
-      field.scrollTop = 0;
+      scrollport.scrollTop = 0;
       const top = gesture(field, 0, 25);
-      field.scrollTop = field.scrollHeight;
+      scrollport.scrollTop = scrollport.scrollHeight;
       const bottom = gesture(field, 0, -25);
       field.setSelectionRange(0, 5);
       const selection = gesture(field, 0, -25);
@@ -240,20 +243,37 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
       scroller.remove();
       return { inside, top, bottom, selection, staticControl, pinch, slider, horizontal };
     });
-    expect(result).toEqual({ inside: false, top: true, bottom: true, selection: false, staticControl: true, pinch: false, slider: false, horizontal: false });
+    expect(result).toEqual({ inside: false, top: false, bottom: false, selection: false, staticControl: true, pinch: false, slider: false, horizontal: false });
     // Exercise a real Chromium touch scroll as well as cancellation decisions.
-    const input = page.getByLabel('Your next turn');
-    await input.evaluate(node => { node.scrollTop = 0; });
-    const bounds = await input.boundingBox();
+    const port = page.locator('.composer-scrollport');
+    const transcript = page.locator('.transcript');
+    const initialTranscriptTop = await transcript.evaluate(node => node.scrollTop);
+    const bounds = await port.boundingBox();
     if (!bounds) throw new Error('Composer must be visible');
     const session = await page.context().newCDPSession(page);
-    const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height - 12;
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    for (let step = 1; step <= 6; step++) await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - step * 12 }] });
-    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect.poll(() => input.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    await session.detach();
+    try {
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+      const swipe = async (dy: number) => {
+        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (let step = 1; step <= 6; step++) await session.send('Input.dispatchTouchEvent', {
+          type: 'touchMove', touchPoints: [{ x, y: y + step * dy }],
+        });
+        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      for (const edge of ['top', 'bottom'] as const) {
+        const resting = await port.evaluate((node, edge) => {
+          node.scrollTop = edge === 'top' ? 0 : node.scrollHeight;
+          return node.scrollTop;
+        }, edge);
+        await swipe(edge === 'top' ? 12 : -12);
+        await expect.poll(() => port.evaluate(node => node.scrollTop)).toBe(resting);
+        expect(await transcript.evaluate(node => node.scrollTop)).toBe(initialTranscriptTop);
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      }
+      await port.evaluate(node => { node.scrollTop = 0; });
+      await swipe(-12);
+      await expect.poll(() => port.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    } finally { await session.detach(); }
   });
   if (platform === 'iPhone') test('transcript boundary gestures remain native while the outer frame stays still', async ({ page }, testInfo) => {
     const [chatId] = await setup(page);
