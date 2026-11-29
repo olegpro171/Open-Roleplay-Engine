@@ -8,19 +8,19 @@ const actionIcons = {
   regenerate: 'Refresh',
   cancel: 'Stop',
   dismiss: 'Close',
-  apply: 'Check',
+  edit: 'Edit',
   pin: 'BookmarkOutline',
   unpin: 'Bookmark',
 } as const;
 
-type TurnAction = keyof typeof actionIcons;
+type TurnAction = keyof typeof actionIcons | 'send';
 
 export function TurnActionButton({ action, label, ...props }: {
   action: TurnAction; label: string;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'children'>) {
   useLocale();
   return <button {...props} type="button" className={`quiet turn-action turn-action-${action}`} aria-label={label} title={label}>
-    <Icon name={actionIcons[action]} />
+    {action === 'send' ? <span className="send-icon" aria-hidden="true" /> : <Icon name={actionIcons[action]} />}
     <span className="turn-action-label">{label}</span>
   </button>;
 }

@@ -585,8 +585,8 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .prompt-message.continuation,.prompt-message.opening{border-left-color:var(--input-draft)}
 .send-icon {
   display: block;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   background: currentColor;
   mask: url("./assets/send-one-svgrepo-com.svg") center/contain no-repeat;
   /* Visually center the diagonal artwork within Send. */

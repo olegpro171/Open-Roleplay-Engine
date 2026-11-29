@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { impersonateSchema, type SuggestionChoice } from '../shared/contracts';
+import { impersonateSchema, submissionSchema, type SuggestionChoice } from '../shared/contracts';
+import { trimBoundaryNewlines } from '../shared/text';
 import type { StoryGeneration, StorySuggestion } from '../shared/transcript';
 import type { ChatTextScale } from '../shared/appearance';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -15,14 +16,26 @@ import { stagedCommand } from './staged-command';
 export function impersonate(chatId: string, revision: number, draft: string, sessionId = newId(), observedRequestId?: string) {
   return stagedCommand('impersonate', chatId, impersonateSchema,
     () => ({ requestId: newId(), sessionId, revision, draft }), command =>
-      api(`/chats/${encodeURIComponent(chatId)}/impersonate`, 'POST', command, AbortSignal.timeout(8000)), observedRequestId);
+      api(`/chats/${encodeURIComponent(chatId)}/impersonate`, 'POST', command, AbortSignal.timeout(8000)),
+    command => command.requestId !== observedRequestId);
+}
+
+const suggestionSubmissionSchema = submissionSchema.omit({ draft: true }).required({ dismissSuggestionId: true });
+
+export function sendSuggestion(chatId: string, revision: number, attemptId: string, suggestion: string, signal: AbortSignal) {
+  const text = trimBoundaryNewlines(suggestion);
+  return stagedCommand('send-suggestion', chatId, suggestionSubmissionSchema,
+    () => ({ revision, requestId: newId(), text, dismissSuggestionId: attemptId }),
+    command => api(`/chats/${encodeURIComponent(chatId)}/turns`, 'POST', command, signal),
+    command => command.dismissSuggestionId === attemptId && command.text === text);
 }
 
 export function SuggestionPanel({ chatId, attempt, generation, showReasoning, draft, speechColor, textScale, canGenerate, canReplace,
-  replace, retry, stop, dismiss, preparing, actionsBlocked }: {
+  canSend, replace, send, retry, stop, dismiss, preparing, actionsBlocked }: {
   chatId: string; generation?: StoryGeneration; showReasoning: boolean; attempt: StorySuggestion;
   speechColor: string; textScale: ChatTextScale;
   draft: string; canGenerate: boolean; canReplace: boolean; replace: (text: string) => Promise<boolean>;
+  canSend: boolean; send: (text: string) => void;
   retry: () => void; stop: () => void; dismiss: () => void; preparing: boolean; actionsBlocked: boolean;
 }) {
   useLocale();
@@ -36,6 +49,7 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
   const follow = useRef(new ScrollFollow()).current;
   const lastView = useRef<string | null>(null);
   const running = attempt.status === 'running';
+  const failed = attempt.status === 'failed' || attempt.status === 'interrupted';
   const number = selected?.attempt === attempt.id ? selected.number : attempt.completedCount;
   const request = [attempt.id, attempt.status, number, version].join(':');
   useEffect(() => {
@@ -84,7 +98,8 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
   }, [follow, view, running, text, preview, loadingText]);
 
   const progress = running && <GenerationProgress streaming={Boolean(partial)} preparing={preparing} reasoning={Boolean(reasoning)} />;
-  const canApply = ready && visibleChoice && !actionsBlocked && canReplace && !running && visibleChoice.text !== draft;
+  const actionableChoice = ready && !actionsBlocked && !running ? visibleChoice : null;
+  const canApply = actionableChoice && canReplace && actionableChoice.text !== draft;
   const nextAction = error ? { label: t('app.retry_loading'), run: () => reload(v => v + 1) }
     : ready && canGenerate && activeNumber === total ? { label: t('impersonate.generate'), run: retry } : undefined;
 
@@ -93,7 +108,7 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
     <div className="suggestion-content" ref={content} tabIndex={0}
       onLoadCapture={event => { if (follow.following) follow.scrollToEnd(event.currentTarget); }} onScroll={event => follow.readMovement(event.currentTarget)}>
       {preview && <ReasoningPreview text={preview} />}
-      {!running && attempt.status !== 'succeeded' && <p className="muted" role="status">{formatMessage(attempt.errorMessage ?? attempt.error)}</p>}
+      {failed && <p className="muted" role="status">{formatMessage(attempt.errorMessage ?? attempt.error)}</p>}
       <div className="suggestion-prose">
         {text ? <ChatMarkdown text={text} speechColor={speechColor} textScale={textScale}>{progress}</ChatMarkdown> : progress}
         {loadingText && <span className="muted" role="status">{t('impersonate.loading')}</span>}
@@ -107,8 +122,10 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
       <div className="turn-actions">
         <TurnActionButton action="cancel" label={t('character_import.cancel')} aria-hidden={!running || undefined}
           disabled={!running || actionsBlocked} onClick={stop} />
-        <TurnActionButton action="apply" label={t(draft ? 'impersonate.replace' : 'impersonate.use')} disabled={!canApply}
-          onClick={() => { if (visibleChoice) void apply(visibleChoice.text); }} />
+        <TurnActionButton action="send" label={t('app.send')} disabled={!canSend || !actionableChoice}
+          onClick={() => { if (actionableChoice) send(actionableChoice.text); }} />
+        <TurnActionButton action="edit" label={t('impersonate.edit')} disabled={!canApply}
+          onClick={() => { if (actionableChoice) void apply(actionableChoice.text); }} />
         <TurnActionButton action="dismiss" label={t('app.dismiss')} disabled={running || actionsBlocked} onClick={dismiss} />
       </div>
     </div>

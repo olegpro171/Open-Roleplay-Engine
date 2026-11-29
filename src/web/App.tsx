@@ -1,6 +1,6 @@
 import { requestInputLimit, usesMaximumCompression } from '../shared/memory-mode';
 import { ActionMenu } from './ActionMenu';
-import { impersonate, SuggestionPanel } from './Impersonation';
+import { impersonate, sendSuggestion, SuggestionPanel } from './Impersonation';
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
 import { ChatBranches } from './ChatBranches';
 import { chatGroupId, preferredBranch, readBranchSelections, storeBranchSelection } from './chat-selection';
@@ -705,10 +705,11 @@ export function App() {
       return !datasetChanged() && story?.id === id && story.revision >= revision && Boolean(branch && branch.revision >= revision);
     });
   }
-  const canSubmit = Boolean(snapshot?.connection && !connectionWarning && !busy && !pending && !working && !memoryStale && !authorNote.pending
-    && !dataChanged && drafts.ready && !drafts.recovery && !edit && (hasDraft || continuationTarget && !continuationBlocked));
   const canStartAction = Boolean(snapshot?.connection && !connectionWarning && !busy && !working
     && !authorNote.pending && !dataChanged && drafts.ready && !drafts.recovery && !edit);
+  const canSendTurn = canStartAction && !pending && !memoryStale;
+  const canSubmit = canSendTurn && (hasDraft || Boolean(continuationTarget && !continuationBlocked));
+  const canSendSuggestion = canSendTurn && !drafts.unconfirmedRequestId;
   const canGenerateOpening = canStartAction && !memoryStale && snapshot?.totalTurns === 0;
   const canImpersonate = canStartAction && !impersonateMemoryStale && !pending && !drafts.unconfirmedRequestId;
   const canSaveEdit = Boolean(composerEdit && snapshot?.id === chatId && !busy && !working && !dataChanged);
@@ -730,18 +731,18 @@ export function App() {
     if (!event.repeat && allowed) event.currentTarget.form?.requestSubmit();
   }
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (!snapshot || !canSubmit || authorNote.editor.getSnapshot().pending || sendInFlight.current) return;
+  async function send(suggested?: { text: string; attemptId: string }) {
+    if (!snapshot || !(suggested ? canSendSuggestion : canSubmit) || authorNote.editor.getSnapshot().pending || sendInFlight.current) return;
     const id = snapshot.id;
-    const sent = continuationTarget ? null : drafts.stage(id, snapshot.revision, suggestion?.id);
+    const sent = suggested || continuationTarget ? null : drafts.stage(id, snapshot.revision, suggestion?.id);
     sendInFlight.current = true;
     setAwaitingSend(id);
     setBusy(true); setFailure(null);
     let accepted = false;
     const deadline = AbortSignal.timeout(8_000);
     try {
-      if (continuationTarget) await continueResponse(id, continuationTarget.id, snapshot.revision, deadline);
+      if (suggested) await sendSuggestion(id, snapshot.revision, suggested.attemptId, suggested.text, deadline);
+      else if (continuationTarget) await continueResponse(id, continuationTarget.id, snapshot.revision, deadline);
       else if (sent) {
         const result = await api<{ draft?: unknown }>(`/chats/${id}/turns`, 'POST', sent.submission, deadline);
         drafts.acknowledge(id, sent, composerDraftSchema.optional().parse(result.draft));
@@ -1134,6 +1135,7 @@ export function App() {
             showReasoning={appearance.settings.showReasoningDuringGeneration} draft={draft}
             speechColor={personaSpeechColor} textScale={appearance.settings.chatTextScale}
             canGenerate={canImpersonate}
+            canSend={canSendSuggestion} send={text => void send({ text, attemptId: suggestion.id })}
             canReplace={!composerEdit && drafts.savedRevision !== null && !connectionWarning && !drafts.recovery && !drafts.unconfirmedRequestId}
             replace={text => {
               const base = drafts.savedRevision;
@@ -1145,7 +1147,7 @@ export function App() {
           {composerNotices.visible.map(notice => <ComposerNoticePanel key={notice.id} notice={notice} dismiss={composerNotices.dismiss} />)}
         </div>
         <form ref={composerForm} className={isIOS ? 'composer composer-ios' : 'composer'} data-keyboard-visible={keyboardViewport ? true : undefined}
-          onSubmit={composerEdit ? saveEdit : send} onMouseDown={event => {
+          onSubmit={composerEdit ? saveEdit : event => { event.preventDefault(); void send(); }} onMouseDown={event => {
             // Keep the touch target above the keyboard until its click lands.
             if (isPhoneOrTablet(navigator) && event.button === 0 && event.target instanceof Element
               && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();

@@ -56,7 +56,7 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: 'Composer actions' }).click();
     await page.getByRole('menuitem', { name: 'Impersonate' }).click();
     const suggestion = page.getByRole('region', { name: 'Suggested turn' });
-    await expect(suggestion.getByRole('button', { name: 'Use draft', exact: true })).toBeEnabled();
+    await expect(suggestion.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
     await expectLastActionsClear();
     const suggestionTop = await suggestion.evaluate(node => node.getBoundingClientRect().top);
     expect(await lastActions.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(suggestionTop);
