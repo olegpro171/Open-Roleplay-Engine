@@ -1150,7 +1150,7 @@ export const englishMessages = {
   "memory.manually_edited": "Manually edited",
   "memory.summary_deletion_preview": "Summary deletion preview",
   "memory.preparation_deletion_waiting": "Preparation is waiting for deletion review.",
-  "memory.preparation_deletion_description": "Preparation is paused. Deletion takes effect even if preparation later fails.",
+  "memory.preparation_deletion_description": "Preparation is paused. The next summary covers some of the same turns as an inactive summary at the same level. To continue, delete the old summary and any summaries that depend on it.",
   "memory.loading_preparation_deletion": "Loading the summaries to review…",
   "memory.delete_and_continue_preparation": "Delete and continue",
   "memory.decline_preparation_deletion": "Decline and stop",

@@ -1165,7 +1165,7 @@ export const russianMessages = {
   "memory.manually_edited": "Ручная правка",
   "memory.summary_deletion_preview": "Предпросмотр удаления сводок",
   "memory.preparation_deletion_waiting": "Подготовка ждёт подтверждения удаления.",
-  "memory.preparation_deletion_description": "Подготовка приостановлена. Удаление вступит в силу, даже если подготовка завершится ошибкой.",
+  "memory.preparation_deletion_description": "Подготовка приостановлена. Следующая сводка охватит ходы, которые уже входят в неактивную сводку того же уровня. Чтобы продолжить, нужно удалить эту сводку и все сводки, которые от неё зависят.",
   "memory.loading_preparation_deletion": "Загрузка сводок для проверки…",
   "memory.delete_and_continue_preparation": "Удалить и продолжить",
   "memory.decline_preparation_deletion": "Отказаться и остановить",
