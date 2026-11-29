@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,7 +17,7 @@ function fixture(branch = 'main', url = official) {
     '-C', directory, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args,
   ], { encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
   mkdirSync(join(upstream, 'scripts/release'), { recursive:true }); mkdirSync(bin);
-  for (const file of ['ORE-launcher.sh', 'ORE-launcher.command', 'scripts/release/source-launch.sh', 'scripts/release/source-terminal.sh', 'scripts/release/source-channels.sh', 'scripts/release/source-messages.sh', 'scripts/release/load-env.sh']) {
+  for (const file of ['ORE-source-launcher.sh', 'ORE-source-launcher.command', 'scripts/release/source-launch.sh', 'scripts/release/source-terminal.sh', 'scripts/release/source-channels.sh', 'scripts/release/source-messages.sh', 'scripts/release/load-env.sh']) {
     cpSync(file, join(upstream, file));
   }
   writeFileSync(join(upstream, '.gitignore'), 'ore-development/\n');
@@ -61,7 +61,7 @@ exec "$FIXTURE_GIT" "$@"
   const fetches = join(root, 'fetches');
   const env = { ...process.env, LC_ALL:'C', ORE_SKIP_UPDATE:'0', PATH: bin+':'+process.env.PATH,
     FIXTURE_NODE:process.execPath, FIXTURE_GIT:gitBin, FIXTURE_FETCHES:fetches, FIXTURE_UPSTREAM:upstream };
-  const run = (args: string[] = [], offline = false) => spawnSync(join(source, 'ORE-launcher.command'), args, {
+  const run = (args: string[] = [], offline = false) => spawnSync(join(source, 'ORE-source-launcher.command'), args, {
     cwd: root, encoding:'utf8', env:{ ...env, FIXTURE_UPSTREAM:offline?'':upstream },
   });
   const launch = () => { const result = run(); expect(result.status, result.stdout + result.stderr).toBe(0); return result.stdout; };
@@ -74,6 +74,33 @@ exec "$FIXTURE_GIT" "$@"
 }
 
 describe.skipIf(process.platform === 'win32')('source launcher checkout policy', () => {
+  it.each(['ORE-source-launcher.sh', 'ORE-source-launcher.command', 'scripts/release/load-env.sh',
+    'scripts/release/source-launch.sh', 'scripts/release/source-terminal.sh', 'scripts/release/source-messages.sh',
+    'scripts/release/source-channels.sh'])('requests a relaunch once after updating %s', file => {
+    const f = fixture();
+    f.launch();
+    const selection = readFileSync(join(f.home, 'current'), 'utf8');
+    appendFileSync(join(f.upstream, file), '\n# Launcher revision\n');
+    const target = f.advance();
+    const stopped = f.run();
+    expect(stopped.status).toBe(75);
+    expect(stopped.stdout).toContain('Open the launcher again to start ORE.');
+    expect(f.git(f.source, 'rev-parse', 'HEAD')).toBe(target);
+    expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(selection);
+    expect(f.builds()).toEqual(['--source-clean']);
+    expect(readFileSync(join(f.home, 'starts'), 'utf8')).toBe('initial');
+    expect(existsSync(join(f.home, 'cache/checkout.lock'))).toBe(false);
+    f.launch();
+    expect(f.builds()).toEqual(['--source-clean', '--source-clean']);
+    expect(readFileSync(join(f.home, 'starts'), 'utf8')).toBe('initialupdated');
+  });
+  it('runs the updated builder immediately when only the builder changes', () => {
+    const f = fixture();
+    appendFileSync(join(f.upstream, 'scripts/release/build-portable.sh'), '\nprintf builder > "$2/built"\n');
+    f.git(f.upstream, 'commit', '-am', 'new builder');
+    f.launch();
+    expect(readFileSync(join(f.home, 'starts'), 'utf8')).toBe('builder');
+  });
   it.each([['main', official], ['develop', 'git@github.com:olegpro171/Open-Roleplay-Engine.git']])('fast-forwards %s, reuses the matching build offline and ignores a changed push URL', (branch, url) => {
     const f = fixture(branch, url);
     f.git(f.source, 'remote', 'set-url', '--push', 'release-server', 'https://example.invalid/fork');
@@ -168,11 +195,11 @@ describe.skipIf(process.platform === 'win32')('source launcher checkout policy',
 
 // script(1) supplies a real terminal on both supported platforms. Send the next
 // key only after the corresponding screen appears, as a person using it would.
-async function terminal(f: ReturnType<typeof fixture>, steps: { screen: string; keys?: string }[], env = {}) {
+async function terminal(f: ReturnType<typeof fixture>, steps: { screen: string; keys?: string; onScreen?: () => void }[], env = {}) {
   // BSD script accepts a pipe but rejects Node's socket-backed stdin.
   const args = process.platform === 'darwin'
-    ? ['-c', 'exec script -q /dev/null ./ORE-launcher.command < <(cat 2>/dev/null)']
-    : ['-c', 'exec script -qec ./ORE-launcher.sh /dev/null'];
+    ? ['-c', 'exec script -q /dev/null ./ORE-source-launcher.command < <(cat 2>/dev/null)']
+    : ['-c', 'exec script -qec ./ORE-source-launcher.sh /dev/null'];
   const child = spawn('/bin/bash', args, { cwd: f.source, env: { ...f.env, NO_COLOR:'1', TERM:'xterm', ...env } });
   let output = '';
   child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
@@ -185,6 +212,7 @@ async function terminal(f: ReturnType<typeof fixture>, steps: { screen: string; 
     for (const step of steps) {
       await expect.poll(() => output.slice(offset), { timeout: 7000 }).toContain(step.screen);
       offset = output.indexOf(step.screen, offset) + step.screen.length;
+      step.onScreen?.();
       if (step.keys) child.stdin.write(step.keys);
     }
     await expect.poll(() => child.exitCode, { timeout: 7000 }).not.toBeNull();
@@ -199,6 +227,56 @@ async function terminal(f: ReturnType<typeof fixture>, steps: { screen: string; 
 
 describe.skipIf(process.platform === 'win32')('source launcher terminal', () => {
   const down = '\x1b[B', up = '\x1b[A', enter = '\r', back = '\x1b';
+  it('shows the restart notice after leaving the alternate screen on an automatic update', async () => {
+    const f = fixture();
+    appendFileSync(join(f.upstream, 'scripts/release/source-messages.sh'), '\n# Updated messages\n');
+    const target = f.advance();
+    const output = await terminal(f, [
+      {screen:'Запустить ORE (3 с)', keys:enter},
+      {screen:'Чтобы запустить ORE, откройте лаунчер снова.'},
+      {screen:'Нажмите Enter для выхода.', keys:enter, onScreen:() => {
+        expect(f.git(f.source, 'rev-parse', 'HEAD')).toBe(target);
+        expect(existsSync(join(f.home, 'cache/checkout.lock'))).toBe(false);
+        expect(existsSync(join(f.home, 'builds'))).toBe(false);
+        expect(existsSync(join(f.home, 'starts'))).toBe(false);
+      }},
+    ], { LC_ALL:'ru_RU.UTF-8' });
+    expect(output.indexOf('\x1b[?1049l')).toBeGreaterThan(-1);
+    expect(output.indexOf('Лаунчер обновлён.')).toBeGreaterThan(output.indexOf('\x1b[?1049l'));
+  }, 15000);
+
+  it.each(['success', 'resume failure', 'post-checkout hook failure'])('requires a fresh launcher after a channel switch with %s', async outcome => {
+    const f = fixture();
+    f.launch();
+    const resume = outcome === 'success';
+    f.git(f.upstream, 'switch', '-c', 'develop');
+    appendFileSync(join(f.upstream, 'scripts/release/source-terminal.sh'), '\n# New channel menu\n');
+    const target = f.advance();
+    writeFileSync(join(f.home, 'updates-paused'), 'pinned');
+    writeFileSync(join(f.home, 'recover.command'), 'case "$1" in --list) exit 0;; --resume-updates) ' +
+      (resume ? 'rm "$(dirname "$0")/updates-paused"' : 'exit 1') + ';; esac');
+    if (outcome === 'post-checkout hook failure') {
+      writeFileSync(join(f.source, '.git/hooks/post-checkout'), '#!/bin/sh\nexit 1\n', {mode:0o755});
+    }
+    const output = await terminal(f, [
+      {screen:'Start ORE (3 s)', keys:down + enter},
+      {screen:'Early access (develop)', keys:down + enter},
+      {screen:'Open the launcher again to start ORE.'},
+      {screen:'Press Enter to exit.', keys:enter, onScreen:() => {
+        expect(f.git(f.source,'branch','--show-current')).toBe('develop');
+        expect(f.git(f.source,'rev-parse','HEAD')).toBe(target);
+        expect(existsSync(join(f.home,'cache/build.lock'))).toBe(false);
+        expect(existsSync(join(f.home,'cache/checkout.lock'))).toBe(false);
+        expect(existsSync(join(f.home,'updates-paused'))).toBe(!resume);
+        expect(f.builds()).toEqual(['--source-clean']);
+        expect(readFileSync(join(f.home,'starts'),'utf8')).toBe('initial');
+      }},
+    ]);
+    if (outcome === 'resume failure') expect(output).toContain('Updates are still paused.');
+    if (outcome === 'post-checkout hook failure') expect(output).toContain('Git reported an error switching to develop.');
+    f.launch();
+    expect(readFileSync(join(f.home,'starts'),'utf8')).toBe(resume ? 'initialupdated' : 'initialinitial');
+  }, 20000);
   it('persists browser settings and returns from settings without restarting the countdown', async () => {
     const f = fixture();
     const output = await terminal(f, [
@@ -377,7 +455,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
       'echo "Open: http://127.0.0.1:4000"; [ ! -e "$CALLS" ] || exit 1',
       'echo "ORE is ready."; echo "Open: http://127.0.0.1:4200"; echo "Open: http://127.0.0.1:4200"',
     ].join('\n'));
-    const run = (browser: string) => spawnSync(join(f.source,'ORE-launcher.sh'), ['--installed'], {
+    const run = (browser: string) => spawnSync(join(f.source,'ORE-source-launcher.sh'), ['--installed'], {
       env:{ ...f.env, ORE_OPEN_BROWSER:browser, CALLS:calls }, encoding:'utf8',
     });
     expect(run('1').status).toBe(0);
@@ -390,7 +468,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
 
 describe.skipIf(process.platform === 'win32')('source channel switch refusals', () => {
   it.each(['unstaged', 'staged', 'untracked', 'busy', 'fork', 'detached', 'custom branch', 'offline', 'skip updates',
-    'incompatible launcher', 'local commits', 'different tracking', 'another worktree', 'ignored collision'])('preserves the checkout and selection for %s', scenario => {
+    'incompatible launcher', 'old launcher names', 'local commits', 'different tracking', 'another worktree', 'ignored collision'])('preserves the checkout and selection for %s', scenario => {
     const f = fixture();
     f.launch();
     const selected = readFileSync(join(f.home,'current'),'utf8');
@@ -398,6 +476,10 @@ describe.skipIf(process.platform === 'win32')('source channel switch refusals', 
     f.git(f.upstream, 'switch', '-c', 'develop');
     writeFileSync(join(f.upstream,'channel-file'),'remote contents');
     if (scenario === 'incompatible launcher') f.git(f.upstream, 'rm', 'scripts/release/source-channels.sh');
+    if (scenario === 'old launcher names') {
+      f.git(f.upstream, 'mv', 'ORE-source-launcher.command', 'ORE-launcher.command');
+      f.git(f.upstream, 'mv', 'ORE-source-launcher.sh', 'ORE-launcher.sh');
+    }
     f.git(f.upstream, 'add', '.'); f.git(f.upstream, 'commit', '-m', 'develop');
 
     if (['unstaged','staged'].includes(scenario)) writeFileSync(join(f.source,'example'),'user edit');

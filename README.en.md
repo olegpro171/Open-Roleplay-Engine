@@ -23,7 +23,7 @@ Find your provider’s API base URL and get an API key if required.
 Next, install **Open Roleplay Engine**.
 
 - **Windows x64.** Download `ORE-launcher.bat` from [Releases](https://github.com/olegpro171/Open-Roleplay-Engine/releases) and run it. Press **Enter** on **Start ORE**.
-- **macOS / Linux.** Clone the repository and start `ORE-launcher.command` on macOS or `./ORE-launcher.sh` on glibc Linux. [Source setup](#running-from-a-source-checkout)
+- **macOS / Linux.** Clone the repository and start `ORE-source-launcher.command` on macOS or `./ORE-source-launcher.sh` on glibc Linux. [Source setup](#running-from-a-source-checkout)
 
 After ORE starts, open the displayed address and create the owner password. You’ll need this password to access the app from other devices on your local network.
 
@@ -98,14 +98,14 @@ On macOS or glibc Linux, install Git, then run:
 ```sh
 git clone https://github.com/olegpro171/Open-Roleplay-Engine.git
 cd Open-Roleplay-Engine
-./ORE-launcher.sh
+./ORE-source-launcher.sh
 ```
 
 The launcher opens with **Start ORE**, **Manage versions** and **Launcher settings**. ORE starts after three idle seconds. Press an arrow key to choose another action. In **Manage versions** you can pin an installed build, choose the stable or early access channel, or select a moved database. In **Launcher settings** choose the default browser, an installed ORE web app (macOS `.app` or Linux `.desktop`), or **Open nothing**.
 
-On macOS you can also double-click `ORE-launcher.command` in the clone. First launch downloads a private Node runtime and compiles ORE. Later launches reuse the matching build. A clean `main` follows the stable channel. For early access, stop ORE and choose **Manage versions → Early access (develop)**, then **Start ORE**. Choose **Stable (main)** to switch back. Switching requires a clean official checkout and an internet connection. Selecting a channel resumes updates if a build was pinned. An older build must support your saved database schema.
+On macOS you can also double-click `ORE-source-launcher.command` in the clone. First launch downloads a private Node runtime and compiles ORE. Later launches reuse the matching build. If an update or a channel switch changes the launcher itself, open it again when prompted to start ORE. A clean `main` follows the stable channel. For early access, stop ORE and choose **Manage versions → Early access (develop)**, then **Start ORE**. Choose **Stable (main)** to switch back. Switching requires a clean official checkout and an internet connection. Selecting a channel resumes updates if a build was pinned. An older build must support your saved database schema.
 
-Local edits are built on each launch and pause updates. Other branches and forks run locally. If a build fails, use `./ORE-launcher.sh --installed` to explicitly start the installed version. On a headless machine set `ORE_OPEN_BROWSER=0`.
+Local edits are built on each launch and pause updates. Other branches and forks run locally. If a build fails, use `./ORE-source-launcher.sh --installed` to explicitly start the installed version. On a headless machine set `ORE_OPEN_BROWSER=0`.
 
 **For development**, run `.\start-dev.bat` on Windows or `./start-dev.sh` on macOS/Linux. These scripts use system Node 22.14+ (22.x) or 24.x and npm, build the working tree on every launch and skip Git updates. Stop ORE with **Ctrl+C** before restarting. [Source build and recovery details](docs/RELEASES.md#working-tree-development)
 

@@ -49,7 +49,7 @@ ore_switch_channel() (
   tip=$(git rev-parse --verify "$tracking^{commit}") || return 1
   # Both public entry points and this menu must survive the checkout. During
   # rollout an older stable branch may still predate the source launcher.
-  for file in ORE-launcher.sh ORE-launcher.command scripts/release/source-channels.sh; do
+  for file in ORE-source-launcher.sh ORE-source-launcher.command scripts/release/source-channels.sh; do
     if ! git cat-file -e "$tip:$file"; then
       ore_say "The $target channel does not yet include this source launcher." "Ветка $target пока не содержит этот лаунчер для запуска из исходников."
       return 1
@@ -78,13 +78,13 @@ ore_switch_channel() (
     if [ "$(git rev-parse "$local_ref")" != "$tip" ]; then
       git fetch --quiet --no-tags --no-recurse-submodules --refmap= . "$tip:$local_ref" || return 1
     fi
-    git switch --quiet --no-guess --no-recurse-submodules --no-overwrite-ignore "$target" || return 1
+    ore_change_checkout "$before" switch --quiet --no-guess --no-recurse-submodules --no-overwrite-ignore "$target"
   else
     # A single-branch clone needs a permanent fetch mapping for its second
     # official channel so normal Git tracking and future launches can follow it.
     if [ "$(git config --get-all "remote.$remote.fetch")" = "+refs/heads/$current:refs/remotes/$remote/$current" ]; then
       git remote set-branches --add -- "$remote" "$target" || return 1
     fi
-    git switch --quiet --no-recurse-submodules --no-overwrite-ignore --track -c "$target" "$tracking" || return 1
+    ore_change_checkout "$before" switch --quiet --no-recurse-submodules --no-overwrite-ignore --track -c "$target" "$tracking"
   fi
 )

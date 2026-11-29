@@ -239,7 +239,7 @@ ore_manage_versions() {
   . "$source_root/scripts/release/source-channels.sh"
   local note='' id rest focus=0 recover="$ore_home/recover.command" listing path action
   local labels ids args
-  while :; do
+  while [ ! -f "$lock/restart" ]; do
     ore_install_summary
     ids=(main develop)
     labels=("$ore_label_stable" "$ore_label_early")
@@ -273,7 +273,7 @@ ore_manage_versions() {
         ore_panel "$ore_msg_menuManage" '◐' "$ore_accent" "$(ore_say "Selecting $action…" "Выбираем ветку $action…")"
         if ! note=$(ore_switch_channel "$action" 2>>"$menu_log"); then
           if [ -z "$note" ]; then
-            note=$(ore_say "Git could not switch to $action. Log: $menu_log" "Git не смог переключиться на $action. Журнал: $menu_log")
+            note=$(ore_say "Git reported an error switching to $action. Log: $menu_log" "Git сообщил об ошибке при переключении на $action. Журнал: $menu_log")
           fi
           continue
         fi
@@ -299,6 +299,7 @@ ore_manage_versions() {
     fi
     note=$(ore_say "Could not apply the selection. Log: $menu_log" "Не удалось применить выбор. Журнал: $menu_log")
   done
+  printf '%s\n' "$note" > "$lock/restart"
 }
 
 ore_progress() {

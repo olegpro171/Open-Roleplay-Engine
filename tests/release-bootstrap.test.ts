@@ -10,7 +10,7 @@ function fixture(developmentLauncher = false, runtime = `node-v24.19.0-${process
   const root = mkdtempSync(join(tmpdir(), 'ORE bootstrap-история-')); directories.push(root);
   const source = join(root, 'source'), home = developmentLauncher ? join(source, 'ore-development') : join(root, 'installed'), bin = join(root, 'tools');
   mkdirSync(source); mkdirSync(home); mkdirSync(bin);
-  cpSync(resolve('ORE-launcher.sh'), join(source, 'ORE-launcher.sh'));
+  cpSync(resolve('ORE-source-launcher.sh'), join(source, 'ORE-source-launcher.sh'));
   cpSync(resolve('scripts/release'), join(source, 'scripts/release'), { recursive: true });
   for (const directory of ['src', 'public', 'migrations', 'docs']) mkdirSync(join(source, directory));
   for (const file of ['package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.server.json', 'vite.config.ts', 'vitest.config.ts', 'playwright.config.ts', 'index.html', 'LICENSE', 'docs/RELEASES.md']) writeFileSync(join(source, file), '{}');
@@ -79,7 +79,7 @@ esac
 `, { mode: 0o755 });
     writeFileSync(join(f.bin, 'getconf'), '#!/bin/bash\necho "glibc 2.28"\n', { mode: 0o755 });
     writeFileSync(join(f.bin, 'curl'), '#!/bin/bash\necho "Unexpected runtime download" >&2\nexit 1\n', { mode: 0o755 });
-    const result = spawnSync(join(f.source, 'ORE-launcher.sh'), {
+    const result = spawnSync(join(f.source, 'ORE-source-launcher.sh'), {
       encoding: 'utf8', timeout: 15000,
       env: { ...process.env, PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
     });
@@ -91,7 +91,7 @@ esac
     const f = fixture(true);
     controlledBuild(f);
     failTemporaryCleanup(f, 'always');
-    const launch = () => spawnSync('/bin/bash', [join(f.source, 'ORE-launcher.sh')], {
+    const launch = () => spawnSync('/bin/bash', [join(f.source, 'ORE-source-launcher.sh')], {
       encoding: 'utf8', timeout: 15000,
       env: { ...process.env, PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
     });
@@ -158,7 +158,7 @@ esac
     const f = fixture(true);
     controlledBuild(f);
     writeFileSync(join(f.bin, 'rmdir'), '#!/bin/bash\necho "rmdir: Permission denied" >&2\nexit 1\n', { mode: 0o755 });
-    const result = spawnSync('/bin/bash', [join(f.source, 'ORE-launcher.sh')], {
+    const result = spawnSync('/bin/bash', [join(f.source, 'ORE-source-launcher.sh')], {
       encoding: 'utf8', timeout: 15000,
       env: { ...process.env, PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
     });

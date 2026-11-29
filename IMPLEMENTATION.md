@@ -9,7 +9,7 @@ Direct npm commands require Node 24 or Node 22.14+ within major 22 (see `package
 | Command | Purpose |
 | --- | --- |
 | `ORE-launcher.bat` | Windows x64 package installer/updater; built-in PowerShell 5.1, downloads a published application/runtime into adjacent `ORE-internal/` |
-| `./ORE-launcher.sh` / `ORE-launcher.command` | macOS/glibc Linux Git checkout, private runtime, conditional rebuild into `ore-development/` |
+| `./ORE-source-launcher.sh` / `ORE-source-launcher.command` | macOS/glibc Linux Git checkout, private runtime, conditional rebuild into `ore-development/` |
 | `start-dev.bat` / `./start-dev.sh` | System Node/npm, always rebuild the checkout into `dist/` |
 | `npm run dev` and `npm run dev:ui` | Two-terminal server/UI watch mode (ports 3000/5173) |
 | `npm run typecheck` | Strict client/server TypeScript checks |

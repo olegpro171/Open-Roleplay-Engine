@@ -41,6 +41,19 @@ ore_fetch_channel() {
   GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=10 fetch --quiet --no-tags --no-recurse-submodules --refmap= -- "$remote" "+refs/heads/$branch:refs/remotes/$remote/$branch" </dev/null
 }
 
+ore_change_checkout() {
+  local before="$1" status=0
+  shift
+  git "$@" || status=$?
+  # A post-checkout hook can fail after Git moves HEAD. Check the actual tree
+  # even on failure, and notify the owning process across the worker subshell.
+  if ! git diff --quiet --no-ext-diff "$before" HEAD -- ORE-source-launcher.sh ORE-source-launcher.command \
+      scripts/release/load-env.sh ':(glob)scripts/release/source-*.sh'; then
+    : > "$lock/restart" || return 1
+  fi
+  return "$status"
+}
+
 ore_update_checkout() {
   local branch="$1" remote target before fetch_url
   before=$(git rev-parse --verify HEAD)
@@ -84,7 +97,7 @@ ore_update_checkout() {
     ore_update_status 'Checkout changed during update · restart the launcher.' 'Рабочая копия изменилась во время обновления · перезапустите лаунчер.'
     return 1
   fi
-  git -c merge.autoStash=false merge --quiet --ff-only --no-autostash --no-overwrite-ignore "$target"
+  ore_change_checkout "$before" -c merge.autoStash=false merge --quiet --ff-only --no-autostash --no-overwrite-ignore "$target"
 }
 
 ore_build_progress() {
@@ -117,13 +130,28 @@ ore_build_matches() {
 }
 
 ore_source_finish() {
-  local status="$1" lock="$source_root/ore-development/cache/checkout.lock"
+  local status="$1" lock="$source_root/ore-development/cache/checkout.lock" restart=0 note=''
   if [ "$ore_source_screen" = 1 ]; then
     printf '\033[?25h\033[?1049l'
     if [ "$status" = 130 ]; then ore_say 'ORE launcher stopped.' 'Лаунчер ORE остановлен.'; fi
   fi
   if [ -f "$lock/failure" ]; then rm -f -- "$lock/failure"; fi
+  if [ -f "$lock/restart" ]; then
+    restart=1
+    IFS= read -r note < "$lock/restart" || :
+    rm -f -- "$lock/restart"
+  fi
   rmdir -- "$lock" || status=75
+  if [ "$restart" = 1 ]; then
+    if [ -n "$note" ]; then printf '%s\n' "$note"; fi
+    ore_say 'Launcher updated. Open the launcher again to start ORE.' 'Лаунчер обновлён. Чтобы запустить ORE, откройте лаунчер снова.'
+    if [ -t 0 ] && [ -t 1 ]; then
+      if [ "$status" -lt 128 ]; then
+        ore_say 'Press Enter to exit.' 'Нажмите Enter для выхода.'
+        IFS= read -r || :
+      fi
+    elif [ "$status" = 0 ]; then status=75; fi
+  fi
   exit "$status"
 }
 
@@ -131,7 +159,7 @@ ore_source_launch() {
   local installed=0 status
   case "${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}" in ru*) export ORE_LAUNCH_LANGUAGE=ru;; *) export ORE_LAUNCH_LANGUAGE=en;; esac
   if [ "$#" -eq 1 ] && [ "$1" = --installed ]; then installed=1
-  elif [ "$#" -ne 0 ]; then echo 'ORE-launcher.sh [--installed]' >&2; return 1; fi
+  elif [ "$#" -ne 0 ]; then echo 'ORE-source-launcher.sh [--installed]' >&2; return 1; fi
   local ore_home="$source_root/ore-development"
   [ ! -L "$ore_home" ] && [ ! -L "$ore_home/cache" ] && [ ! -L "$ore_home/logs" ] || { echo 'Invalid ORE installation directory.' >&2; return 1; }
   . "$source_root/scripts/release/load-env.sh"
@@ -162,7 +190,7 @@ ore_source_launch() {
   menu_log=$(mktemp "$ore_home/logs/source-launch.XXXXXXXX")
   session_log=$menu_log
   local countdown=3 focus=0 notice='' ore_summary ore_checked_channel
-  while :; do
+  while [ ! -f "$lock/restart" ]; do
     if [ "$installed" = 0 ]; then
       ore_install_summary
       ore_menu "$ore_msg_menuHome" "$ore_summary" "$notice" "$focus" "$countdown" \
@@ -180,6 +208,7 @@ ore_source_launch() {
     ( set -e; ore_source_start "$installed" ) 2>>"$menu_log"
     status=$?
     set -e
+    if [ -f "$lock/restart" ]; then return "$status"; fi
     if [ "$status" = 0 ] || [ "$status" -ge 128 ] || [ "$installed" = 1 ]; then
       if [ "$ore_vt" = 1 ]; then printf '\033[?25h\033[?1049l'; ore_source_screen=0; fi
       if [ "$status" = 0 ]; then printf '  ○ %s\n' "$ore_msg_sessionEnded"
@@ -215,6 +244,7 @@ ore_source_start() {
       ore_update_status 'Uncommitted changes. Updates are paused and ORE rebuilds on every launch.' 'Есть незакоммиченные изменения. Обновления приостановлены, ORE собирается при каждом запуске.'
     else
       ore_update_checkout "$branch"
+      if [ -f "$lock/restart" ]; then return 0; fi
     fi
     changes=$(git status --porcelain --untracked-files=normal --ignore-submodules=none)
     commit=$(git rev-parse HEAD)
