@@ -216,7 +216,7 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
       <button disabled={!summariesEnabled || locked || retrySettingsUnavailable || !planCurrent || !snapshot.context.preset || !plan || Boolean(plan.stale.length) || Boolean(awaiting) || unsavedSettings} onClick={() => void start('prepare')}>{t("memory.prepare_chat")}</button>
       <button className="secondary" disabled={!summariesEnabled || locked || retrySettingsUnavailable || !planCurrent || !plan?.next || Boolean(plan.blocked) || Boolean(awaiting) || unsavedSettings} onClick={() => void start('step')}>{t("memory.save_next_summary")}</button>
       <div className="memory-repair-actions">
-        <button className="secondary" disabled={!summariesEnabled || locked || !planCurrent || !plan?.repairCount || Boolean(awaiting)} onClick={() => void start('repair')}>{t("memory.repair_summaries")}</button>
+        <button className="secondary" disabled={!summariesEnabled || locked || !planCurrent || !snapshot.context.preset || !plan?.repairCount || Boolean(awaiting)} onClick={() => void start('repair')}>{t("memory.repair_summaries")}</button>
         <SummaryFiles branchId={snapshot.id} revision={snapshot.revision} hasSelection={snapshot.context.selected.length > 0} disabled={busy}
           importLocked={locked || Boolean(awaiting)} run={run} replaced={() => {
             setHistoryId(''); setDetails(null); setInspected(null); setDeletionTarget(null); setRepairSession(''); setPlanError('');

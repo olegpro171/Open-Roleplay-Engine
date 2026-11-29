@@ -373,13 +373,21 @@ for (const choice of themeCases) test(`${choice.theme} covers story, menus, memo
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Story', exact: true }).click();
   await expect(page.getByLabel('Your next turn')).toHaveValue('Keep this draft while switching themes.');
-  await command(`/api/chats/${chat.id}/context/prepare`, { revision: (await state()).revision, requestId: crypto.randomUUID(), mode: 'prepare' });
-  await expect.poll(async () => (await state()).context.jobs[0]?.status).not.toBe('running');
-  const prepared = (await state()).context.jobs[0];
-  expect(prepared?.status, JSON.stringify(prepared)).toBe('succeeded');
+  const prepare = async () => {
+    await command(`/api/chats/${chat.id}/context/prepare`, { revision: (await state()).revision, requestId: crypto.randomUUID(), mode: 'prepare' });
+    await expect.poll(async () => (await state()).context.jobs[0]?.status).not.toBe('running');
+    const prepared = (await state()).context.jobs[0];
+    expect(prepared?.status, JSON.stringify(prepared)).toBe('succeeded');
+  };
+  await prepare();
   const summary = (await state()).context.summaries.find(item => item.level === 1);
   const turn = (await state()).turns[0];
   if (!summary || !turn) throw new Error('Missing memory sources');
+  await command(`/api/chats/${chat.id}/selections`, { revision: (await state()).revision, settings: {
+    title: 'Theme review', targetInputTokens: 50_000, connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id,
+  } }, 'PUT');
+  await prepare();
+  expect((await state()).context.selected).toEqual([]);
   await command(`/api/chats/${chat.id}/context/summaries/${summary.id}`, { revision: (await state()).revision, summaryRevision: summary.revision, text: 'Mira gave Leon the key. The tower door is locked.' }, 'PATCH');
   await command(`/api/chats/${chat.id}/turns/${turn.id}/user`, { revision: (await state()).revision, text: 'Mira kept the key. Leon never received it.' }, 'PATCH');
   await openChatTool(page, 'Inspect memory');
@@ -394,12 +402,14 @@ for (const choice of themeCases) test(`${choice.theme} covers story, menus, memo
   const dialog = page.getByRole('dialog', { name: 'Review the proposed replacement' });
   const proposal = dialog.getByLabel('Proposed summary', { exact: true });
   await expect(proposal).toHaveAttribute('contenteditable', 'true');
+  const retained = dialog.getByText(/^This summary is retained\./);
   // Unified comparisons also render removed text; compare only editable document lines.
   const lines = proposal.locator(':scope > .cm-line');
   const before = await lines.allTextContents();
   for (const width of [1440, 801, 800, 761, 760, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(lines).toHaveText(before);
+    await expect(retained).toBeVisible();
     await dialog.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${choice.theme}-repair-${width}.png`) });
     expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   }

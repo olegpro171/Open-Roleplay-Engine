@@ -28,7 +28,7 @@ export function contextPlan(snapshot: EngineSnapshot): ContextPlan {
     const { plan } = new PreparationReplay(snapshot, state, 'committed').next();
     return { ...plan, inputTokens: request.budget.inputTokens, verbatimTurnIds: request.history!.verbatimTurnIds,
       ...(plan.blockedMessage?.key === 'memory.compact_over_capacity' ? { overflowEstimate: requestEstimate(request) } : {}),
-      repairCount: plan.repairCount ?? repairQueue(snapshot.turns, state).length };
+      repairCount: repairQueue(snapshot.turns, state).length };
   }
   const effectiveLimit = budget.limit;
   if (!hasPromptMarker(snapshot.sources.prompt, 'summary')) {

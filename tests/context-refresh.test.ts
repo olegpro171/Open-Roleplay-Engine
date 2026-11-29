@@ -122,7 +122,7 @@ describe('manual memory refresh using the saved tree', () => {
     expect(result.state.archivedTurnIds).toEqual([]);
     expect(result.state.summaries).toEqual(snapshot.context.summaries);
     expect(result.report).toMatchObject({ verbatimAfter: snapshot.turns.length, limited: false });
-    expect(contextPlan(apply(snapshot, result.state))).toMatchObject({ ready: true, blocked: null, repairCount: 0 });
+    expect(contextPlan(apply(snapshot, result.state))).toMatchObject({ ready: true, blocked: null, stale: [], repairCount: 1 });
   });
 
   it('restores an incompatible cutoff before generating missing compression instead of falling back to it', () => {

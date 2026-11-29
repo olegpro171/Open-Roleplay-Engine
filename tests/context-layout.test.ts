@@ -145,7 +145,7 @@ it('promotes a corrected leaf through L2 and L3 and blocks replay when that reta
   expect(stale.has(refKey(l3))).toBe(true);
   const plan = inspectPreparation(edited).plan;
   expect(plan.ready).toBe(false);
-  expect(plan.repairCount).toBeGreaterThan(0);
+  expect(contextPlan(edited).repairCount).toBeGreaterThan(0);
   const blocked = prepare();
   await expect.poll(() => f.store.contexts.job(blocked).status).toBe('failed');
   expect(f.calls).toHaveLength(13);

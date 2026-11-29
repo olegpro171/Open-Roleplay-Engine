@@ -28,7 +28,7 @@ import { defaultChatBehavior } from '../src/shared/chat-behavior.js';
 const uniformSummary = 'Mira entrusted Leon with the brass key.';
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose(); });
-function fixture(count = 48, target = 500, builtInContext = false) {
+function fixture(count = 48, target = 500, builtInContext = false, openingGreeting?: string) {
   const directory = mkdtempSync(join(tmpdir(), 'roleplay-context-'));
   const filename = join(directory, 'chat.sqlite');
   let store = openStoryStore(filename);
@@ -60,6 +60,7 @@ function fixture(count = 48, target = 500, builtInContext = false) {
   const contextId = store.saveLibrary(store.libraries().revision, 'contexts', { ...defaultContextPreset, connectionId: summaryId, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 }, builtInContext ? 'default-context' : undefined);
   const chatId = store.createChat({ title: 'Imported', targetInputTokens: target, connectionId, promptId: 'default', characterId: null, personaId: null, contextPresetId: contextId });
   const imported = Array.from({ length: count }, (_, i) => ({ user: `Turn ${i + 1}: Mira offers Leon the brass key, but warns him about the cellar. ${'Atmospheric detail. '.repeat(8)}`, assistant: `Leon promises not to enter the cellar. ${'The room remains quiet. '.repeat(7)}`, complete: true }));
+  if (openingGreeting) imported[0] = { user: '', assistant: openingGreeting, complete: true };
   seedTranscript(store, store.snapshot(chatId).revision, chatId, imported);
   const behavior = { ...defaultChatBehavior };
   let coordinator = new GenerationCoordinator(store, provider, () => behavior);
@@ -459,7 +460,7 @@ describe('manual summary edits', () => {
     expect(f.calls).toHaveLength(calls);
   });
 
-  it('leaves an unused stale edit out of Prepare, single-step selection, repair and Send', async () => {
+  it('offers explicit repair for an unused stale edit without involving it in Prepare, single-step selection or Send', async () => {
     const f = fixture(24);
     expect((await f.idle(f.start())).status).toBe('succeeded');
     const source = f.state().context.summaries.find(node => node.level === 2)!;
@@ -470,7 +471,7 @@ describe('manual summary edits', () => {
     });
     f.store.contexts.editSummary(f.chatId, f.state().revision, copiedChild, 'Mira hid the key beneath the floor.');
     const before = f.state();
-    expect(contextPlan(before).repairCount).toBe(0);
+    expect(contextPlan(before)).toMatchObject({ blocked: null, stale: [], repairCount: 1 });
 
     const { title, connectionId, promptId, characterId, personaId, contextPresetId } = before.settings;
     f.store.updateChat(before.revision, f.chatId, { title, connectionId: connectionId ?? null, promptId: promptId ?? 'default', characterId: characterId ?? null, personaId: personaId ?? null, contextPresetId, targetInputTokens: 50_000 });
@@ -502,7 +503,7 @@ describe('manual summary edits', () => {
     const obsolete = retainedAlternative(f, source, { turns: source.turns.map(turn => ({ ...turn, userRevision: 999 })) });
     const other = f.store.createChat({ title: 'Independent', targetInputTokens: 500, connectionId: null, promptId: 'default', characterId: null, personaId: null });
     const untouched = f.store.snapshot(other), before = f.state().context.selected;
-    expect(repairQueue(f.state().turns, f.state().context).some(operation => operation.repair?.id === obsolete.id)).toBe(false);
+    expect(repairQueue(f.state().turns, f.state().context).at(-1)?.repair).toEqual({ id: obsolete.id, revision: obsolete.revision });
     f.holdNext();
     const cancelled = f.start('repair');
     await expect.poll(() => f.store.contexts.steps(cancelled).length).toBe(1);
@@ -528,14 +529,16 @@ describe('manual summary edits', () => {
     expect(f.state()).toEqual(pending);
     f.store.sqlite.exec('DROP TRIGGER reject_editorial_approval');
     f.coordinator.context.repairAction(id, pending.revision, command, 'approve');
-    expect((await f.idle(id)).status).toBe('succeeded');
+    expect((await f.idle(id)).status).toBe('awaiting_review');
+    expect(f.store.contexts.steps(id).at(-1)?.operation.repair?.id).toBe(obsolete.id);
+    f.coordinator.context.repairAction(id, f.state().revision, randomUUID(), 'close');
     const repaired = selectedContext(f.state().turns, f.state().context).summaries.at(-1);
     expect(repaired?.corrections).toEqual([current]);
     expect(f.store.snapshot(other)).toEqual(untouched);
     expect(f.state().context.summaries.find(node => refKey(node) === refKey(correction))?.text).toBe(correction.text);
   });
 
-  it('retires a legacy inactive edit repair on Regenerate when it has no required work', async () => {
+  it('regenerates a saved repair after reopen when its target is inactive', async () => {
     const f = fixture(8);
     await f.idle(f.start('step'));
     const before = f.state();
@@ -546,18 +549,25 @@ describe('manual summary edits', () => {
     expect((await f.idle(id)).status).toBe('awaiting_review');
     const step = f.store.contexts.steps(id).at(-1)!;
 
-    // The old policy could produce this review even with no active summaries.
+    // Simulate a stored review whose target is now retained outside the cutoff.
     f.store.sqlite.prepare('UPDATE context_states SET data = ? WHERE chat_id = ?')
       .run(JSON.stringify({ selected: [], archivedTurnIds: [] }), f.chatId);
     await f.resume();
     expect(f.store.contexts.job(id).status).toBe('awaiting_review');
     const calls = f.calls.length;
     f.coordinator.context.repairAction(id, f.state().revision, randomUUID(), 'regenerate');
+    expect((await f.idle(id)).status).toBe('awaiting_review');
+    expect(f.store.contexts.steps(id)).toMatchObject([
+      { id: step.id, status: 'discarded', result: null },
+      { status: 'candidate', operation: { repair: edited } },
+    ]);
+    expect(f.state().context.selected).toEqual([]);
+    f.coordinator.context.repairAction(id, f.state().revision, randomUUID(), 'approve');
     expect((await f.idle(id)).status).toBe('succeeded');
-    expect(f.store.contexts.steps(id).at(-1)).toMatchObject({ id: step.id, status: 'discarded', result: null });
     expect(f.state().context.summaries.find(node => refKey(node) === refKey(edited))).toMatchObject({ text, manual: true });
     expect(f.state().context.summaries.every(node => node.approved)).toBe(true);
-    expect(f.calls).toHaveLength(calls);
+    expect(f.state().context.selected).toEqual([]);
+    expect(f.calls).toHaveLength(calls + 1);
   });
 });
 
@@ -1079,6 +1089,67 @@ describe('durable imported-session preparation', () => {
 });
 
 describe('targeted repair with review', () => {
+  it('repairs retained summaries after a greeting edit and reuses them without rebuilding', async () => {
+    const f = fixture(8, 50_000, false, 'Leon greets Mira and accepts the brass key. ' + 'The room remains quiet. '.repeat(15));
+    const setMode = (memoryMode: 'maximum' | 'target') => {
+      const { revision, settings } = f.state();
+      f.store.updateChat(revision, f.chatId, { title: settings.title, targetInputTokens: settings.targetInputTokens, memoryMode,
+        connectionId: f.connectionId, contextPresetId: f.contextId, promptId: 'default', characterId: null, personaId: null });
+    };
+    setMode('maximum');
+    expect(await f.idle(f.start())).toMatchObject({ status: 'succeeded', generatedCount: 4 });
+    const prepared = f.state();
+    setMode('target');
+    expect(await f.idle(f.start())).toMatchObject({ status: 'succeeded', stepCount: 0 });
+    setMode('maximum');
+    f.store.editPart(f.state().revision, prepared.turns[0].id, 'assistant', 'Leon greets Mira but refuses the key.', f.chatId);
+    const before = f.state();
+    expect(before.context.selected).toEqual([]);
+    expect(before.context.archivedTurnIds).toEqual([]);
+    expect(contextPlan(before)).toMatchObject({ stale: [], blocked: null, repairCount: 4 });
+
+    const firstJob = f.start('repair');
+    expect((await f.idle(firstJob)).status).toBe('awaiting_review');
+    const firstStep = f.store.contexts.steps(firstJob)[0];
+    expect(firstStep.operation).toMatchObject({ level: 1, repair: { id: prepared.context.summaries[0].id, revision: 0 } });
+    expect(f.store.contexts.details(firstJob).repair?.currentSources).toContain('Leon greets Mira but refuses the key.');
+    f.coordinator.context.repairAction(firstJob, f.state().revision, randomUUID(), 'approve');
+    expect((await f.idle(firstJob)).status).toBe('awaiting_review');
+    f.coordinator.context.repairAction(firstJob, f.state().revision, randomUUID(), 'close');
+    expect(f.state().context.summaries.filter(node => !node.approved)).toEqual([]);
+    const calls = f.calls.length;
+    await f.resume();
+    expect(f.calls).toHaveLength(calls);
+    expect(contextPlan(f.state()).repairCount).toBe(3);
+
+    const resumed = f.start('repair');
+    for (const remaining of [3, 2, 1]) {
+      expect((await f.idle(resumed)).status).toBe('awaiting_review');
+      const details = f.store.contexts.details(resumed);
+      expect(details.repair?.remaining).toBe(remaining);
+      expect(details.steps.at(-1)!.operation.repair?.id).not.toBe(firstStep.operation.repair!.id);
+      f.coordinator.context.repairAction(resumed, f.state().revision, randomUUID(), 'approve');
+    }
+    expect(await f.idle(resumed)).toMatchObject({ status: 'succeeded', reviewedCount: 3 });
+    expect(f.calls).toHaveLength(calls + 3);
+    const repaired = f.state();
+    expect(repaired.context.selected).toEqual([]);
+    expect(repaired.context.archivedTurnIds).toEqual([]);
+    expect(repaired.turns).toEqual(before.turns);
+    expect(repaired.context.summaries.filter(node => node.revision === 0)).toEqual(prepared.context.summaries);
+    const replacements = repaired.context.summaries.filter(node => node.revision === 1);
+    expect(replacements).toHaveLength(4);
+    expect(replacements.every(node => node.approved && node.basedOn?.id === node.id)).toBe(true);
+    const parent = replacements.find(node => node.level === 2)!;
+    expect(parent.children).toEqual(prepared.context.summaries.find(node => node.id === parent.id)!.children.map(child => ({ ...child, revision: 1 })));
+    expect(contextPlan(repaired).repairCount).toBe(0);
+    expect(() => validateContent(f.store.sqlite)).not.toThrow();
+
+    expect(await f.idle(f.start())).toMatchObject({ status: 'succeeded', generatedCount: 0, reusedCount: 4 });
+    expect(f.calls).toHaveLength(calls + 3);
+    expect(f.state().context.selected).toEqual(prepared.context.selected.map(ref => ({ ...ref, revision: 1 })));
+  });
+
   it('checks every direct consumer of changed A even when another consumer returns unchanged, and reuses only unchanged input paths', async () => {
     const f = fixture(48); await f.idle(f.start());
     const before = f.state();

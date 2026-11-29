@@ -5,7 +5,7 @@ import { hasPromptMarker } from '../shared/library.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from './errors.js';
 import { latestApproved } from './context-corrections.js';
-import { minimumTailDiagnostic, memoryBudgetWarning, rankedPromotions, repairQueue, staleSummaries } from './context.js';
+import { minimumTailDiagnostic, memoryBudgetWarning, rankedPromotions, staleSummaries } from './context.js';
 import { operationKey, savedSummaries } from './context-reuse.js';
 import { managedInputCosts, summarySeparator, summaryText } from './prompt.js';
 import { refusalAffected } from './summary-refusals.js';
@@ -192,7 +192,6 @@ export class PreparationReplay {
       verbatimTurnIds: this.hasMessages ? turns.slice(this.cutoff).map(turn => turn.id) : [],
       next, ready: !blocked && !next, blocked: blocked?.fallback ?? null, blockedMessage: blocked, stale: this.stale,
       ...(saved ? { reusable: reference(saved) } : {}),
-      ...(blocked ? { repairCount: repairQueue(turns, context).length } : {}),
     };
     const snapshot = { ...this.base, context: { ...context,
       selected: this.active.map(reference), archivedTurnIds: turns.slice(0, this.cutoff).map(turn => turn.id) } };

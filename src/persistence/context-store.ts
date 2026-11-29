@@ -499,7 +499,7 @@ export class ContextStore {
         else if (job.sourceRevision !== revision) this.discardCandidates(id);
         const current = this.job(id), updated = this.store.engineSnapshot(job.chatId);
         const remaining = repairQueue(updated.turns, updated.context).length;
-        // Older repair reviews may have been opened solely for an inactive manual edit.
+        // If the sources are fresh again, no candidate should survive regeneration.
         if (action === 'regenerate' && !remaining && job.sourceRevision === revision) this.discardCandidates(id);
         this.saveJob(this.bump({ ...current, config: updated.context.preset!, status: remaining ? 'running' : 'succeeded', error: null, errorMessage: undefined }));
       }
