@@ -1,5 +1,6 @@
 import { devices, expect } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
+import { markdownReplyStart, markdownReplyEnd } from '../support/mock-provider';
 import { defaultPrompt } from '../../src/shared/library';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
@@ -66,6 +67,58 @@ test('drafts, retries with edited guidance, replaces the draft and sends exactly
   const saved = await f.state();
   expect(saved.turns.map(turn => turn.user.text)).toEqual(['', reply + ' I wait.']);
   expect(await f.calls()).toHaveLength(4);
+});
+
+test('renders suggested Markdown and keeps the highlighted composer source editable', async ({ page }, info) => {
+  const f = await setupScene(page, 'Mira waits.');
+  await page.route('https://example.com/reply.png', route => route.fulfill({ status: 404 }));
+  await f.setMode('markdown');
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const draft = page.getByRole('textbox', { name: 'Your next turn' });
+  const mirror = page.locator('.composer-speech');
+  await expect(panel).toContainText(markdownReplyStart);
+  await expect(panel.locator('.direct-speech')).toHaveCount(0);
+  await f.write('/__test/finish', {});
+  const spoken = panel.locator('em .direct-speech');
+  await expect(spoken).toHaveText('Stay close');
+  const editable = '*I pause.* "Wait here."\n— Да, — сказала она.';
+  await draft.fill(editable);
+
+  for (const theme of themeSchema.options) {
+    await f.setTheme(theme);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(spoken).toHaveText('Stay close');
+      await expect(mirror.locator('.direct-speech')).toHaveText(['"Wait here."', '— Да,']);
+      await expect(mirror).toHaveText(editable);
+      await expect(mirror.locator('.direct-speech').first()).toHaveCSS('color', await spoken.evaluate(el => getComputedStyle(el).color));
+      await expect(draft).toHaveValue(editable);
+      await page.screenshot({ path: info.outputPath(`speech-${theme}-${width}.png`) });
+    }
+  }
+
+  await panel.getByRole('button', { name: 'Replace draft' }).click();
+  await expect(panel).toBeHidden();
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue(markdownReplyStart + markdownReplyEnd);
+  await expect(mirror).toHaveText(markdownReplyStart + markdownReplyEnd);
+  await expect(mirror.locator('em, img')).toHaveCount(0);
+
+  const long = ('*I pause.* "One more step." '.repeat(6) + '\n').repeat(24);
+  await draft.fill(long);
+  await draft.evaluate((field: HTMLTextAreaElement) => {
+    field.setSelectionRange(field.value.length, field.value.length);
+    field.scrollTop = field.scrollHeight;
+  });
+  await expect.poll(() => draft.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(() => mirror.evaluate(node => node.scrollTop)).toBe(await draft.evaluate(node => node.scrollTop));
+  await draft.pressSequentially('"Done."');
+  await expect(mirror.locator('.direct-speech').last()).toHaveText('"Done."');
+  await draft.press('Backspace');
+  await expect(mirror.locator('.direct-speech').last()).toHaveText('"One more step."');
+  await expect(draft).toHaveValue(long + '"Done.');
 });
 
 test('keeps suggestions usable after a cancelled regeneration and after the story advances', async ({ page }) => {

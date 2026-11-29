@@ -83,6 +83,7 @@ for (const width of [1440, 390]) test(`renders Markdown and speech without chang
   // Edits and variant changes use the original Markdown, including after reload.
   await opening.getByRole('button', { name: 'Edit response', exact: true }).click();
   await expect(page.getByLabel('Edit assistant text')).toHaveValue(imageGreeting);
+  await expect(page.locator('.composer-speech .direct-speech').first()).toHaveCSS('color', 'rgb(238, 170, 136)');
   await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
   await opening.getByRole('button', { name: 'Next response', exact: true }).click();
   await expect(prose.locator('strong').first()).toHaveText('Another opening.');
@@ -136,6 +137,8 @@ for (const width of [1440, 390]) test(`renders Markdown and speech without chang
     await expect(prose.locator('.chat-markdown')).toHaveCSS('font-size', '18px');
     await expect(prose.locator('pre')).toHaveCSS('font-size', '14.4px');
     await page.getByLabel('Your next turn').fill(input);
+    await expect(page.locator('.composer-speech .direct-speech')).toHaveCSS('color', 'rgb(136, 204, 153)');
+    await expect(page.locator('.composer-speech')).toHaveCSS('font-size', '19.2px');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     const turn = page.getByRole('article', { name: 'Turn 2', exact: true });
     const reply = turn.locator('.part.assistant .prose');

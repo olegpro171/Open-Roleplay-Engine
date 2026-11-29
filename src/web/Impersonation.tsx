@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { impersonateSchema, type SuggestionChoice } from '../shared/contracts';
 import type { StoryGeneration, StorySuggestion } from '../shared/transcript';
+import type { ChatTextScale } from '../shared/appearance';
+import { ChatMarkdown } from './ChatMarkdown';
 import { api } from './api';
 import { errorText, formatMessage, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
@@ -16,9 +18,10 @@ export function impersonate(chatId: string, revision: number, draft: string, ses
       api(`/chats/${encodeURIComponent(chatId)}/impersonate`, 'POST', command, AbortSignal.timeout(8000)), observedRequestId);
 }
 
-export function SuggestionPanel({ chatId, attempt, generation, showReasoning, draft, canGenerate, canReplace,
+export function SuggestionPanel({ chatId, attempt, generation, showReasoning, draft, speechColor, textScale, canGenerate, canReplace,
   replace, retry, stop, dismiss, preparing, actionsBlocked }: {
   chatId: string; generation?: StoryGeneration; showReasoning: boolean; attempt: StorySuggestion;
+  speechColor: string; textScale: ChatTextScale;
   draft: string; canGenerate: boolean; canReplace: boolean; replace: (text: string) => Promise<boolean>;
   retry: () => void; stop: () => void; dismiss: () => void; preparing: boolean; actionsBlocked: boolean;
 }) {
@@ -80,17 +83,19 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
     if (follow.following) follow.scrollToEnd(node);
   }, [follow, view, running, text, preview, loadingText]);
 
+  const progress = running && <GenerationProgress streaming={Boolean(partial)} preparing={preparing} reasoning={Boolean(reasoning)} />;
   const canApply = ready && visibleChoice && !actionsBlocked && canReplace && !running && visibleChoice.text !== draft;
   const nextAction = error ? { label: t('app.retry_loading'), run: () => reload(v => v + 1) }
     : ready && canGenerate && activeNumber === total ? { label: t('impersonate.generate'), run: retry } : undefined;
 
   return <section className="suggestion-panel" aria-label={t('impersonate.title')}>
     <strong>{t('impersonate.title')}</strong>
-    <div className="suggestion-content" ref={content} tabIndex={0} onScroll={event => follow.readMovement(event.currentTarget)}>
+    <div className="suggestion-content" ref={content} tabIndex={0}
+      onLoadCapture={event => { if (follow.following) follow.scrollToEnd(event.currentTarget); }} onScroll={event => follow.readMovement(event.currentTarget)}>
       {preview && <ReasoningPreview text={preview} />}
       {!running && attempt.status !== 'succeeded' && <p className="muted" role="status">{formatMessage(attempt.errorMessage ?? attempt.error)}</p>}
       <div className="suggestion-prose">
-        {text}{running && <GenerationProgress streaming={Boolean(partial)} preparing={preparing} reasoning={Boolean(reasoning)} />}
+        {text ? <ChatMarkdown text={text} speechColor={speechColor} textScale={textScale}>{progress}</ChatMarkdown> : progress}
         {loadingText && <span className="muted" role="status">{t('impersonate.loading')}</span>}
       </div>
       {error && <p role="alert">{formatMessage(error)}</p>}
