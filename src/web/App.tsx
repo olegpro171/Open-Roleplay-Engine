@@ -618,9 +618,9 @@ export function App() {
   const hasDraft = Boolean(draft.trim());
   const continuationTarget = !hasDraft && snapshot?.latestTurn?.complete ? snapshot.latestTurn : null;
   const continuationBlocked = continuationTarget?.continuationBlocked;
-  const continuationPreview = !continuationBlocked && (!working || active?.kind === 'continuation') && !drafts.reviewReason
+  const continuationPreview = !continuationBlocked && (!working || active?.kind === 'continuation') && !drafts.recovery
     ? continuationTarget?.id : undefined;
-  const openingPreview = snapshot?.totalTurns === 0 && !working && !hasDraft && !drafts.reviewReason
+  const openingPreview = snapshot?.totalTurns === 0 && !working && !hasDraft && !drafts.recovery
     && hasPromptMarker(snapshot.sources.prompt, 'messages');
   const interruption = preparation?.status === 'interrupted' && preparation.generationId === latest?.id
     ? preparation.errorMessage ?? preparation.error : null;
@@ -706,11 +706,11 @@ export function App() {
     });
   }
   const canSubmit = Boolean(snapshot?.connection && !connectionWarning && !busy && !pending && !working && !memoryStale && !authorNote.pending
-    && !dataChanged && drafts.ready && !drafts.reviewReason && !edit && (hasDraft || continuationTarget && !continuationBlocked));
+    && !dataChanged && drafts.ready && !drafts.recovery && !edit && (hasDraft || continuationTarget && !continuationBlocked));
   const canStartAction = Boolean(snapshot?.connection && !connectionWarning && !busy && !working
-    && !authorNote.pending && !dataChanged && drafts.ready && !drafts.reviewReason && !edit);
+    && !authorNote.pending && !dataChanged && drafts.ready && !drafts.recovery && !edit);
   const canGenerateOpening = canStartAction && !memoryStale && snapshot?.totalTurns === 0;
-  const canImpersonate = canStartAction && !impersonateMemoryStale && !pending && !drafts.unconfirmed;
+  const canImpersonate = canStartAction && !impersonateMemoryStale && !pending && !drafts.unconfirmedRequestId;
   const canSaveEdit = Boolean(composerEdit && snapshot?.id === chatId && !busy && !working && !dataChanged);
   const enterKeyBehavior = chatBehaviorError ? 'button-only' : chatBehavior?.settings.enterKeyBehavior ?? 'button-only';
   const mobileKeyboard = isPhoneOrTablet(navigator);
@@ -793,9 +793,8 @@ export function App() {
     close={() => setConnectionWarning(current => current === 'visible' ? 'dismissed' : current)} />;
   const noteSaveNotice = useAuthorNoteSaveNotice(!authorNoteOpen && authorNote.saving, authorNote.error);
   const notices: ComposerNotice[] = [];
-  const recoveredEditNoticeId = recoveredEdit && `turn-edit:${recoveredEdit.turnId}:${recoveredEdit.part}`;
-  if (recoveredEditNoticeId && recoveredEdit) notices.push({
-    id: recoveredEditNoticeId, role: 'alert', keepAvailable: true, message: t('app.the_edited_turn_was_removed_or_replaced'),
+  if (recoveredEdit) notices.push({
+    id: 'turn-edit', occurrence: `${recoveredEdit.turnId}:${recoveredEdit.part}`, role: 'alert', kind: 'warning', message: t('app.the_edited_turn_was_removed_or_replaced'),
     detail: messageId => <>
       <ChatTextarea textScale={appearance.settings.chatTextScale}
         aria-label={t('app.unsaved_turn_edit')} aria-describedby={messageId}
@@ -804,45 +803,60 @@ export function App() {
     </>,
   });
   if (!working && preparation?.generationId === null && preparation.error && ['failed', 'interrupted'].includes(preparation.status)) notices.push({
-    id: `preparation:${preparation.id}`, role: 'status', keepAvailable: false,
+    id: 'preparation', occurrence: preparation.id, role: 'status', kind: 'outcome',
     message: formatMessage(preparation.errorMessage ?? preparation.error),
     action: <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>,
   });
   if (!active && latest?.kind === 'regeneration' && (latest.status === 'failed' || latest.status === 'interrupted')) notices.push({
-    id: `regeneration:${latest.id}`, role: 'status', keepAvailable: false,
+    id: 'regeneration', occurrence: latest.id, role: 'status', kind: 'outcome',
     message: formatMessage(latestError ?? msg('app.regeneration_did_not_finish_try_again')),
   });
-  if (drafts.reviewReason) notices.push({
-    id: `draft-review:${drafts.reviewReason}`, role: 'alert', keepAvailable: true,
-    message: t(drafts.reviewReason === 'send' ? 'composer_draft.edited_after_send' : 'app.this_browser_draft_predates_a_backup_import'),
+  if (drafts.recovery) notices.push({
+    id: 'draft-review', occurrence: drafts.recovery.occurrence, role: 'alert', kind: 'warning',
+    message: t(drafts.recovery.reason === 'send' ? 'composer_draft.edited_after_send' : 'app.this_browser_draft_predates_a_backup_import'),
     action: <button type="button" onClick={drafts.review}>{t('app.use_recovered_draft')}</button>,
   });
-  if (drafts.storageError) notices.push({ id: 'draft-storage', role: 'alert', keepAvailable: true, message: t('app.draft_could_not_be_saved_in_this') });
-  if (awaitingSend === snapshot?.id) notices.push({ id: 'awaiting-send', role: 'status', keepAvailable: false, message: t('composer_draft.waiting') });
+  if (drafts.storage === 'failed') notices.push({ id: 'draft-storage', role: 'alert', kind: 'warning', message: t('app.draft_could_not_be_saved_in_this') });
+  if (awaitingSend === snapshot?.id) notices.push({ id: 'awaiting-send', role: 'status', kind: 'progress', message: t('composer_draft.waiting') });
   else {
-    if (connectionWarning) notices.push({ id: 'offline', role: 'status', keepAvailable: true, message: t('composer_draft.offline') });
-    if (drafts.unconfirmed && !drafts.reviewReason) notices.push({ id: 'unconfirmed-send', role: 'status', keepAvailable: true, message: t('composer_draft.retry_unconfirmed') });
+    if (connectionWarning) notices.push({ id: 'offline', role: 'status', kind: 'warning', message: t('composer_draft.offline') });
+    if (drafts.unconfirmedRequestId && !drafts.recovery) notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
   }
   if (drafts.syncError && !connectionWarning) notices.push({
-    id: 'draft-sync', role: 'alert', keepAvailable: true, message: t('composer_draft.sync_failed'),
+    id: 'draft-sync', role: 'alert', kind: 'warning', message: t('composer_draft.sync_failed'),
     action: <button type="button" onClick={drafts.retry}>{t('composer_draft.retry_sync')}</button>,
   });
   if (!authorNoteOpen && noteSaveNotice) notices.push({
-    ...noteSaveNotice, id: `author-note-save:${noteSaveNotice.tone}`, role: 'alert',
-    keepAvailable: noteSaveNotice.tone === 'error',
+    ...noteSaveNotice, role: 'alert',
+    ...(noteSaveNotice.tone === 'error'
+      ? { kind: 'warning', id: 'author-note-save' } as const
+      : { kind: 'progress', id: 'author-note-delay' } as const),
     action: noteSaveNotice.tone === 'error' && <button type="button" className="secondary" disabled={authorNote.saving || working || busy || dataChanged}
       onClick={() => void authorNote.editor.retry()}>{t('settings.retry')}</button>,
   });
   if (!authorNoteOpen && authorNote.storageError && authorNote.pending) notices.push({
-    id: 'author-note-storage', tone: 'error', role: 'alert', keepAvailable: true, message: t('author_note.storage_failed'),
+    id: 'author-note-storage', tone: 'error', role: 'alert', kind: 'warning', message: t('author_note.storage_failed'),
   });
   if (!composerEdit && continuationBlocked) notices.push({
-    id: `continuation:${continuationTarget.id}`, role: 'status', keepAvailable: true, message: formatMessage(continuationBlocked),
+    id: 'continuation', occurrence: `${continuationTarget.id}:${continuationBlocked.key}`, role: 'status', kind: 'warning', message: formatMessage(continuationBlocked),
   });
-  const composerNotices = useComposerNotices(session?.authenticated ? snapshot?.id ?? null : null, notices);
+  // Clear collapsed conditions only on confirmed recovery. A draft read may
+  // still be loading, or a pending note may be replaying its saved edits.
+  const noticeBranch = session?.authenticated && snapshot?.id === chatId ? chatId : null;
+  const composerNotices = useComposerNotices(noticeBranch, notices, {
+    'turn-edit': !edit,
+    'unconfirmed-send': !drafts.unconfirmedRequestId,
+    'draft-review': drafts.savedRevision !== null && !drafts.recovery,
+    continuation: !snapshot?.latestTurn?.continuationBlocked,
+    offline: connected,
+    'draft-storage': drafts.storage === 'saved',
+    'draft-sync': drafts.savedRevision !== null && !drafts.syncError,
+    'author-note-save': !authorNote.pending,
+    'author-note-storage': !authorNote.pending,
+  });
   const hasHiddenNotices = composerNotices.hidden.length > 0;
   const showComposerNotices = t('app.show_composer_notices');
-  useEscapeAction(view === 'story' && edit && !busy && !(recoveredEditNoticeId && composerNotices.hidden.includes(recoveredEditNoticeId)) ? cancelEdit : undefined);
+  useEscapeAction(view === 'story' && edit && !busy && !composerNotices.hidden.includes('turn-edit') ? cancelEdit : undefined);
   const datasetChangeNotice = dataChanged && <div className="error-banner" role="alert"><span>{t("app.application_data_was_imported_or_wiped_in")}</span><button onClick={() => window.location.reload()}>{t("app.reload_current_data")}</button></div>;
   if (!session) return <main className="login"><p>{t("app.opening_ore")}</p>{error && <p role="alert">{error}</p>}{connectionDialog}</main>;
   if (!session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
@@ -1120,7 +1134,7 @@ export function App() {
             showReasoning={appearance.settings.showReasoningDuringGeneration} draft={draft}
             speechColor={personaSpeechColor} textScale={appearance.settings.chatTextScale}
             canGenerate={canImpersonate}
-            canReplace={!composerEdit && drafts.savedRevision !== null && !connectionWarning && !drafts.reviewReason && !drafts.unconfirmed}
+            canReplace={!composerEdit && drafts.savedRevision !== null && !connectionWarning && !drafts.recovery && !drafts.unconfirmedRequestId}
             replace={text => {
               const base = drafts.savedRevision;
               return base === null ? Promise.resolve(false) : command(() => drafts.replace(snapshot.id, text, base, suggestion.id));
@@ -1166,7 +1180,7 @@ export function App() {
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
                 onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}
                 placeholder={composerEdit ? undefined : t("app.what_happens_next")} value={composerEdit?.text ?? draft}
-                readOnly={composerEdit ? busy : awaitingSend === snapshot.id && drafts.unconfirmed}
+                readOnly={composerEdit ? busy : awaitingSend === snapshot.id && Boolean(drafts.unconfirmedRequestId)}
                 onValueChange={text => {
                   if (composerEdit) setEdit({ ...composerEdit, text });
                   else { drafts.change(text); setPeek(false); }

@@ -126,8 +126,11 @@ test('retains failed edits across dismissal/reload and releases Send after retry
   await expect(fromSidebar.getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
   await fromSidebar.getByRole('button', { name: 'Close Author’s note' }).click();
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('Synthetic note save failure.');
+  await expect(page.getByRole('button', { name: 'Composer actions' })).toHaveAccessibleDescription('Show composer notices');
+  await expect(notice).toHaveCount(0);
+  await expect(send).toBeDisabled();
   const restored = await openNote(page);
+  await expect(restored.getByRole('alert')).toContainText('Synthetic note save failure.');
   await expect(restored.getByLabel('Note text')).toHaveValue('Recover this note.');
   await page.unroute(path);
   await restored.getByRole('button', { name: 'Retry', exact: true }).click();
