@@ -41,7 +41,7 @@ import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type
 import { BudgetBreakdown, InputMeter, RequestInputGauge, PromptPeek, LoreInspection, requestWarnings } from './PromptPeek';
 import { WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
 import { useTranscriptScroll } from './useTranscriptScroll';
-import { TranscriptFrame } from './TranscriptFrame';
+import { TranscriptScrollBoundary } from './TranscriptScrollBoundary';
 import { useChatDraft } from './useChatDraft';
 import { composerDraftSchema } from '../shared/composer-draft';
 import { continueResponse } from './continue-response';
@@ -61,7 +61,7 @@ import { lanStatusSchema, type LanSettings, type LanStatus } from '../shared/lan
 
 type Session = { setupRequired: boolean; authenticated: boolean };
 type TranscriptJump = { chatId: string; turnId: string; revision: number };
-type Edit = { turnId: string; part: 'user' | 'assistant'; text: string; revision: number };
+type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number };
 type AppFailure =
   | { kind: 'loading'; message: MessageText; timedOut?: string[] }
   | { kind: 'action'; message: MessageText };
@@ -163,7 +163,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [awaitingSend, setAwaitingSend] = useState<string | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
-  const editForm = useRef<HTMLFormElement>(null);
+  const composerForm = useRef<HTMLFormElement>(null);
+  const editingComposer = useRef<HTMLFormElement | null>(null);
   const editSaveInFlight = useRef(false);
   const [peek, setPeek] = useState(false);
   const [pinnedChat, setPinnedChat] = useState<string | null>(null);
@@ -185,12 +186,21 @@ export function App() {
   const loadId = useRef(0);
   const transcriptFrame = useRef<HTMLDivElement>(null);
   const { transcript, awayFromLatest, scrollToLatest, preservePosition, followingLatest, jumpToTurn, captureScroll, restoreScroll } =
-    useTranscriptScroll(view === 'story' ? snapshot?.id ?? null : null, snapshot, Boolean(edit));
+    useTranscriptScroll(view === 'story' ? snapshot?.id ?? null : null, snapshot);
   useLayoutEffect(() => {
-    const scroller = transcript.current;
-    const form = editForm.current;
-    if (!edit || !form || !scroller) return;
-    scroller.scrollTop += form.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
+    const form = composerForm.current;
+    const field = form?.elements.namedItem('turn-input');
+    const closingHere = form && form === editingComposer.current;
+    editingComposer.current = edit ? form : null;
+    if (!(field instanceof HTMLTextAreaElement)) return;
+    if (edit) {
+      field.setSelectionRange(field.value.length, field.value.length);
+    } else if (closingHere) {
+      if (isPhoneOrTablet(navigator)) field.blur();
+      else if (document.activeElement === document.body || form.contains(document.activeElement)) {
+        field.focus({ preventScroll: true });
+      }
+    }
   }, [edit?.turnId, edit?.part]);
   const reportServerError = useCallback(() => setConnectionWarning(current => current ?? 'visible'), []);
   const clearServerError = useCallback(() => setConnectionWarning(null), []);
@@ -604,6 +614,7 @@ export function App() {
   const latest = snapshot?.latestGeneration;
   const suggestion = snapshot?.suggestion;
   const recoveredEdit = edit && snapshot && !snapshot.page.turns.some(turn => turn.id === edit.turnId) ? edit : null;
+  const composerEdit = recoveredEdit ? null : edit;
   const hasDraft = Boolean(draft.trim());
   const continuationTarget = !hasDraft && snapshot?.latestTurn?.complete ? snapshot.latestTurn : null;
   const continuationBlocked = continuationTarget?.continuationBlocked;
@@ -695,12 +706,12 @@ export function App() {
     });
   }
   const canSubmit = Boolean(snapshot?.connection && !connectionWarning && !busy && !pending && !working && !memoryStale && !authorNote.pending
-    && !dataChanged && drafts.ready && !drafts.reviewReason && !recoveredEdit && (hasDraft || continuationTarget && !continuationBlocked && !edit));
+    && !dataChanged && drafts.ready && !drafts.reviewReason && !edit && (hasDraft || continuationTarget && !continuationBlocked));
   const canStartAction = Boolean(snapshot?.connection && !connectionWarning && !busy && !working
     && !authorNote.pending && !dataChanged && drafts.ready && !drafts.reviewReason && !edit);
   const canGenerateOpening = canStartAction && !memoryStale && snapshot?.totalTurns === 0;
   const canImpersonate = canStartAction && !impersonateMemoryStale && !pending && !drafts.unconfirmed;
-  const canSaveEdit = Boolean(edit && snapshot?.id === chatId && !busy && !working && !dataChanged);
+  const canSaveEdit = Boolean(composerEdit && snapshot?.id === chatId && !busy && !working && !dataChanged);
   const enterKeyBehavior = chatBehaviorError ? 'button-only' : chatBehavior?.settings.enterKeyBehavior ?? 'button-only';
   const mobileKeyboard = isPhoneOrTablet(navigator);
   const macKeyboard = isMacKeyboard(navigator);
@@ -942,9 +953,10 @@ export function App() {
         <button className="quiet chat-navigation-action" onClick={() => setAuthorNoteOpen(true)}><Icon name="TagOutline" />{t('author_note.title')}</button>
         <button className="quiet chat-navigation-action" onClick={() => setTab('request')}><Icon name="Code" />{t("app.request_inspector")}</button>
       </>}>
-      <section className="conversation" aria-label={t("app.conversation")}>
+      <TranscriptScrollBoundary label={t("app.conversation")} snapshot={snapshot} editing={Boolean(composerEdit)}
+        keyboardViewportHeight={keyboardViewport?.height} captureScroll={captureScroll} restoreScroll={restoreScroll}>
         {pageError && <div className="recovery" role="alert">{pageError}<button className="secondary" onClick={() => setPageError('')}>{t("app.dismiss")}</button></div>}
-        <TranscriptFrame snapshot={snapshot} frameRef={transcriptFrame} captureScroll={captureScroll} restoreScroll={restoreScroll}><div className="transcript" ref={transcript}>
+        <div className="transcript-frame" ref={transcriptFrame}><div className="transcript" ref={transcript}>
           {snapshot.page.hasOlder && <div className="history-page-control" data-history-direction="older"><button className="secondary" disabled={pageLoading || Boolean(edit)} onClick={() => void moveTranscript('older')}>{pageLoading ? t("app.loading_history") : t("app.load_older_turns")}</button></div>}
           {snapshot.totalTurns === 0 && <EmptyTranscript connected={Boolean(snapshot.connection)}
             canGenerate={canGenerateOpening} generate={() => void generateOpening()} openSettings={() => setTab('settings')} />}
@@ -970,8 +982,7 @@ export function App() {
             const showLiveReasoning = appearance.settings.showReasoningDuringGeneration && reasoning && generating && !(continuing ? streamedAddition : responseText);
             const progress = generating && <GenerationProgress streaming={Boolean(continuing ? streamedAddition : visibleResponse)}
               preparing={preparing?.generationId === active.id} reasoning={Boolean(reasoning)} />;
-            const inputVisible = !((turn.complete || turn.ordinal === 1) && turn.user.text === '' && turn.user.revision === 0)
-              || (edit?.turnId === turn.id && edit.part === 'user');
+            const inputVisible = !((turn.complete || turn.ordinal === 1) && turn.user.text === '' && turn.user.revision === 0);
             return <article className="turn" key={turn.id} data-turn-id={turn.id} aria-label={t("app.turn", { ordinal: turn.ordinal })}>
             <div className="turn-heading"><span className="turn-number">{turn.pinned && <span className="turn-pinned" title={t('pins.pinned')}><Icon name="Bookmark" /><span className="sr-only">{t('pins.pinned')}</span></span>}{t("app.turn_2", { ordinal: turn.ordinal, value: turn.complete ? summariesEnabled && turn.archived ? t("interface.archived") : '' : t("interface.pending") })}</span>
               {turn.complete && !generating && selectedGeneration && <span className="turn-usage" title={t(selectedGeneration.kind === 'continuation' ? 'continue.usage' : "app.provider_reported_counts_for_the_saved_response")}>
@@ -980,17 +991,7 @@ export function App() {
             </div>
             {(['user', 'assistant'] as const).filter(part => part !== 'user' || inputVisible).map((part) => <ChatMessage role={part} speaker={part === 'user' ? selectedPersonaName : selectedCharacterName} key={part}>
               {part === 'assistant' && showLiveReasoning && !continuing && <ReasoningPreview text={reasoning.text} />}
-              {edit?.turnId === turn.id && edit.part === part ? <form ref={editForm} onSubmit={saveEdit} className="edit-form">
-                <ChatTextarea autoSize textScale={appearance.settings.chatTextScale} enterKeyHint="enter"
-                  aria-label={t("app.edit_text", { part })} value={edit.text} readOnly={busy}
-                  onKeyDown={event => submitWithChatShortcut(event, canSaveEdit)}
-                  onValueChange={text => setEdit({ ...edit, text })} />
-                {snapshot.settings.lorebookId && <p className="field-help small muted">{t("app.saving_a_history_edit_starts_fresh_lore")}</p>}
-                <div className="actions">
-                  <button disabled={!canSaveEdit} title={saveEditTitle}>{t("app.save_edit")}</button>
-                  <button type="button" className="quiet" disabled={busy} onClick={cancelEdit}>{t("app.cancel_edit")}</button>
-                </div>
-              </form> : <div className="prose">
+              <div className="prose">
                 {part === 'assistant' && continuing
                   ? <><ChatMarkdown textScale={appearance.settings.chatTextScale} text={streamedAddition ? appendContinuation(turn.assistant.text, streamedAddition) : turn.assistant.text} speechColor={speechColor} />
                     {streamedAddition ? progress : <div className="continuation-progress">
@@ -1000,7 +1001,7 @@ export function App() {
                   : part === 'assistant' && (!turn.complete || generating)
                     ? <>{visibleResponse ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={visibleResponse} speechColor={speechColor} /> : !generating && <span className="muted">{cancelled ? t("app.generation_cancelled") : t("app.awaiting_response")}</span>}{progress}</>
                     : turn[part].text ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={turn[part].text} speechColor={part === 'user' ? selectedPersona?.speechColor ?? appearance.settings.personaSpeechColor ?? 'var(--speech-persona)' : speechColor} /> : <span className="muted blank">{t("app.blank")}</span>}
-              </div>}
+              </div>
               {part === 'assistant' && !edit && continuationError && <div className="continuation-progress muted small" role="status">{continuationError}</div>}
             </ChatMessage>)}
             <TurnControls turn={turn} revision={snapshot.revision} transcriptFrame={transcriptFrame} locked={working || busy} editing={Boolean(edit)} inputVisible={inputVisible} reasoning={reasoning}
@@ -1016,7 +1017,12 @@ export function App() {
                   ? { kind: 'regenerate', disabled: working || busy || authorNote.pending || Boolean(edit), run: () => void command(() => api(`/chats/${snapshot.id}/turns/${turn.id}/regenerate`, 'POST', { revision: snapshot.revision, requestId: newId() })) }
                   : null}
               select={id => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/turns/${turn.id}/variants/${id}/select`, 'POST', { revision: snapshot.revision }))}
-              edit={part => setEdit({ turnId: turn.id, part, text: turn[part].text, revision: snapshot.revision })}
+              edit={part => {
+                const text = turn[part].text;
+                setEdit({ turnId: turn.id, part, original: text, text, revision: snapshot.revision });
+                // Mobile WebKit opens the native keyboard when focus is part of the tap.
+                composerForm.current?.querySelector('textarea')?.focus({ preventScroll: true });
+              }}
               remove={() => {
                 const path = `/chats/${snapshot.id}/turns/${turn.id}`;
                 const revision = snapshot.revision;
@@ -1033,13 +1039,6 @@ export function App() {
           </article>;
           })}
           {snapshot.page.hasNewer && <div className="history-page-control" data-history-direction="newer"><button className="secondary" disabled={pageLoading || Boolean(edit)} onClick={() => void moveTranscript('newer')}>{pageLoading ? t("app.loading_history") : t("app.load_newer_turns")}</button></div>}
-          {recoveredEdit && <div className="recovery turn-edit-recovery">
-            <p id="turn-edit-recovery-notice" role="alert">{t("app.the_edited_turn_was_removed_or_replaced")}</p>
-            <ChatTextarea textScale={appearance.settings.chatTextScale}
-              aria-label={t("app.unsaved_turn_edit")} aria-describedby="turn-edit-recovery-notice"
-              value={recoveredEdit.text} onValueChange={text => setEdit({ ...recoveredEdit, text })} />
-            <button type="button" className="secondary" onClick={cancelEdit}>{t("app.close_edit")}</button>
-          </div>}
         </div>
           {(preparing || snapshot.memory.refusalCount > 0 || memoryStale || impersonateMemoryStale) && <TranscriptNotices transcript={transcript} hasOlderTurns={snapshot.page.hasOlder}>
             {snapshot.memory.refusalCount > 0 ? <WarningDetails label={t('refusals.review')} message={msg('refusals.notice', { count: snapshot.memory.refusalCount })}
@@ -1054,13 +1053,20 @@ export function App() {
             onClick={() => snapshot.page.hasNewer ? void moveTranscript('latest') : scrollToLatest()}>
             <span>{t("app.latest_turn")}</span><Icon name="ArrowShortBottom" />
           </button>}
-        </TranscriptFrame>
+        </div>
         <div className="composer-notices">
+          {recoveredEdit && <div className="recovery turn-edit-recovery">
+            <p id="turn-edit-recovery-notice" role="alert">{t("app.the_edited_turn_was_removed_or_replaced")}</p>
+            <ChatTextarea textScale={appearance.settings.chatTextScale}
+              aria-label={t("app.unsaved_turn_edit")} aria-describedby="turn-edit-recovery-notice"
+              value={recoveredEdit.text} onValueChange={text => setEdit({ ...recoveredEdit, text })} />
+            <button type="button" className="secondary" onClick={cancelEdit}>{t("app.close_edit")}</button>
+          </div>}
           {suggestion?.sessionId && <SuggestionPanel key={snapshot.id + suggestion.sessionId}
             chatId={snapshot.id} attempt={suggestion} generation={active?.id === suggestion.id ? active : undefined}
             showReasoning={appearance.settings.showReasoningDuringGeneration} draft={draft}
             canGenerate={canImpersonate}
-            canReplace={drafts.savedRevision !== null && !connectionWarning && !drafts.reviewReason && !drafts.unconfirmed}
+            canReplace={!composerEdit && drafts.savedRevision !== null && !connectionWarning && !drafts.reviewReason && !drafts.unconfirmed}
             replace={text => {
               const base = drafts.savedRevision;
               return base === null ? Promise.resolve(false) : command(() => drafts.replace(snapshot.id, text, base, suggestion.id));
@@ -1089,31 +1095,48 @@ export function App() {
           {drafts.syncError && !connectionWarning && <div className="recovery" role="alert"><p>{t('composer_draft.sync_failed')}</p><button onClick={drafts.retry}>{t('composer_draft.retry_sync')}</button></div>}
           {!authorNoteOpen && <AuthorNoteSaveStatus saving={authorNote.saving} error={authorNote.error} retry={authorNote.editor.retry} disabled={working || busy || dataChanged} />}
           {!authorNoteOpen && authorNote.storageError && authorNote.pending && <div className="error-banner" role="alert">{t('author_note.storage_failed')}</div>}
-          {continuationBlocked && <div className="recovery">{formatMessage(continuationBlocked)}</div>}
+          {!composerEdit && continuationBlocked && <div className="recovery">{formatMessage(continuationBlocked)}</div>}
         </div>
-        <form className={isIOS ? 'composer composer-ios' : 'composer'} data-keyboard-visible={keyboardViewport ? true : undefined}
-          onSubmit={(event) => void send(event)} onMouseDown={event => {
+        <form ref={composerForm} className={isIOS ? 'composer composer-ios' : 'composer'} data-keyboard-visible={keyboardViewport ? true : undefined}
+          onSubmit={composerEdit ? saveEdit : send} onMouseDown={event => {
             // Keep the touch target above the keyboard until its click lands.
             if (isPhoneOrTablet(navigator) && event.button === 0 && event.target instanceof Element
               && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
           }}>
           <div className="composer-surface">
             <div className="composer-actions">
-              <ActionMenu aboveTrigger focusMode={keyboardViewport ? 'editing' : 'item'} label={t('impersonate.more')} disabled={!canImpersonate} revision={snapshot.revision}>
-                <button type="button" className="secondary" role="menuitem" tabIndex={-1} onClick={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, undefined, suggestion?.requestId))}>
+              <ActionMenu aboveTrigger focusMode={keyboardViewport ? 'editing' : 'item'} label={t('impersonate.more')} disabled={!composerEdit && !canImpersonate} revision={snapshot.revision}>
+                <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={!canImpersonate} onClick={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, undefined, suggestion?.requestId))}>
                   <PersonaIcon />{t('impersonate.action')}
                 </button>
               </ActionMenu>
             </div>
             <div className="composer-field">
-              <ChatTextarea autoSize textScale={appearance.settings.chatTextScale} rows={1} aria-label={t("app.your_next_turn")} id="turn-input" enterKeyHint="enter"
-                onKeyDown={event => submitWithChatShortcut(event, canSubmit)}
-                placeholder={t("app.what_happens_next")} value={draft} readOnly={awaitingSend === snapshot.id && drafts.unconfirmed} onValueChange={text => { drafts.change(text); setPeek(false); }} />
-              <button className="send-turn" aria-label={t(continuationTarget ? 'continue.action' : "app.send")} title={sendTitle} disabled={!canSubmit}>{continuationTarget ? <Icon name="PlayOutline" /> : <span className="send-icon" aria-hidden="true" />}</button>
+              {composerEdit && <div className="composer-edit-header">
+                <div className="composer-edit-preview">
+                  <strong>{t("app.editing_message")}</strong>
+                  <span>{composerEdit.original.trim() || t("app.blank")}</span>
+                </div>
+                <button type="button" className="quiet" disabled={busy} onClick={cancelEdit}
+                  aria-label={t("app.cancel_edit")} title={t("app.cancel_edit")}><Icon name="Close" /></button>
+              </div>}
+              <ChatTextarea textIdentity={composerEdit?.turnId} autoSize textScale={appearance.settings.chatTextScale}
+                rows={1} id="turn-input" enterKeyHint="enter"
+                aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
+                onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}
+                placeholder={composerEdit ? undefined : t("app.what_happens_next")} value={composerEdit?.text ?? draft}
+                readOnly={composerEdit ? busy : awaitingSend === snapshot.id && drafts.unconfirmed}
+                onValueChange={text => {
+                  if (composerEdit) setEdit({ ...composerEdit, text });
+                  else { drafts.change(text); setPeek(false); }
+                }} />
+              {composerEdit
+                ? <button className="send-turn" aria-label={t('app.save_edit')} title={saveEditTitle} disabled={!canSaveEdit}><Icon name="Check" /></button>
+                : <button className="send-turn" aria-label={t(continuationTarget ? 'continue.action' : "app.send")} title={sendTitle} disabled={!canSubmit}>{continuationTarget ? <Icon name="PlayOutline" /> : <span className="send-icon" aria-hidden="true" />}</button>}
             </div>
           </div>
         </form>
-      </section>
+      </TranscriptScrollBoundary>
     </ChatWorkspace>}
     {tab === 'library' && <LibraryDraftContext.Provider value={libraryLeave.drafts}>
       <Libraries library={library} defaults={chatDefaults} appearance={appearance.settings} currentBranchId={snapshot?.id ?? null} branchSelections={branchSelections}

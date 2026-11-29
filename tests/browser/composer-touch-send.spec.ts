@@ -1,4 +1,4 @@
-import { devices, expect, type Page } from '@playwright/test';
+import { devices, expect, webkit, type Page } from '@playwright/test';
 import { appearanceStatusSchema, type Theme } from '../../src/shared/appearance';
 import { test } from './isolated-app';
 
@@ -228,4 +228,96 @@ test('centers the More icon and matches the field curvature in the iOS pressed s
     await impersonate.press('Escape');
     await expect(more).toHaveAttribute('aria-expanded', 'false');
   }
+});
+
+test('WebKit turn editing keeps long edits and both tap targets above the keyboard', async ({ browserApp }) => {
+  const browser = await webkit.launch();
+  try {
+    const page = await browser.newPage({ ...device, baseURL: browserApp.url });
+    const id = await setup(page, browserApp.url, 'porcelain');
+    const text = 'The lantern lights the path.\n'.repeat(100).trimEnd();
+    const { revision } = await page.request.get(`/api/chats/${id}`).then(response => response.json());
+    const seeded = await page.request.put(`/api/__test/transcripts/${id}`, { headers: { Origin: browserApp.url }, data: {
+      revision, turns: [{ user: 'I lift the lantern.', assistant: text, complete: true }],
+    } });
+    expect(seeded.ok()).toBe(true);
+    const draft = page.getByLabel('Your next turn');
+    const draftText = 'I follow the path.\n'.repeat(24);
+    await draft.fill(draftText);
+    const composerNode = await draft.elementHandle();
+    await draft.evaluate(node => (node as HTMLTextAreaElement).blur());
+    const keyboardLoss = (loss: number) => page.evaluate(loss => {
+      window.dispatchEvent(new CustomEvent('test-keyboard-loss', { detail: loss }));
+    }, loss);
+    const composer = page.locator('form.composer');
+    const expectAtKeyboard = async () => {
+      await expect.poll(() => composer.evaluate(node =>
+        Math.abs(node.getBoundingClientRect().bottom - window.visualViewport!.height))).toBeLessThan(1);
+    };
+    const openKeyboard = async () => {
+      const openLoss = await page.evaluate(() => innerHeight - 360);
+      for (const loss of [150, openLoss]) {
+        await keyboardLoss(loss);
+        await expectAtKeyboard();
+      }
+    };
+    const dismissKeyboard = async () => {
+      for (const loss of [180, 90, 30]) {
+        await keyboardLoss(loss);
+        await expectAtKeyboard();
+      }
+      await keyboardLoss(0);
+      await expect(composer).not.toHaveAttribute('data-keyboard-visible', 'true');
+    };
+    const bottomGap = () => page.locator('.transcript').evaluate(node =>
+      node.scrollHeight - node.clientHeight - node.scrollTop);
+    await expect.poll(bottomGap).toBeLessThan(2);
+    const edit = page.getByRole('button', { name: 'Edit response', exact: true });
+    const field = page.getByLabel('Edit assistant text');
+    const save = page.getByRole('button', { name: 'Save edit', exact: true });
+    const cancel = page.getByRole('button', { name: 'Cancel edit', exact: true });
+    for (const action of [cancel, save]) {
+      await edit.tap();
+      await expect(field).toBeFocused();
+      expect(await field.evaluate((node, initial) => node === initial, composerNode)).toBe(true);
+      await expect(field).toHaveValue(text);
+      await expect.poll(bottomGap).toBeLessThan(2);
+      await openKeyboard();
+      // iOS can dismiss the keyboard without blurring the editor.
+      await dismissKeyboard();
+      await expect(field).toBeFocused();
+      await field.tap();
+      await openKeyboard();
+      await expect.poll(bottomGap).toBeLessThan(2);
+      await expect.poll(() => field.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+      const more = page.getByRole('button', { name: 'Composer actions' });
+      await more.tap();
+      const impersonate = page.getByRole('menuitem', { name: 'Impersonate' });
+      await expect(impersonate).toBeVisible();
+      await expect(impersonate).toBeDisabled();
+      await expect(field).toBeFocused();
+      await field.press('Escape');
+      await expect(impersonate).toBeHidden();
+      await expect(field).toHaveValue(text);
+      for (const button of [more, cancel, save]) {
+        const box = await button.boundingBox();
+        if (!box) throw new Error('Edit action must be visible');
+        expect(box.y).toBeGreaterThan(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(360);
+      }
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+      await expect.poll(bottomGap).toBeLessThan(2);
+      await field.fill('The keeper waves.');
+      await expect.poll(bottomGap).toBeLessThan(2);
+      await action.tap();
+      await expect(draft).toHaveValue(draftText);
+      expect(await draft.evaluate((node, initial) => node === initial, composerNode)).toBe(true);
+      await expect(draft).not.toBeFocused();
+      await expectAtKeyboard();
+      await dismissKeyboard();
+      await expect.poll(bottomGap).toBeLessThan(2);
+    }
+    await expect(page.getByRole('article').getByText('The keeper waves.')).toBeVisible();
+    expect(await page.request.get('/__test/requests').then(response => response.json())).toHaveLength(0);
+  } finally { await browser.close(); }
 });

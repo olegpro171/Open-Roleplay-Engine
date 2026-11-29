@@ -4,12 +4,10 @@ import { ScrollFollow } from './scroll-follow';
 type Anchor = { turnId: string; offset: number; progress: number; width: number };
 
 // Keep the visible turn and the reading position within it stable as text reflows.
-export function useTranscriptScroll(chatId: string | null, content: unknown, editing: boolean) {
+export function useTranscriptScroll(chatId: string | null, content: unknown) {
   const transcript = useRef<HTMLDivElement>(null);
   const anchor = useRef<Anchor | null>(null);
   const follow = useRef(new ScrollFollow()).current;
-  const editingRef = useRef(editing);
-  editingRef.current = editing;
   const previousChat = useRef<string | null>(null);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const captureRef = useRef<(forceAnchor?: boolean) => void>(() => {});
@@ -68,19 +66,12 @@ export function useTranscriptScroll(chatId: string | null, content: unknown, edi
       }
     };
     const capture = (forceAnchor = true) => {
-      if (editingRef.current) return;
       if (follow.readMovement(node) || forceAnchor) captureAnchor();
     };
     const restore = (trackMovement = true) => {
       syncFooterHeight();
       width = node.clientWidth;
       height = node.clientHeight;
-      // An expanding editor and its caret own the reading position until it
-      // closes. Following the latest turn would hide the beginning of the edit.
-      if (editingRef.current) {
-        follow.rememberPosition(node);
-        return;
-      }
       if (trackMovement) capture(false);
       if (follow.following) follow.scrollToEnd(node);
       else if (anchor.current) {
@@ -106,10 +97,7 @@ export function useTranscriptScroll(chatId: string | null, content: unknown, edi
     };
     const onScroll = () => {
       // A resize can dispatch a scroll event before ResizeObserver runs.
-      if (editingRef.current) {
-        follow.rememberPosition(node);
-        updateLatestButton();
-      } else if (width !== node.clientWidth || height !== node.clientHeight) restore();
+      if (width !== node.clientWidth || height !== node.clientHeight) restore();
       else if (follow.readMovement(node)) {
         captureAnchor();
         updateLatestButton();
@@ -144,11 +132,6 @@ export function useTranscriptScroll(chatId: string | null, content: unknown, edi
     captureRef.current();
   }, [follow]);
 
-  useLayoutEffect(() => {
-    // Closing an inline editor can reposition the scroller as its controls
-    // disappear. Resume the reading position held before the edit.
-    if (!editing) restoreRef.current(false);
-  }, [editing]);
   useLayoutEffect(() => {
     const node = transcript.current;
     if (!node || !chatId) return;

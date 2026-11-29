@@ -35,8 +35,8 @@ export function TurnControls({ turn, revision, transcriptFrame, locked, editing,
       regenerate={action?.kind === 'regenerate' && !action.disabled ? action.run : undefined} />
     <div className="turn-actions">
       {action && <TurnActionButton action={action.kind} label={action.kind === 'cancel' ? t("character_import.cancel") : t("turn_controls.regenerate")} disabled={action.disabled} onClick={action.run} />}
-      {inputVisible && <TurnActionButton action="input" label={t("turn_controls.edit_input")} disabled={locked} onClick={() => edit('user')} />}
-      <TurnActionButton action="response" label={t("turn_controls.edit_response")} disabled={locked || !turn.complete} onClick={() => edit('assistant')} />
+      {inputVisible && <TurnActionButton action="input" label={t("turn_controls.edit_input")} disabled={locked || editing} onClick={() => edit('user')} />}
+      <TurnActionButton action="response" label={t("turn_controls.edit_response")} disabled={locked || editing || !turn.complete} onClick={() => edit('assistant')} />
       {pin && <TurnActionButton action={turn.pinned ? 'unpin' : 'pin'} label={t(turn.pinned ? 'pins.unpin' : 'pins.pin')}
         disabled={locked || editing || pin.disabled} onClick={pin.toggle} />}
       <ActionMenu label={t('turn_controls.more_actions')} disabled={locked && !reasoning} revision={revision} focusMode="panel"

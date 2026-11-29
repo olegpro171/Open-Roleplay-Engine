@@ -61,12 +61,12 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', ab
       });
     }
     const scrollChanged = capturePopupScroll(button, viewport);
-    const initialFocus = focusMode === 'panel' ? menu : menu.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    const initialFocus = focusMode === 'panel' ? menu : menu.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? menu;
     // A touch-opened composer menu shares the screen with the software keyboard.
     // Taking focus from its editor would dismiss the keyboard and move the trigger.
     const editor = focusMode === 'editing' && openedWith.current === 'pointer' && document.activeElement instanceof HTMLTextAreaElement
       ? document.activeElement : null;
-    if (!editor) initialFocus?.focus({ preventScroll: true });
+    if (!editor) initialFocus.focus({ preventScroll: true });
     const editorKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -129,7 +129,7 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', ab
         }
       }}><Icon name="MoreHorizontal" /></button>
     {menuHost && createPortal(<div ref={panel} id={id} role="menu" aria-label={label}
-      className="action-menu floating-controls" style={aboveTrigger ? undefined : position} tabIndex={focusMode === 'panel' ? -1 : undefined}
+      className="action-menu floating-controls" style={aboveTrigger ? undefined : position} tabIndex={-1}
       onClickCapture={event => {
         if ((focusMode === 'item' || popupInput() === 'keyboard')
           && event.target instanceof Element && event.target.closest('button:not(:disabled)')) {

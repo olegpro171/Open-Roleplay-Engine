@@ -188,9 +188,10 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
     await expect(panel).toHaveCSS('padding-left', platform === 'iPhone' ? '26px' : '16px');
     await viewport(300);
     await page.getByRole('button', { name: 'Story', exact: true }).focus();
-    await expect(panel).toHaveCSS('padding-bottom', normalBottom);
+    await expectAtKeyboard();
     await expect(input).toHaveValue(draft);
     await viewport(0);
+    await expect(panel).toHaveCSS('padding-bottom', normalBottom);
     await input.focus();
     await expect(panel).toHaveCSS('padding-bottom', normalBottom);
   });
@@ -773,7 +774,7 @@ for (const width of [1440, 390]) test(`typed double dashes become em dashes and 
   expect(saved.turns[0].assistant.text).toBe('Response—changed.');
   await turn.getByRole('button', { name: 'Edit response', exact: true }).click();
   const responseEditor = page.getByLabel('Edit assistant text');
-  await responseEditor.fill('Leon remembers the corridor and the locked door. '.repeat(20));
+  await responseEditor.fill('Leon remembers the corridor.\nThe door is locked.');
   await expect.poll(() => responseEditor.evaluate(field => field.scrollHeight <= field.clientHeight + 1)).toBe(true);
   await responseEditor.fill('Response—changed.');
   await responseEditor.press('End');
@@ -782,12 +783,12 @@ for (const width of [1440, 390]) test(`typed double dashes become em dashes and 
   await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
   await turn.getByRole('button', { name: 'Edit response', exact: true }).click();
   await expect(page.getByLabel('Edit assistant text')).toHaveValue('Response—changed.');
-  const longResponse = 'Leon remembers the corridor and the locked door. '.repeat(20);
+  const longResponse = 'Leon remembers the corridor and the locked door. '.repeat(100);
   await responseEditor.fill(longResponse);
   await page.getByRole('button', { name: 'Save edit', exact: true }).click();
   await turn.getByRole('button', { name: 'Edit response', exact: true }).click();
   await expect(responseEditor).toHaveValue(longResponse);
-  await expect.poll(() => responseEditor.evaluate(field => field.scrollHeight <= field.clientHeight + 1)).toBe(true);
+  await expect.poll(() => responseEditor.evaluate(field => field.scrollHeight > field.clientHeight)).toBe(true);
 });
 
 test('an unanswered Send keeps the text selectable and releases the composer even if reconciliation stalls', async ({ page }) => {

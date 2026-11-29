@@ -267,11 +267,11 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
   await page.setViewportSize({ width,height: 950 }); await login(page); const chatId = await fixture(page,width);
   await openChat(page,`Backup story ${width}`);
   const other = await context.newPage(); await other.goto('/'); await openChat(other,`Backup story ${width}`);
+  await other.getByLabel('Your next turn').fill('Recoverable browser draft');
   const turn = other.getByRole('article',{ name: 'Turn 85',exact: true });
   await turn.getByRole('button',{ name: 'Edit response',exact: true }).click(); await other.getByLabel('Edit assistant text').fill('Recoverable stale editor text');
-  const saveEdit = turn.getByRole('button',{ name: 'Save edit',exact: true });
+  const saveEdit = other.getByRole('button',{ name: 'Save edit',exact: true });
   await expect(saveEdit).toBeEnabled();
-  await other.getByLabel('Your next turn').fill('Recoverable browser draft');
   await page.getByRole('button',{ name: 'Settings',exact: true }).click();
   await expect(page.getByText(/Backups include saved stories/)).toBeVisible();
   await page.getByRole('button', { name: 'Save...', exact: true }).click();

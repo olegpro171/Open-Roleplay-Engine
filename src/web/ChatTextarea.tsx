@@ -7,15 +7,16 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'defaul
   onValueChange: (value: string) => void;
   autoSize?: boolean;
   textScale?: ChatTextScale;
+  textIdentity?: string;
 };
 
 /** Typographic substitution belongs to live typing, never to loading saved prose. */
-export function ChatTextarea({ value, onValueChange, autoSize = false, textScale, onBlur, ...props }: Props) {
+export function ChatTextarea({ value, onValueChange, autoSize = false, textScale, textIdentity, onBlur, ...props }: Props) {
   useLocale();
   const style: CSSProperties & { '--chat-text-scale'?: number } = { ...props.style, '--chat-text-scale': textScale === undefined ? undefined : textScale / 100 };
   const textarea = useRef<HTMLTextAreaElement>(null);
   const pendingCaret = useRef<number | null>(null);
-  const typedEmDash = useRef<{ value: string; caret: number } | null>(null);
+  const typedEmDash = useRef<{ value: string; caret: number; identity: string | undefined } | null>(null);
 
   useLayoutEffect(() => {
     const field = textarea.current;
@@ -81,13 +82,13 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
       && input.data === '-' && caret === field.selectionEnd) {
       const pair = field.value.slice(caret - 2, caret);
       // Only the em dash created by the previous edit can be extended into a separator.
-      if (pair === '—-' && previousDash?.value === value && previousDash.caret === caret - 1) {
+      if (pair === '—-' && previousDash?.value === value && previousDash.caret === caret - 1 && previousDash.identity === textIdentity) {
         field.setRangeText('---', caret - 2, caret, 'end');
         pendingCaret.current = caret + 1;
       } else if (pair === '--' && field.value[caret - 3] !== '-' && field.value[caret] !== '-') {
         field.setRangeText('—', caret - 2, caret, 'end');
         pendingCaret.current = caret - 1;
-        typedEmDash.current = { value: field.value, caret: caret - 1 };
+        typedEmDash.current = { value: field.value, caret: caret - 1, identity: textIdentity };
       }
     }
     onValueChange(field.value);
