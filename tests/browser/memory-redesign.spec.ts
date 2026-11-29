@@ -408,7 +408,7 @@ test('Send pauses for deletion review, survives reload, and resumes only after c
   expect(await calls()).toHaveLength(2);
 
   await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
-  await page.getByRole('button', { name: 'Retry response', exact: true }).click();
+  await page.getByRole('article').last().getByRole('button', { name: 'Regenerate', exact: true }).click();
   await inspectMemory.click();
   await review.getByRole('button', { name: 'Delete and continue', exact: true }).click();
   await expect(review).toHaveCount(0);

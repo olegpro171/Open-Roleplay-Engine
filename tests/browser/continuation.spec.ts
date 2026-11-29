@@ -210,6 +210,14 @@ test('turn edit recovery blocks composer submission until the edit is closed', a
   expect((await state()).turns.map(item => item.assistant.text)).toEqual([original]);
   expect(await calls()).toHaveLength(1);
 
+  const pane = page.getByRole('alert').filter({ hasText: 'The edited turn was removed or replaced.' });
+  await pane.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(recovered).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Composer actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
+  await expect(recovered).toHaveValue(editText);
   await page.getByRole('button', { name: 'Close edit', exact: true }).click();
   await expect(recovered).toHaveCount(0);
   await expect(composer).toHaveValue(nextText);

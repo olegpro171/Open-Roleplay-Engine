@@ -1,9 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { capturePopupScroll, popupInput, restorePopupFocusAfterEscape, type PopupInput } from './popup-input';
 
-export function ActionMenu({ label, disabled, revision = null, align = 'end', aboveTrigger = false, bottomBoundaryRef, focusMode = 'item', triggerRef, children }: {
+export function ActionMenu({ label, disabled, revision = null, align = 'end', aboveTrigger = false, bottomBoundaryRef, focusMode = 'item', triggerRef, triggerIcon = 'MoreHorizontal', triggerDescription, children }: {
   label: string;
   disabled: boolean;
   revision?: number | null;
@@ -12,6 +12,8 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', ab
   bottomBoundaryRef?: RefObject<HTMLElement | null>;
   focusMode?: 'item' | 'panel' | 'editing';
   triggerRef?: RefObject<HTMLButtonElement | null>;
+  triggerIcon?: IconName;
+  triggerDescription?: string;
   children: ReactNode;
 }) {
   const id = useId();
@@ -120,14 +122,14 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', ab
   const menuHost = anchor && (aboveTrigger ? anchor.parentElement : anchor.closest('dialog[open]') ?? document.body);
   return <>
     <button ref={trigger} type="button" className="quiet action-menu-trigger" disabled={disabled}
-      aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
+      aria-label={label} aria-description={triggerDescription} title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => open ? close() : show()}
       onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
           show();
         }
-      }}><Icon name="MoreHorizontal" /></button>
+      }}><Icon name={triggerIcon} /></button>
     {menuHost && createPortal(<div ref={panel} id={id} role="menu" aria-label={label}
       className="action-menu floating-controls" style={aboveTrigger ? undefined : position} tabIndex={-1}
       onClickCapture={event => {

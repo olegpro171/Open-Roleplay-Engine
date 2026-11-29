@@ -116,7 +116,15 @@ test('retains failed edits across dismissal/reload and releases Send after retry
   await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
   const send = page.getByRole('button', { name: 'Send', exact: true });
   await expect(send).toBeDisabled();
-  await expect(page.getByRole('alert')).toContainText('Retry saving before sending.');
+  const notice = page.getByRole('alert').filter({ hasText: 'Retry saving before sending.' });
+  await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await expect(page.getByLabel('Your next turn')).toHaveValue('Keep my draft.');
+  const fromSidebar = await openNote(page);
+  await expect(fromSidebar.getByLabel('Note text')).toHaveValue('Recover this note.');
+  await expect(fromSidebar.getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
+  await fromSidebar.getByRole('button', { name: 'Close Author’s note' }).click();
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('Synthetic note save failure.');
   const restored = await openNote(page);
@@ -149,7 +157,7 @@ test('retains failed edits across dismissal/reload and releases Send after retry
   expect(puts).toBe(1);
 });
 
-test('a stalled save becomes retryable and cannot leave Send permanently locked', async ({ page }) => {
+test('a stalled save becomes retryable and cannot leave Send permanently locked', async ({ page }, testInfo) => {
   const id = await setup(page);
   await page.clock.install();
   const path = `**/api/chats/${id}/author-note`;
@@ -159,14 +167,30 @@ test('a stalled save becomes retryable and cannot leave Send permanently locked'
   await dialog.getByLabel('Note text').fill('Stalled note.');
   await page.clock.runFor(1100);
   await expect(dialog.getByRole('alert')).toContainText('taking longer');
-  await page.clock.runFor(15000);
-  await expect(dialog.getByRole('alert')).toContainText('timed out');
-  await expect(dialog.getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
-  await page.unroute(path);
-  await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect.poll(async () => (await note(page, id)).settings.prompt).toBe('Stalled note.');
   await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.runFor(1100);
+  const slow = page.getByRole('alert').filter({ hasText: 'taking longer' });
+  await slow.screenshot({ path: testInfo.outputPath('slow-note-save.png') });
+  await slow.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(slow).toHaveCount(0);
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeDisabled();
+  const more = page.getByRole('button', { name: 'Composer actions', exact: true });
+  await expect(more).toBeDisabled();
+  await expect(more).not.toHaveAccessibleDescription('Show composer notices');
+  await page.clock.runFor(15000);
+  const failed = page.getByRole('alert').filter({ hasText: 'timed out' });
+  const retry = failed.getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeEnabled();
+  await failed.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(more).toHaveAccessibleDescription('Show composer notices');
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
+  await page.unroute(path);
+  await retry.click();
+  await expect.poll(async () => (await note(page, id)).settings.prompt).toBe('Stalled note.');
+  await expect(send).toBeEnabled();
 });
 
 test('keeps an unresolved save with its chat while another chat remains usable', async ({ page }) => {

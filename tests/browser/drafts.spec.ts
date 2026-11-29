@@ -640,15 +640,23 @@ test('failed draft sync keeps browser text and can be retried', async ({ page },
     await expect(composer).toHaveValue(draft);
     const notice = page.getByRole('alert').filter({ hasText: 'Не удалось синхронизировать черновик с сервером.' });
     const retry = notice.getByRole('button', { name: 'Повторить', exact: true });
+    const close = notice.getByRole('button', { name: 'Закрыть', exact: true });
     for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
       await changeTheme(theme);
-      for (const width of [390, 1440]) {
+      for (const width of [320, 390, 800, 801, 1440]) {
         await page.setViewportSize({ width, height: 844 });
         await expect(retry).toBeInViewport();
+        await expect(close).toBeInViewport({ ratio: 1 });
+        await close.focus();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await page.locator('.composer-notices').screenshot({ path: testInfo.outputPath(`${theme}-${width}.png`) });
       }
     }
+    await close.click();
+    await expect(notice).toHaveCount(0);
+    await expect(composer).toHaveValue(draft);
+    await page.getByRole('button', { name: 'Действия с черновиком', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Показать уведомления у поля ввода', exact: true }).click();
     await page.unroute(draftPath);
     await retry.click();
     await expect.poll(async () => (await page.request.get(`/api/chats/${chatId}/draft`).then(response => response.json())).text).toBe(draft);
@@ -806,8 +814,22 @@ test('an unanswered Send keeps the text selectable and releases the composer eve
   await composer.focus();
   await composer.press('ControlOrMeta+a');
   expect(await composer.evaluate((field: HTMLTextAreaElement) => field.value.slice(field.selectionStart, field.selectionEnd))).toBe(original);
-  await expect(page.getByRole('status').filter({ hasText: 'Awaiting confirmation…' })).toBeVisible();
+  const waiting = page.getByRole('status').filter({ hasText: 'Awaiting confirmation…' });
+  await waiting.getByRole('button', { name: 'Dismiss', exact: true }).press('Enter');
+  await expect(waiting).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await expect(composer).not.toBeEditable();
+  await expect(composer).toBeFocused();
+  const more = page.getByRole('button', { name: 'Composer actions', exact: true });
+  await expect(more).toBeDisabled();
+  await expect(more).not.toHaveAccessibleDescription('Show composer notices');
   await expect(composer).toBeEditable({ timeout: 12_000 });
+  const unconfirmed = page.getByRole('status').filter({ hasText: 'Send unconfirmed.' });
+  await unconfirmed.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(more).toHaveAccessibleDescription('Show composer notices');
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
+  await expect(unconfirmed).toBeVisible();
   await expect(composer).toHaveValue(original);
   await composer.fill('She pockets both keys.');
   await expect(composer).toHaveValue('She pockets both keys.');
@@ -840,6 +862,17 @@ test('keeps edits made after an uncertain Send when the reconnect reveals a comm
   await expect(keep).toBeVisible();
   await expect(composer).toHaveValue(edited);
   expect((await saved()).text).toBe('');
+  const close = page.locator('.composer-notices').getByRole('button', { name: 'Dismiss', exact: true });
+  await close.press('Enter');
+  await expect(keep).toHaveCount(0);
+  await expect(composer).toHaveValue(edited);
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  const more = page.getByRole('button', { name: 'Composer actions', exact: true });
+  await expect(more).toHaveAccessibleDescription('Show composer notices');
+  await expect(more).toBeFocused();
+  await more.press('Enter');
+  await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).press('Enter');
+  await expect(close).toBeFocused();
   await keep.click();
   await expect.poll(async () => (await saved()).text).toBe(edited);
   await expect(page.getByRole('article')).toHaveCount(1);
@@ -856,6 +889,7 @@ test('keeps the offline composer editable after dismissal and waits for an expli
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
   const notice = page.getByRole('status').filter({ hasText: 'Server unreachable.' });
+  const more = page.getByRole('button', { name: 'Composer actions', exact: true });
   await expect(notice).toBeVisible();
   await composer.fill('Keep the lantern lit.');
   await expect(send).toBeDisabled();
@@ -869,12 +903,24 @@ test('keeps the offline composer editable after dismissal and waits for an expli
       await expect(send).toBeInViewport();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.locator('.composer-notices').screenshot({ path: testInfo.outputPath(`${theme}-${width}.png`) });
+      await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
+      await expect(more).toHaveAccessibleDescription('Show composer notices');
+      await page.locator('.composer').screenshot({ path: testInfo.outputPath(`${theme}-${width}-notice-indicator.png`) });
+      await more.click();
+      await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
     }
   }
+  await composer.focus();
+  await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await expect(composer).toBeEditable();
+  await expect(composer).toBeFocused();
   await page.unroute('**/api/**');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(notice).toHaveCount(0);
   await expect(send).toBeEnabled();
+  await expect(more).not.toHaveAccessibleDescription('Show composer notices');
   await expect(composer).toHaveValue('Keep the lantern lit.');
   expect(sent).toBe(0);
   await send.click();

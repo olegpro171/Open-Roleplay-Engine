@@ -431,10 +431,6 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .empty-transcript>p{margin:0}
 .empty-transcript>.text-link{min-height:44px}
 .empty-transcript p .text-link{min-height:44px;font-size:inherit;vertical-align:baseline}
-.turn-edit-recovery>textarea{font-size:calc(16px * var(--chat-text-scale,1))}
-.turn-edit-recovery{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border:1px solid var(--line);border-radius:8px}
-.turn-edit-recovery p{margin:0;line-height:1.5}
-.turn-edit-recovery button{justify-self:start;margin-inline:0;min-height:44px}
 .history-page-control{display:flex;justify-content:center;align-items:center;min-height:var(--history-page-control-height);padding:8px 0}
 .latest-turn{position:absolute;z-index:2;inset-inline-end:24px;bottom:14px;font-size:12px;box-shadow:0 4px 16px var(--shadow)}
 .conversation {
@@ -562,16 +558,23 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   overflow-wrap:anywhere;
 }
 .composer-notices:empty{display:none}
-.composer-notices > :is(.recovery,.error-banner) {
+.composer-notices > .composer-notice {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 44px;
   flex-shrink:0;
-  flex-wrap:wrap;
-  gap:12px;
-  padding:12px 14px;
+  gap:4px;
+  padding:4px 6px 4px 14px;
   border:1px solid var(--line);
 }
 .composer-notices > .error-banner{border-color:var(--danger-border)}
-.composer-notices > :is(.recovery,.error-banner) > :is(p,div){flex:1 1 14rem;min-width:0;margin:0}
+.composer-notice-body{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-width:0}
+.composer-notice-body > p{flex:1 1 12rem;margin:0;padding-block:4px;color:inherit}
 .composer-notices button{min-height:44px;margin-inline-start:auto}
+.composer-notice .composer-notice-dismiss{display:grid;place-items:center;align-self:start;width:44px;padding:0}
+.composer-notice-dismiss > svg{width:18px;height:18px}
+.composer-notice-detail{display:grid;grid-column:1/-1;gap:8px;padding:0 8px 8px 0}
+.composer-notice-detail > textarea{font-size:calc(16px * var(--chat-text-scale,1))}
+.composer-notice-detail > button{justify-self:start;margin-inline:0}
 :is(.author-note-dialog,.composer-notices) .author-note-save-delay{background:var(--warning-surface);border-color:var(--warning-border);color:var(--warning-text)}
 .composer-notices:not(:empty) + .composer{
   --draft-height-limit:calc(.32 * var(--available-height));
@@ -797,6 +800,7 @@ button.turn-action, .turn-actions > .action-menu-trigger { display: inline-flex;
   .turn-action:hover:enabled:not([aria-disabled="true"]),
   .turn-actions > .action-menu-trigger:hover:enabled,
   .composer .action-menu-trigger:hover:enabled,
+  .composer-notice-dismiss:hover:enabled,
   .memory-repair-actions > .action-menu-trigger:hover:enabled,
   .original-picture-viewer>button:hover:enabled,
   .tag-filter-panel button.quiet:hover:enabled,

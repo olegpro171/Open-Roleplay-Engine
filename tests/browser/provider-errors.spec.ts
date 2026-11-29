@@ -38,8 +38,11 @@ for (const theme of themeSchema.options) {
     const input = 'I look for the missing key.';
     await page.getByLabel('Your next turn').fill(input);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    const recovery = page.getByRole('status').filter({ has: page.getByRole('button', { name: /Retry response|Повторить ответ/ }) });
-    await expect(recovery).toContainText(/usage limit was reached \(HTTP 429\)/);
+    const pendingInput = page.getByText(input, { exact: true });
+    const turn = page.getByRole('article').filter({ has: pendingInput });
+    const diagnostic = turn.getByRole('status').filter({ hasText: 'HTTP 429' });
+    await expect(diagnostic).toContainText(/usage limit was reached \(HTTP 429\)/);
+    await expect(turn.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Language', exact: true }).click();
@@ -47,25 +50,25 @@ for (const theme of themeSchema.options) {
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
     await page.getByRole('button', { name: 'История', exact: true }).click();
     const russianRateLimit = /Достигнут лимит провайдера.*HTTP 429.*баланс аккаунта/;
-    await expect(recovery).toContainText(russianRateLimit);
+    await expect(diagnostic).toContainText(russianRateLimit);
     const composer = page.getByRole('textbox', { name: 'Ваш следующий ход' });
     const send = page.getByRole('button', { name: 'Отправить', exact: true });
-    const pendingInput = page.getByText(input, { exact: true });
+    const regenerate = turn.getByRole('button', { name: 'Повтор', exact: true });
+    await composer.fill('My next message stays in the composer.');
+    await expect(send).toBeDisabled();
+    await expect(page.locator('.composer-notices')).toBeHidden();
     for (const width of [1768, 801, 800, 320, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(recovery.getByRole('button', { name: 'Повторить ответ', exact: true })).toBeInViewport();
+      await expect(regenerate).toBeInViewport({ ratio: 1 });
+      await expect(diagnostic).toBeInViewport({ ratio: 1 });
       await expect(composer).toBeInViewport();
       await expect(send).toBeInViewport();
       await expect(pendingInput).toBeInViewport();
-      const [noticeBounds, inputBounds, sendBounds, pendingBounds] = await Promise.all([
-        recovery.boundingBox(), composer.boundingBox(), send.boundingBox(), pendingInput.boundingBox(),
+      const [actionBounds, inputBounds] = await Promise.all([
+        regenerate.boundingBox(), composer.boundingBox(),
       ]);
-      if (!noticeBounds || !inputBounds || !sendBounds || !pendingBounds) throw new Error('Story controls and the pending input must be visible');
-      expect(noticeBounds.x).toBeLessThanOrEqual(inputBounds.x);
-      expect(noticeBounds.x + noticeBounds.width).toBeGreaterThanOrEqual(sendBounds.x + sendBounds.width);
-      // The scrollbar extends beside the notice and composer. Keep the pending text clear of both.
-      expect(noticeBounds.y).toBeGreaterThanOrEqual(pendingBounds.y + pendingBounds.height);
-      expect(noticeBounds.y + noticeBounds.height).toBeLessThan(inputBounds.y);
+      if (!actionBounds || !inputBounds) throw new Error('Regenerate and the composer must be visible');
+      expect(actionBounds.y + actionBounds.height).toBeLessThan(inputBounds.y);
       await expect(page.locator('.composer')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await expect(page.locator('.composer')).toHaveCSS('border-top-width', '0px');
       await page.screenshot({ path: testInfo.outputPath(`pending-response-${width}.png`) });
@@ -73,10 +76,12 @@ for (const theme of themeSchema.options) {
     }
 
     await post('/__test/mode', { mode: 'normal' });
-    await recovery.getByRole('button', { name: 'Повторить ответ', exact: true }).click();
-    await expect(page.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
+    await regenerate.click();
+    await expect(turn.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
     await expect(page.getByText(input, { exact: true })).toHaveCount(1);
-    await expect(recovery).toHaveCount(0);
+    await expect(diagnostic).toHaveCount(0);
+    await expect(send).toBeEnabled();
+    await expect(composer).toHaveValue('My next message stays in the composer.');
     await expect(composer).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('composer-after-retry.png') });
 

@@ -10,10 +10,7 @@ import { WarningDetails } from './WarningDialog';
 import { stateLabel } from './localization-labels';
 import type { SettingsAutosave } from './settings-autosave';
 
-export function AuthorNoteSaveStatus({ saving, error, retry, disabled = false }: {
-  saving: boolean; error: unknown; retry: () => Promise<void>; disabled?: boolean;
-}) {
-  useLocale();
+export function useAuthorNoteSaveNotice(saving: boolean, error: unknown) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -21,11 +18,9 @@ export function AuthorNoteSaveStatus({ saving, error, retry, disabled = false }:
     const timer = window.setTimeout(() => setSlow(true), 1000);
     return () => window.clearTimeout(timer);
   }, [saving]);
-  return <>
-    {saving && slow && error == null && <div className="error-banner author-note-save-delay" role="alert">{t('author_note.slow')}</div>}
-    {error != null && <div className="error-banner" role="alert"><p>{t('author_note.failed', { error: formatMessage(errorText(error)) })}</p>
-      <button type="button" className="secondary" disabled={saving || disabled} onClick={() => void retry()}>{t('settings.retry')}</button></div>}
-  </>;
+  if (error != null) return { tone: 'error', message: t('author_note.failed', { error: formatMessage(errorText(error)) }) } as const;
+  if (saving && slow) return { tone: 'warning', message: t('author_note.slow') } as const;
+  return null;
 }
 
 export function AuthorNoteDialog({ note, editor, locked, preparing, missingMessages, saving, error, storageError, close }: {
@@ -36,6 +31,7 @@ export function AuthorNoteDialog({ note, editor, locked, preparing, missingMessa
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [depth, setDepth] = useState(String(note.depth));
+  const saveNotice = useAuthorNoteSaveNotice(saving, error);
   const validDepth = /^\d+$/.test(depth) && Number(depth) <= 1000;
   useEffect(() => { setDepth(String(note.depth)); }, [note.depth]);
   useLayoutEffect(() => openModal(dialog.current), []);
@@ -63,7 +59,10 @@ export function AuthorNoteDialog({ note, editor, locked, preparing, missingMessa
       <p className="small muted">{t('author_note.depth_help')}</p>
       {missingMessages && note.prompt.trim() && <WarningDetails message={message('author_note.messages_missing')} />}
       {storageError && <p className="error-banner" role="alert">{t('author_note.storage_failed')}</p>}
-      <AuthorNoteSaveStatus saving={saving} error={error} retry={editor.retry} disabled={locked} />
+      {saveNotice && <div className={saveNotice.tone === 'warning' ? 'error-banner author-note-save-delay' : 'error-banner'} role="alert">
+        <p>{saveNotice.message}</p>
+        {saveNotice.tone === 'error' && <button type="button" className="secondary" disabled={saving || locked} onClick={() => void editor.retry()}>{t('settings.retry')}</button>}
+      </div>}
     </div>
   </ModalDialog>, document.body);
 }

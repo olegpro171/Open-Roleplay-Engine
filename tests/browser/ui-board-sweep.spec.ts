@@ -73,7 +73,7 @@ test('drafting during generation retains the next message through completion, ca
     await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
     await composer.fill('Keep after cancellation');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Retry response', exact: true })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Turn 2', exact: true }).getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
     await expect(composer).toBeEnabled();
     await expect(send).toBeDisabled();
     await page.reload();
