@@ -225,6 +225,32 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     expect(existsSync(f.fetches)).toBe(false);
   }, 15000);
 
+  it.each([
+    { form: 'single-quoted paste', quote: "'", edit: false },
+    { form: 'double-quoted paste with cursor edits', quote: '"', edit: true },
+    { form: 'unquoted path with cursor edits', quote: '', edit: true },
+  ])('saves the exact shortcut from a $form', async ({ quote, edit }) => {
+    const f = fixture();
+    const mac = process.platform === 'darwin';
+    const parent = join(f.root, "O'Brien $(literal) Apps.localized");
+    mkdirSync(parent);
+    const shortcut = join(parent, mac ? 'ORE.app' : 'ORE.desktop');
+    if (mac) mkdirSync(shortcut); else writeFileSync(shortcut, '');
+    // Start with "OE", move left and right to place the cursor before E, then insert R.
+    const tail = (mac ? 'E.app' : 'E.desktop') + quote;
+    const input = edit
+      ? quote + join(parent, 'O') + tail + '\x1b[D'.repeat(tail.length + 1) + '\x1b[C' + 'R'
+      : quote + shortcut + quote;
+    await terminal(f, [
+      {screen:'Start ORE (3 s)', keys:up + enter},
+      {screen:'When ORE is ready', keys:down + enter},
+      {screen:'Leave blank to cancel.', keys:input + enter},
+      {screen:'Open a web app shortcut…  ✓', keys:back},
+      {screen:'› Start ORE\r\n', keys:back},
+    ], { LC_ALL: mac ? 'en_US.UTF-8' : 'C.UTF-8' });
+    expect(readFileSync(join(f.home, 'source-browser'), 'utf8')).toBe('shortcut\n' + shortcut + '\n');
+  }, 20000);
+
   it('returns to recovery after failure and requires confirmation to pin a retained build', async () => {
     const f = fixture();
     mkdirSync(f.home);
@@ -260,7 +286,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Start ORE (3 s)', keys:down + enter},
       {screen:'Early access (develop)', keys:down + enter},
-      {screen:'│  Early access (develop)', keys:enter},
+      {screen:'Early access (develop)  ·  dev-', keys:enter},
     ]);
     expect(f.git(f.source,'rev-parse','--abbrev-ref','@{u}')).toBe('release-server/develop');
     expect(existsSync(join(f.home,'updates-paused'))).toBe(false);
@@ -270,7 +296,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Запустить ORE (3 с)', keys:down + enter},
       {screen:'› Стабильный канал (main)', keys:enter},
-      {screen:'│  Стабильный канал (main)', keys:enter},
+      {screen:'Стабильный канал (main)  ·  dev-', keys:enter},
     ], {LC_ALL:'ru_RU.UTF-8'});
     expect(f.git(f.source,'rev-parse','HEAD')).toBe(stable);
     expect(readFileSync(join(f.home,'built'),'utf8')).toBe('updated');
@@ -299,7 +325,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Start ORE (3 s)', keys:down + enter},
       {screen:'› Stable (main)', keys:enter},
-      {screen:'│  Stable (main)', keys:enter},
+      {screen:'Stable (main)  ·  dev-', keys:enter},
       {screen:'Compiling ORE…'},
       {screen:'Uncommitted changes. Updates are paused and ORE rebuilds on every launch.'},
     ], {FIXTURE_UPSTREAM:''});
@@ -331,7 +357,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Start ORE (3 s)', keys:down + enter},
       {screen:'Early access (develop)', keys:down + enter},
-      {screen:'│  Early access (develop)', keys:back},
+      {screen:'Early access (develop)  ·  First installation', keys:back},
     ]);
     expect(f.git(f.source,'rev-parse','--abbrev-ref','@{u}')).toBe('release-server/develop');
     expect(existsSync(join(f.home,'current'))).toBe(false);

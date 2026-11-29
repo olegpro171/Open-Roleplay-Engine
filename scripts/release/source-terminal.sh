@@ -5,6 +5,8 @@ ore_terminal_init() {
   ore_label_stable=$(ore_say 'Stable (main)' 'Стабильный канал (main)')
   ore_label_early=$(ore_say 'Early access (develop)' 'Ранний доступ (develop)')
   ore_vt=0
+  ore_mac_terminal=0
+  case "$OSTYPE" in darwin*) ore_mac_terminal=1 ;; esac
   ore_accent='' ore_muted='' ore_success='' ore_danger='' ore_reset=''
   if [ "$ore_interactive" = 1 ] && [ "${TERM:-}" != dumb ]; then
     ore_vt=1
@@ -17,7 +19,10 @@ ore_terminal_init() {
         7|10|11|13|14|15) ore_accent='38;2;127;96;71' ore_muted='38;2;89;97;110' ore_success='38;2;57;70;71' ore_danger='38;2;173;53;51' ;;
         0|1|2|3|4|5|6|8|9|12) ore_accent='38;2;228;170;127' ore_muted='38;2;159;168;182' ore_success='38;2;142;182;152' ore_danger='38;2;212;124;122' ;;
         # Some terminals do not announce a background. Use their themed ANSI colors.
-        *) ore_accent=33 ore_muted=39 ore_success=32 ore_danger=31 ;;
+        *) ore_accent=33 ore_muted=39 ore_success=32 ore_danger=31
+           # Apple Terminal commonly reports 256 colors without a background hint.
+           # Its basic yellow is bright yellow, so use an indexed copper accent.
+           if [[ "${TERM_PROGRAM:-}" = Apple_Terminal && "${TERM:-}" = *256color* ]]; then ore_accent='38;5;137'; fi ;;
       esac
       printf -v ore_accent '\033[%sm' "$ore_accent"
       printf -v ore_muted '\033[%sm' "$ore_muted"
@@ -28,6 +33,32 @@ ore_terminal_init() {
   fi
 }
 
+ore_mac_header() {
+  # The two localized labels use single-column characters. Measure characters
+  # even when the UI language and the terminal's character locale differ.
+  local LC_ALL=en_US.UTF-8
+  local title='Open Roleplay Engine' width margin='  ' bold='' normal=''
+  width=${#title}
+  if (( ${#ore_label_source} > width )); then width=${#ore_label_source}; fi
+  if [ "$ore_vt" = 1 ]; then bold=$'\033[1m' normal=$'\033[22m'; fi
+  if (( ore_width < width + 6 )); then margin=''; fi
+  if [ "$ore_vt" = 0 ] || (( ore_width < width + 4 )); then
+    ore_header_rows=2
+    printf '%s%s%s%s%s%s\n' "$margin" "$ore_accent" "$bold" "$title" "$normal" "$ore_reset"
+    printf '%s%s%s%s\n' "$margin" "$ore_muted" "$ore_label_source" "$ore_reset"
+    return
+  fi
+  ore_header_rows=4
+  local rule side=$'\033(0x\033(B'
+  printf -v rule '%*s' "$((width + 2))" ''
+  rule=${rule// /q}
+  # Switch to VT100 graphics only for the strokes and back to text for labels.
+  printf '%s%s\033(0l%sk\033(B\n' "$margin" "$ore_accent" "$rule"
+  printf '%s%s %s%s%s%*s %s\n' "$margin" "$side" "$bold" "$title" "$normal" "$((width - ${#title}))" '' "$side"
+  printf '%s%s %s%s%*s %s%s\n' "$margin" "$side" "$ore_muted" "$ore_label_source" "$((width - ${#ore_label_source}))" '' "$ore_accent" "$side"
+  printf '%s\033(0m%sj\033(B%s\n' "$margin" "$rule" "$ore_reset"
+}
+
 ore_panel() {
   local title="$1" symbol="$2" color="$3" primary="$4" size
   size=$(stty size 2>/dev/null </dev/tty) || size='24 80'
@@ -35,7 +66,13 @@ ore_panel() {
   if (( ore_width < 1 || ore_rows < 1 )); then ore_rows=24 ore_width=80; fi
   if [ "$ore_vt" = 1 ]; then printf '\033[H\033[J'; fi
   printf '\n'
-  if (( ore_width < 40 )); then
+  local rail='│'
+  ore_header_rows=3
+  if [ "$ore_mac_terminal" = 1 ]; then
+    ore_mac_header
+    if [ "$ore_vt" = 1 ]; then rail=$'\033(0x\033(B'; fi
+  elif (( ore_width < 40 )); then
+    ore_header_rows=5
     printf '  %s%s%s\n' "$ore_accent" '█▀▀█ █▀▀█ █▀▀' "$ore_reset" "$ore_accent" '█  █ █▄▄▀ █▀▀' "$ore_reset" "$ore_accent" '▀▀▀▀ ▀  ▀ ▀▀▀' "$ore_reset"
     printf '  Open Roleplay Engine\n  %s%s%s\n' "$ore_muted" "$ore_label_source" "$ore_reset"
   else
@@ -43,8 +80,8 @@ ore_panel() {
     printf '  %s█  █ █▄▄▀ █▀▀%s   %s%s%s\n' "$ore_accent" "$ore_reset" "$ore_muted" "$ore_label_source" "$ore_reset"
     printf '  %s▀▀▀▀ ▀  ▀ ▀▀▀%s\n' "$ore_accent" "$ore_reset"
   fi
-  printf '\n  %s│  %s %s%s\n' "$color" "$symbol" "$title" "$ore_reset"
-  if [ -n "$primary" ]; then printf '  %s│%s  %s\n' "$color" "$ore_reset" "$primary"; fi
+  printf '\n  %s%s  %s %s%s\n' "$color" "$rail" "$symbol" "$title" "$ore_reset"
+  if [ -n "$primary" ]; then printf '  %s%s%s  %s\n' "$color" "$rail" "$ore_reset" "$primary"; fi
 }
 
 ore_footer() {
@@ -52,7 +89,8 @@ ore_footer() {
   (( length <= 58 )) || length=58
   (( length > 0 )) || length=1
   printf -v rule '%*s' "$length" ''
-  printf '\n  %s%s\n  %s%s\n' "$ore_muted" "${rule// /─}" "$1" "$ore_reset"
+  if [ "$ore_mac_terminal" = 1 ] && [ "$ore_vt" = 1 ]; then rule=$'\033[4m'"$rule"$'\033[24m'; else rule=${rule// /─}; fi
+  printf '\n  %s%s\n  %s%s\n' "$ore_muted" "$rule" "$1" "$ore_reset"
 }
 
 # Return the index through ore_choice. Escape and end-of-input both go back.
@@ -69,7 +107,7 @@ ore_read_choice() {
   while :; do
     ore_panel "$title" '◇' "$ore_accent" "$primary"
     if [ -n "$notice" ]; then printf '\n  %s\n' "$notice"; fi
-    limit=$((ore_rows - 14)); (( limit >= 1 )) || limit=1
+    limit=$((ore_rows - 11 - ore_header_rows)); (( limit >= 1 )) || limit=1
     first=$((focus - limit + 1)); (( first >= 0 )) || first=0
     printf '\n'
     for ((i=first; i<count && i<first+limit; i++)); do
@@ -156,6 +194,15 @@ ore_valid_shortcut() {
   case "$OSTYPE" in darwin*) [ -d "$1" ];; *) [ -f "$1" ];; esac
 }
 
+# Read into the caller's local path. Finder paths pasted into Terminal can
+# arrive wrapped in quotes. Everything inside the wrapper is filename data.
+ore_read_path() {
+  IFS= read -er path || return 1
+  case "$path" in
+    \'*\'|\"*\") path=${path:1:${#path}-2} ;;
+  esac
+}
+
 ore_settings() {
   local focus=0 note='' path temp mode i
   local modes=(default shortcut none)
@@ -177,7 +224,7 @@ ore_settings() {
       local extension=.desktop
       case "$OSTYPE" in darwin*) extension=.app;; esac
       ore_say "Enter the full path to the web app ($extension). Leave blank to cancel." "Введите полный путь к веб-приложению ($extension). Для отмены оставьте строку пустой."
-      IFS= read -r path || return 0
+      ore_read_path || return 0
       [ -n "$path" ] || continue
       if ! ore_valid_shortcut "$path"; then note=$(ore_say 'Choose an existing web app.' 'Выберите существующее веб-приложение.'); continue; fi
     fi
@@ -236,7 +283,7 @@ ore_manage_versions() {
         if [ -n "${ROLEPLAY_DATABASE:-}" ]; then note=$ore_msg_menuDatabaseOverride; continue; fi
         printf '\n  %s\n' "$ore_msg_menuDatabaseHint"
         ore_say 'Enter the full path, or leave blank to cancel.' 'Введите полный путь или оставьте строку пустой для отмены.'
-        IFS= read -r path || return 0
+        ore_read_path || return 0
         [ -n "$path" ] || continue
         args=(--database external "$path") ;;
       *)
