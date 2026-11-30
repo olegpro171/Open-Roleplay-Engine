@@ -638,6 +638,18 @@ test('two devices share drafts and a delayed autosave cannot restore a sent draf
 });
 
 test('failed draft sync keeps browser text and can be retried', async ({ page }, testInfo) => {
+  // Reject saves in both documents, including the visibilitychange flush during reload.
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+      if (method === 'PUT' && url.origin === location.origin && url.pathname === sessionStorage.getItem('test-blocked-draft-path')) {
+        throw new TypeError('Failed to fetch');
+      }
+      return fetch(input, init);
+    };
+  });
   const [chatId] = await setup(page);
   const originalAppearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
   const changeTheme = async (theme: typeof originalAppearance.settings.theme) => {
@@ -648,11 +660,9 @@ test('failed draft sync keeps browser text and can be retried', async ({ page },
     expect(response.ok()).toBe(true);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   };
-  const draftPath = `**/api/chats/${chatId}/draft`;
-  await page.route(draftPath, async route => {
-    if (route.request().method() === 'PUT') await route.abort('connectionrefused');
-    else await route.continue();
-  });
+  const draftPath = `/api/chats/${chatId}/draft`;
+  const savedDraft = () => page.request.get(draftPath).then(response => response.json());
+  await page.evaluate(path => sessionStorage.setItem('test-blocked-draft-path', path), draftPath);
   try {
     const draft = 'Keep this until the server is reachable.';
     const englishComposer = page.getByLabel('Your next turn');
@@ -661,6 +671,7 @@ test('failed draft sync keeps browser text and can be retried', async ({ page },
     await englishNotice.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await page.reload();
     await expect(englishComposer).toHaveValue(draft);
+    expect(await savedDraft()).toMatchObject({ revision: 0, text: '' });
     const more = page.getByRole('button', { name: 'Composer actions', exact: true });
     await expect(more).toHaveAccessibleDescription('Show composer notices');
     await expect(englishNotice).toHaveCount(0);
@@ -694,9 +705,9 @@ test('failed draft sync keeps browser text and can be retried', async ({ page },
     await expect(composer).toHaveValue(draft);
     await page.getByRole('button', { name: 'Действия с черновиком', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Показать уведомления у поля ввода', exact: true }).click();
-    await page.unroute(draftPath);
+    await page.evaluate(() => sessionStorage.removeItem('test-blocked-draft-path'));
     await retry.click();
-    await expect.poll(async () => (await page.request.get(`/api/chats/${chatId}/draft`).then(response => response.json())).text).toBe(draft);
+    await expect.poll(savedDraft).toMatchObject({ revision: 1, text: draft });
     await expect(composer).toHaveValue(draft);
     await expect(notice).toHaveCount(0);
   } finally { await changeTheme(originalAppearance.settings.theme); }
