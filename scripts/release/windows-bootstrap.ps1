@@ -14,7 +14,7 @@ $stage = $null
 $lockStream = $null
 $result = 1
 $interactive = ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected
-$script:OreTerminal = New-OreTerminal -InteractiveMenu:($interactive -and !$StartOnly -and !$InstallOnly)
+$script:OreTerminal = New-OreTerminal
 try {
     if (!$InstallOnly -and !$StartOnly -and !$ManageOnly -and !$SettingsOnly) { Show-OreGreeting $LauncherVersion }
     Assert-OreWindows

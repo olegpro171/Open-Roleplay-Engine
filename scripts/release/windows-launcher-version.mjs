@@ -1,4 +1,4 @@
-export const launcherVersion = 7;
+export const launcherVersion = 8;
 export const minimumLauncherVersion = 6;
 
 export function isLauncherVersion(value) {

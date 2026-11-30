@@ -9,7 +9,9 @@ import { releaseServer } from './support/release-server.js';
 
 const roots: string[] = [];
 const children = new Set<ChildProcess>();
-const ps = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
+const ps = process.platform === 'win32'
+  ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
+  : 'pwsh';
 const a = 'a'.repeat(40), b = 'b'.repeat(40);
 afterEach(async () => {
   for (const child of children) {
@@ -92,7 +94,51 @@ it('reproduces the generated launchers and keeps external compatibility baseline
   const hash = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
   expect(hash('tests/fixtures/windows-launcher/f553710121c8.bat')).toBe('36da2eba41f560881797eaf4cd042ec3f11769b60b2e6fbbdcc98a3dc2f357ef');
   expect(hash('tests/fixtures/windows-launcher/b6387180d351.bat')).toBe('000184cb43b98b3fcdf26cfbbc556d2bd699a7f86b9d1b951705a4fd2cdde5af');
-  expect(hash('ORE-launcher.bat')).toBe('8090ad854f44a6477d54c7a3082994e7c87aab677ffcbd1311c37bfd8d4f47ff');
+  expect(hash('ORE-launcher.bat')).toBe('bddcdd5e05399a27ab7fbf43ab5669e05fa83ef875c94705e81158b8d4f8bb38');
+});
+
+describe.skipIf(process.platform !== 'win32' && spawnSync(ps, ['-Version']).status !== 0)('Windows launcher failure display', () => {
+  it.each(['en', 'ru'] as const)('fits the full error and a single support path inside the window (%s)', language => {
+    const report = String.raw`C:\Users\Admin\Мои  проекты\ORE-internal\logs\launcher-20261130-134627-a6bbd0aa-ce70-4c67-8d93-0e7bffec1c38.txt`;
+    const result = powershell(`$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
+$helper=[IO.File]::ReadAllText($env:ORE_TEST_HELPER)
+. ([scriptblock]::Create($helper.Substring(0,$helper.IndexOf('# The installed helper owns the lease'))))
+$script:OreLanguage=$env:ORE_TEST_LANGUAGE
+$script:OreReport=$env:ORE_TEST_REPORT
+$script:OreTerminal=@{Title='launching'; Color=$false}
+function Write-OreTerminalPanel {
+    [Console]::WriteLine((ConvertTo-Json -Compress -InputObject @(Get-OreTerminalLines $width)))
+}
+foreach ($width in @(36,80,120)) { Show-OreTerminalFailure installationLocked }
+Show-OreTerminalFailure logFailed`, {
+      ORE_TEST_HELPER: resolve('scripts/release/windows-package-launcher.ps1'), ORE_TEST_LANGUAGE: language, ORE_TEST_REPORT: report,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const frames: string[][] = result.stdout.trimEnd().split(/\r?\n/u).map(line => JSON.parse(line));
+    expect(frames).toHaveLength(4);
+    for (const [i, width] of [36, 80, 120, 120].entries()) {
+      const rows = frames[i].filter(line => line !== '');
+      expect(rows[0]).toMatch(/^  ┌─+┐$/u);
+      expect(rows.at(-1)).toMatch(/^  └─+┘$/u);
+      expect(rows[0].length).toBeLessThan(width);
+      const content = rows.slice(1, -1).map(line => {
+        expect(line).toMatch(/^  │ .* │$/u);
+        expect(line.length).toBe(rows[0].length);
+        return line.slice(4, -2).trimEnd();
+      });
+      expect(content.join(' ')).toContain(messages.launchStopped[language]);
+      if (i < 3) {
+        expect(content.join(' ')).toContain(messages.installationLocked[language]);
+        expect(content.join(' ')).toContain(messages.assistance[language]);
+        expect(content.join('').split(report)).toHaveLength(2);
+      } else {
+        expect(content.join(' ')).toContain(messages.logFailed[language]);
+        expect(content.join('')).not.toContain(report);
+        expect(content.join(' ')).not.toContain(messages.assistance[language]);
+      }
+    }
+  });
 });
 
 describe.skipIf(process.platform !== 'win32')('Windows PowerShell 5.1 builder and ZIP policy', () => {
@@ -379,10 +425,16 @@ public static extern bool ReadConsoleOutputCharacter(IntPtr handle, System.Text.
   foreach ($plain in @($true,$false)) {
     [Console]::SetWindowSize(76,20); [Console]::SetBufferSize(76,100); [Console]::Clear()
     [Console]::WriteLine('Earlier terminal output')
-    $script:OreTerminal=New-OreTerminal -InteractiveMenu
+    $env:TERM=if ($plain) { 'dumb' } else { 'xterm' }
+    $script:OreTerminal=New-OreTerminal
     $script:OreTerminal.PlainConsole=$plain
     $script:step=0
     Show-OreGreeting $LauncherVersion
+    $script:OreReport='C:\\ORE\\logs\\launcher.txt'
+    Show-OreTerminalFailure installationLocked
+    # The home menu resumes in its own presenter after the startup worker exits.
+    $script:OreTerminal=New-OreTerminal
+    $script:OreTerminal.PlainConsole=$plain
     $null=Read-OreChoice menuHome (Get-OreMessage menuLatest) @(
       (New-OreChoice (Get-OreMessage menuStart) start)
       (New-OreChoice (Get-OreMessage menuManage) manage)
@@ -401,6 +453,13 @@ exit $child.ExitCode`,{ORE_TEST_BATCH:resolve('ORE-launcher.bat'),ORE_TEST_SCRIP
       expect(frame).toContain('Earlier terminal output');
       expect(frame).toContain('Open Roleplay Engine');
       const step=index % 4;
+      if (step===0) {
+        expect(frame).toContain('┌─');
+        expect(frame).toContain(messages.launchStopped.ru);
+        expect(frame.split('launcher.txt')).toHaveLength(2);
+        expect(frame).toContain('└─');
+        expect(frame.indexOf('└─')).toBeLessThan(frame.indexOf(messages.menuHome.ru));
+      }
       for (const label of [messages.menuHome.ru,messages.menuStart.ru,messages.menuManage.ru]) {
         expect(frame.split(label).length-1,`frame ${index}, ${label}\n${frame.trimEnd()}`).toBe(step===3 ? 0 : 1);
       }
