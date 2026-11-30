@@ -1,10 +1,11 @@
+import { requestInputLimit } from '../shared/memory-mode.js';
 import type { EngineSnapshot } from '../shared/contracts.js';
 import { refKey, type ContextOperation, type ContextPlan, type ContextState, type SummaryNode, type SummaryRef } from '../shared/context.js';
 import { hasPromptMarker } from '../shared/library.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from './errors.js';
 import { latestApproved } from './context-corrections.js';
-import { hasChronologicalLevels, memoryBudgetWarning, memoryInputBudget, rankedPromotions, repairQueue, staleSummaries } from './context.js';
+import { minimumTailDiagnostic, memoryBudgetWarning, rankedPromotions, staleSummaries } from './context.js';
 import { operationKey, savedSummaries } from './context-reuse.js';
 import { managedInputCosts, summarySeparator, summaryText } from './prompt.js';
 import { refusalAffected } from './summary-refusals.js';
@@ -45,7 +46,7 @@ export class PreparationReplay {
   private readonly stale: SummaryRef[];
   private readonly obstruction?: LocalizedMessage;
 
-  constructor(snapshot: EngineSnapshot, savedLayout: ContextState = snapshot.context) {
+  constructor(snapshot: EngineSnapshot, savedLayout: ContextState = snapshot.context, start: 'originals' | 'committed' = 'originals') {
     this.base = { ...snapshot };
     const { connection, context, settings, sources, turns } = snapshot;
     if (!hasPromptMarker(sources.prompt, 'summary')) throw new AppError(422, 'summaries_disabled', message('errors.summaries_are_disabled_enable_a_summary_marker_in'));
@@ -53,9 +54,9 @@ export class PreparationReplay {
     if (!context.preset) throw new AppError(422, 'context_required', message('errors.select_a_context_preset_first'));
     this.config = context.preset;
     this.hasMessages = hasPromptMarker(sources.prompt, 'messages');
-    this.budget = memoryInputBudget(settings.targetInputTokens, connection.contextWindow - connection.maxOutputTokens);
     this.positions = new Map(turns.map((turn, index) => [turn.id, index + 1]));
     this.costs = managedInputCosts(connection, settings, turns, sources, snapshot.loreResolution, snapshot.turnInstruction);
+    this.budget = requestInputLimit(this.costs.budget);
     const minimum = requiredVerbatimTail(this.config.minTail, snapshot.turnInstruction);
     this.lastCutoff = this.hasMessages ? Math.max(0, turns.filter(turn => turn.complete).length - minimum) : context.archivedTurnIds.length;
 
@@ -81,9 +82,12 @@ export class PreparationReplay {
       || coverage.some((id, i) => id !== turns[i]?.id || id !== context.archivedTurnIds[i])) {
       this.obstruction = message('diagnostics.selected_memory_is_out_of_date_generate_a');
     }
-    if (!this.hasMessages) {
+    if (start === 'committed' && context.archivedTurnIds.length > this.lastCutoff && !this.obstruction) {
+      this.obstruction = minimumTailDiagnostic;
+    }
+    if (!this.hasMessages || start === 'committed') {
       this.active = selected;
-      this.cutoff = this.lastCutoff;
+      this.cutoff = context.archivedTurnIds.length;
       this.joined = selected.reduce((total, node) => total + this.size(node), 0);
     }
 
@@ -182,12 +186,12 @@ export class PreparationReplay {
     const { context, settings, turns } = this.base;
     const inputTokens = this.measure(this.cutoff, this.joined, this.active.at(-1));
     const plan: ContextPlan = {
-      inputTokens, targetInputTokens: settings.targetInputTokens, effectiveLimit: this.budget.limit,
+      inputTokens, targetInputTokens: this.costs.budget.memoryMode === 'maximum' ? this.budget.limit : settings.targetInputTokens,
+      effectiveLimit: this.budget.limit, limitKind: this.budget.kind,
       method: this.costs.budget.method, counting: this.costs.budget.counting,
       verbatimTurnIds: this.hasMessages ? turns.slice(this.cutoff).map(turn => turn.id) : [],
       next, ready: !blocked && !next, blocked: blocked?.fallback ?? null, blockedMessage: blocked, stale: this.stale,
       ...(saved ? { reusable: reference(saved) } : {}),
-      ...(blocked ? { repairCount: repairQueue(turns, context).length } : {}),
     };
     const snapshot = { ...this.base, context: { ...context,
       selected: this.active.map(reference), archivedTurnIds: turns.slice(0, this.cutoff).map(turn => turn.id) } };
@@ -205,10 +209,11 @@ export class PreparationReplay {
     if (this.obstruction) return { next: null, blocked: this.obstruction };
     const input = this.measure(this.cutoff, this.joined, this.active.at(-1));
     const { limit } = this.budget;
-    if (input <= limit) return { next: null };
+    const maximum = this.costs.budget.memoryMode === 'maximum';
+    if (!maximum && input <= limit) return { next: null };
     const required = this.costs.tailInput[this.cutoff];
     const { config, lastCutoff, cutoff } = this;
-    if (this.costs.hasPins && this.pinnedFloor >= limit) return { next: null, blocked: message('pins.required_budget') };
+    if (!maximum && this.costs.hasPins && this.pinnedFloor >= limit) return { next: null, blocked: message('pins.required_budget') };
 
     if (this.hasMessages && cutoff < lastCutoff) {
       const leaves = this.byStart.get(cutoff) ?? [];
@@ -221,7 +226,7 @@ export class PreparationReplay {
         return { next: { level: 1, turnIds: batch.map(turn => turn.id), children: [] } };
       }
     }
-    if (required >= limit) {
+    if (!maximum && required >= limit) {
       if (this.costs.hasPins) return { next: null, blocked: message('pins.required_budget') };
       return { next: null, blocked: memoryBudgetWarning(this.budget, required > limit
         ? 'diagnostics.the_required_verbatim_tail_pending_input_and_prompt'
@@ -229,6 +234,7 @@ export class PreparationReplay {
     }
     const next = this.promotions(input)[0];
     if (!next) {
+      if (maximum) return { next: null, blocked: input > limit ? message('memory.compact_over_capacity', { excess: input - limit }) : undefined };
       return { next: null, blocked: memoryBudgetWarning(this.budget, this.hasMessages ? 'diagnostics.no_complete_promotion_group_satisfies_the_retained_summary'
         : 'diagnostics.the_selected_summaries_and_prompt_cannot_fit_the') };
     }
@@ -262,6 +268,11 @@ export class PreparationReplay {
     this.base.revision = sourceRevision;
     this.base.context = { ...this.base.context, revision: selectionRevision };
   }
+}
+
+export function replayChangesSelection(frame: ReplayFrame, committed: ContextState): boolean {
+  const selected = frame.snapshot.context.selected;
+  return selected.length !== committed.selected.length || selected.some((ref, i) => refKey(ref) !== refKey(committed.selected[i]));
 }
 
 /** Inspect through uninterrupted saved reuse, with no selection or job writes. */

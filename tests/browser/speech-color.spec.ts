@@ -159,7 +159,7 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
         await expect(message).toHaveCSS('font-size', `${pixels}px`);
         await expect(message).toHaveCSS('line-height', `${Number((pixels * 1.85).toFixed(3))}px`);
       }
-      await expect(composer).toHaveCSS('font-size', `${Number(((width > 800 ? 14 : 16) * scale / 100).toFixed(2))}px`);
+      await expect(composer).toHaveCSS('font-size', `${16 * scale / 100}px`);
       await expect(composer).toHaveValue(draft);
       await expect.poll(() => composer.evaluate(field => field.scrollHeight <= field.clientHeight + 1)).toBe(true);
       if (scale < 120) await slider.press('ArrowRight');

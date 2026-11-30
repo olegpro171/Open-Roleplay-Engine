@@ -152,7 +152,7 @@ test('Escape discards both turn edit drafts without changing the saved turn', as
   const before = (await state()).turns[0];
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
   await turn.getByRole('button', { name: 'Edit response', exact: true }).click();
-  const response = turn.getByLabel('Edit assistant text');
+  const response = page.getByLabel('Edit assistant text');
   await response.fill('Unsaved replacement.');
   await response.dispatchEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true });
   await expect(response).toHaveValue('Unsaved replacement.');
@@ -165,10 +165,10 @@ test('Escape discards both turn edit drafts without changing the saved turn', as
   const next = page.getByRole('article', { name: 'Turn 2', exact: true });
   await expect(next.getByText(reply, { exact: true })).toBeVisible();
   await next.getByRole('button', { name: 'Edit input', exact: true }).click();
-  await next.getByLabel('Edit user text').fill('Unsaved input.');
-  await next.getByRole('button', { name: 'Save edit', exact: true }).focus();
+  await page.getByLabel('Edit user text').fill('Unsaved input.');
+  await page.getByRole('button', { name: 'Save edit', exact: true }).focus();
   await page.keyboard.press('Escape');
-  await expect(next.getByLabel('Edit user text')).toHaveCount(0);
+  await expect(page.getByLabel('Edit user text')).toHaveCount(0);
   await expect(next.getByText('I look at the window.', { exact: true })).toBeVisible();
   const after = (await state()).turns;
   expect(after[0]).toEqual(before);
@@ -188,7 +188,7 @@ test('turn edit recovery blocks composer submission until the edit is closed', a
   await send.click();
   await expect(extend).toBeEnabled();
   await turn.getByRole('button', { name: 'Edit response', exact: true }).click();
-  await turn.getByLabel('Edit assistant text').fill(editText);
+  await page.getByLabel('Edit assistant text').fill(editText);
 
   const otherTab = await context.newPage();
   await otherTab.goto('/');
@@ -210,6 +210,14 @@ test('turn edit recovery blocks composer submission until the edit is closed', a
   expect((await state()).turns.map(item => item.assistant.text)).toEqual([original]);
   expect(await calls()).toHaveLength(1);
 
+  const pane = page.getByRole('alert').filter({ hasText: 'The edited turn was removed or replaced.' });
+  await pane.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(recovered).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Composer actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
+  await expect(recovered).toHaveValue(editText);
   await page.getByRole('button', { name: 'Close edit', exact: true }).click();
   await expect(recovered).toHaveCount(0);
   await expect(composer).toHaveValue(nextText);

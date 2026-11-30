@@ -165,21 +165,22 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
     await expectAtKeyboard();
     await input.fill('Mira listens.\n'.repeat(24));
     await viewport(0);
-    const normalHeight = (await input.boundingBox())!.height;
+    const scrollport = platform === 'iPhone' ? page.locator('.composer-scrollport') : input;
+    const normalHeight = (await scrollport.boundingBox())!.height;
     await viewport(await page.evaluate(() => innerHeight - 510));
-    await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThanOrEqual(12 * 22 + 8);
+    await expect.poll(async () => (await scrollport.boundingBox())!.height).toBeGreaterThanOrEqual(12 * 22 + 8);
     // A shorter keyboard viewport still leaves space to read the scene.
     await viewport(await page.evaluate(() => innerHeight - 360));
-    await expect.poll(async () => (await input.boundingBox())!.height).toBeLessThan(normalHeight);
+    await expect.poll(async () => (await scrollport.boundingBox())!.height).toBeLessThan(normalHeight);
     const send = page.getByRole('button', { name: 'Send', exact: true });
     const target = (await send.boundingBox())!;
     expect(target.y + target.height).toBeLessThanOrEqual(360);
-    expect((await input.boundingBox())!.height).toBeGreaterThanOrEqual(8 * 22 + 8);
+    expect((await scrollport.boundingBox())!.height).toBeGreaterThanOrEqual(8 * 22 + 8);
     const transcriptTop = (await page.locator('.transcript').boundingBox())!.y;
     expect((await panel.boundingBox())!.y - transcriptTop).toBeGreaterThan(80);
     await expect(input).toBeFocused();
     await viewport(0);
-    await expect.poll(async () => (await input.boundingBox())!.height).toBe(normalHeight);
+    await expect.poll(async () => (await scrollport.boundingBox())!.height).toBe(normalHeight);
     await input.fill(draft);
 
     await viewport(0); // iOS can dismiss its keyboard without blurring the field.
@@ -188,9 +189,10 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
     await expect(panel).toHaveCSS('padding-left', platform === 'iPhone' ? '26px' : '16px');
     await viewport(300);
     await page.getByRole('button', { name: 'Story', exact: true }).focus();
-    await expect(panel).toHaveCSS('padding-bottom', normalBottom);
+    await expectAtKeyboard();
     await expect(input).toHaveValue(draft);
     await viewport(0);
+    await expect(panel).toHaveCSS('padding-bottom', normalBottom);
     await input.focus();
     await expect(panel).toHaveCSS('padding-bottom', normalBottom);
   });
@@ -211,12 +213,14 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
         target.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
         return move.defaultPrevented;
       };
+      const scrollport = field.closest('.composer-scrollport');
+      if (!scrollport) throw new Error('Missing composer scrollport');
       field.setSelectionRange(0, 0);
-      field.scrollTop = 50;
+      scrollport.scrollTop = 50;
       const inside = gesture(field, 0, -25);
-      field.scrollTop = 0;
+      scrollport.scrollTop = 0;
       const top = gesture(field, 0, 25);
-      field.scrollTop = field.scrollHeight;
+      scrollport.scrollTop = scrollport.scrollHeight;
       const bottom = gesture(field, 0, -25);
       field.setSelectionRange(0, 5);
       const selection = gesture(field, 0, -25);
@@ -239,20 +243,37 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
       scroller.remove();
       return { inside, top, bottom, selection, staticControl, pinch, slider, horizontal };
     });
-    expect(result).toEqual({ inside: false, top: true, bottom: true, selection: false, staticControl: true, pinch: false, slider: false, horizontal: false });
+    expect(result).toEqual({ inside: false, top: false, bottom: false, selection: false, staticControl: true, pinch: false, slider: false, horizontal: false });
     // Exercise a real Chromium touch scroll as well as cancellation decisions.
-    const input = page.getByLabel('Your next turn');
-    await input.evaluate(node => { node.scrollTop = 0; });
-    const bounds = await input.boundingBox();
+    const port = page.locator('.composer-scrollport');
+    const transcript = page.locator('.transcript');
+    const initialTranscriptTop = await transcript.evaluate(node => node.scrollTop);
+    const bounds = await port.boundingBox();
     if (!bounds) throw new Error('Composer must be visible');
     const session = await page.context().newCDPSession(page);
-    const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height - 12;
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    for (let step = 1; step <= 6; step++) await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - step * 12 }] });
-    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect.poll(() => input.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    await session.detach();
+    try {
+      const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+      const swipe = async (dy: number) => {
+        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (let step = 1; step <= 6; step++) await session.send('Input.dispatchTouchEvent', {
+          type: 'touchMove', touchPoints: [{ x, y: y + step * dy }],
+        });
+        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      for (const edge of ['top', 'bottom'] as const) {
+        const resting = await port.evaluate((node, edge) => {
+          node.scrollTop = edge === 'top' ? 0 : node.scrollHeight;
+          return node.scrollTop;
+        }, edge);
+        await swipe(edge === 'top' ? 12 : -12);
+        await expect.poll(() => port.evaluate(node => node.scrollTop)).toBe(resting);
+        expect(await transcript.evaluate(node => node.scrollTop)).toBe(initialTranscriptTop);
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      }
+      await port.evaluate(node => { node.scrollTop = 0; });
+      await swipe(-12);
+      await expect.poll(() => port.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    } finally { await session.detach(); }
   });
   if (platform === 'iPhone') test('transcript boundary gestures remain native while the outer frame stays still', async ({ page }, testInfo) => {
     const [chatId] = await setup(page);
@@ -505,8 +526,18 @@ test('failed sends retain exact drafts and retry identity across reload until ac
   await page.locator('.error-banner').getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(page.locator('.error-banner')).toHaveCount(0);
   await expect(page.getByLabel('Your next turn')).toHaveValue(text);
+  const unconfirmed = page.getByRole('status').filter({ hasText: 'Send unconfirmed.' });
+  const more = page.getByRole('button', { name: 'Composer actions', exact: true });
+  await unconfirmed.getByRole('button', { name: 'Dismiss' }).click();
+  await open(page, 'Draft story B');
+  await expect(more).not.toHaveAccessibleDescription('Show composer notices');
+  await open(page, 'Draft story A');
+  await expect(more).toHaveAccessibleDescription('Show composer notices');
+  await expect(unconfirmed).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel('Your next turn')).toHaveValue(text);
+  await expect(more).toHaveAccessibleDescription('Show composer notices');
+  await expect(unconfirmed).toHaveCount(0);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => commands.length).toBe(2);
   expect(commands[1]).toEqual(commands[0]);
@@ -626,9 +657,16 @@ test('failed draft sync keeps browser text and can be retried', async ({ page },
     const draft = 'Keep this until the server is reachable.';
     const englishComposer = page.getByLabel('Your next turn');
     await englishComposer.fill(draft);
-    await expect(page.getByRole('button', { name: 'Retry draft sync', exact: true })).toBeVisible();
+    const englishNotice = page.getByRole('alert').filter({ has: page.getByRole('button', { name: 'Retry draft sync', exact: true }) });
+    await englishNotice.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await page.reload();
     await expect(englishComposer).toHaveValue(draft);
+    const more = page.getByRole('button', { name: 'Composer actions', exact: true });
+    await expect(more).toHaveAccessibleDescription('Show composer notices');
+    await expect(englishNotice).toHaveCount(0);
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
+    await expect(englishNotice).toBeVisible();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Language', exact: true }).click();
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
@@ -639,15 +677,23 @@ test('failed draft sync keeps browser text and can be retried', async ({ page },
     await expect(composer).toHaveValue(draft);
     const notice = page.getByRole('alert').filter({ hasText: 'Не удалось синхронизировать черновик с сервером.' });
     const retry = notice.getByRole('button', { name: 'Повторить', exact: true });
+    const close = notice.getByRole('button', { name: 'Закрыть', exact: true });
     for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
       await changeTheme(theme);
-      for (const width of [390, 1440]) {
+      for (const width of [320, 390, 800, 801, 1440]) {
         await page.setViewportSize({ width, height: 844 });
         await expect(retry).toBeInViewport();
+        await expect(close).toBeInViewport({ ratio: 1 });
+        await close.focus();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await page.locator('.composer-notices').screenshot({ path: testInfo.outputPath(`${theme}-${width}.png`) });
       }
     }
+    await close.click();
+    await expect(notice).toHaveCount(0);
+    await expect(composer).toHaveValue(draft);
+    await page.getByRole('button', { name: 'Действия с черновиком', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Показать уведомления у поля ввода', exact: true }).click();
     await page.unroute(draftPath);
     await retry.click();
     await expect.poll(async () => (await page.request.get(`/api/chats/${chatId}/draft`).then(response => response.json())).text).toBe(draft);
@@ -773,7 +819,7 @@ for (const width of [1440, 390]) test(`typed double dashes become em dashes and 
   expect(saved.turns[0].assistant.text).toBe('Response—changed.');
   await turn.getByRole('button', { name: 'Edit response', exact: true }).click();
   const responseEditor = page.getByLabel('Edit assistant text');
-  await responseEditor.fill('Leon remembers the corridor and the locked door. '.repeat(20));
+  await responseEditor.fill('Leon remembers the corridor.\nThe door is locked.');
   await expect.poll(() => responseEditor.evaluate(field => field.scrollHeight <= field.clientHeight + 1)).toBe(true);
   await responseEditor.fill('Response—changed.');
   await responseEditor.press('End');
@@ -782,12 +828,12 @@ for (const width of [1440, 390]) test(`typed double dashes become em dashes and 
   await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
   await turn.getByRole('button', { name: 'Edit response', exact: true }).click();
   await expect(page.getByLabel('Edit assistant text')).toHaveValue('Response—changed.');
-  const longResponse = 'Leon remembers the corridor and the locked door. '.repeat(20);
+  const longResponse = 'Leon remembers the corridor and the locked door. '.repeat(100);
   await responseEditor.fill(longResponse);
   await page.getByRole('button', { name: 'Save edit', exact: true }).click();
   await turn.getByRole('button', { name: 'Edit response', exact: true }).click();
   await expect(responseEditor).toHaveValue(longResponse);
-  await expect.poll(() => responseEditor.evaluate(field => field.scrollHeight <= field.clientHeight + 1)).toBe(true);
+  await expect.poll(() => responseEditor.evaluate(field => field.scrollHeight > field.clientHeight)).toBe(true);
 });
 
 test('an unanswered Send keeps the text selectable and releases the composer even if reconciliation stalls', async ({ page }) => {
@@ -805,8 +851,22 @@ test('an unanswered Send keeps the text selectable and releases the composer eve
   await composer.focus();
   await composer.press('ControlOrMeta+a');
   expect(await composer.evaluate((field: HTMLTextAreaElement) => field.value.slice(field.selectionStart, field.selectionEnd))).toBe(original);
-  await expect(page.getByRole('status').filter({ hasText: 'Awaiting confirmation…' })).toBeVisible();
+  const waiting = page.getByRole('status').filter({ hasText: 'Awaiting confirmation…' });
+  await waiting.getByRole('button', { name: 'Dismiss', exact: true }).press('Enter');
+  await expect(waiting).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await expect(composer).not.toBeEditable();
+  await expect(composer).toBeFocused();
+  const more = page.getByRole('button', { name: 'Composer actions', exact: true });
+  await expect(more).toBeDisabled();
+  await expect(more).not.toHaveAccessibleDescription('Show composer notices');
   await expect(composer).toBeEditable({ timeout: 12_000 });
+  const unconfirmed = page.getByRole('status').filter({ hasText: 'Send unconfirmed.' });
+  await unconfirmed.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(more).toHaveAccessibleDescription('Show composer notices');
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
+  await expect(unconfirmed).toBeVisible();
   await expect(composer).toHaveValue(original);
   await composer.fill('She pockets both keys.');
   await expect(composer).toHaveValue('She pockets both keys.');
@@ -839,6 +899,22 @@ test('keeps edits made after an uncertain Send when the reconnect reveals a comm
   await expect(keep).toBeVisible();
   await expect(composer).toHaveValue(edited);
   expect((await saved()).text).toBe('');
+  const close = page.locator('.composer-notices').getByRole('button', { name: 'Dismiss', exact: true });
+  await close.press('Enter');
+  await expect(keep).toHaveCount(0);
+  await expect(composer).toHaveValue(edited);
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  const more = page.getByRole('button', { name: 'Composer actions', exact: true });
+  await expect(more).toHaveAccessibleDescription('Show composer notices');
+  await expect(more).toBeFocused();
+  await page.reload();
+  await expect(composer).toHaveValue(edited);
+  await expect(more).toHaveAccessibleDescription('Show composer notices');
+  await expect(keep).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await more.press('Enter');
+  await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).press('Enter');
+  await expect(close).toBeFocused();
   await keep.click();
   await expect.poll(async () => (await saved()).text).toBe(edited);
   await expect(page.getByRole('article')).toHaveCount(1);
@@ -855,6 +931,7 @@ test('keeps the offline composer editable after dismissal and waits for an expli
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
   const notice = page.getByRole('status').filter({ hasText: 'Server unreachable.' });
+  const more = page.getByRole('button', { name: 'Composer actions', exact: true });
   await expect(notice).toBeVisible();
   await composer.fill('Keep the lantern lit.');
   await expect(send).toBeDisabled();
@@ -868,12 +945,24 @@ test('keeps the offline composer editable after dismissal and waits for an expli
       await expect(send).toBeInViewport();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.locator('.composer-notices').screenshot({ path: testInfo.outputPath(`${theme}-${width}.png`) });
+      await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
+      await expect(more).toHaveAccessibleDescription('Show composer notices');
+      await page.locator('.composer').screenshot({ path: testInfo.outputPath(`${theme}-${width}-notice-indicator.png`) });
+      await more.click();
+      await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
     }
   }
+  await composer.focus();
+  await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await expect(composer).toBeEditable();
+  await expect(composer).toBeFocused();
   await page.unroute('**/api/**');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(notice).toHaveCount(0);
   await expect(send).toBeEnabled();
+  await expect(more).not.toHaveAccessibleDescription('Show composer notices');
   await expect(composer).toHaveValue('Keep the lantern lit.');
   expect(sent).toBe(0);
   await send.click();

@@ -45,14 +45,14 @@ import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
 import { turnPinSchema, transcriptQuerySchema } from '../shared/transcript.js';
 import { fetchModels, OpenAICompatibleProvider, type Provider } from '../provider/openai.js';
-import { connectionSchema, editSchema, impersonateSchema, passwordSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type TurnInstruction } from '../shared/contracts.js';
+import { connectionSchema, editSchema, impersonateSchema, passwordSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
 import { trimBoundaryNewlines } from '../shared/text.js';
 import { Auth, sessionSeconds } from './auth.js';
 import { GenerationCoordinator } from './coordinator.js';
 import { contextPlan } from '../core/context-plan.js';
-import { inspectPreparation } from '../core/context-replay.js';
+import { inspectPreparation, replayChangesSelection } from '../core/context-replay.js';
 import { importLorebook, exportLorebook } from '../core/lorebook-formats.js';
 import { resolveRequestLore } from './lore-resolution.js';
 import { LanAccess } from './lan.js';
@@ -801,8 +801,21 @@ export async function createApp(options: {
     if (savedRevision !== revision) coordinator.changed({ kind: 'chat', chatId: branch, detail: 'state' });
     return { revision: savedRevision, pinned };
   });
-  app.get('/api/chats/:chatId/tools', async (request): Promise<ChatToolsSnapshot> => {
-    const { loreState: _state, loreResolution: _resolution, ...snapshot } = store.engineSnapshot(chatId(request.params));
+  app.get('/api/chats/:chatId/turns/:id/source', async request => {
+    const { id } = z.object({ id: identity }).parse(request.params);
+    const { revision } = z.object({ revision: z.coerce.number().pipe(revisionSchema) }).strict().parse(request.query);
+    return storyReader.sourceText(chatId(request.params), id, revision);
+  });
+  app.get('/api/chats/:chatId/tools', async (request): Promise<ChatToolsSnapshot | MemorySnapshot> => {
+    const id = chatId(request.params);
+    const { detail } = z.object({ detail: z.literal('memory').optional() }).parse(request.query);
+    if (detail === 'memory') {
+      const { revision, settings, sources } = store.chatHeader(id);
+      return { id, revision, settings, generating: store.generationRunning(id),
+        context: store.contexts.snapshot(id, settings.contextPresetId ?? null),
+        summariesEnabled: hasPromptMarker(sources.prompt, 'summary'), turnSources: store.readTurnSources(id) };
+    }
+    const { loreState: _state, loreResolution: _resolution, ...snapshot } = store.engineSnapshot(id);
     return { ...snapshot, sources: { ...snapshot.sources, lorebook: undefined },
       promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings.authorNote, snapshot.turns.some(turn => turn.pinned)),
       generating: store.generationRunning(snapshot.id) };
@@ -816,8 +829,9 @@ export async function createApp(options: {
     const checkpoint = contextPlan(resolved);
     if (!resolved.context.preset || !hasPromptMarker(resolved.sources.prompt, 'summary')
       || resolved.context.jobs.some(job => job.mode === 'prepare' && job.status === 'running')) return checkpoint;
-    const { inputTokens, next, ready, blocked, blockedMessage } = inspectPreparation(resolved).plan;
-    return { ...checkpoint, preparation: { inputTokens, next, ready, blocked, blockedMessage } };
+    const frame = inspectPreparation(resolved);
+    const { inputTokens, next, ready, blocked, blockedMessage } = frame.plan;
+    return { ...checkpoint, preparation: { inputTokens, next, ready, blocked, blockedMessage, selectionChanged: replayChangesSelection(frame, resolved.context) } };
   });
   app.get('/api/chats/:chatId/generations/:id/request', async request => {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);

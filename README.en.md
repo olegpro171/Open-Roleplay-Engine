@@ -22,8 +22,8 @@ Find your provider’s API base URL and get an API key if required.
 
 Next, install **Open Roleplay Engine**.
 
-- **Windows x64.** Download `ORE-launcher.bat` from [Releases](https://github.com/olegpro171/Open-Roleplay-Engine/releases) and run it.
-- **Linux/macOS.** Build from source manually or use the `./start-dev.sh` script. See the [guide to running from source](docs/RELEASES.md#working-tree-development).
+- **Windows x64.** Download `ORE-launcher.bat` from [Releases](https://github.com/olegpro171/Open-Roleplay-Engine/releases) and run it. Press **Enter** on **Start ORE**.
+- **macOS / Linux.** Clone the repository and start `ORE-source-launcher.command` on macOS or `./ORE-source-launcher.sh` on glibc Linux. [Source setup](#running-from-a-source-checkout)
 
 After ORE starts, open the displayed address and create the owner password. You’ll need this password to access the app from other devices on your local network.
 
@@ -65,7 +65,7 @@ The guiding principle of this project is simplicity. I prefer to add only featur
 
 To keep a long story within the input budget, ORE summarizes older turns and sends recent turns to the model verbatim. As the story grows, ORE combines groups of summaries into more compact summaries at the next level.
 
-The input target is set per chat. In the context preset, you can set the minimum number of verbatim turns, group sizes, and summarization prompts. Under **Inspect memory**, you can read a summary, check it against the original turns, and make corrections.
+In **Chat settings → Context**, choose **Fit input target** or **Maximum compression**. Maximum compression keeps the newest protected turns and summarizes older history as soon as complete groups become available. The first Send waits for any outstanding compression. In the context preset, you can set the minimum number of verbatim turns, group sizes, and summarization prompts. Under **Inspect memory**, you can read a summary, check it against the original turns, and make corrections.
 
 How well the system works depends on the AI model’s ability to extract facts from text and compress earlier summaries while keeping important facts and dropping unnecessary details.
 
@@ -79,17 +79,49 @@ The installation script is `ORE-launcher.bat`. Download it from [Releases](https
 
 Place the file in the folder where you want to install ORE and double-click it.
 
-On the first launch, the script downloads and verifies the latest published Windows package, installs it in `ORE-internal/`, and starts ORE. Use the same launcher for future launches and updates. ORE prepares updates in the background. When the console says an update is ready, restart ORE. If an update fails to download, you can keep using the installed version.
+ORE starts after three seconds. Press **Enter** to start immediately, or press an arrow key to stop the countdown and choose an action. On first use the launcher downloads and verifies the latest Windows package, installs it in `ORE-internal/`, and starts ORE. On later launches, ORE prepares updates in the background. When the console says an update is ready, restart ORE.
+
+In **Launcher settings**, choose what opens once ORE is ready. The default is your usual browser. To use an installed ORE web app, choose **Open a web app shortcut…** and select its Windows `.lnk` file. Choose **Open nothing** to open ORE yourself using the address in the launcher.
+
+To stay on a particular version, use the arrow keys to choose **Manage versions**. Select an installed build or choose **Browse releases**, then confirm **Use this version**. Both lists show the title published on GitHub. Opening Manage versions refreshes titles and keeps them available offline. The launcher checks the build against your database before switching. A fixed version starts offline and pauses automatic updates. Choose **Latest release · Automatic updates** to resume them. Press **Esc** to go back.
 
 If an older launcher can’t update ORE, download the new launcher from [Releases](https://github.com/olegpro171/Open-Roleplay-Engine/releases), stop the app, replace `ORE-launcher.bat` beside the existing `ORE-internal/` folder, and double-click it.
 
 The `ORE-internal/` folder contains the app’s data. Deleting it will remove your saved data.
 
-On Windows x64, the launcher uses the built-in 64-bit Windows PowerShell 5.1 and .NET. See [legacy installations](docs/RELEASES.md#legacy-installations) for recovery instructions.
+On Windows x64, the launcher uses the built-in 64-bit Windows PowerShell 5.1 and .NET.
 
-### Running from source on Linux and macOS
+### Running from a source checkout
 
-Clone the repository. From the repository folder, run `./start-dev.sh`. The script builds the current working tree into `ore-development/` using its own Node.js runtime. The script targets Linux with glibc. See the [guide to running from source](docs/RELEASES.md#working-tree-development) for details.
+On macOS or glibc Linux, install Git, then run:
+
+```sh
+git clone https://github.com/olegpro171/Open-Roleplay-Engine.git
+cd Open-Roleplay-Engine
+./ORE-source-launcher.sh
+```
+
+The launcher opens with **Start ORE**, **Manage versions** and **Launcher settings**. ORE starts after three idle seconds. Press an arrow key to choose another action. In **Manage versions** you can pin an installed build, choose the stable or early access channel, or select a moved database. In **Launcher settings** choose the default browser, an installed ORE web app (macOS `.app` or Linux `.desktop`), or **Open nothing**.
+
+On macOS you can also double-click `ORE-source-launcher.command` in the clone. First launch downloads a private Node runtime and compiles ORE. Later launches reuse the matching build. If an update or a channel switch changes the launcher itself, open it again when prompted to start ORE. A clean `main` follows the stable channel. For early access, stop ORE and choose **Manage versions → Early access (develop)**, then **Start ORE**. Choose **Stable (main)** to switch back. Switching requires a clean official checkout and an internet connection. Selecting a channel resumes updates if a build was pinned. An older build must support your saved database schema.
+
+Local edits are built on each launch and pause updates. Other branches and forks run locally. If a build fails, use `./ORE-source-launcher.sh --installed` to explicitly start the installed version. On a headless machine set `ORE_OPEN_BROWSER=0`.
+
+**For development**, run `.\start-dev.bat` on Windows or `./start-dev.sh` on macOS/Linux. These scripts use system Node 22.14+ (22.x) or 24.x and npm, build the working tree on every launch and skip Git updates. Stop ORE with **Ctrl+C** before restarting. [Source build and recovery details](docs/RELEASES.md#working-tree-development)
+
+## Troubleshooting
+
+**ORE won’t start after a Windows update.** Read the error in the launcher and open **Manage versions**. Choose the build marked **Last started successfully** or **Previous working version**. If the database has moved, choose **Open chats from a moved or restored database…** and select its new location. Then choose **Start ORE**. If the build cannot read the saved database, consult the [recovery guide](docs/RELEASES.md#database-upgrades-and-explicit-recovery).
+
+If the launcher menu itself is unavailable, stop ORE and run this command in PowerShell from the folder containing `ORE-launcher.bat`.
+
+```powershell
+.\ORE-internal\recover-app.bat --list
+```
+
+If the list shows a previous working build, run `.\ORE-internal\recover-app.bat --previous`. Recovery checks that the build can read your saved database. If it succeeds, start `ORE-launcher.bat` again. To resume updates, choose **Latest release · Automatic updates** in the launcher, or stop ORE and run `.\ORE-internal\recover-app.bat --resume-updates`.
+
+On macOS or Linux, run `./recover.command --list` from the portable installation folder. [Recovery options](docs/RELEASES.md#database-upgrades-and-explicit-recovery) · [Older installations](docs/RELEASES.md#legacy-installations)
 
 ## Phone access
 
@@ -115,7 +147,7 @@ You can move ORE to another folder. Your chats, settings, and other data move wi
 
 1. To keep your chats, memory, libraries, and Connections, create a backup in **Settings → Data backup** and save it outside the folder you plan to delete. Copy any custom language packs you want to keep separately. See [what a backup contains](docs/DATA.md#content-backups).
 2. Press **Ctrl+C** in the terminal or launcher window where ORE is running and wait for it to stop. Closing the browser tab leaves the server running.
-3. **Windows.** Delete `ORE-launcher.bat` and the `ORE-internal/` folder. This deletes the app and its saved data. **If you ran ORE from source**, delete the repository folder. To remove only the build created by `./start-dev.sh`, delete `ore-development/`.
+3. **Windows.** Delete `ORE-launcher.bat` and the `ORE-internal/` folder. This deletes the app and its saved data. **If you ran ORE from source**, delete the repository folder.
 
 **Temporary files.** If the Windows launcher is interrupted, it can leave `ore-types-*` folders in `%TEMP%`. You can delete these folders manually once ORE has stopped.
 

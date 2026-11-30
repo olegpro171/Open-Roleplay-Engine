@@ -7,7 +7,7 @@ import { defaultContextPreset, type ContextJobProgress, type PreparationDeletion
 import { countText } from '../../src/core/tokens';
 import { createCompactPrompt } from './compact-prompt';
 
-test('inspects alternate identities and old versions without timeline collisions on desktop and phone', async ({ page, request, browserApp }) => {
+test('inspects alternate identities and old versions without timeline collisions on desktop and phone', async ({ page, request, browserApp }, testInfo) => {
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
@@ -99,7 +99,8 @@ test('inspects alternate identities and old versions without timeline collisions
   const inspector = page.locator('.summary-inspection');
   await expect(inspector).toContainText(`${countText(correction.trim()).toLocaleString()} estimated text tokens`);
   await expect(page.getByTestId('summary-authority')).toContainText('Retained for inspection.');
-  await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toBeDisabled();
+  const repair = page.getByRole('button', { name: 'Repair summaries', exact: true });
+  await expect(repair).toBeEnabled();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const selector = page.getByRole('combobox', { name: 'Summary version', exact: true });
@@ -136,4 +137,22 @@ test('inspects alternate identities and old versions without timeline collisions
   await inspector.getByRole('button', { name: 'Retry loading', exact: true }).click();
   await expect(inspector).toContainText(`${countText(old.text).toLocaleString()} estimated text tokens`);
   expect((await state()).context.summaries.find(node => node.id === old.id && node.revision === 1)?.turns).toEqual(old.turns);
+
+  const beforeRepair = await state();
+  await repair.click();
+  const review = page.getByRole('dialog', { name: 'Review the proposed replacement' });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(review.getByText(/^This summary is retained\./)).toBeVisible();
+    expect(await review.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await review.screenshot({ animations: 'disabled', path: testInfo.outputPath(`dark-retained-repair-${width}.png`) });
+  }
+  await review.getByRole('button', { name: 'Approve & Finish', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  await expect(repair).toBeDisabled();
+  const afterRepair = await state();
+  expect(afterRepair.context.selected).toEqual(beforeRepair.context.selected);
+  expect(afterRepair.context.archivedTurnIds).toEqual(beforeRepair.context.archivedTurnIds);
+  expect(afterRepair.context.summaries.find(node => node.id === old.id && node.revision === 2)).toMatchObject({ approved: true, basedOn: { id: old.id, revision: 1 } });
+  expect(afterRepair.context.summaries).toEqual(expect.arrayContaining(beforeRepair.context.summaries));
 });

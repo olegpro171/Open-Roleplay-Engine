@@ -1,3 +1,4 @@
+import { usesMaximumCompression } from '../shared/memory-mode.js';
 import { chatCompletionRequest } from './chat-completion.js';
 import { message, promptLabel } from '../shared/localization.js';
 import type { ChatSettings, Connection, Message, PromptEntry, RequestPreview, Turn, TurnInstruction } from '../shared/contracts.js';
@@ -87,8 +88,10 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const preset = sources?.prompt ? promptSchema.parse({
     name: sources.prompt.name, blocks: sources.prompt.blocks,
     continuationInstruction: sources.prompt.continuationInstruction, openingInstruction: sources.prompt.openingInstruction, impersonateInstruction: sources.prompt.impersonateInstruction,
+    includeImpersonateInstruction: sources.prompt.includeImpersonateInstruction,
   }) : inlineSettingsPrompt(settings.instructions);
   const summariesEnabled = hasPromptMarker(preset, 'summary');
+  const maximum = usesMaximumCompression(settings.memoryMode, summariesEnabled, Boolean(settings.contextPresetId));
   const resolved = summariesEnabled && context ? selectedContext(turns, context, options.allowStale) : { summaries: [], verbatim: turns };
   const positions = new Map(turns.map((turn, index) => [turn.id, index + 1]));
   const summary = resolved.summaries.map(node => summaryText(node, positions)).join(summarySeparator);
@@ -103,8 +106,10 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const continuationTurnId = instruction?.kind === 'continuation' ? instruction.turnId : undefined;
   let nextInput: Entry | null = null;
   if (instruction?.kind === 'impersonate') {
-    const content = impersonationInstruction(preset.impersonateInstruction, instruction.draft, sources?.persona?.name ?? 'You', card?.name ?? 'Character');
-    nextInput = { message: { role: 'system', content }, kind: 'prompt', ...promptLabel(message('impersonate.instruction')) };
+    if (preset.includeImpersonateInstruction !== false) {
+      const content = impersonationInstruction(preset.impersonateInstruction, instruction.draft, sources?.persona?.name ?? 'You', card?.name ?? 'Character');
+      nextInput = { message: { role: 'system', content }, kind: 'prompt', ...promptLabel(message('impersonate.instruction')) };
+    }
   } else if (instruction) {
     const opening = instruction.kind === 'opening';
     if (opening) requireOpeningMessages(preset);
@@ -257,10 +262,6 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     entries = entries.slice(0, historyIndex).concat(expanded, entries.slice(historyIndex));
   }
   if (nextInput && instruction?.kind === 'impersonate') entries.push(nextInput);
-  if (options.validateLimits !== false && instruction?.kind === 'impersonate' && entries.length === 1
-    && !preset.impersonateInstruction?.trim() && !modelText(instruction.draft).trim()) {
-    throw new AppError(422, 'missing_scene', message('impersonate.missing_scene'));
-  }
   const messages = entries.map(entry => entry.message);
   const layout: PromptEntry[] = entries.map(({ message: _message, ...entry }, messageIndex) => ({ ...entry, messageIndex, tokens: 0 }));
   if (options.validateLimits !== false && !messages.length) throw new AppError(422, 'empty_prompt', message("errors.the_resolved_prompt_is_empty_enable_a_block"));
@@ -268,7 +269,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const { inputTokens } = measurement;
   layout.forEach((part, index) => { part.tokens = contentTokens[index]; });
   const hasPinnedBlock = layout.some(entry => entry.kind === 'pinned');
-  if (options.validateLimits !== false && !fitsInputTarget(inputTokens, settings.targetInputTokens, options.overshoot)) {
+  if (options.validateLimits !== false && !maximum && !fitsInputTarget(inputTokens, settings.targetInputTokens, options.overshoot)) {
     throw new AppError(422, 'input_budget_exceeded', message(hasPinnedBlock ? "pins.input_budget" : "errors.the_estimated_input_exceeds_your_target_prepare_context"));
   }
   if (options.validateLimits !== false && inputTokens + connection.maxOutputTokens > connection.contextWindow) {
@@ -282,6 +283,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     ...(context ? { context: { selected: summariesEnabled ? context.selected : [], archivedTurnIds: summariesEnabled ? context.archivedTurnIds : [] } } : {}),
     history: { mode: summariesEnabled ? 'managed' : 'recent', verbatimTurnIds: verbatim.map(turn => turn.id) },
     budget: {
+      ...(maximum ? { memoryMode: 'maximum' as const } : {}),
       ...measurement, targetInputTokens: settings.targetInputTokens,
       reservedOutputTokens: connection.maxOutputTokens, contextWindow: connection.contextWindow,
     },

@@ -8,7 +8,7 @@ import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
 import { LibrarySearchField } from './LibrarySearchField';
 import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from './localization';
-import { BudgetBreakdown, InputMeter } from './PromptPeek';
+import { BudgetBreakdown, RequestInputGauge } from './PromptPeek';
 import { TurnActionButton } from './TurnActionButton';
 
 type Row = PinList['turns'][number];
@@ -112,8 +112,6 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
   const query = normalize(search.trim());
   const matches = rows.filter(row => row.searchable.includes(query));
   const listCurrent = Boolean(list && list.revision >= revision && !readError);
-  const limit = estimate ? Math.min(estimate.budget.targetInputTokens,
-    estimate.budget.contextWindow - estimate.budget.reservedOutputTokens) : 0;
 
   function dismiss() {
     if (!inFlight.current) close();
@@ -132,8 +130,7 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
       <div className="branch-manager-results">
         {list?.hasConnection && <>
           {estimate && <div className="budget pinned-budget" aria-busy={!estimateError && (!estimateCurrent || list.revision > revision)}>
-            <strong>{t('app.estimated_input_2', { value: estimate.budget.inputTokens.toLocaleString(locale()), value2: limit.toLocaleString(locale()) })}</strong>
-            <InputMeter input={estimate.budget.inputTokens} limit={limit} />
+            <RequestInputGauge budget={estimate.budget} />
             <BudgetBreakdown request={estimate} />
           </div>}
           {estimateError ? <p role="status">{formatMessage(estimateError)}{' '}

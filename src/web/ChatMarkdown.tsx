@@ -1,5 +1,5 @@
 import { t, useLocale } from './localization';
-import { memo, useState, type CSSProperties } from 'react';
+import { memo, useState, type CSSProperties, type ReactNode } from 'react';
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { SpeechOptions } from './direct-speech';
@@ -29,12 +29,12 @@ function safeUrl(url: string, key: string): string {
   return /^(?:https?:|mailto:|#)/iu.test(url) ? defaultUrlTransform(url) : '';
 }
 
-export const ChatMarkdown = memo(function ChatMarkdown({ text, speech = defaultSpeechOptions, speechColor = 'var(--speech-character)', textScale = 100 }: { text: string; speech?: SpeechOptions; speechColor?: string; textScale?: ChatTextScale }) {
+export const ChatMarkdown = memo(function ChatMarkdown({ text, speech = defaultSpeechOptions, speechColor = 'var(--speech-character)', textScale = 100, children }: { children?: ReactNode; text: string; speech?: SpeechOptions; speechColor?: string; textScale?: ChatTextScale }) {
   useLocale();
   const style: CSSProperties & { '--direct-speech-color': string } = { '--direct-speech-color': speechColor, fontSize: `${15 * textScale / 100}px` };
   return <div className="chat-markdown" style={style}><Markdown
     remarkPlugins={[remarkGfm, [remarkDirectSpeech, speech]]}
     components={components}
     urlTransform={safeUrl}
-  >{text}</Markdown></div>;
+  >{text}</Markdown>{children}</div>;
 });

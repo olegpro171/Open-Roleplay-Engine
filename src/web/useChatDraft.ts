@@ -17,7 +17,7 @@ type LocalDraft = z.infer<typeof localDraftSchema>;
 type Entry = {
   local: LocalDraft;
   remote: ComposerDraft | null;
-  storageError: boolean;
+  storage: 'unchecked' | 'saved' | 'failed';
   syncError: boolean;
   reading: boolean;
   refreshNeeded: boolean;
@@ -32,11 +32,11 @@ const emptyDraft = (): LocalDraft => ({ epoch: datasetEpoch(), text: '', editId:
 const differentDataset = (local: LocalDraft) => local.epoch !== datasetEpoch() && Boolean(local.text || local.submission);
 // A send with a lost acknowledgement can advance the server draft while this browser
 // is editing its replacement offline. Keep that edit local for explicit recovery.
-function reviewReason({ local, remote }: Entry) {
-  if (differentDataset(local)) return 'dataset';
+function draftRecovery({ local, remote }: Entry) {
+  if (differentDataset(local)) return { reason: 'dataset', occurrence: `dataset:${local.epoch}` } as const;
   const base = local.sync?.reference.baseRevision;
   if (!local.submission && local.editedAfterUnconfirmedSend && local.sync?.pending
-    && remote && base != null && base < remote.sentRevision) return 'send';
+    && remote && base != null && base < remote.sentRevision) return { reason: 'send', occurrence: `send:${remote.sentRevision}` } as const;
   return null;
 }
 function readLocal(id: string) {
@@ -63,11 +63,11 @@ class ChatDrafts {
     const cached = this.entries.get(id);
     if (cached) return cached;
     const entry: Entry = {
-      local: emptyDraft(), remote: null, storageError: false, syncError: false,
+      local: emptyDraft(), remote: null, storage: 'unchecked', syncError: false,
       reading: false, refreshNeeded: false, writing: false, flushNeeded: false,
     };
     try { entry.local = readLocal(id) ?? entry.local; }
-    catch { entry.storageError = true; }
+    catch { entry.storage = 'failed'; }
     this.entries.set(id, entry);
     return entry;
   }
@@ -79,9 +79,9 @@ class ChatDrafts {
       const storedIsClean = stored && !stored.submission && (stored.sync?.pending === false || (!stored.sync && !stored.text));
       if (!stored || stored.editId === entry.local.editId || storedIsClean) {
         localStorage.setItem(key(id), JSON.stringify(local));
-        entry.storageError = false;
+        entry.storage = 'saved';
       }
-    } catch { entry.storageError = true; }
+    } catch { entry.storage = 'failed'; }
     entry.local = local;
     this.render();
   }
@@ -96,7 +96,7 @@ class ChatDrafts {
     const epoch = differentDataset(entry.local) ? entry.local.epoch : datasetEpoch();
     const afterSend = Boolean(entry.local.submission || entry.local.editedAfterUnconfirmedSend);
     const savedBase = afterSend ? entry.local.sync?.reference.baseRevision : null;
-    const base = reviewReason(entry) === 'send' ? savedBase : entry.remote?.revision ?? savedBase;
+    const base = draftRecovery(entry)?.reason === 'send' ? savedBase : entry.remote?.revision ?? savedBase;
     const edit = this.edit(text, base ?? null, epoch);
     if (afterSend) edit.editedAfterUnconfirmedSend = true;
     this.keep(id, entry, edit);
@@ -105,7 +105,7 @@ class ChatDrafts {
 
   async replace(id: string, text: string, expectedDraft: number, dismissSuggestionId: string) {
     const entry = this.entry(id);
-    if (!this.active || !entry.remote || entry.remote.revision !== expectedDraft || entry.local.sync?.pending || entry.local.submission || reviewReason(entry)) {
+    if (!this.active || !entry.remote || entry.remote.revision !== expectedDraft || entry.local.sync?.pending || entry.local.submission || draftRecovery(entry)) {
       throw new LocalizedError(msg('impersonate.draft_changed'));
     }
     const edit = { editorId: this.editorId, sequence: ++this.sequence };
@@ -129,7 +129,7 @@ class ChatDrafts {
   stage(id: string, revision: number, dismissSuggestionId?: string) {
     const entry = this.entry(id);
     const current = entry.local;
-    if (reviewReason(entry)) throw new LocalizedError(msg('use_chat_draft.review_this_recovered_draft_before_sending_it'));
+    if (draftRecovery(entry)) throw new LocalizedError(msg('use_chat_draft.review_this_recovered_draft_before_sending_it'));
     clearTimeout(entry.timer);
     const submission = current.submission ?? {
       requestId: newId(), revision, text: trimBoundaryNewlines(current.text), draft: current.sync?.reference, dismissSuggestionId,
@@ -171,7 +171,7 @@ class ChatDrafts {
       const { baseRevision } = sync.reference;
       if (baseRevision === null) {
         this.keep(id, entry, { ...local, sync: { ...sync, reference: { ...sync.reference, baseRevision: remote.revision } } }, true);
-      } else if (baseRevision >= remote.sentRevision || reviewReason(entry)) {
+      } else if (baseRevision >= remote.sentRevision || draftRecovery(entry)) {
         this.render();
       } else {
         this.adopt(id, entry, remote);
@@ -211,7 +211,7 @@ class ChatDrafts {
 
   private schedule(id: string, entry: Entry) {
     clearTimeout(entry.timer);
-    if (this.active && entry.local.sync?.pending && !entry.local.submission && !reviewReason(entry)) {
+    if (this.active && entry.local.sync?.pending && !entry.local.submission && !draftRecovery(entry)) {
       entry.timer = setTimeout(() => void this.flush(id), 500);
     }
   }
@@ -221,7 +221,7 @@ class ChatDrafts {
     const entry = this.entry(id);
     clearTimeout(entry.timer);
     const local = entry.local;
-    if (!local.sync?.pending || local.submission || reviewReason(entry)) return;
+    if (!local.sync?.pending || local.submission || draftRecovery(entry)) return;
     if (entry.writing) { entry.flushNeeded = true; return; }
     if (!entry.remote) { void this.refresh(id); return; }
     const input = composerDraftSaveSchema.safeParse({ ...local.sync.reference, text: local.text });
@@ -277,10 +277,10 @@ export function useChatDraft(id: string | null, activeId: string | null, enabled
   return {
     savedRevision: current?.remote && !current.local.sync?.pending && current.remote.text === current.local.text ? current.remote.revision : null,
     replace: drafts.replace.bind(drafts),
-    reviewReason: current ? reviewReason(current) : null,
-    unconfirmed: Boolean(current?.local.submission),
+    recovery: current && draftRecovery(current),
+    unconfirmedRequestId: current?.local.submission?.requestId,
     ready: Boolean(current?.remote || current?.local.submission),
-    text: current?.local.text ?? '', storageError: current?.storageError ?? false, syncError: current?.syncError ?? false,
+    text: current?.local.text ?? '', storage: current?.storage ?? 'unchecked', syncError: current?.syncError ?? false,
     change: (text: string) => { if (id !== null) drafts.change(id, text); },
     review: () => { if (id !== null) drafts.review(id); },
     retry: () => { if (id !== null) void drafts.refresh(id); },

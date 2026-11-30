@@ -1,3 +1,4 @@
+import { memoryModeSchema, type MemoryMode } from './memory-mode.js';
 import { z } from 'zod';
 import { authorNoteSchema } from './author-note.js';
 import { composerDraftReferenceSchema } from './composer-draft.js';
@@ -56,6 +57,7 @@ export const chatSettingsSchema = z.object({
   instructions: z.string().max(100_000),
   character: z.string().max(100_000),
   persona: z.string().max(100_000),
+  memoryMode: memoryModeSchema.optional(),
   targetInputTokens: z.number().int().positive().max(10_000_000),
   authorNote: authorNoteSchema.optional(),
   connectionId: z.string().nullable().optional(), promptId: z.string().optional(),
@@ -103,6 +105,7 @@ export type RequestPreview = {
   // Repair baseline for later edits; stored locally, never added to the provider body.
   summarySources?: { turnId: string; user: string; assistant: string }[];
   budget: {
+    memoryMode?: MemoryMode;
     inputTokens: number; targetInputTokens: number; reservedOutputTokens: number;
     contextWindow: number; method: string; verified: false;
     counting?: TokenCounting; // Absent on immutable requests saved before model-aware counting.
@@ -142,6 +145,10 @@ export type ChatSnapshot = {
 export type TurnInstruction = { kind: 'impersonate'; draft: string } | { kind: 'opening' } | { kind: 'continuation'; turnId: string };
 export type EngineSnapshot = Omit<ChatSnapshot, 'generations'> & { turnInstruction?: TurnInstruction };
 export type ChatToolsSnapshot = EngineSnapshot & { generating: boolean };
+export type MemorySnapshot = Pick<ChatToolsSnapshot, 'id' | 'revision' | 'settings' | 'context' | 'generating'> & {
+  summariesEnabled: boolean;
+  turnSources: import('./context.js').TurnSource[];
+};
 export type GenerationDescriptor = Omit<Generation, 'request' | 'partialText' | 'reasoningText' | 'reasoningLength'> & { requestAvailable: boolean };
 export type GenerationPage = { items: GenerationDescriptor[]; nextBefore: string | null; selected?: GenerationDescriptor | null };
 // Portable backups preserve bounded opaque record identities, including older

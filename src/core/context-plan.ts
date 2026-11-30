@@ -1,10 +1,12 @@
+import { requestInputLimit } from '../shared/memory-mode.js';
+import { PreparationReplay } from './context-replay.js';
 import { chatCompletionRequest } from './chat-completion.js';
 import { blockedText, type LocalizedMessage } from '../shared/localization.js';
 import { message } from '../shared/localization.js';
-import type { EngineSnapshot, Message, RequestPreview } from '../shared/contracts.js';
+import { requestEstimate, type EngineSnapshot, type Message, type RequestPreview } from '../shared/contracts.js';
 import { emptyContextState, refKey, type ContextOperation, type ContextPlan, type SummaryRef } from '../shared/context.js';
 import { AppError } from './errors.js';
-import { memoryBudgetWarning, memoryInputBudget, nextCompaction, nodeFor, rankedPromotions, repairQueue, sourceOf, staleSummaries } from './context.js';
+import { memoryBudgetWarning, nextCompaction, nodeFor, rankedPromotions, repairQueue, sourceOf, staleSummaries } from './context.js';
 import { hasPromptMarker } from '../shared/library.js';
 import { assembleRequest, estimateInputTokens, summarySeparator, summaryText } from './prompt.js';
 import { countInput, countText } from './tokens.js';
@@ -21,12 +23,18 @@ export function contextPlan(snapshot: EngineSnapshot): ContextPlan {
   const options = { validateLimits: false, lore: snapshot.loreResolution, turnInstruction: snapshot.turnInstruction };
   const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, state, { ...options, allowStale: true });
   const hasPinnedBlock = request.layout?.some(entry => entry.kind === 'pinned');
-  const budget = memoryInputBudget(snapshot.settings.targetInputTokens, snapshot.connection.contextWindow - snapshot.connection.maxOutputTokens);
+  const budget = requestInputLimit(request.budget);
+  if (request.budget.memoryMode === 'maximum' && state.preset) {
+    const { plan } = new PreparationReplay(snapshot, state, 'committed').next();
+    return { ...plan, inputTokens: request.budget.inputTokens, verbatimTurnIds: request.history!.verbatimTurnIds,
+      ...(plan.blockedMessage?.key === 'memory.compact_over_capacity' ? { overflowEstimate: requestEstimate(request) } : {}),
+      repairCount: repairQueue(snapshot.turns, state).length };
+  }
   const effectiveLimit = budget.limit;
   if (!hasPromptMarker(snapshot.sources.prompt, 'summary')) {
     const blockedMessage = request.budget.inputTokens > effectiveLimit ? message(hasPinnedBlock ? 'pins.required_budget' : 'diagnostics.requiredInputTooLarge') : undefined;
     const blocked = blockedMessage?.fallback ?? null;
-    return { inputTokens: request.budget.inputTokens, method: request.budget.method, counting: request.budget.counting, targetInputTokens: snapshot.settings.targetInputTokens, effectiveLimit,
+    return { inputTokens: request.budget.inputTokens, method: request.budget.method, counting: request.budget.counting, targetInputTokens: snapshot.settings.targetInputTokens, effectiveLimit, limitKind: budget.kind,
       verbatimTurnIds: request.history!.verbatimTurnIds, next: null, ready: !blocked, blocked, blockedMessage, stale: [] };
   }
   const staleKeys = staleSummaries(snapshot.turns, state);
@@ -72,7 +80,7 @@ export function contextPlan(snapshot: EngineSnapshot): ContextPlan {
       ? pinBudgetMessage : message("diagnostics.full_history_exceeds_the_input_limit_select_a")));
   }
   const reusable = next ? savedReplacement(snapshot, next)?.node : null;
-  return { inputTokens: request.budget.inputTokens, method: request.budget.method, counting: request.budget.counting, targetInputTokens: snapshot.settings.targetInputTokens, effectiveLimit, verbatimTurnIds: request.history!.verbatimTurnIds, next, ready: !blocked && !next, blocked, blockedMessage, stale, repairCount: repairQueue(snapshot.turns, state).length, ...(reusable ? { reusable: { id: reusable.id, revision: reusable.revision } } : {}) };
+  return { inputTokens: request.budget.inputTokens, method: request.budget.method, counting: request.budget.counting, targetInputTokens: snapshot.settings.targetInputTokens, effectiveLimit, limitKind: budget.kind, verbatimTurnIds: request.history!.verbatimTurnIds, next, ready: !blocked && !next, blocked, blockedMessage, stale, repairCount: repairQueue(snapshot.turns, state).length, ...(reusable ? { reusable: { id: reusable.id, revision: reusable.revision } } : {}) };
 }
 
 export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOperation, connection: NonNullable<EngineSnapshot['connection']>, replacements = new Map<string, SummaryRef | null>(), previousRequest: RequestPreview | null = null): { request: RequestPreview; prior: SummaryRef[] } {

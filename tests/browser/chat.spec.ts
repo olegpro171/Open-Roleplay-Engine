@@ -156,29 +156,36 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await page.reload();
   await expect(pendingTurn.locator('.part.assistant .prose')).toHaveText('Generation cancelled.');
   await phone.screenshot({ path: 'test-results/phone-new-response-cancelled.png', fullPage: true });
-  await expect(page.getByRole('button', { name: 'Retry response' })).toBeVisible();
-  await expect(page.locator('.recovery')).toContainText('Last turn is still pending.');
-  await expect(page.locator('.recovery')).toContainText('Response cancelled. Generate response before next turn.');
-  await expect(page.getByLabel('Your next turn')).toBeEnabled();
+  const regenerate = pendingTurn.getByRole('button', { name: 'Regenerate', exact: true });
+  const phoneRegenerate = phonePendingTurn.getByRole('button', { name: 'Regenerate', exact: true });
+  const nextDraft = 'I look for a way upstairs.';
+  await page.getByLabel('Your next turn').fill(nextDraft);
+  await expect(regenerate).toBeEnabled();
+  await expect(firstTurn.getByRole('button', { name: 'Regenerate', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await expect(page.locator('.composer-notices')).toBeHidden();
   await request.post('/__test/mode', { data: { mode: 'hold' } });
-  await page.getByRole('button', { name: 'Retry response' }).click();
+  await regenerate.click();
   await expect(pendingTurn.locator('.part.assistant .prose')).toHaveText('The lantern');
   await pendingTurn.getByRole('button', { name: 'Cancel', exact: true }).click();
-  for (const device of [page, phone]) {
-    const warning = device.getByRole('status').filter({ hasText: 'Last turn is still pending.' });
-    await expect(warning).toBeVisible();
-    await expect(warning.getByRole('button', { name: 'Retry response', exact: true })).toBeEnabled();
-    await expect(warning).not.toContainText('Partial text is preserved for inspection.');
+  for (const turn of [pendingTurn, phonePendingTurn]) {
+    await expect(turn.getByRole('status').filter({ hasText: 'Generation cancelled.' })).toBeVisible();
+    await expect(turn.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
   }
   await page.reload();
   await expect(pendingTurn.locator('.part.assistant .prose')).toHaveText('The lantern');
   await expect(phonePendingTurn.locator('.part.assistant .prose')).toHaveText('The lantern');
-  await expect(page.getByLabel('Your next turn')).toBeEnabled();
+  await expect(page.getByLabel('Your next turn')).toHaveValue(nextDraft);
+  await expect(phone.getByLabel('Your next turn')).toHaveValue(nextDraft);
   await request.post('/__test/mode', { data: { mode: 'normal' } });
-  await page.getByRole('button', { name: 'Retry response' }).click();
-  await expect(page.getByLabel('Your next turn')).toBeEnabled();
-  await expect(phone.getByLabel('Your next turn')).toBeEnabled();
+  await phoneRegenerate.tap();
+  await expect(pendingTurn.locator('.part.assistant .prose')).toHaveText('The lantern flickers. 🕯');
+  for (const device of [page, phone]) {
+    await expect(device.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await expect(device.getByLabel('Your next turn')).toHaveValue(nextDraft);
+  }
   await expect(page.getByRole('article')).toHaveCount(2);
+  await expect(pendingTurn.locator('.part.user .prose')).toHaveText('I light the lantern.');
   await phone.screenshot({ path: 'test-results/phone-chat.png', fullPage: true });
   await page.screenshot({ path: 'test-results/desktop-chat.png', fullPage: true });
 
@@ -280,7 +287,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   expect(await page.request.get('/__test/requests').then(response => response.json())).toEqual([]);
   await page.reload();
   await expect(page.getByLabel('Conversation')).toContainText('An answer');
-  await page.getByRole('button', { name: 'Retry response', exact: true }).click();
+  await page.getByRole('article', { name: 'Turn 4', exact: true }).getByRole('button', { name: 'Regenerate', exact: true }).click();
   await expect(page.getByLabel('Conversation')).toContainText('The lantern flickers.');
   await expect(page.getByRole('article')).toHaveCount(4);
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();

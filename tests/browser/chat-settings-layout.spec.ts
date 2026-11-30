@@ -5,7 +5,7 @@ import type { LibrarySnapshot } from '../../src/shared/library';
 import { openChatTool, openNewChatSettings } from './chat-tools';
 import { test } from './isolated-app';
 
-test('Chat settings shows saved branch input alongside editable selections', async ({ page, browserApp }, testInfo) => {
+test('Chat settings keeps the saved input preview in Chat Details while editing selections', async ({ page, browserApp }, testInfo) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
@@ -74,13 +74,12 @@ test('Chat settings shows saved branch input alongside editable selections', asy
   });
   try {
     await openChatTool(page, 'Chat settings');
-    await expect(target).toHaveAccessibleDescription('Counting current input…');
+    await expect(target).toBeVisible();
     await expect(stats).toHaveText(['2', '2', `— / ${savedTarget}`]);
   } finally {
     releasePreview();
   }
-  const savedEstimate = `Estimated input with saved settings · ${savedTokens.toLocaleString('en')}`;
-  await expect(target).toHaveAccessibleDescription(savedEstimate);
+  await expect(panel.getByText(/Estimated input with saved settings/)).toHaveCount(0);
   await expect(panel.getByText('Applies to all branches of this chat', { exact: false })).toBeVisible();
   await expect(panel.getByRole('region', { name: 'Story', exact: true }).getByLabel('Chat title')).toHaveValue(settings.title);
   const connection = panel.getByRole('region', { name: 'Generation', exact: true }).getByRole('combobox', { name: 'Connection', exact: true });
@@ -90,7 +89,6 @@ test('Chat settings shows saved branch input alongside editable selections', asy
   await target.fill('15000');
   await expect(connection).toHaveAccessibleDescription('Model · alternate-model');
   await expect(panel.getByText('Unsaved changes', { exact: true })).toBeVisible();
-  await expect(target).toHaveAccessibleDescription(savedEstimate);
   await expect(context.locator('details')).toHaveCount(0);
   await expect(sidebar.getByText('Saved Connection · saved-model', { exact: true })).toBeVisible();
   await expect(stats).toHaveText(['2', '2', inputEstimate(savedTokens)]);
@@ -142,8 +140,8 @@ test('Chat settings shows saved branch input alongside editable selections', asy
   await openNewChatSettings(page, 'ru');
   const russian = page.getByRole('region', { name: 'Настройки чата', exact: true });
   await expect(russian.getByRole('combobox', { name: 'Подключение', exact: true })).toHaveAccessibleDescription('Модель · alternate-model');
-  await expect(russian.getByLabel('Целевой размер входа в токенах', { exact: true }))
-    .toHaveAccessibleDescription(/Оценка для сохранённых настроек/);
+  await expect(russian.getByLabel('Целевой размер входа в токенах', { exact: true })).toHaveValue('15000');
+  await expect(russian.getByText(/Оценка для сохранённых настроек/)).toHaveCount(0);
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await russian.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);

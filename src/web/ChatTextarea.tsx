@@ -1,21 +1,33 @@
 import type { ChatTextScale } from '../shared/appearance';
 import { useLocale } from './localization';
-import { useLayoutEffect, useRef, type CSSProperties, type TextareaHTMLAttributes } from 'react';
+import { directSpeechRanges } from './direct-speech';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type TextareaHTMLAttributes } from 'react';
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'defaultValue' | 'onChange'> & {
   value: string;
   onValueChange: (value: string) => void;
   autoSize?: boolean;
   textScale?: ChatTextScale;
+  speechColor?: string;
+  sharedScroll?: boolean;
+  textIdentity?: string;
 };
 
+const supportsComposerScrollTimeline = typeof CSS !== 'undefined' && CSS.supports(
+  '(scroll-timeline: --composer-scroll y) and (timeline-scope: --composer-scroll) and (animation-timeline: --composer-scroll)',
+);
+
 /** Typographic substitution belongs to live typing, never to loading saved prose. */
-export function ChatTextarea({ value, onValueChange, autoSize = false, textScale, onBlur, ...props }: Props) {
+export function ChatTextarea({ value, onValueChange, autoSize = false, textScale, textIdentity, speechColor, sharedScroll = false, onBlur, ...props }: Props) {
   useLocale();
-  const style: CSSProperties & { '--chat-text-scale'?: number } = { ...props.style, '--chat-text-scale': textScale === undefined ? undefined : textScale / 100 };
+  const style: CSSProperties & { '--chat-text-scale'?: number; '--direct-speech-color'?: string } = {
+    '--chat-text-scale': textScale === undefined ? undefined : textScale / 100,
+    '--direct-speech-color': speechColor,
+  };
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const [composing, setComposing] = useState(false);
   const pendingCaret = useRef<number | null>(null);
-  const typedEmDash = useRef<{ value: string; caret: number } | null>(null);
+  const typedEmDash = useRef<{ value: string; caret: number; identity: string | undefined } | null>(null);
 
   useLayoutEffect(() => {
     const field = textarea.current;
@@ -33,7 +45,7 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
       top: '0', left: '0', height: '0', minHeight: '0', maxHeight: 'none', overflow: 'hidden',
     });
     const fitContent = () => {
-      const scrollTop = field.scrollTop;
+      const scrollTop = sharedScroll ? 0 : field.scrollTop;
       // Measure outside normal flow so transient heights never move the transcript.
       measurement.style.width = `${field.getBoundingClientRect().width}px`;
       measurement.value = field.value;
@@ -60,7 +72,7 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
       observer.disconnect();
       window.removeEventListener('resize', fitContent);
     };
-  }, [autoSize, value, textScale]);
+  }, [autoSize, value, textScale, sharedScroll]);
 
   useLayoutEffect(() => {
     if (pendingCaret.current === null) return;
@@ -68,28 +80,93 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
     pendingCaret.current = null;
   });
 
-  return <textarea {...props} style={style} ref={textarea} value={value} onBlur={event => {
-    typedEmDash.current = null;
-    onBlur?.(event);
-  }} onChange={event => {
-    const input = event.nativeEvent;
-    const field = event.currentTarget;
-    const caret = field.selectionStart;
-    const previousDash = typedEmDash.current;
-    typedEmDash.current = null;
-    if (input instanceof InputEvent && !input.isComposing && input.inputType === 'insertText'
-      && input.data === '-' && caret === field.selectionEnd) {
-      const pair = field.value.slice(caret - 2, caret);
-      // Only the em dash created by the previous edit can be extended into a separator.
-      if (pair === '—-' && previousDash?.value === value && previousDash.caret === caret - 1) {
-        field.setRangeText('---', caret - 2, caret, 'end');
-        pendingCaret.current = caret + 1;
-      } else if (pair === '--' && field.value[caret - 3] !== '-' && field.value[caret] !== '-') {
-        field.setRangeText('—', caret - 2, caret, 'end');
-        pendingCaret.current = caret - 1;
-        typedEmDash.current = { value: field.value, caret: caret - 1 };
+  const input = <textarea {...props} style={speechColor ? props.style : { ...style, ...props.style }} ref={textarea} value={value}
+    onCompositionStart={event => { setComposing(true); props.onCompositionStart?.(event); }}
+    onCompositionEnd={event => { setComposing(false); props.onCompositionEnd?.(event); }}
+    onBlur={event => {
+      setComposing(false);
+      typedEmDash.current = null;
+      onBlur?.(event);
+    }} onChange={event => {
+      const input = event.nativeEvent;
+      const field = event.currentTarget;
+      const caret = field.selectionStart;
+      const previousDash = typedEmDash.current;
+      typedEmDash.current = null;
+      if (input instanceof InputEvent && !input.isComposing && input.inputType === 'insertText'
+        && input.data === '-' && caret === field.selectionEnd) {
+        const pair = field.value.slice(caret - 2, caret);
+        // Only the em dash created by the previous edit can be extended into a separator.
+        if (pair === '—-' && previousDash?.value === value && previousDash.caret === caret - 1 && previousDash.identity === textIdentity) {
+          field.setRangeText('---', caret - 2, caret, 'end');
+          pendingCaret.current = caret + 1;
+        } else if (pair === '--' && field.value[caret - 3] !== '-' && field.value[caret] !== '-') {
+          field.setRangeText('—', caret - 2, caret, 'end');
+          pendingCaret.current = caret - 1;
+          typedEmDash.current = { value: field.value, caret: caret - 1, identity: textIdentity };
+        }
       }
-    }
-    onValueChange(field.value);
-  }} />;
+      onValueChange(field.value);
+    }} />;
+  if (!speechColor) return input;
+  const editor = <div className={!sharedScroll && supportsComposerScrollTimeline ? 'composer-text composer-text-timeline' : 'composer-text'} style={style}>
+    {input}
+    {!composing && <ComposerSpeech value={value} textScale={textScale} textarea={textarea} sharedScroll={sharedScroll} />}
+  </div>;
+  // Both layers ride the same native scroll surface, including elastic motion.
+  return sharedScroll ? <div className="composer-scrollport" style={style}>{editor}</div> : editor;
+}
+
+function measureOverlay(field: HTMLTextAreaElement, layer: HTMLDivElement) {
+  const gutter = field.offsetWidth - field.clientWidth;
+  const offset = supportsComposerScrollTimeline ? field.clientHeight - field.scrollHeight : field.scrollTop;
+  layer.style.right = `${gutter}px`;
+  if (supportsComposerScrollTimeline) layer.style.setProperty('--composer-speech-scroll-end', `${offset}px`);
+  else layer.scrollTop = offset;
+}
+
+function ComposerSpeech({ value, textScale, textarea, sharedScroll }: {
+  value: string; textScale: ChatTextScale | undefined; textarea: RefObject<HTMLTextAreaElement | null>; sharedScroll: boolean;
+}) {
+  const mirror = useRef<HTMLDivElement>(null);
+  const paintedText = useMemo(() => {
+    // Native textarea values display CRLF and CR as one newline.
+    const source = value.replace(/\r\n?/g, '\n');
+    const ranges = directSpeechRanges(source);
+    if (!ranges.length) return null;
+    let end = 0;
+    const parts = ranges.flatMap(range => {
+      const before = source.slice(end, range.start);
+      end = range.end;
+      return [before, <span className="direct-speech" key={range.start}>{source.slice(range.start, end)}</span>];
+    });
+    parts.push(source.slice(end));
+    return parts;
+  }, [value]);
+
+  const painting = paintedText !== null;
+  useLayoutEffect(() => {
+    const field = textarea.current;
+    const layer = mirror.current;
+    if (sharedScroll || !painting || !field || !layer) return;
+    const syncScroll = () => { layer.scrollTop = field.scrollTop; };
+    const observer = new ResizeObserver(() => measureOverlay(field, layer));
+    observer.observe(field);
+    if (!supportsComposerScrollTimeline) field.addEventListener('scroll', syncScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      field.removeEventListener('scroll', syncScroll);
+    };
+  }, [sharedScroll, painting, textarea]);
+
+  useLayoutEffect(() => {
+    const field = textarea.current;
+    const layer = mirror.current;
+    // Content and font size can change the scroll range while the field stays capped.
+    if (!sharedScroll && field && layer) measureOverlay(field, layer);
+  }, [sharedScroll, paintedText, textScale, textarea]);
+
+  return painting ? <div ref={mirror} className="composer-speech" aria-hidden="true">
+    <div className="composer-speech-text">{paintedText}</div>
+  </div> : null;
 }

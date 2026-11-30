@@ -10,7 +10,7 @@ function fixture(developmentLauncher = false, runtime = `node-v24.19.0-${process
   const root = mkdtempSync(join(tmpdir(), 'ORE bootstrap-история-')); directories.push(root);
   const source = join(root, 'source'), home = developmentLauncher ? join(source, 'ore-development') : join(root, 'installed'), bin = join(root, 'tools');
   mkdirSync(source); mkdirSync(home); mkdirSync(bin);
-  cpSync(resolve('start-dev.sh'), join(source, 'start-dev.sh'));
+  cpSync(resolve('ORE-source-launcher.sh'), join(source, 'ORE-source-launcher.sh'));
   cpSync(resolve('scripts/release'), join(source, 'scripts/release'), { recursive: true });
   for (const directory of ['src', 'public', 'migrations', 'docs']) mkdirSync(join(source, directory));
   for (const file of ['package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.server.json', 'vite.config.ts', 'vitest.config.ts', 'playwright.config.ts', 'index.html', 'LICENSE', 'docs/RELEASES.md']) writeFileSync(join(source, file), '{}');
@@ -79,7 +79,7 @@ esac
 `, { mode: 0o755 });
     writeFileSync(join(f.bin, 'getconf'), '#!/bin/bash\necho "glibc 2.28"\n', { mode: 0o755 });
     writeFileSync(join(f.bin, 'curl'), '#!/bin/bash\necho "Unexpected runtime download" >&2\nexit 1\n', { mode: 0o755 });
-    const result = spawnSync(join(f.source, 'start-dev.sh'), {
+    const result = spawnSync(join(f.source, 'ORE-source-launcher.sh'), {
       encoding: 'utf8', timeout: 15000,
       env: { ...process.env, PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
     });
@@ -91,14 +91,14 @@ esac
     const f = fixture(true);
     controlledBuild(f);
     failTemporaryCleanup(f, 'always');
-    const launch = () => spawnSync('/bin/bash', [join(f.source, 'start-dev.sh')], {
+    const launch = () => spawnSync('/bin/bash', [join(f.source, 'ORE-source-launcher.sh')], {
       encoding: 'utf8', timeout: 15000,
       env: { ...process.env, PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
     });
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = launch();
       expect(result.status, result.stdout + result.stderr).toBe(0);
-      expect(result.stderr).toContain('Directory not empty');
+      expect(readFileSync(join(f.home, 'logs', readdirSync(join(f.home, 'logs')).sort().at(-1)!), 'utf8')).toContain('Directory not empty');
       expect(existsSync(join(f.home, 'cache/build.lock'))).toBe(false);
     }
     expect(readFileSync(join(f.home, 'started'), 'utf8')).toBe('startedstarted');
@@ -119,7 +119,7 @@ esac
   });
   it('holds the build lock during installed development startup and releases it on exit', () => {
     const f = fixture(true);
-    cpSync(resolve('scripts/release/start.command'), join(f.home, 'start.command'));
+    cpSync(resolve('scripts/release/installed-entries/start.command.in'), join(f.home, 'start.command'));
     const tools = join(f.home, 'app/dev-working/scripts/release');
     const bin = join(f.home, 'runtime', f.runtime, 'bin');
     mkdirSync(tools, { recursive: true }); mkdirSync(bin, { recursive: true }); mkdirSync(join(f.home, 'cache'));
@@ -158,7 +158,7 @@ esac
     const f = fixture(true);
     controlledBuild(f);
     writeFileSync(join(f.bin, 'rmdir'), '#!/bin/bash\necho "rmdir: Permission denied" >&2\nexit 1\n', { mode: 0o755 });
-    const result = spawnSync('/bin/bash', [join(f.source, 'start-dev.sh')], {
+    const result = spawnSync('/bin/bash', [join(f.source, 'ORE-source-launcher.sh')], {
       encoding: 'utf8', timeout: 15000,
       env: { ...process.env, PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
     });

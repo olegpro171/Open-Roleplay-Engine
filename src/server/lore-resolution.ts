@@ -1,3 +1,4 @@
+import { requestInputLimit } from '../shared/memory-mode.js';
 import type { EngineSnapshot } from '../shared/contracts.js';
 import { hasPromptMarker } from '../shared/library.js';
 import type { LoreResolution } from '../shared/lorebook.js';
@@ -18,7 +19,7 @@ export async function resolveRequestLore(snapshot: EngineSnapshot, pool: LoreReg
   const first = await resolveLore(input, matchRegex);
   const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context,
     { validateLimits: false, allowStale: true, lore: first, turnInstruction: snapshot.turnInstruction });
-  const ceiling = Math.min(snapshot.settings.targetInputTokens, snapshot.connection.contextWindow - snapshot.connection.maxOutputTokens);
+  const { limit: ceiling } = requestInputLimit(request.budget);
   const included = new Set(request.history?.verbatimTurnIds);
   const trimmed = !hasPromptMarker(snapshot.sources.prompt, 'summary') && hasPromptMarker(snapshot.sources.prompt, 'messages') && snapshot.turns.some(turn => turn.complete && !included.has(turn.id));
   const pressure = request.budget.inputTokens > ceiling || trimmed;

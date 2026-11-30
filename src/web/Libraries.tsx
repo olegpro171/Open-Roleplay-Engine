@@ -26,7 +26,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffec
 import { flushSync } from 'react-dom';
 import { connectionSchema, connectionSettings, outputFitsContextWindow, saveSettingsSchema, type Connection, type ConnectionRecord, type ConnectionDiagnostic, type DiscoveredModel } from '../shared/contracts';
 import { validationMessage } from '../shared/localization-validation';
-import { characterLabel, personaLabel, characterFields, defaultPrompt, markers, markerLabel, promptWarningMessages, type ChatSummary, type LibraryCharacter, type LibraryPersona, type LibraryKind, type LibrarySnapshot, type PromptBlock, type PromptPreset, type Saved } from '../shared/library';
+import { characterLabel, personaLabel, characterFields, defaultPrompt, impersonateBlockIds, singlePromptMarkers, markers, markerLabel, promptWarningMessages, type ChatSummary, type LibraryCharacter, type LibraryPersona, type LibraryKind, type LibrarySnapshot, type PromptBlock, type PromptPreset, type Saved } from '../shared/library';
 import { upgradePrompt } from '../core/prompt-upgrade';
 import { TranscriptImport } from './TranscriptImport';
 import { CharacterImport } from './CharacterImport';
@@ -801,8 +801,8 @@ function ConnectionTools({ connection, parameters, connectionId, apiKey, disable
     {result && <div className="connection-test-result" role="status"><p className="small connection-success">{formatMessage(result.localized ?? result.message)}</p>{result.request && <><p className="small">{result.usage ? t("libraries.token_usage_input_output", { value: result.usage.inputTokens.toLocaleString(locale()), value2: result.usage.outputTokens.toLocaleString(locale()) }) : t("libraries.token_usage_unavailable")}</p><details><summary>{t("libraries.test_request_and_response")}</summary><pre>{JSON.stringify({ request: result.request, response: result.response, usage: result.usage }, null, 2)}</pre></details></>}</div>}
   </section>;
 }
-function PromptInstruction({ title, label, help, custom, fallback, change }: {
-  title: string; label: string; help: string; custom?: string; fallback: string; change: (text: string) => void;
+function PromptInstruction({ title, label, help, custom, fallback, change, children }: {
+  title: string; label: string; help: string; custom?: string; fallback: string; change: (text: string) => void; children?: ReactNode;
 }) {
   useLocale();
   const helpId = useId();
@@ -815,11 +815,40 @@ function PromptInstruction({ title, label, help, custom, fallback, change }: {
       </span>
       <Icon name="ArrowShortBottom" />
     </summary>
+    {open && children}
     {open && <label className="prompt-instruction-body">
       <small id={helpId}>{help}</small>
       <EditorTextarea aria-label={label} aria-describedby={helpId} maxLength={100_000}
         value={custom ?? fallback} onChange={event => change(event.target.value)} />
     </label>}
+  </details>;
+}
+
+function ImpersonateBlocks({ value, change }: { value: PromptPreset; change: (value: PromptPreset) => void }) {
+  const selected = impersonateBlockIds(value.blocks);
+  function toggle(block: PromptBlock, checked: boolean) {
+    const blocks = value.blocks.map(other => {
+      if (other.id === block.id) return { ...block, impersonate: checked };
+      if (block.kind === 'marker' && singlePromptMarkers.has(block.marker) && other.kind === 'marker' && other.marker === block.marker) {
+        return { ...other, impersonate: false };
+      }
+      return other;
+    });
+    change({ ...value, blocks });
+  }
+  return <details className="editor-disclosure impersonate-blocks" aria-label={t('impersonate.blocks')}>
+    <summary>{t('impersonate.blocks')}<Icon name="ArrowShortBottom" /></summary>
+    <div className="editor-disclosure-content">
+      {value.blocks.map(block => <label key={block.id} className="checkbox">
+        <input type="checkbox" checked={selected.has(block.id)} onChange={event => toggle(block, event.target.checked)} />
+        {block.name.trim() || t('libraries.block_name')}
+      </label>)}
+      <label className="checkbox">
+        <input type="checkbox" checked={value.includeImpersonateInstruction ?? true}
+          onChange={event => change({ ...value, includeImpersonateInstruction: event.target.checked })} />
+        {t('impersonate.instruction')}
+      </label>
+    </div>
   </details>;
 }
 
@@ -852,7 +881,9 @@ function PromptEditor({ value, change }: { value: PromptPreset; change: (value: 
         change={continuationInstruction => change({ ...value, continuationInstruction })} />
       <PromptInstruction title={t('impersonate.action')} label={t('impersonate.instruction')} help={t('impersonate.help', { variable: '{{draft}}' })}
         custom={value.impersonateInstruction} fallback={defaultImpersonateInstruction}
-        change={impersonateInstruction => change({ ...value, impersonateInstruction })} />
+        change={impersonateInstruction => change({ ...value, impersonateInstruction })}>
+        <ImpersonateBlocks value={value} change={change} />
+      </PromptInstruction>
       <PromptInstruction title={t('libraries.opening_scene')} label={t('opening.instruction')} help={t('opening.instruction_help')}
         custom={value.openingInstruction} fallback={defaultOpeningInstruction}
         change={openingInstruction => change({ ...value, openingInstruction })} />

@@ -1,3 +1,4 @@
+import type { InputLimit as MemoryInputBudget } from '../shared/memory-mode.js';
 import { blockedText, message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from './errors.js';
 import type { Turn } from '../shared/contracts.js';
@@ -67,11 +68,6 @@ export function belowMinimumTail(turns: Turn[], state: ContextState, minimum: nu
   return state.archivedTurnIds.length > 0 && turns.slice(state.archivedTurnIds.length).filter(turn => turn.complete).length < minimum;
 }
 
-export function memoryInputBudget(target: number, connectionLimit: number) {
-  return { limit: Math.min(target, connectionLimit), connectionLimited: connectionLimit <= target };
-}
-
-type MemoryInputBudget = ReturnType<typeof memoryInputBudget>;
 type TargetWarning =
   | 'diagnostics.the_required_verbatim_tail_pending_input_and_prompt'
   | 'diagnostics.no_input_capacity_remains_for_summaries_covering_archived'
@@ -79,7 +75,7 @@ type TargetWarning =
   | 'diagnostics.the_selected_summaries_and_prompt_cannot_fit_the';
 
 export function memoryBudgetWarning(budget: MemoryInputBudget, targetWarning: TargetWarning): LocalizedMessage {
-  return message(budget.connectionLimited ? 'diagnostics.memory_connection_input_limit' : targetWarning);
+  return message(budget.kind === 'capacity' ? 'diagnostics.memory_connection_input_limit' : targetWarning);
 }
 
 /** Budget-driven state transition; callers measure and commit the actual replacement. */
@@ -138,22 +134,23 @@ export function replaceSelection(state: ContextState, operation: ContextOperatio
   return { revision: state.revision + 1, archivedTurnIds, selected, summaries };
 }
 
-/** Repair selected dependencies and explicit refusal reconstructions. */
+/** Repair latest approved memory, prioritizing explicit reconstructions and the active selection. */
 export function repairQueue(turns: Turn[], state: ContextState, replacements = new Map<string, SummaryRef | null>()): ContextOperation[] {
   const stale = staleSummaries(turns, state), existing = new Set(turns.map(turn => turn.id));
+  const nodes = new Map(state.summaries.map(node => [refKey(node), node]));
   const latest = new Map(latestApproved(state).map(node => [node.id, node]));
   const currentRef = (ref: SummaryRef): SummaryRef => { const node = latest.get(ref.id) ?? ref; return { id: node.id, revision: node.revision }; };
   const visited = new Set<string>(), visiting = new Set<string>();
   const queue: ContextOperation[] = [];
   const visit = (ref: SummaryRef): void => {
     const current = currentRef(ref), key = refKey(current);
-    if (refKey(ref) !== key) replacements.set(refKey(ref), nodeFor(state, current)?.turns.length ? current : null);
+    if (refKey(ref) !== key) replacements.set(refKey(ref), nodes.get(key)?.turns.length ? current : null);
     if (visited.has(key)) return;
     if (visiting.has(key)) throw new AppError(422, 'invalid_context', message("errors.memory_dependencies_form_a_cycle_review_the_conflicting"));
-    const node = nodeFor(state, current);
+    const node = nodes.get(key);
     if (!node) throw new AppError(422, 'invalid_context', message("errors.a_summary_dependency_is_missing"));
     if (!stale.has(key)) { visited.add(key); return; }
-    const children = node.children.map(currentRef).filter(child => Boolean(nodeFor(state, child)?.turns.length));
+    const children = node.children.map(currentRef).filter(child => Boolean(nodes.get(refKey(child))?.turns.length));
     visiting.add(key);
     for (const dependency of summaryDependencies(node)) visit(dependency);
     visiting.delete(key); visited.add(key);
@@ -161,6 +158,7 @@ export function repairQueue(turns: Turn[], state: ContextState, replacements = n
   };
   for (const node of latest.values()) if (node.regeneration === 'refusal') visit(node);
   for (const ref of state.selected) visit(ref);
+  for (const node of latest.values()) if (stale.has(refKey(node))) visit(node);
   return queue;
 }
 

@@ -1,11 +1,227 @@
 {
-  "heading": {
-    "en": "Welcome to ORE.",
-    "ru": "Добро пожаловать в ORE."
+  "menuSettings": {
+    "en": "Launcher settings",
+    "ru": "Настройки лаунчера"
+  },
+  "menuBrowserWhenReady": {
+    "en": "When ORE is ready",
+    "ru": "Когда ORE готов к работе"
+  },
+  "menuBrowserDefault": {
+    "en": "Open the default browser",
+    "ru": "Открыть браузер по умолчанию"
+  },
+  "menuBrowserShortcut": {
+    "en": "Open a web app shortcut…",
+    "ru": "Открыть ярлык веб-приложения…"
+  },
+  "menuBrowserNone": {
+    "en": "Open nothing",
+    "ru": "Ничего не открывать"
+  },
+  "menuBrowserOverride": {
+    "en": "ORE_OPEN_BROWSER=0 disables automatic opening for this installation or session.",
+    "ru": "Параметр ORE_OPEN_BROWSER=0 отключает автоматическое открытие для этой установки или сеанса."
+  },
+  "menuChooseShortcut": {
+    "en": "Choose your ORE web app shortcut",
+    "ru": "Выберите ярлык веб-приложения ORE"
+  },
+  "menuShortcutFilter": {
+    "en": "Windows shortcuts",
+    "ru": "Ярлыки Windows"
+  },
+  "menuSettingsInvalid": {
+    "en": "Saved preferences could not be read. Choose an option to save them again.",
+    "ru": "Не удалось прочитать настройки. Выберите вариант, чтобы сохранить их заново."
+  },
+  "menuSettingsSaveFailed": {
+    "en": "Could not save this choice. Check the folder or choose an existing Windows shortcut.",
+    "ru": "Не удалось сохранить выбор. Проверьте папку или выберите существующий ярлык Windows."
+  },
+  "menuShortcutFailed": {
+    "en": "Could not open the shortcut. Open the displayed ORE address or choose another shortcut in Launcher settings.",
+    "ru": "Не удалось открыть ярлык. Откройте указанный адрес ORE или выберите другой ярлык в настройках лаунчера."
+  },
+  "menuHome": {
+    "en": "LAUNCHER",
+    "ru": "ЛАУНЧЕР"
+  },
+  "menuNoSelection": {
+    "en": "Selected build unavailable · Open Manage versions",
+    "ru": "Выбранная сборка недоступна · Откройте управление версиями"
+  },
+  "menuStart": {
+    "en": "Start ORE",
+    "ru": "Запустить ORE"
+  },
+  "menuStartCountdown": {
+    "en": "Start ORE ({seconds} s)",
+    "ru": "Запустить ORE ({seconds} с)"
+  },
+  "menuManage": {
+    "en": "Manage versions",
+    "ru": "Управление версиями"
+  },
+  "menuKeys": {
+    "en": "↑ ↓  Choose    Enter  Select    Esc  Back / exit",
+    "ru": "↑ ↓  Выбор    Enter  Подтвердить    Esc  Назад / выход"
+  },
+  "menuFirst": {
+    "en": "Latest release · First installation",
+    "ru": "Последний выпуск · Первая установка"
+  },
+  "menuLatest": {
+    "en": "Latest release · Automatic updates",
+    "ru": "Последний выпуск · Автообновление"
+  },
+  "menuFixed": {
+    "en": "Fixed version",
+    "ru": "Фиксированная версия"
+  },
+  "menuPin": {
+    "en": "Use this version",
+    "ru": "Использовать эту версию"
+  },
+  "menuPinHint": {
+    "en": "Automatic updates will pause, including any prepared update.",
+    "ru": "Автообновление будет приостановлено, включая уже подготовленное обновление."
+  },
+  "menuGithub": {
+    "en": "Browse releases",
+    "ru": "Список выпусков"
+  },
+  "menuLoading": {
+    "en": "Loading releases…",
+    "ru": "Загрузка выпусков…"
+  },
+  "menuAvailable": {
+    "en": "Compatible",
+    "ru": "Совместима"
+  },
+  "menuNewer": {
+    "en": "Requires launcher {version}",
+    "ru": "Нужен лаунчер {version}"
+  },
+  "menuUnverified": {
+    "en": "Compatibility unknown",
+    "ru": "Совместимость неизвестна"
+  },
+  "menuUnsupported": {
+    "en": "No supported Windows package",
+    "ru": "Нет подходящей сборки Windows"
+  },
+  "menuInstalled": {
+    "en": "Installed",
+    "ru": "Установлена"
+  },
+  "menuSelected": {
+    "en": "Selected",
+    "ru": "Выбрана"
+  },
+  "menuPreviousWorking": {
+    "en": "Previous working version",
+    "ru": "Предыдущая рабочая версия"
+  },
+  "menuLastWorking": {
+    "en": "Last started successfully",
+    "ru": "Последняя успешно запущенная"
+  },
+  "menuLocate": {
+    "en": "Open chats from a moved or restored database…",
+    "ru": "Открыть чаты из перенесённой или восстановленной базы…"
+  },
+  "menuVerifying": {
+    "en": "Checking this build and database compatibility…",
+    "ru": "Проверка сборки и совместимости с базой данных…"
+  },
+  "menuDatabaseBlocked": {
+    "en": "Couldn't use this database with the selected build. Check the log or locate an existing compatible database.",
+    "ru": "Не удалось использовать базу с выбранной сборкой. Проверьте журнал или укажите существующую совместимую базу."
+  },
+  "menuDatabaseOverride": {
+    "en": "Change the configured ROLEPLAY_DATABASE path before selecting another database.",
+    "ru": "Чтобы выбрать другую базу, сначала измените заданный путь ROLEPLAY_DATABASE."
+  },
+  "menuRecoveryHint": {
+    "en": "Open Manage versions to choose a working build or locate your database.",
+    "ru": "В разделе «Управление версиями» можно выбрать рабочую сборку или указать базу данных."
+  },
+  "menuBack": {
+    "en": "Back",
+    "ru": "Назад"
+  },
+  "menuPage": {
+    "en": "Page {page}",
+    "ru": "Страница {page}"
+  },
+  "menuNoReleases": {
+    "en": "No published releases on this page.",
+    "ru": "На этой странице нет опубликованных выпусков."
+  },
+  "menuNext": {
+    "en": "Next page",
+    "ru": "Следующая страница"
+  },
+  "menuPrev": {
+    "en": "Previous page",
+    "ru": "Предыдущая страница"
+  },
+  "menuCatalogueFailed": {
+    "en": "Couldn't load releases. Installed versions are available offline.",
+    "ru": "Не удалось загрузить список выпусков. Установленные версии доступны без сети."
   },
   "launcherVersion": {
-    "en": "Launcher version {version}",
-    "ru": "Версия лаунчера {version}"
+    "en": "Launcher {version}",
+    "ru": "Лаунчер {version}"
+  },
+  "firstInstall": {
+    "en": "FIRST INSTALL",
+    "ru": "ПЕРВАЯ УСТАНОВКА"
+  },
+  "launching": {
+    "en": "STARTING",
+    "ru": "ЗАПУСК"
+  },
+  "running": {
+    "en": "RUNNING",
+    "ru": "ORE ЗАПУЩЕН"
+  },
+  "launchStopped": {
+    "en": "STARTUP STOPPED",
+    "ru": "ЗАПУСК ОСТАНОВЛЕН"
+  },
+  "sessionEnded": {
+    "en": "SESSION ENDED",
+    "ru": "СЕАНС ЗАВЕРШЁН"
+  },
+  "updatesLabel": {
+    "en": "Updates",
+    "ru": "Обновления"
+  },
+  "nextLabel": {
+    "en": "Next",
+    "ru": "Далее"
+  },
+  "verifyNext": {
+    "en": "Verify the download and prepare the application.",
+    "ru": "Проверка загрузки и подготовка приложения."
+  },
+  "browserWhenReady": {
+    "en": "ORE will open in your browser when it's ready.",
+    "ru": "После запуска ORE откроется в браузере."
+  },
+  "updateCheckFailed": {
+    "en": "Couldn't check for updates. You can continue using ORE.",
+    "ru": "Не удалось проверить обновления. Можно продолжать работу с ORE."
+  },
+  "sessionFailed": {
+    "en": "ORE stopped unexpectedly.",
+    "ru": "Работа ORE неожиданно прервалась."
+  },
+  "sessionHint": {
+    "en": "Keep this window open.   Ctrl+C to stop ORE.",
+    "ru": "Не закрывайте это окно.   Ctrl+C — остановить ORE."
   },
   "helperUnavailable": {
     "en": "No compatible ORE launcher helper is available. Use ORE-internal\\recover-app.bat to inspect the installation. First package activation requires updates to be enabled.",
@@ -91,6 +307,10 @@
     "en": "Update ready. Restart ORE to use the new version.",
     "ru": "Обновление готово. Перезапустите ORE, чтобы перейти на новую версию."
   },
+  "updateReadyOnShutdown": {
+    "en": "Update ready. Start ORE again to use the new version.",
+    "ru": "Обновление готово. Запустите ORE снова, чтобы перейти на новую версию."
+  },
   "preparedUpdateFailed": {
     "en": "Couldn't activate the prepared update. Starting the installed version.",
     "ru": "Не удалось активировать подготовленное обновление. Запускается установленная версия."
@@ -154,5 +374,9 @@
   "legacyRestart": {
     "en": "An earlier ORE installation was interrupted. Restart Windows, then run this launcher again. Your saved data will be kept.",
     "ru": "Предыдущая установка ORE была прервана. Перезагрузите Windows и снова запустите этот файл. Ваши данные будут сохранены."
+  },
+  "menuDatabaseHint": {
+    "en": "Choose the SQLite file that contains your chats. ORE will use it on the next start.",
+    "ru": "Выберите файл SQLite с вашими чатами. ORE откроет его при следующем запуске."
   }
 }

@@ -47,7 +47,28 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await expect(next).toHaveAttribute('title', 'Regenerate response');
   await expect(page.getByRole('button', { name: 'Inspect response request', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Use this response', exact: true })).toHaveCount(0);
-  await previous.click();
+  const selectUrl = `**/api/chats/${chat.id}/turns/${generated.turns[0].id}/variants/*/select`;
+  const storyUrl = `**/api/chats/${chat.id}/story?*`;
+  let releaseAcknowledgement = () => {};
+  const acknowledgementGate = new Promise<void>(resolve => { releaseAcknowledgement = resolve; });
+  await page.route(selectUrl, async route => {
+    const response = await route.fetch();
+    await acknowledgementGate;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  try {
+    await previous.click();
+    // The notification can reconcile while the acknowledged command response
+    // is still in flight. The selection is visible, but the command still owns controls.
+    await expect(version).toHaveValue('1');
+    await expect(version).toBeDisabled();
+    await page.route(storyUrl, () => {});
+    releaseAcknowledgement();
+    await expect(version).toBeEnabled();
+  } finally {
+    releaseAcknowledgement();
+    await page.unroute(storyUrl);
+  }
   await expect.poll(async () => (await state()).turns[0].assistant.variantId).toBe(originalId);
   await expect(version).toHaveValue('1');
   await expect(previous).toBeDisabled();
@@ -75,7 +96,6 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await expect(version).toHaveValue('1');
   expect((await state()).revision).toBe(arrowRevision + 1);
   // A delayed failed save must not replace the current text or counter.
-  const selectUrl = `**/api/chats/${chat.id}/turns/${generated.turns[0].id}/variants/*/select`;
   let releaseSelection = () => {};
   const selectionGate = new Promise<void>(resolve => { releaseSelection = resolve; });
   await page.route(selectUrl, async route => {
@@ -193,7 +213,36 @@ test('switches response versions with arrows and a textbox, restores summarized 
   expect((await state()).turns[0].variants).toHaveLength(3);
   const failure = (await state()).generations[0].error;
   if (!failure) throw new Error('Missing fixture failure');
-  await expect(page.getByRole('status').filter({ hasText: failure })).toBeVisible();
+  const failedNotice = page.getByRole('status').filter({ hasText: failure });
+  await failedNotice.getByRole('button', { name: 'Dismiss', exact: true }).press('Enter');
+  await expect(failedNotice).toHaveCount(0);
+  const composerActions = page.getByRole('button', { name: 'Composer actions', exact: true });
+  await expect(composerActions).toBeFocused();
+  await expect(composerActions).not.toHaveAccessibleDescription('Show composer notices');
+  await composerActions.press('Enter');
+  const composerMenu = page.getByRole('menu', { name: 'Composer actions', exact: true });
+  await expect(composerMenu.getByRole('menuitem', { name: 'Impersonate', exact: true })).toBeEnabled();
+  await expect(composerMenu.getByRole('menuitem', { name: 'Show composer notices', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.route('**/api/**', route => route.abort('internetdisconnected'));
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
+    const offline = page.getByRole('status').filter({ hasText: 'Server unreachable.' });
+    await offline.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expect(composerActions).toHaveAccessibleDescription('Show composer notices');
+    await composerActions.click();
+    await composerMenu.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
+    await expect(offline).toBeVisible();
+    await expect(failedNotice).toHaveCount(0);
+  } finally {
+    await page.unroute('**/api/**');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  }
+  await expect(composerActions).toBeEnabled();
+  await expect(page.getByLabel('Your next turn')).toHaveValue('Unsent draft stays here');
+  await turn.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await expect(failedNotice).toBeVisible();
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.getByLabel('Your next turn').fill('Later input');
   await page.getByRole('button', { name: 'Send', exact: true }).click();

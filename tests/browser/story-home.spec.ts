@@ -288,7 +288,7 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   await button(page, `Set ${promptName} as default`).click();
   await expect(button(page, `Clear ${promptName} as default`)).toBeVisible();
   await button(page, 'New chat').click();
-  await expect(promptPanel.getByRole('status')).toContainText(promptName);
+  await expect(promptPanel.getByRole('combobox', { name: 'Prompt', exact: true })).toContainText(promptName);
   await page.setViewportSize({ width: 801, height: 844 });
   await expectActionAtPanelBottom(panel, 'Connections');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -307,7 +307,7 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   await button(page, `Clear ${promptName} as default`).click();
   await expect(button(page, `Set ${promptName} as default`)).toBeVisible();
   await button(page, 'New chat').click();
-  await expect(promptPanel.getByRole('status')).toContainText(defaultPrompt.name);
+  await expect(promptPanel.getByRole('combobox', { name: 'Prompt', exact: true })).toContainText(defaultPrompt.name);
 });
 
 test('edits selected cards from New chat and returns there after saving and recovering a draft', async ({ page, browserApp }) => {

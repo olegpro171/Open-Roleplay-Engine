@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import reference from './fixtures/compaction-reference.json';
 import { defaultContextPreset, emptyContextState, refKey, type ContextState, type SummaryNode } from '../src/shared/context.js';
 import type { Turn } from '../src/shared/contracts.js';
-import { memoryInputBudget, nextCompaction, rankedPromotions, repairQueue, replaceSelection, selectedContext, sourceOf, staleSummaries } from '../src/core/context.js';
+import { memoryInputBudget } from '../src/shared/memory-mode.js';
+import { nextCompaction, rankedPromotions, repairQueue, replaceSelection, selectedContext, sourceOf, staleSummaries } from '../src/core/context.js';
 import { assembleRequest } from '../src/core/prompt.js';
 import { defaultPrompt } from '../src/shared/library.js';
 
@@ -20,13 +21,13 @@ describe('stateful layered context', () => {
     // make a newer range deeper than the older selected span.
     expect(rankedPromotions(summaries, { ...defaultContextPreset, promotionGroup: 2, retainedPerLevel: 1 }, sizes)).toEqual([]);
   });
-  it('orders over a hundred affected dependencies once, excluding unrelated retained versions', () => {
+  it('orders over a hundred active dependencies once before an unrelated stale alternative', () => {
     const turns = Array.from({ length: 151 }, (_, i) => turn(i + 1));
     const summaries = turns.slice(0, 150).map((turn, i) => ({ ...node(`s${i}`, 1, [turn]), prior: i ? [{ id: `s${i - 1}`, revision: 0 }] : [] }));
     const unrelated = node('unrelated-retained', 1, [turns[150]]);
     const state: ContextState = { revision: 0, summaries: [...summaries, unrelated], selected: summaries, archivedTurnIds: turns.slice(0, 150).map(turn => turn.id) };
     turns[0].user.revision++; turns[150].user.revision++;
-    expect(repairQueue(turns, state).map(operation => operation.repair!.id)).toEqual(summaries.map(node => node.id));
+    expect(repairQueue(turns, state).map(operation => operation.repair!.id)).toEqual([...summaries.map(node => node.id), unrelated.id]);
   });
   for (const golden of reference) it(`matches the Python model across 1,000 requests: batch ${golden.settings.batch}`, () => {
     const settings = { ...defaultContextPreset, minTail: golden.settings.tail, batchSize: golden.settings.batch, promotionGroup: golden.settings.group, retainedPerLevel: golden.settings.retained };

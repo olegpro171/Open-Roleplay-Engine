@@ -1,12 +1,14 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveDatabase } from './database-location.mjs';
+import { inspectDatabase } from './check-database.mjs';
 import { verifyStartup } from './startup-smoke.mjs';
 import { readSelection, writeSelection, runtimeExecutable, publishRename } from './selection.mjs';
 import { buildPhase } from './build-timing.mjs';
-import { windowsRootTools } from './windows-package-files.mjs';
+import { removeRetiredStartBatch, windowsRootEntries, windowsRootHelpers } from './windows-package-files.mjs';
 import { pruneDevelopmentBuilds } from './build-retention.mjs';
 
 const recoveryFiles = [
@@ -71,7 +73,7 @@ function notices(work, output) {
   }
   writeFileSync(join(output, 'README.txt'), `ORE third-party inventory\n\npackages.json includes build-time UI packages as well as server packages. Their supplied license/notice/readme files accompany it. Node's full license and bundled component notices are in runtime/<version>/LICENSE.\n\nsharp/libvips native component versions and upstream combined notices are retained with the @img packages. Rebuilding/replacing those dynamic libraries is permitted by their licenses; ORE does not embed them into its executable. Source/build recipes: https://github.com/lovell/sharp-libvips/tree/v1.3.4 and the pinned versions.json. Full GPL/LGPL texts, exact native component source/patch URLs and the pinned build recipe are in native-sources/. No publication/signing is performed by these scripts.\n`);
 }
-async function install(work, home, mode, commit, runtime, runtimeChecksum, noticeDirectory, transfer = 'copy') {
+async function install(work, home, mode, commit, runtime, runtimeChecksum, noticeDirectory, transfer = 'copy', sourceState = '') {
   const localDevelopment = mode === '--local-development';
   if (mode !== '--release' && mode !== '--development' && !localDevelopment) throw new Error('Unknown build mode.');
   if (!['copy', 'move-dependencies', 'development-dependencies'].includes(transfer)) throw new Error('Unknown dependency staging mode.');
@@ -115,6 +117,7 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
       if (smoke.error) throw smoke.error;
       if (smoke.status !== 0) throw new Error('Production dependency smoke failed; previous application remains selected.');
     });
+    if (sourceState === 'clean') writeFileSync(join(staging, 'source-commit'), commit + '\n');
     const files = await buildPhase('hash-application-files', () => inventory(staging, staging, developmentModules));
     if (developmentDependencies) {
       const actual = files.filter(file => file.path.startsWith('node_modules/')).map(file => ({ path: file.path.slice('node_modules/'.length), sha256: file.sha256 }));
@@ -141,33 +144,39 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
         } catch (error) { console.warn(`Previous selected application could not be verified; it was not marked working: ${error.message}`); }
       }
     }
+    if (sourceState) {
+      // Check the selected saved data read-only before replacing the working build.
+      const database = resolveDatabase(home, process.env, false);
+      if (existsSync(database.path)) inspectDatabase(staging, database.path, metadata.schema, true);
+    }
     publishRename(staging, application);
     const toolkit = join(home, 'recovery', id);
     mkdirSync(toolkit, { recursive: true });
     for (const name of toolkitFiles) cpSync(join(application, 'scripts/release', name), join(toolkit, name));
     writeSelection(join(home, 'recovery'), 'current', { id, runtime });
-    const recoveryLauncher = join(home, `recover-${randomUUID()}.tmp`);
-    cpSync(join(work, 'scripts/release/recover.command'), recoveryLauncher);
-    publishRename(recoveryLauncher, join(home, 'recover.command'));
     // Root launcher contract is stable; all evolving logic belongs to the versioned app.
     if (localDevelopment && !windows) {
       const marker = join(home, 'cache/local-development');
       try { writeFileSync(marker, '', { flag: 'wx', mode: 0o600 }); }
       catch (error) { if (error.code !== 'EEXIST' || !lstatSync(marker).isFile()) throw error; }
     }
-    const launcher = join(home, `start-${randomUUID()}.tmp`);
-    cpSync(join(work, 'scripts/release/start.command'), launcher);
-    publishRename(launcher, join(home, 'start.command'));
-    if (process.platform === 'win32') {
-      for (const name of windowsRootTools) {
-        const temporary = join(home, `${name}-${randomUUID()}.tmp`);
-        cpSync(join(work, 'scripts/release', name), temporary);
-        publishRename(temporary, join(home, name));
-      }
+    const tools = join(work, 'scripts/release');
+    function publishTool(name, source) {
+      const temporary = join(home, `${name}-${randomUUID()}.tmp`);
+      cpSync(source, temporary);
+      if (!windows) chmodSync(temporary, 0o700);
+      publishRename(temporary, join(home, name));
+    }
+    const entries = ['recover.command', 'start.command'];
+    if (windows) entries.push(...windowsRootEntries);
+    for (const name of entries) publishTool(name, join(tools, 'installed-entries', name + '.in'));
+    if (windows) {
+      for (const name of windowsRootHelpers) publishTool(name, join(tools, name));
     }
     if (previous) writeSelection(home, 'previous', previous);
     const selected = { id, runtime };
     writeSelection(home, 'current', selected);
+    if (windows) removeRetiredStartBatch(home);
     if (localDevelopment) {
       try { pruneDevelopmentBuilds(home, selected, dependencyCache?.directory); }
       catch (error) { console.warn(`Development build cleanup: ${error.message}`); }

@@ -22,7 +22,7 @@ async function setup(page: Page, targetInputTokens = 20_000) {
   const chat = await post('/api/chats', { title: `Sweep ${test.info().testId}`, connectionId: connection.id,
     promptId: 'default', characterId: null, personaId: null, contextPresetId: 'default-context', targetInputTokens });
   let snapshot: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
-  // One long completed turn makes its input editor start well above the controls.
+  // Both parts of this turn exceed the available editing height.
   await post(`/api/__test/transcripts/${chat.id}`, { revision: snapshot.revision, turns: [{ complete: true,
     user: 'The traveller enters the tower.\n'.repeat(15), assistant: 'The keeper describes the distant mountains.\n'.repeat(60),
   }] }, 'PUT');
@@ -75,29 +75,23 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeVisible();
 });
 
-for (const width of [1440, 390]) test(`turn editors reveal their start and allow scrolling to their end at ${width}px`, async ({ page }) => {
+for (const width of [1440, 390]) test(`long edits scroll inside the composer with both actions in reach at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   const before = await setup(page);
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
   for (const [action, label] of [['Edit input', 'Edit user text'], ['Edit response', 'Edit assistant text']]) {
     await turn.getByRole('button', { name: action, exact: true }).click();
-    const editor = page.getByRole('textbox', { name: label, exact: true });
-    await expect.poll(() => editor.evaluate(field => {
-      const transcript = field.closest('.transcript');
-      if (!transcript) return false;
-      return field.getBoundingClientRect().top >= transcript.getBoundingClientRect().top - 1
-        && field.getBoundingClientRect().top < transcript.getBoundingClientRect().bottom - 50;
-    })).toBe(true);
-    await page.screenshot({ path: test.info().outputPath(`${action}-start.png`) });
+    const form = page.locator('form.composer');
+    const editor = form.getByRole('textbox', { name: label, exact: true });
+    await expect(editor).toBeFocused();
     await editor.fill('Unsaved edited line.\n'.repeat(100));
-    if (action === 'Edit response') {
-      // A real wheel scroll must reach the last response editor's end.
-      const transcript = page.locator('.transcript');
-      await transcript.hover({ position: { x: 10, y: 100 } });
-      await page.mouse.wheel(0, 20_000);
-      await expect(page.getByRole('button', { name: 'Save edit', exact: true })).toBeInViewport();
-      await page.screenshot({ path: test.info().outputPath('response-editor-end.png') });
-    }
+    await editor.evaluate(field => { field.scrollTop = 0; });
+    await editor.hover();
+    await page.mouse.wheel(0, 20_000);
+    await expect.poll(() => editor.evaluate(field => field.scrollHeight - field.clientHeight - field.scrollTop)).toBeLessThan(2);
+    await expect(form.getByRole('button', { name: 'Save edit' })).toBeInViewport({ ratio: 1 });
+    await expect(form.getByRole('button', { name: 'Cancel edit' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath(`${action}-composer.png`) });
     await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
   }
   const saved: ChatSnapshot = await page.request.get(`/api/chats/${before.id}`).then(response => response.json());
@@ -127,13 +121,13 @@ test.describe('iPhone turn editing', () => {
   const device = devices['iPhone 13'];
   test.use({ userAgent: device.userAgent, viewport: device.viewport, isMobile: device.isMobile,
     hasTouch: device.hasTouch, deviceScaleFactor: device.deviceScaleFactor });
-  test('touch scrolling reaches the last response editor controls', async ({ page }) => {
+  test('touch scrolling a long edit leaves its controls in reach', async ({ page }) => {
     await setup(page);
     await page.getByRole('button', { name: 'Edit response', exact: true }).click();
-    const scroller = page.locator('.transcript');
-    await scroller.evaluate(node => { node.scrollTop = node.scrollHeight - node.clientHeight - 160; });
+    const scroller = page.locator('.composer-scrollport').filter({ has: page.getByLabel('Edit assistant text') });
+    await scroller.evaluate(node => { node.scrollTop = 0; });
     const bounds = await scroller.boundingBox();
-    if (!bounds) throw new Error('Transcript must be visible');
+    if (!bounds) throw new Error('Edit field must be visible');
     const session = await page.context().newCDPSession(page);
     try {
       const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height - 50;
@@ -142,7 +136,8 @@ test.describe('iPhone turn editing', () => {
         type: 'touchMove', touchPoints: [{ x, y: y - step * 25 }],
       });
       await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await expect(page.getByRole('button', { name: 'Save edit', exact: true })).toBeInViewport();
+      await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+      await expect(page.getByRole('button', { name: 'Save edit', exact: true })).toBeInViewport({ ratio: 1 });
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
     } finally { await session.detach(); }
   });

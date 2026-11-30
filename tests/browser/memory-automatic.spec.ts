@@ -118,7 +118,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       await page.screenshot({ path: `test-results/${device}-before-response-memory.png` });
       await progress.getByRole('button', { name: 'Stop', exact: true }).click();
       await expect(page.locator('.part.assistant').last()).not.toContainText('Preparing memory…');
-      await expect(page.getByRole('button', { name: 'Retry response', exact: true })).toBeEnabled();
+      await expect(page.getByRole('article').last().getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
       expect((await state()).turns.at(-1)).toMatchObject({ complete: false, user: { text: 'My next draft stays available.' } });
       await expect(composer).toHaveValue('Draft during preparation.');
     } finally {

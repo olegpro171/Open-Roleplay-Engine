@@ -281,13 +281,13 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   // Direct edits and deletion through More operate on this turn's saved state.
   const nextControls = next.getByRole('group', { name: 'Turn controls', exact: true });
   await nextControls.getByRole('button', { name: 'Edit input', exact: true }).click();
-  await next.getByLabel('Edit user text', { exact: true }).fill('I leave the lantern by the door.');
-  await next.getByRole('button', { name: 'Save edit', exact: true }).click();
+  await page.getByLabel('Edit user text', { exact: true }).fill('I leave the lantern by the door.');
+  await page.getByRole('button', { name: 'Save edit', exact: true }).click();
   await expect(next.locator('.part.user > .prose')).toHaveText('I leave the lantern by the door.');
   expect((await state()).turns[1].user.text).toBe('I leave the lantern by the door.');
   await nextControls.getByRole('button', { name: 'Edit response', exact: true }).click();
-  await next.getByLabel('Edit assistant text', { exact: true }).fill('The keeper nods.');
-  await next.getByRole('button', { name: 'Save edit', exact: true }).click();
+  await page.getByLabel('Edit assistant text', { exact: true }).fill('The keeper nods.');
+  await page.getByRole('button', { name: 'Save edit', exact: true }).click();
   await expect(next.locator('.part.assistant > .prose')).toHaveText('The keeper nods.');
   expect((await state()).turns[1].assistant.text).toBe('The keeper nods.');
   const deleteAction = menu.getByRole('menuitem', { name: 'Delete turn', exact: true });

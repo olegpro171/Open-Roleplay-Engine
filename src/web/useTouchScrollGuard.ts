@@ -51,6 +51,9 @@ export function useTouchScrollGuard(enabled: boolean) {
         if (!horizontal && node.matches('.transcript, .chat-details, .story-meta, .suggestion-content')
           && /^(auto|scroll)$/.test(overflow) && style.overscrollBehaviorY === 'contain') return;
         const extent = horizontal ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight;
+        // A long composer owns fresh outward swipes at either edge. Keep the
+        // root-pan guard for short drafts while the keyboard is open.
+        if (!horizontal && extent > 0 && node.matches('.composer-scrollport') && style.overscrollBehaviorY === 'contain') return;
         // A contained scroll area owns its boundary even without overflow.
         if (!/^(auto|scroll)$/.test(overflow)) continue;
         const position = horizontal ? node.scrollLeft : node.scrollTop;

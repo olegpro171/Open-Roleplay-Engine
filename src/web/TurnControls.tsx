@@ -1,6 +1,6 @@
 import { useState, type RefObject } from 'react';
 import { t, useLocale } from './localization';
-import type { Turn } from '../shared/contracts';
+import type { TranscriptTurn } from '../shared/transcript';
 import { ActionMenu } from './ActionMenu';
 import { Icon } from './Icon';
 import { ReasoningDialog, type ReasoningProps } from './Reasoning';
@@ -8,7 +8,7 @@ import { ResponseVariants } from './ResponseVariants';
 import { TurnActionButton } from './TurnActionButton';
 
 export function TurnControls({ turn, revision, transcriptFrame, locked, editing, inputVisible, action, continuing, reasoning, select, edit, remove, fork, pin }: {
-  turn: Turn;
+  turn: TranscriptTurn;
   revision: number;
   transcriptFrame: RefObject<HTMLDivElement | null>;
   locked: boolean;
@@ -32,11 +32,11 @@ export function TurnControls({ turn, revision, transcriptFrame, locked, editing,
   return <div className="turn-controls" role="group" aria-label={t("turn_controls.turn_controls")}>
     <ResponseVariants turn={turn} locked={locked || editing} select={select}
       regenerating={turn.complete && action?.kind === 'cancel' && !continuing}
-      regenerate={action?.kind === 'regenerate' && !action.disabled ? action.run : undefined} />
+      regenerate={turn.complete && action?.kind === 'regenerate' && !action.disabled ? action.run : undefined} />
     <div className="turn-actions">
       {action && <TurnActionButton action={action.kind} label={action.kind === 'cancel' ? t("character_import.cancel") : t("turn_controls.regenerate")} disabled={action.disabled} onClick={action.run} />}
-      {inputVisible && <TurnActionButton action="input" label={t("turn_controls.edit_input")} disabled={locked} onClick={() => edit('user')} />}
-      <TurnActionButton action="response" label={t("turn_controls.edit_response")} disabled={locked || !turn.complete} onClick={() => edit('assistant')} />
+      {inputVisible && <TurnActionButton action="input" label={t("turn_controls.edit_input")} disabled={locked || editing} onClick={() => edit('user')} />}
+      <TurnActionButton action="response" label={t("turn_controls.edit_response")} disabled={locked || editing || !turn.complete} onClick={() => edit('assistant')} />
       {pin && <TurnActionButton action={turn.pinned ? 'unpin' : 'pin'} label={t(turn.pinned ? 'pins.unpin' : 'pins.pin')}
         disabled={locked || editing || pin.disabled} onClick={pin.toggle} />}
       <ActionMenu label={t('turn_controls.more_actions')} disabled={locked && !reasoning} revision={revision} focusMode="panel"

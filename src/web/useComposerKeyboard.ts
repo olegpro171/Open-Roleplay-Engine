@@ -8,11 +8,13 @@ export function useComposerKeyboard(enabled: boolean) {
     const viewport = window.visualViewport;
     if (!enabled || !viewport) return;
 
+    let trackingKeyboard = false;
     let width = window.innerWidth;
     let expandedHeight = Math.max(window.innerHeight, viewport.height);
     const update = () => {
       const unzoomed = Math.abs(viewport.scale - 1) < 0.01;
       if (window.innerWidth !== width) {
+        trackingKeyboard = false;
         width = window.innerWidth;
         expandedHeight = Math.max(window.innerHeight, viewport.height);
       }
@@ -20,7 +22,13 @@ export function useComposerKeyboard(enabled: boolean) {
       // Browser chrome can resize the viewport too; require a keyboard-sized
       // loss and editor focus, rather than treating any resize as a keyboard.
       const focused = document.activeElement?.id === 'turn-input';
-      if (!focused || !unzoomed || expandedHeight - viewport.height < 120) {
+      const heightLoss = expandedHeight - viewport.height;
+      const canStartTracking = focused && heightLoss >= 120;
+      // Focus can leave before the keyboard finishes closing. Follow its
+      // shrinking footprint until the visual viewport rejoins the layout.
+      const viewportRestored = heightLoss < 120 && viewport.height >= window.innerHeight - 1;
+      trackingKeyboard = unzoomed && (trackingKeyboard ? !viewportRestored : canStartTracking);
+      if (!trackingKeyboard) {
         setKeyboardViewport(null);
         return;
       }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChatSnapshot, Turn } from '../src/shared/contracts.js';
 import { defaultContextPreset, refKey, type SummaryNode } from '../src/shared/context.js';
 import { repairQueue, selectedContext, sourceOf } from '../src/core/context.js';
+import { contextAtFork } from '../src/core/branch-context.js';
 import { refreshContext } from '../src/core/context-refresh.js';
 import { defaultPrompt } from '../src/shared/library.js';
 import { contextPlan, summaryRequest } from '../src/core/context-plan.js';
@@ -73,6 +74,20 @@ describe('separate continuity summary requests', () => {
 });
 
 describe('manual memory refresh using the saved tree', () => {
+  it('selects compatible saved batches and promotions for a fork under maximum compression', () => {
+    const snapshot = fixture();
+    snapshot.settings.memoryMode = 'maximum';
+    snapshot.settings.contextPresetId = snapshot.context.preset!.id;
+    snapshot.turns = snapshot.turns.slice(0, 10);
+    snapshot.context = contextAtFork(snapshot.context, snapshot.turns);
+    const result = refreshContext(snapshot, { allowOverflowFallback: true });
+    expect(result.state.archivedTurnIds).toEqual(snapshot.turns.slice(0, 8).map(turn => turn.id));
+    expect(selectedContext(snapshot.turns, result.state).summaries.map(node => node.level)).toEqual([2, 1, 1]);
+    expect(result.report).toMatchObject({ verbatimAfter: 2, limited: false });
+    expect(result.report.inputAfter).toBe(measure(apply(snapshot, result.state)));
+    expect(result.state.summaries).toBe(snapshot.context.summaries);
+  });
+
   it('restores originals while keeping overlapping manual alternatives and their provenance', () => {
     const snapshot = fixture();
     const leaves = snapshot.context.summaries.filter(node => node.level === 1);
@@ -107,7 +122,7 @@ describe('manual memory refresh using the saved tree', () => {
     expect(result.state.archivedTurnIds).toEqual([]);
     expect(result.state.summaries).toEqual(snapshot.context.summaries);
     expect(result.report).toMatchObject({ verbatimAfter: snapshot.turns.length, limited: false });
-    expect(contextPlan(apply(snapshot, result.state))).toMatchObject({ ready: true, blocked: null, repairCount: 0 });
+    expect(contextPlan(apply(snapshot, result.state))).toMatchObject({ ready: true, blocked: null, stale: [], repairCount: 1 });
   });
 
   it('restores an incompatible cutoff before generating missing compression instead of falling back to it', () => {

@@ -15,32 +15,28 @@ function fixture() {
   const source = join(root, "local edits & ' папка");
   const scripts = join(source, 'scripts/release');
   mkdirSync(scripts, { recursive: true });
-  for (const file of ['start-dev-windows.ps1', 'windows-common.ps1']) {
+  for (const file of ['start-dev-windows.ps1', 'windows-common.ps1', 'windows-snapshot.ps1', 'windows-package-lock.ps1']) {
     cpSync(join('scripts/release', file), join(scripts, file));
   }
-  cpSync('scripts/release/start-dev.bat', join(scripts, 'start-dev.bat'));
-  writeFileSync(join(scripts, 'build-portable.ps1'), `
-param([string]$Mode, [string]$Destination, [switch]$ReuseDevelopmentDependencies)
-$source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-if ($Mode -ne 'Development' -or $Destination -ne (Join-Path $source 'ore-development')) { exit 41 }
-if (!$ReuseDevelopmentDependencies) { exit 46 }
-[IO.File]::WriteAllText((Join-Path $source 'built'), 'local edits')
-if ($env:ORE_TEST_FAIL_BUILD -eq '1') { exit 42 }
-exit 0
-`);
-  writeFileSync(join(scripts, 'start-windows.ps1'), `
-param([string]$DevelopmentInstallation)
-$source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-if ($env:ORE_DATABASE_DEFAULT -ne 'repository') { exit 43 }
-if ($DevelopmentInstallation -ne (Join-Path $source 'ore-development')) { exit 44 }
-if (![IO.File]::Exists((Join-Path $source 'built'))) { exit 45 }
-[IO.File]::WriteAllText((Join-Path $source 'started'), $env:ROLEPLAY_DATABASE)
-exit 0
-`);
+  cpSync('start-dev.bat', join(source, 'start-dev.bat'));
+  cpSync('scripts/start-development.mjs', join(source, 'scripts/start-development.mjs'));
+  writeFileSync(join(source, 'package.json'), JSON.stringify({name:'fixture', scripts:{build:'node build.mjs'}}));
+  writeFileSync(join(source, 'package-lock.json'), '{"name":"fixture","lockfileVersion":3,"packages":{"":{}}}');
+  writeFileSync(join(source, 'build.mjs'), `
+    import {writeFileSync} from 'node:fs';
+    writeFileSync('built','local edits');
+    if (process.env.ORE_TEST_FAIL_BUILD === '1') process.exit(42);
+  `);
+  writeFileSync(join(scripts, 'portable-launch.mjs'), `
+    import {writeFileSync} from 'node:fs';
+    import {join} from 'node:path';
+    if (process.env.ORE_DATABASE_DEFAULT !== 'repository') process.exit(43);
+    writeFileSync(join(process.argv[3], 'started'), process.env.ROLEPLAY_DATABASE ?? '');
+  `);
   const run = (extra: NodeJS.ProcessEnv = {}, args = '') => spawnSync('cmd.exe',
     ['/d', '/s', '/c', `""%ORE_TEST_ENTRY%"${args}"`], {
       windowsVerbatimArguments: true, cwd: root, encoding: 'utf8', timeout: 30000,
-      env: { ...process.env, ORE_TEST_ENTRY: join(scripts, 'start-dev.bat'), ORE_NO_PAUSE: '1',
+      env: { ...process.env, ORE_TEST_ENTRY: join(source, 'start-dev.bat'), ORE_NO_PAUSE: '1',
         ROLEPLAY_DATABASE: undefined, ORE_SKIP_UPDATE: '0', ...extra },
     });
   return { source, root, run };

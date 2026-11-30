@@ -3,9 +3,9 @@ import { addChatCharacter, addChatModel, chooseNewChatCharacter, openChatTool, o
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
-import type { LibrarySnapshot } from '../../src/shared/library';
+import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { newLorebook } from '../../src/shared/lorebook';
-import { appearanceStatusSchema } from '../../src/shared/appearance';
+import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 
 async function library(page: Page): Promise<LibrarySnapshot> {
   return page.request.get('/api/library').then(response => response.json());
@@ -37,7 +37,7 @@ for (const width of [1440, 390]) {
     expect(await currentChat()).toBe(previousChat);
     await addChatModel(page);
 
-    async function add(kind: 'characters' | 'personas' | 'lorebooks', data: unknown): Promise<string> {
+    async function add(kind: 'characters' | 'personas' | 'lorebooks' | 'connections' | 'prompts', data: unknown): Promise<string> {
       const response = await page.request.post('/api/library', {
         headers: { Origin: browserApp.url },
         data: { kind, revision: (await library(page)).revision, data },
@@ -45,6 +45,16 @@ for (const width of [1440, 390]) {
       expect(response.ok(), await response.text()).toBe(true);
       return (await response.json()).id;
     }
+    const [firstConnection] = (await library(page)).connections;
+    const connectionName = 'Evening stories with the lantern keeper and the forest guide';
+    const connectionId = await add('connections', {
+      name: connectionName, endpoint: firstConnection.endpoint, model: 'story-model', contextWindow: 64000,
+      maxOutputTokens: 1000, customParameters: {},
+    });
+    const promptName = 'Lantern keeper dialogue';
+    const promptId = await add('prompts', { ...defaultPrompt, name: promptName, blocks: defaultPrompt.blocks.slice(0, 1) });
+    const defaults = () => page.request.get('/api/application/chat-defaults').then(response => response.json());
+    const originalDefaults = await defaults();
     const characterName = width === 390 ? 'Long character '.padEnd(100, 'x') : 'Chat starter';
     const title = characterName;
     const book = newLorebook();
@@ -64,6 +74,12 @@ for (const width of [1440, 390]) {
     expect((await library(page)).chats).toEqual(before.chats);
     await expect(composer).toHaveCount(0);
     await expect(setup.getByRole('heading', { level: 1 })).toBeFocused();
+    const connectionPicker = setup.getByRole('combobox', { name: 'Connection', exact: true });
+    const promptPicker = setup.getByRole('combobox', { name: 'Prompt', exact: true });
+    await expect(connectionPicker).toContainText(firstConnection.name);
+    await expect(promptPicker).toContainText(defaultPrompt.name);
+    await choose(page, 'Connection', connectionName);
+    await choose(page, 'Prompt', promptName);
     await setup.getByRole('button', { name: 'Characters', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Characters', exact: true })).toBeVisible();
     const primaryTab = page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'New chat', exact: true });
@@ -71,8 +87,29 @@ for (const width of [1440, 390]) {
     await expect(primaryTab).toHaveAttribute('aria-current', 'page');
     await chooseNewChatCharacter(page, characterName);
     await choose(page, 'Persona', `Starter visitor ${width}`);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath('new-chat.png'), fullPage: true });
+    await expect(connectionPicker).toHaveText(connectionName);
+    await expect(promptPicker).toHaveText(promptName);
+    await expect(setup.getByRole('region', { name: 'Connection', exact: true })).toContainText('story-model');
+    await expect(setup.getByRole('region', { name: 'Prompt', exact: true })).toContainText('1 block');
+    for (const theme of themeSchema.options) {
+      const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
+      const response = await page.request.put('/api/application/appearance', { headers: { Origin: browserApp.url },
+        data: { revision: appearance.revision, settings: { ...appearance.settings, theme } } });
+      expect(response.ok(), await response.text()).toBe(true);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const viewportWidth of [width <= 800 ? 800 : 801, width]) {
+        await page.setViewportSize({ width: viewportWidth, height: 900 });
+        expect(await setup.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await connectionPicker.press('ArrowDown');
+        const option = page.getByRole('option', { name: connectionName, exact: true });
+        await expect(option).toBeInViewport({ ratio: 1 });
+        await expect(option).toHaveAttribute('aria-selected', 'true');
+        await page.screenshot({ path: testInfo.outputPath(`picker-${theme}-${viewportWidth}.png`), animations: 'disabled' });
+        await connectionPicker.press('Escape');
+        await expect(connectionPicker).toBeFocused();
+      }
+    }
 
     // A rejected create keeps the form and its selections, and does not navigate or save a chat.
     await page.route('**/api/chats', route => route.fulfill({
@@ -82,6 +119,8 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('alert')).toContainText('Synthetic creation failure.');
     await expect(setup.getByRole('heading', { name: characterName, exact: true })).toBeVisible();
     await expect(setup.getByRole('combobox', { name: 'Persona', exact: true })).toContainText(`Starter visitor ${width}`);
+    await expect(connectionPicker).toHaveText(connectionName);
+    await expect(promptPicker).toHaveText(promptName);
     expect((await library(page)).chats).toEqual(before.chats);
     expect(await currentChat()).toBe(previousChat);
 
@@ -100,8 +139,8 @@ for (const width of [1440, 390]) {
     if (!chat) throw new Error('The new chat was not saved.');
     const saved: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
     expect(saved.settings).toMatchObject({
-      title, characterId, personaId, lorebookId: bookId, promptId: 'default',
-      connectionId: before.connections[0]?.id ?? null, contextPresetId: 'default-context', targetInputTokens: 32_000,
+      title, characterId, personaId, lorebookId: bookId, promptId,
+      connectionId, contextPresetId: 'default-context', targetInputTokens: 32_000,
     });
     expect(saved.turns).toHaveLength(1);
     expect(saved.turns[0]?.assistant.text).toBe(`Welcome, Starter visitor ${width}.`);
@@ -112,6 +151,12 @@ for (const width of [1440, 390]) {
     // Leave Chat settings without saving, then reload and reopen it: the initial values are already durable.
     await page.getByRole('button', { name: 'Story', exact: true }).click();
     await expect(page.getByLabel('Conversation')).toContainText(`Welcome, Starter visitor ${width}.`);
+    expect(await defaults()).toEqual(originalDefaults);
+    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await selectLibraryCategory(page, 'Chats');
+    await openChatCreation(page);
+    await expect(connectionPicker).toHaveText(firstConnection.name);
+    await expect(promptPicker).toHaveText(defaultPrompt.name);
     await page.reload();
     await expect(page.getByLabel('Conversation')).toContainText(`Welcome, Starter visitor ${width}.`);
     await page.getByRole('button', { name: 'Story', exact: true }).click();

@@ -103,13 +103,17 @@ function Get-OreHttps([string]$Url, [string]$Output, [int]$Seconds = 60) {
     $client.Timeout = [TimeSpan]::FromSeconds($Seconds)
     $client.DefaultRequestHeaders.UserAgent.ParseAdd('ORE-launcher/1')
     $cancel = if ('OreCancellation' -as [type]) { [Threading.CancellationTokenSource]::CreateLinkedTokenSource([OreCancellation]::Token) } else { New-Object Threading.CancellationTokenSource }
+    if ($script:OreCatalogueStop) {
+        $catalogueCancel = [Threading.CancellationTokenSource]::CreateLinkedTokenSource($cancel.Token,$script:OreCatalogueStop.Token)
+    }
+    $token = if ($catalogueCancel) { $catalogueCancel.Token } else { $cancel.Token }
     $cancel.CancelAfter([TimeSpan]::FromSeconds($Seconds))
     $response = $null
     try {
         $uri = [Uri]$Url
         for ($redirect = 0; $redirect -le 5; $redirect++) {
             if ($uri.Scheme -cne 'https' -or $uri.UserInfo -or $uri.Host -notin @('api.github.com','github.com','nodejs.org','release-assets.githubusercontent.com','objects.githubusercontent.com')) { throw 'Unapproved download redirect.' }
-            $response = $client.GetAsync($uri,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cancel.Token).GetAwaiter().GetResult()
+            $response = $client.GetAsync($uri,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$token).GetAwaiter().GetResult()
             if ([int]$response.StatusCode -in @(301,302,303,307,308)) {
                 $uri = New-Object Uri $uri,$response.Headers.Location
                 $response.Dispose(); $response = $null
@@ -125,7 +129,7 @@ function Get-OreHttps([string]$Url, [string]$Output, [int]$Seconds = 60) {
             try {
                 $buffer = New-Object byte[] 65536
                 [long]$total = 0
-                while (($count = $inputStream.ReadAsync($buffer,0,$buffer.Length,$cancel.Token).GetAwaiter().GetResult()) -gt 0) {
+                while (($count = $inputStream.ReadAsync($buffer,0,$buffer.Length,$token).GetAwaiter().GetResult()) -gt 0) {
                     $total += $count
                     if ($total -gt $limit) {
                         throw ('Download bound exceeded for '+[IO.Path]::GetFileName($Output)+': received at least '+$total+' bytes; limit '+$limit+'.')
@@ -137,35 +141,44 @@ function Get-OreHttps([string]$Url, [string]$Output, [int]$Seconds = 60) {
             return
         }
         throw 'Redirect limit exceeded.'
-    } finally { if ($response) { $response.Dispose() }; $cancel.Dispose(); $client.Dispose(); $handler.Dispose() }
+    } finally { if ($response) { $response.Dispose() }; if ($catalogueCancel) { $catalogueCancel.Dispose() }; $cancel.Dispose(); $client.Dispose(); $handler.Dispose() }
 }
 function ConvertTo-OreArgument([string]$Value) {
     # CommandLineToArgvW quoting; paths are never evaluated as shell source.
     return '"'+[regex]::Replace([regex]::Replace($Value,'(\\*)"','$1$1\"'),'(\\+)$','$1$1')+'"'
 }
-function Invoke-OreProcess([string]$Executable, [string[]]$Arguments, [string]$Report, [switch]$Console, [scriptblock]$WhileRunning) {
+function Invoke-OreProcess([string]$Executable, [string[]]$Arguments, [string]$Report, [switch]$Console, [scriptblock]$WhileRunning, [scriptblock]$OnOutputLine) {
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $Executable
     $start.Arguments = (($Arguments | ForEach-Object { ConvertTo-OreArgument $_ }) -join ' ')
     $start.UseShellExecute = $false
     $start.CreateNoWindow = !$Console
-    $start.RedirectStandardOutput = !$Console
+    $start.RedirectStandardOutput = !$Console -or $null -ne $OnOutputLine
+    if ($OnOutputLine) { $start.StandardOutputEncoding = [Text.Encoding]::UTF8 }
     $start.RedirectStandardError = $true
     $process = New-Object Diagnostics.Process
     $process.StartInfo = $start
     $started = $false
+    $nextLine = $null
     $outputs = @(); $tasks = @(); $paths = @()
     try {
         if (!$process.Start()) { throw 'Could not start owned process.' }
         $started = $true
         $streams = @($process.StandardError.BaseStream)
-        if (!$Console) { $streams += $process.StandardOutput.BaseStream }
+        if ($OnOutputLine) { $nextLine = $process.StandardOutput.ReadLineAsync() }
+        elseif (!$Console) { $streams += $process.StandardOutput.BaseStream }
         foreach ($stream in $streams) {
             $path = Join-Path ([IO.Path]::GetDirectoryName($Report)) ('tool-'+[guid]::NewGuid()+'.tmp')
             $outputStream = [IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
             $paths += $path; $outputs += $outputStream; $tasks += $stream.CopyToAsync($outputStream)
         }
         do {
+            while ($null -ne $nextLine -and $nextLine.IsCompleted) {
+                $line = $nextLine.GetAwaiter().GetResult()
+                if ($null -eq $line) { $nextLine = $null; break }
+                & $OnOutputLine $line
+                $nextLine = $process.StandardOutput.ReadLineAsync()
+            }
             if (Test-OreCancellation) {
                 # The foreground controller also receives Ctrl+C and reports its own shutdown.
                 if ($Console -and $process.WaitForExit(5000)) { break }
@@ -174,6 +187,14 @@ function Invoke-OreProcess([string]$Executable, [string[]]$Arguments, [string]$R
             foreach ($task in $tasks) { if ($task.IsFaulted) { $task.GetAwaiter().GetResult() | Out-Null } }
             if ($WhileRunning -and !$process.HasExited) { & $WhileRunning }
         } while (!$process.WaitForExit(100))
+        # A quick failure or Ctrl+C can exit between polls. Deliver the last
+        # status before returning its exit code to the launcher.
+        while ($null -ne $nextLine) {
+            $line = $nextLine.GetAwaiter().GetResult()
+            if ($null -eq $line) { break }
+            & $OnOutputLine $line
+            $nextLine = $process.StandardOutput.ReadLineAsync()
+        }
         foreach ($task in $tasks) { $task.GetAwaiter().GetResult() | Out-Null }
         return $process.ExitCode
     } finally {
