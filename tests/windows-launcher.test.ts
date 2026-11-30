@@ -94,7 +94,7 @@ it('reproduces the generated launchers and keeps external compatibility baseline
   const hash = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
   expect(hash('tests/fixtures/windows-launcher/f553710121c8.bat')).toBe('36da2eba41f560881797eaf4cd042ec3f11769b60b2e6fbbdcc98a3dc2f357ef');
   expect(hash('tests/fixtures/windows-launcher/b6387180d351.bat')).toBe('000184cb43b98b3fcdf26cfbbc556d2bd699a7f86b9d1b951705a4fd2cdde5af');
-  expect(hash('ORE-launcher.bat')).toBe('f6614f6fb6739f68f298c1dc86941f4b57a74b3673169c40bccc8b0bb567b3d8');
+  expect(hash('ORE-launcher.bat')).toBe('536bb04c685396119a94d627c02cc970a1f35f9c29ab120293ae53dccf23ceec');
 });
 
 describe.skipIf(process.platform !== 'win32' && spawnSync(ps, ['-Version']).status !== 0)('Windows launcher failure display', () => {
@@ -494,7 +494,7 @@ $choice = Read-OreChoice 'menuHome' (Get-OreMessage 'menuLatest') @(
     expect(JSON.parse(moved).replace(/\s+/gu,' ')).toContain(messages.menuKeys[language].replace(/\s+/gu,' '));
     expect(action).toBe('manage');
   });
-  it('replaces the old menu after shrinking and widening a real Windows console', () => {
+  it('preserves untouched menu rows on keypress and replaces the menu on resize in a real Windows console', () => {
     const root = realpathSync.native(mkdtempSync(join(tmpdir(),'ORE console resize-'))); roots.push(root);
     const output = join(root,'frames.json');
     const script = `$ErrorActionPreference='Stop'
@@ -523,8 +523,20 @@ public static extern bool ReadConsoleOutputCharacter(IntPtr handle, System.Text.
   function Read-OreMenuKey {
     Read-Screen
     switch ($script:step++) {
-      0 { [Console]::SetWindowSize(36,16); [Console]::SetBufferSize(36,100); return 'DownArrow' }
-      1 { [Console]::SetBufferSize(80,100); [Console]::SetWindowSize(80,20); return 'UpArrow' }
+      0 {
+        # Mark the heading's leading margin. A clear or a rewrite of the
+        # unchanged heading between keystrokes will remove the marker.
+        $anchor=[Console]::CursorTop
+        [Console]::Write('##')
+        [Console]::SetCursorPosition(0,$anchor)
+        return 'Spacebar'
+      }
+      1 { return 'DownArrow' }
+      2 { return 'Spacebar' }
+      3 { return 'DownArrow' } # The database choice adds a multi-line hint.
+      4 { return 'UpArrow' }
+      5 { [Console]::SetWindowSize(36,16); [Console]::SetBufferSize(36,100); return 'UpArrow' }
+      6 { [Console]::SetBufferSize(80,100); [Console]::SetWindowSize(80,20); return 'DownArrow' }
       default { [Console]::SetWindowSize(48,16); [Console]::SetBufferSize(48,100); return 'Escape' }
     }
   }
@@ -544,7 +556,8 @@ public static extern bool ReadConsoleOutputCharacter(IntPtr handle, System.Text.
     $null=Read-OreChoice menuHome (Get-OreMessage menuLatest) @(
       (New-OreChoice (Get-OreMessage menuStart) start)
       (New-OreChoice (Get-OreMessage menuManage) manage)
-    )
+      (New-OreChoice (Get-OreMessage menuLocate) database)
+    ) -AutoStartSeconds 3
     Read-Screen
   }
   [IO.File]::WriteAllText($env:ORE_TEST_SCREEN,(ConvertTo-Json -InputObject $frames))
@@ -554,11 +567,18 @@ exit $child.ExitCode`,{ORE_TEST_BATCH:resolve('ORE-launcher.bat'),ORE_TEST_SCRIP
     const contents=existsSync(output) ? readFileSync(output,'utf8') : '';
     expect(run.status,run.stderr+contents).toBe(0);
     const frames: string[]=JSON.parse(contents);
-    expect(frames).toHaveLength(8);
+    const focusByStep = [messages.menuStart.ru, messages.menuStart.ru, messages.menuManage.ru, messages.menuManage.ru,
+      messages.menuLocate.ru, messages.menuManage.ru, messages.menuStart.ru, messages.menuManage.ru];
+    const framesPerConsole = focusByStep.length + 1; // Escape removes the menu.
+    expect(frames).toHaveLength(2 * framesPerConsole);
     for (const [index,frame] of frames.entries()) {
       expect(frame).toContain('Earlier terminal output');
       expect(frame).toContain('Open Roleplay Engine');
-      const step=index % 4;
+      const step=index % framesPerConsole;
+      expect(frame.includes('##'), `untouched heading in frame ${index}`).toBe(step>=1 && step<=5);
+      expect(frame.includes(messages.menuStartCountdown.ru.replace('{seconds}','3'))).toBe(step===0);
+      expect(frame.replace(/\s+/gu,' ').includes(messages.menuDatabaseHint.ru)).toBe(step===4);
+      if (step<=5) expect(frame.split(messages.menuKeys.ru)).toHaveLength(2);
       if (step===0) {
         expect(frame).toContain('┌─');
         expect(frame).toContain(messages.launchStopped.ru);
@@ -567,9 +587,9 @@ exit $child.ExitCode`,{ORE_TEST_BATCH:resolve('ORE-launcher.bat'),ORE_TEST_SCRIP
         expect(frame.indexOf('└─')).toBeLessThan(frame.indexOf(messages.menuHome.ru));
       }
       for (const label of [messages.menuHome.ru,messages.menuStart.ru,messages.menuManage.ru]) {
-        expect(frame.split(label).length-1,`frame ${index}, ${label}\n${frame.trimEnd()}`).toBe(step===3 ? 0 : 1);
+        expect(frame.split(label).length-1,`frame ${index}, ${label}\n${frame.trimEnd()}`).toBe(step===focusByStep.length ? 0 : 1);
       }
-      if (step!==3) expect(frame).toContain('› '+(step===1 ? messages.menuManage.ru : messages.menuStart.ru));
+      if (step<focusByStep.length) expect(frame).toContain('› '+focusByStep[step]);
     }
   });
   it('keeps Next page and the focused release inside the visible console rectangle after resizing', () => {

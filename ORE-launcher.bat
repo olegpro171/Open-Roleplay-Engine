@@ -1075,6 +1075,7 @@ function Clear-OreTerminalPanel {
     } catch [ArgumentOutOfRangeException] { } # Resized between measurement and write.
     $t.Start = -1
     $t.MenuAnchor = $false
+    $t.MenuLines = $null
 }
 
 function Split-OreBoxText([string]$Text, [int]$Width, [switch]$Path) {
@@ -1229,25 +1230,70 @@ function Get-OreTerminalMenuLines([int]$Width) {
     $footer
 }
 
+function Update-OreMenuRows($t, [array]$Lines, [array]$Widths) {
+    for ($i=0; $i -lt $t.MenuLines.Count; $i++) {
+        $line = ''
+        $length = 0
+        if ($i -lt $Lines.Count) {
+            $line = $Lines[$i]
+            if ([string]::Equals($line,$t.MenuLines[$i],[StringComparison]::Ordinal)) { continue }
+            $length = $Widths[$i]
+        }
+        $padding = ' ' * [Math]::Max(0,$t.MenuLineWidths[$i]-$length)
+        [Console]::SetCursorPosition(0,$t.Start+$i)
+        [Console]::Write($line+$padding)
+    }
+    if ($Lines.Count -gt $t.MenuLines.Count) {
+        # Appending normally lets Windows scroll the buffer at its bottom.
+        [Console]::SetCursorPosition(0,$t.End)
+        for ($i=$t.MenuLines.Count; $i -lt $Lines.Count; $i++) { [Console]::WriteLine($Lines[$i]) }
+        $t.End = [Console]::CursorTop
+        $t.Start = $t.End-$Lines.Count
+    } else {
+        $t.End = $t.Start+$Lines.Count
+    }
+}
+
 function Write-OreTerminalPanel {
     $t = $script:OreTerminal
-    $lines = @(Get-OreTerminalLines ([Console]::WindowWidth))
-    Clear-OreTerminalPanel
-    $t.Width = [Math]::Max(1,[Console]::BufferWidth)
-    $start = [Console]::CursorTop
+    $windowWidth = [Console]::WindowWidth
+    $height = [Console]::WindowHeight
+    $width = [Math]::Max(1,[Console]::BufferWidth)
+    $bufferHeight = [Console]::BufferHeight
+    $lines = @(Get-OreTerminalLines $windowWidth)
     $rows = 0
-    $t.MenuLineWidths = foreach ($line in $lines) {
+    $widths = @(foreach ($line in $lines) {
         $visible = $line -replace '\x1b\[[0-9;]+m',''
         $length = $Host.UI.RawUI.LengthInBufferCells($visible)
-        $rows += 1 + [Math]::Floor($length / $t.Width)
+        $rows += 1 + [Math]::Floor($length / $width)
         $length
-        [Console]::WriteLine([string]$line)
+    })
+    # Only an anchored menu owns these rows. Resizing can reflow earlier
+    # output, and a logical line that autowrapped has no single row to patch.
+    if ($t.Choices -and $t.MenuAnchor -and $t.Width -eq $width -and
+        $t.MenuWindowWidth -eq $windowWidth -and $t.MenuWindowHeight -eq $height -and
+        $t.End-$t.Start -eq $t.MenuLines.Count -and $rows -eq $lines.Count -and
+        $t.End -lt $bufferHeight -and $rows -lt $bufferHeight -and
+        [Console]::CursorTop -eq $t.Start+$t.MenuAnchorOffset) {
+        Update-OreMenuRows $t $lines $widths
+    } else {
+        Clear-OreTerminalPanel
+        $start = [Console]::CursorTop
+        foreach ($line in $lines) { [Console]::WriteLine([string]$line) }
+        $t.End = [Console]::CursorTop
+        $t.Start = if ($t.End -lt [Console]::BufferHeight-1) { $start } else { [Math]::Max(0,[Math]::Min($start,$t.End-$rows)) }
     }
-    $t.End = [Console]::CursorTop
-    $t.Start = if ($t.End -lt [Console]::BufferHeight-1) { $start } else { [Math]::Max(0,[Math]::Min($start,$t.End-$rows)) }
+    $t.Width = $width
+    $t.MenuLineWidths = $widths
     if ($t.Choices) {
-        $t.MenuAnchorOffset = if ($rows -ge [Console]::WindowHeight) { $t.MenuFocusRow } else { 0 }
-        [Console]::SetCursorPosition(0,[Math]::Min($t.End,$t.Start+$t.MenuAnchorOffset))
+        $t.MenuLines = $lines
+        $t.MenuWindowWidth = $windowWidth
+        $t.MenuWindowHeight = $height
+        $t.MenuAnchorOffset = if ($rows -ge $height) { $t.MenuFocusRow } else { 0 }
+        $anchor = [Math]::Min($t.End,$t.Start+$t.MenuAnchorOffset)
+        if ([Console]::CursorTop -ne $anchor -or [Console]::CursorLeft -ne 0) {
+            [Console]::SetCursorPosition(0,$anchor)
+        }
         $t.MenuAnchor = $true
     }
 }
