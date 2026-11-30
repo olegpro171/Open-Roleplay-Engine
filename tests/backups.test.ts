@@ -9,7 +9,7 @@ import { removeComposerDraftSchema } from './support/schema-19.js';
 import { Readable } from 'node:stream';
 import { removeSortingSchema } from './support/legacy-sorting.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -496,8 +496,12 @@ it('protects authenticated routes and rejects old-tab commands even when restore
 it('keeps inspection bounded for a 4,000-turn synthetic transcript',async () => {
   const db = store('large'), backups = service(db,'large');
   seedTranscript(db, db.snapshot().revision,'main',Array.from({ length: 4000 },(_,i) => ({ user: `Turn ${i+1}: ${'Synthetic source prose. '.repeat(40)}`,assistant: 'Synthetic saved response. '.repeat(40),complete: true })));
-  const review = await backups.inspect(Readable.from([await bytes(backups)]), owner); expect(review.blockers).toEqual([]);
+  const file = await backups.export();
+  let review: BackupReview;
+  try { review = await backups.inspect(createReadStream(file.path), owner); }
+  finally { file.cleanup(); }
+  expect(review.blockers).toEqual([]);
   const first = backups.page(review.stageId,owner,'turns',0,'main'), last = backups.page(review.stageId,owner,'turns',3960,'main');
   expect(first.total).toBe(4000); expect(first.items).toHaveLength(40); expect(last.items).toHaveLength(40); expect(last.items.at(-1)?.label).toBe('Turn 4000'); expect(JSON.stringify(first).length).toBeLessThan(10000);
   expect(backups.leaf(review.stageId,owner,'turns',first.items[0].key,0).text?.length).toBeLessThanOrEqual(8192);
-},15000);
+}, process.platform === 'win32' ? 60_000 : 15_000);

@@ -16,7 +16,7 @@ try {
         if ([string]::IsNullOrWhiteSpace($env:ROLEPLAY_DATABASE)) { throw 'ROLEPLAY_DATABASE must name a database file.' }
         $env:ROLEPLAY_DATABASE = [IO.Path]::GetFullPath($env:ROLEPLAY_DATABASE)
     }
-    $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
+    $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (!$node -or !(Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue)) {
         throw 'ORE development requires system Node 22.14+ (22.x) or 24.x and npm.'
     }

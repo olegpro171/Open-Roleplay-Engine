@@ -43,10 +43,13 @@ function fixture() {
 }
 
 describe.skipIf(process.platform !== 'win32')('Windows working-tree startup', () => {
-  it('builds before starting and resolves source .env relative to the caller', () => {
+  it('uses the first Node on PATH to build and start, resolving source .env relative to the caller', () => {
     const f = fixture();
     writeFileSync(join(f.source, '.env'), 'ROLEPLAY_DATABASE=synthetic.sqlite\n');
-    const result = f.run();
+    const otherNodeDirectory = join(f.root, 'other Node');
+    mkdirSync(otherNodeDirectory);
+    writeFileSync(join(otherNodeDirectory, 'node.exe'), 'This later PATH entry must never run.');
+    const result = f.run({ PATH: [dirname(process.execPath), otherNodeDirectory, process.env.PATH].join(';') });
     expect(result.status, result.stdout + result.stderr).toBe(0);
     const databasePath = readFileSync(join(f.source, 'started'), 'utf8');
     expect(isAbsolute(databasePath)).toBe(true);

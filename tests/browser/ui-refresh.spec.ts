@@ -22,7 +22,9 @@ test('a running browser fixture can still open the app after its source build is
       await page.goto(app.url);
       await expect(page.getByLabel('Owner password')).toBeVisible();
     } finally {
-      await app.close();
+      // Release browser and API connections before waiting for the server to drain.
+      try { await page.context().close(); }
+      finally { await app.close(); }
     }
   } finally {
     await rm(directory, { recursive: true, force: true });
