@@ -48,7 +48,7 @@ function Clear-OreTerminalPanel {
         if ($t.MenuAnchor) {
             # ReadKey does not echo. Windows keeps this cursor on the menu's
             # first cell when a resize reflows the greeting or earlier output.
-            $start = [Console]::CursorTop
+            $start = [Math]::Max(0,[Console]::CursorTop-$t.MenuAnchorOffset)
             if ($t.PlainConsole -and $width -ne $t.Width) {
                 $reflowed = 0
                 foreach ($length in $t.MenuLineWidths) { $reflowed += 1+[Math]::Floor($length/$width) }
@@ -74,6 +74,7 @@ function Clear-OreTerminalPanel {
 }
 
 function Split-OreBoxText([string]$Text, [int]$Width, [switch]$Path) {
+    if ($Host.UI.RawUI.LengthInBufferCells($Text) -le $Width) { return $Text }
     $line = ''
     $cells = 0
     $elements = [Globalization.StringInfo]::GetTextElementEnumerator($Text)
@@ -132,19 +133,12 @@ function Get-OreFailureBox([int]$Width) {
 function Get-OreTerminalLines([int]$Width) {
     $t = $script:OreTerminal
     if ($t.Failed) { return (Get-OreFailureBox $Width) }
+    if ($t.Choices) { return (Get-OreTerminalMenuLines $Width) }
     $title = Get-OreMessage $t.Title
     $rail = Format-OreTerminalText '│' $t.Role
     $lines = @('  '+$rail+'  '+(Format-OreTerminalText ($t.Symbol+' '+$title) $t.Role))
     if ($t.Primary) { $lines += '  '+$rail+'  '+$t.Primary }
     if ($t.Notice) { $lines += ''; $lines += '  '+$t.Notice }
-    if ($t.Choices) {
-        $lines += ''
-        for ($i=0; $i -lt $t.Choices.Count; $i++) {
-            $label = $t.Choices[$i]
-            if ($i -eq $t.Focus) { $lines += '  '+(Format-OreTerminalText ('› '+$label) 'accent') }
-            else { $lines += '    '+$label }
-        }
-    }
     if ($t.Update) {
         $label = if ($t.Title -eq 'firstInstall') { 'nextLabel' } else { 'updatesLabel' }
         $label = Format-OreTerminalText (Get-OreMessage $label) 'muted'
@@ -158,6 +152,77 @@ function Get-OreTerminalLines([int]$Width) {
         $lines += '  '+(Format-OreTerminalText $t.Footer 'muted')
     }
     return $lines
+}
+
+function Get-OreTerminalMenuLines([int]$Width) {
+    $t = $script:OreTerminal
+    $width = [Math]::Max(7,$Width)
+    $rail = Format-OreTerminalText '│' 'accent'
+    $header = @(foreach ($line in (Split-OreBoxText ($t.Symbol+' '+(Get-OreMessage $t.Title)) ($width-6))) {
+        '  '+$rail+'  '+(Format-OreTerminalText $line 'accent')
+    })
+    if ($t.Primary) {
+        $header += @(foreach ($line in (Split-OreBoxText $t.Primary ($width-6))) { '  '+$rail+'  '+$line })
+    }
+    if ($t.Notice) {
+        $header += ''
+        $header += @(foreach ($line in (Split-OreBoxText $t.Notice ($width-3))) { '  '+$line })
+    }
+    $header += ''
+    $footer = @('', ('  '+(Format-OreTerminalText ('─' * [Math]::Min(58,$width-5)) 'muted')))
+    $footer += @(foreach ($line in (Split-OreBoxText $t.Footer ($width-3))) { '  '+(Format-OreTerminalText $line 'muted') })
+    # Keep one spare row for the cursor following the last WriteLine. Start
+    # with the selected choice so wrapping can never evict it from the window.
+    $room = $t.MenuHeight-1-$header.Count-$footer.Count
+    $selected = @(Split-OreBoxText $t.Choices[$t.Focus] ($width-5))
+    if ($selected.Count -gt $room) {
+        # A single choice (or the installed release name in the header) can
+        # exceed a whole viewport. Keep the focused line on every detail page.
+        $details = @($selected | Select-Object -Skip 1 | ForEach-Object { '    '+$_ })
+        if ($room -lt 3) {
+            $details += @($header | Select-Object -Skip 1)
+            $header = @($header[0])
+        }
+        $pageSize = [Math]::Max(1,$t.MenuHeight-$header.Count-$footer.Count-3)
+        $pages = [Math]::Max(1,[Math]::Ceiling($details.Count/$pageSize))
+        $t.DetailPage = [Math]::Min([int]$t.DetailPage,$pages-1)
+        $t.DetailPages = $pages
+        $header
+        $t.MenuFocusRow = $header.Count
+        '  '+(Format-OreTerminalText ('› '+$selected[0]) 'accent')
+        $details | Select-Object -Skip ($t.DetailPage*$pageSize) -First $pageSize
+        if ($pages -gt 1) { '  '+(Format-OreTerminalText ('← →  '+($t.DetailPage+1)+'/'+$pages) 'muted') }
+        $footer
+        return
+    }
+    $t.DetailPage = 0
+    $t.DetailPages = 1
+    $groups = @{}
+    $first = $last = $t.Focus
+    $groups[$first] = $selected
+    $room -= $selected.Count
+    for ($i=$first-1; $i -ge 0; $i--) {
+        $group = @(Split-OreBoxText $t.Choices[$i] ($width-5))
+        if ($group.Count -gt $room) { break }
+        $groups[$i]=$group; $first=$i; $room-=$group.Count
+    }
+    for ($i=$t.Focus+1; $room -gt 0 -and $i -lt $t.Choices.Count; $i++) {
+        $group = @(Split-OreBoxText $t.Choices[$i] ($width-5))
+        if ($group.Count -gt $room) { break }
+        $groups[$i]=$group; $last=$i; $room-=$group.Count
+    }
+    $header
+    $offset = $header.Count
+    for ($i=$first; $i -le $last; $i++) {
+        $group=$groups[$i]
+        if ($i -eq $t.Focus) { $t.MenuFocusRow=$offset }
+        for ($j=0; $j -lt $group.Count; $j++) {
+            if ($i -eq $t.Focus -and $j -eq 0) { '  '+(Format-OreTerminalText ('› '+$group[$j]) 'accent') }
+            else { '    '+$group[$j] }
+        }
+        $offset += $group.Count
+    }
+    $footer
 }
 
 function Write-OreTerminalPanel {
@@ -177,22 +242,28 @@ function Write-OreTerminalPanel {
     $t.End = [Console]::CursorTop
     $t.Start = if ($t.End -lt [Console]::BufferHeight-1) { $start } else { [Math]::Max(0,[Math]::Min($start,$t.End-$rows)) }
     if ($t.Choices) {
-        [Console]::SetCursorPosition(0,$t.Start)
+        $t.MenuAnchorOffset = if ($rows -ge [Console]::WindowHeight) { $t.MenuFocusRow } else { 0 }
+        [Console]::SetCursorPosition(0,[Math]::Min($t.End,$t.Start+$t.MenuAnchorOffset))
         $t.MenuAnchor = $true
     }
 }
 
-function Show-OreTerminalFailure([string]$Id, [hashtable]$Parameters = @{}) {
+function Show-OreTerminalFailure([string]$Id, [hashtable]$Parameters = @{}, [string]$Heading) {
     $t = $script:OreTerminal
     $t.Failed = $true
     $wasRunning = $t.Title -in @('running','sessionEnded')
-    $t.Title = if ($wasRunning) { 'sessionEnded' } else { 'launchStopped' }
+    $t.Title = if ($Heading) { $Heading } elseif ($wasRunning) { 'sessionEnded' } else { 'launchStopped' }
     $t.Role = if ($Id -eq 'cancelled') { 'muted' } else { 'danger' }
     $t.Symbol = '×'
     $t.Primary = if ($wasRunning -and $Id -eq 'startupFailed') { Get-OreMessage 'sessionFailed' } else { Get-OreMessage $Id $Parameters }
     $t.Update = ''; $t.Notice = ''; $t.Footer = ''
     $t.Log = if ($Id -ne 'logFailed') { $script:OreReport }
     Write-OreTerminalPanel
+    if ($Heading) {
+        # An action can be retried. Leave its box in scrollback when the menu redraws.
+        $t.Failed = $false
+        $t.Start = -1
+    }
 }
 
 # Only the controller's identifiers and validated ready URL enter this screen.

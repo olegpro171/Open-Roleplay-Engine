@@ -65,8 +65,9 @@ function Clear-OreInjection {
         if ($entry.Name -match '^(NODE_.*|NPM_.*|npm_config_.*|GYP_.*|SHARP_.*|ORE_LAUNCH_.*|ORE_SNAPSHOT_.*|ORE_DATABASE_.*|ORE_WINDOWS_BUILD_EVENTS|ORE_PACKAGE_LEASE_HOME)$') { [Environment]::SetEnvironmentVariable($entry.Name,$null,'Process') }
     }
 }
-function Import-OreStandaloneEnvironment([string]$Path) {
+function Import-OreStandaloneEnvironment([string]$Path, [string]$ReadSetting) {
     $number = 0
+    $setting = $null
     foreach ($raw in [IO.File]::ReadAllLines($Path,[Text.Encoding]::UTF8)) {
         $number++
         $line = $raw.Trim()
@@ -76,11 +77,14 @@ function Import-OreStandaloneEnvironment([string]$Path) {
         $key = $Matches[1]; $value = $Matches[2]
         if ($key -match '^(?i:ore_.*|PATH|PATHEXT|COMSPEC|SYSTEMROOT|WINDIR|TEMP|TMP|PSMODULEPATH|PSHOME|__PS.*)$' -and $key -notmatch '^(?i:ORE_SKIP_UPDATE|ORE_OPEN_BROWSER|ORE_NO_PAUSE)$') { throw 'invalidEnv' }
         if ($value.Length -ge 2 -and (($value.StartsWith('"') -and $value.EndsWith('"')) -or ($value.StartsWith("'") -and $value.EndsWith("'")))) { $value = $value.Substring(1,$value.Length-2) }
-        if (!(Test-Path -LiteralPath ('Env:'+$key))) {
+        if ($ReadSetting) {
+            if ($key -ieq $ReadSetting -and !$setting) { $setting=$value }
+        } elseif (!(Test-Path -LiteralPath ('Env:'+$key))) {
             if ($key -ieq 'ROLEPLAY_DATABASE' -and [string]::IsNullOrWhiteSpace($value)) { throw 'invalidEnv' }
             [Environment]::SetEnvironmentVariable($key,$value,'Process')
         }
     }
+    if ($ReadSetting) { return $setting }
 }
 function Get-OreSelection([string]$HomePath, [string]$Pointer = 'current') {
     $path = Assert-OrePath $HomePath (Join-Path $HomePath $Pointer)

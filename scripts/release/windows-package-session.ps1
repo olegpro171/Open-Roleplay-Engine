@@ -72,13 +72,13 @@ function Test-OreInstalled([hashtable]$Selection, [string]$Tools) {
     $verify = Assert-OrePath $Installation (Join-Path $Tools 'windows-install-verify.mjs')
     if ((Invoke-OreProcess $Selection.Node @($verify,$Selection.Application) $script:OreReport) -ne 0) { throw 'Installed application verification failed.' }
 }
-function Show-OrePackageFailure($Failure) {
+function Show-OrePackageFailure($Failure, [string]$Heading) {
     if ($script:OreFailure -eq 'folderCollision' -and ($Failure.Exception -is [UnauthorizedAccessException] -or $Failure.Exception.InnerException -is [UnauthorizedAccessException])) { $script:OreFailure = 'notWritable' }
     if ($script:OreReport -and $script:OreFailure -ne 'logFailed') {
         try { Write-OreDiagnostic ($Failure.Exception.ToString()) } catch { $script:OreFailure = 'logFailed' }
     }
     $parameters = @{folder='ORE-internal';line=$script:OreEnvLine}
-    if ($script:OreTerminal) { Show-OreTerminalFailure $script:OreFailure $parameters }
+    if ($script:OreTerminal) { Show-OreTerminalFailure $script:OreFailure $parameters $Heading }
     else {
         Show-OreMessage $script:OreFailure $parameters
         if ($script:OreReport -and $script:OreFailure -ne 'logFailed') { Show-OreMessage 'assistance'; [Console]::WriteLine($script:OreReport) }
@@ -90,7 +90,10 @@ function Remove-OrePackageStage([string]$Stage) {
     catch { if ($script:OreReport) { Write-OreDiagnostic ('Temporary cleanup: '+$_.Exception.Message) } }
 }
 function Wait-OreFailure([int]$Result) {
-    if ($Result -ne 0 -and $env:ORE_NO_PAUSE -ne '1' -and ![Console]::IsInputRedirected) {
-        try { [Console]::ReadKey($true) | Out-Null } catch { }
+    if ($Result -ne 0 -and $env:ORE_NO_PAUSE -ne '1' -and ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected) {
+        try {
+            [Console]::WriteLine((Get-OreMessage 'menuCloseHint'))
+            [Console]::ReadKey($true) | Out-Null
+        } catch { }
     }
 }

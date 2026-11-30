@@ -29,6 +29,9 @@ $OreMessages = @{
     'menuKeys' = @{en='↑ ↓  Choose    Enter  Select    Esc  Back / exit';ru='↑ ↓  Выбор    Enter  Подтвердить    Esc  Назад / выход'}
     'menuFirst' = @{en='Latest release · First installation';ru='Последний выпуск · Первая установка'}
     'menuLatest' = @{en='Latest release · Automatic updates';ru='Последний выпуск · Автообновление'}
+    'menuLatestMode' = @{en='Latest release';ru='Последний выпуск'}
+    'menuLatestPaused' = @{en='Latest release · Updates paused (ORE_SKIP_UPDATE=1)';ru='Последний выпуск · Обновления приостановлены (ORE_SKIP_UPDATE=1)'}
+    'menuCloseHint' = @{en='Press any key to close.';ru='Нажмите любую клавишу, чтобы закрыть окно.'}
     'menuFixed' = @{en='Fixed version';ru='Фиксированная версия'}
     'menuPin' = @{en='Use this version';ru='Использовать эту версию'}
     'menuPinHint' = @{en='Automatic updates will pause, including any prepared update.';ru='Автообновление будет приостановлено, включая уже подготовленное обновление.'}
@@ -78,7 +81,7 @@ $OreMessages = @{
     'notWritable' = @{en='ORE can''t write to its installation folder. Check the folder''s permissions and try again.';ru='ORE не может записывать файлы в папку установки. Проверьте права доступа к папке и повторите попытку.'}
     'unsupportedSystem' = @{en='This operating system or processor isn''t supported.';ru='Эта операционная система или процессор не поддерживается.'}
     'invalidEnv' = @{en='There''s a problem in .env at line {line}.';ru='В файле .env обнаружена ошибка в строке {line}.'}
-    'installationLocked' = @{en='ORE''s installation is locked. Another launcher may still be working. Check the log before retrying.';ru='Установка ORE заблокирована. Возможно, другой экземпляр ORE-launcher ещё работает. Перед повторной попыткой проверьте журнал.'}
+    'installationLocked' = @{en='This installation is in use. Close the other ORE launcher and try again.';ru='Эта установка уже используется. Закройте другой лаунчер ORE и повторите попытку.'}
     'setupFailed' = @{en='ORE couldn''t finish setting up.';ru='Не удалось завершить настройку ORE.'}
     'logFailed' = @{en='ORE couldn''t create its log file. Check the installation folder''s permissions and try again.';ru='Не удалось создать файл журнала ORE. Проверьте права доступа к папке установки и повторите попытку.'}
     'legacyRestart' = @{en='An earlier ORE installation was interrupted. Restart Windows, then run this launcher again. Your saved data will be kept.';ru='Предыдущая установка ORE была прервана. Перезагрузите Windows и снова запустите этот файл. Ваши данные будут сохранены.'}
@@ -536,8 +539,9 @@ function Clear-OreInjection {
         if ($entry.Name -match '^(NODE_.*|NPM_.*|npm_config_.*|GYP_.*|SHARP_.*|ORE_LAUNCH_.*|ORE_SNAPSHOT_.*|ORE_DATABASE_.*|ORE_WINDOWS_BUILD_EVENTS|ORE_PACKAGE_LEASE_HOME)$') { [Environment]::SetEnvironmentVariable($entry.Name,$null,'Process') }
     }
 }
-function Import-OreStandaloneEnvironment([string]$Path) {
+function Import-OreStandaloneEnvironment([string]$Path, [string]$ReadSetting) {
     $number = 0
+    $setting = $null
     foreach ($raw in [IO.File]::ReadAllLines($Path,[Text.Encoding]::UTF8)) {
         $number++
         $line = $raw.Trim()
@@ -547,11 +551,14 @@ function Import-OreStandaloneEnvironment([string]$Path) {
         $key = $Matches[1]; $value = $Matches[2]
         if ($key -match '^(?i:ore_.*|PATH|PATHEXT|COMSPEC|SYSTEMROOT|WINDIR|TEMP|TMP|PSMODULEPATH|PSHOME|__PS.*)$' -and $key -notmatch '^(?i:ORE_SKIP_UPDATE|ORE_OPEN_BROWSER|ORE_NO_PAUSE)$') { throw 'invalidEnv' }
         if ($value.Length -ge 2 -and (($value.StartsWith('"') -and $value.EndsWith('"')) -or ($value.StartsWith("'") -and $value.EndsWith("'")))) { $value = $value.Substring(1,$value.Length-2) }
-        if (!(Test-Path -LiteralPath ('Env:'+$key))) {
+        if ($ReadSetting) {
+            if ($key -ieq $ReadSetting -and !$setting) { $setting=$value }
+        } elseif (!(Test-Path -LiteralPath ('Env:'+$key))) {
             if ($key -ieq 'ROLEPLAY_DATABASE' -and [string]::IsNullOrWhiteSpace($value)) { throw 'invalidEnv' }
             [Environment]::SetEnvironmentVariable($key,$value,'Process')
         }
     }
+    if ($ReadSetting) { return $setting }
 }
 function Get-OreSelection([string]$HomePath, [string]$Pointer = 'current') {
     $path = Assert-OrePath $HomePath (Join-Path $HomePath $Pointer)
@@ -1045,7 +1052,7 @@ function Clear-OreTerminalPanel {
         if ($t.MenuAnchor) {
             # ReadKey does not echo. Windows keeps this cursor on the menu's
             # first cell when a resize reflows the greeting or earlier output.
-            $start = [Console]::CursorTop
+            $start = [Math]::Max(0,[Console]::CursorTop-$t.MenuAnchorOffset)
             if ($t.PlainConsole -and $width -ne $t.Width) {
                 $reflowed = 0
                 foreach ($length in $t.MenuLineWidths) { $reflowed += 1+[Math]::Floor($length/$width) }
@@ -1071,6 +1078,7 @@ function Clear-OreTerminalPanel {
 }
 
 function Split-OreBoxText([string]$Text, [int]$Width, [switch]$Path) {
+    if ($Host.UI.RawUI.LengthInBufferCells($Text) -le $Width) { return $Text }
     $line = ''
     $cells = 0
     $elements = [Globalization.StringInfo]::GetTextElementEnumerator($Text)
@@ -1129,19 +1137,12 @@ function Get-OreFailureBox([int]$Width) {
 function Get-OreTerminalLines([int]$Width) {
     $t = $script:OreTerminal
     if ($t.Failed) { return (Get-OreFailureBox $Width) }
+    if ($t.Choices) { return (Get-OreTerminalMenuLines $Width) }
     $title = Get-OreMessage $t.Title
     $rail = Format-OreTerminalText '│' $t.Role
     $lines = @('  '+$rail+'  '+(Format-OreTerminalText ($t.Symbol+' '+$title) $t.Role))
     if ($t.Primary) { $lines += '  '+$rail+'  '+$t.Primary }
     if ($t.Notice) { $lines += ''; $lines += '  '+$t.Notice }
-    if ($t.Choices) {
-        $lines += ''
-        for ($i=0; $i -lt $t.Choices.Count; $i++) {
-            $label = $t.Choices[$i]
-            if ($i -eq $t.Focus) { $lines += '  '+(Format-OreTerminalText ('› '+$label) 'accent') }
-            else { $lines += '    '+$label }
-        }
-    }
     if ($t.Update) {
         $label = if ($t.Title -eq 'firstInstall') { 'nextLabel' } else { 'updatesLabel' }
         $label = Format-OreTerminalText (Get-OreMessage $label) 'muted'
@@ -1155,6 +1156,77 @@ function Get-OreTerminalLines([int]$Width) {
         $lines += '  '+(Format-OreTerminalText $t.Footer 'muted')
     }
     return $lines
+}
+
+function Get-OreTerminalMenuLines([int]$Width) {
+    $t = $script:OreTerminal
+    $width = [Math]::Max(7,$Width)
+    $rail = Format-OreTerminalText '│' 'accent'
+    $header = @(foreach ($line in (Split-OreBoxText ($t.Symbol+' '+(Get-OreMessage $t.Title)) ($width-6))) {
+        '  '+$rail+'  '+(Format-OreTerminalText $line 'accent')
+    })
+    if ($t.Primary) {
+        $header += @(foreach ($line in (Split-OreBoxText $t.Primary ($width-6))) { '  '+$rail+'  '+$line })
+    }
+    if ($t.Notice) {
+        $header += ''
+        $header += @(foreach ($line in (Split-OreBoxText $t.Notice ($width-3))) { '  '+$line })
+    }
+    $header += ''
+    $footer = @('', ('  '+(Format-OreTerminalText ('─' * [Math]::Min(58,$width-5)) 'muted')))
+    $footer += @(foreach ($line in (Split-OreBoxText $t.Footer ($width-3))) { '  '+(Format-OreTerminalText $line 'muted') })
+    # Keep one spare row for the cursor following the last WriteLine. Start
+    # with the selected choice so wrapping can never evict it from the window.
+    $room = $t.MenuHeight-1-$header.Count-$footer.Count
+    $selected = @(Split-OreBoxText $t.Choices[$t.Focus] ($width-5))
+    if ($selected.Count -gt $room) {
+        # A single choice (or the installed release name in the header) can
+        # exceed a whole viewport. Keep the focused line on every detail page.
+        $details = @($selected | Select-Object -Skip 1 | ForEach-Object { '    '+$_ })
+        if ($room -lt 3) {
+            $details += @($header | Select-Object -Skip 1)
+            $header = @($header[0])
+        }
+        $pageSize = [Math]::Max(1,$t.MenuHeight-$header.Count-$footer.Count-3)
+        $pages = [Math]::Max(1,[Math]::Ceiling($details.Count/$pageSize))
+        $t.DetailPage = [Math]::Min([int]$t.DetailPage,$pages-1)
+        $t.DetailPages = $pages
+        $header
+        $t.MenuFocusRow = $header.Count
+        '  '+(Format-OreTerminalText ('› '+$selected[0]) 'accent')
+        $details | Select-Object -Skip ($t.DetailPage*$pageSize) -First $pageSize
+        if ($pages -gt 1) { '  '+(Format-OreTerminalText ('← →  '+($t.DetailPage+1)+'/'+$pages) 'muted') }
+        $footer
+        return
+    }
+    $t.DetailPage = 0
+    $t.DetailPages = 1
+    $groups = @{}
+    $first = $last = $t.Focus
+    $groups[$first] = $selected
+    $room -= $selected.Count
+    for ($i=$first-1; $i -ge 0; $i--) {
+        $group = @(Split-OreBoxText $t.Choices[$i] ($width-5))
+        if ($group.Count -gt $room) { break }
+        $groups[$i]=$group; $first=$i; $room-=$group.Count
+    }
+    for ($i=$t.Focus+1; $room -gt 0 -and $i -lt $t.Choices.Count; $i++) {
+        $group = @(Split-OreBoxText $t.Choices[$i] ($width-5))
+        if ($group.Count -gt $room) { break }
+        $groups[$i]=$group; $last=$i; $room-=$group.Count
+    }
+    $header
+    $offset = $header.Count
+    for ($i=$first; $i -le $last; $i++) {
+        $group=$groups[$i]
+        if ($i -eq $t.Focus) { $t.MenuFocusRow=$offset }
+        for ($j=0; $j -lt $group.Count; $j++) {
+            if ($i -eq $t.Focus -and $j -eq 0) { '  '+(Format-OreTerminalText ('› '+$group[$j]) 'accent') }
+            else { '    '+$group[$j] }
+        }
+        $offset += $group.Count
+    }
+    $footer
 }
 
 function Write-OreTerminalPanel {
@@ -1174,22 +1246,28 @@ function Write-OreTerminalPanel {
     $t.End = [Console]::CursorTop
     $t.Start = if ($t.End -lt [Console]::BufferHeight-1) { $start } else { [Math]::Max(0,[Math]::Min($start,$t.End-$rows)) }
     if ($t.Choices) {
-        [Console]::SetCursorPosition(0,$t.Start)
+        $t.MenuAnchorOffset = if ($rows -ge [Console]::WindowHeight) { $t.MenuFocusRow } else { 0 }
+        [Console]::SetCursorPosition(0,[Math]::Min($t.End,$t.Start+$t.MenuAnchorOffset))
         $t.MenuAnchor = $true
     }
 }
 
-function Show-OreTerminalFailure([string]$Id, [hashtable]$Parameters = @{}) {
+function Show-OreTerminalFailure([string]$Id, [hashtable]$Parameters = @{}, [string]$Heading) {
     $t = $script:OreTerminal
     $t.Failed = $true
     $wasRunning = $t.Title -in @('running','sessionEnded')
-    $t.Title = if ($wasRunning) { 'sessionEnded' } else { 'launchStopped' }
+    $t.Title = if ($Heading) { $Heading } elseif ($wasRunning) { 'sessionEnded' } else { 'launchStopped' }
     $t.Role = if ($Id -eq 'cancelled') { 'muted' } else { 'danger' }
     $t.Symbol = '×'
     $t.Primary = if ($wasRunning -and $Id -eq 'startupFailed') { Get-OreMessage 'sessionFailed' } else { Get-OreMessage $Id $Parameters }
     $t.Update = ''; $t.Notice = ''; $t.Footer = ''
     $t.Log = if ($Id -ne 'logFailed') { $script:OreReport }
     Write-OreTerminalPanel
+    if ($Heading) {
+        # An action can be retried. Leave its box in scrollback when the menu redraws.
+        $t.Failed = $false
+        $t.Start = -1
+    }
 }
 
 # Only the controller's identifiers and validated ready URL enter this screen.
@@ -1310,13 +1388,13 @@ function Test-OreInstalled([hashtable]$Selection, [string]$Tools) {
     $verify = Assert-OrePath $Installation (Join-Path $Tools 'windows-install-verify.mjs')
     if ((Invoke-OreProcess $Selection.Node @($verify,$Selection.Application) $script:OreReport) -ne 0) { throw 'Installed application verification failed.' }
 }
-function Show-OrePackageFailure($Failure) {
+function Show-OrePackageFailure($Failure, [string]$Heading) {
     if ($script:OreFailure -eq 'folderCollision' -and ($Failure.Exception -is [UnauthorizedAccessException] -or $Failure.Exception.InnerException -is [UnauthorizedAccessException])) { $script:OreFailure = 'notWritable' }
     if ($script:OreReport -and $script:OreFailure -ne 'logFailed') {
         try { Write-OreDiagnostic ($Failure.Exception.ToString()) } catch { $script:OreFailure = 'logFailed' }
     }
     $parameters = @{folder='ORE-internal';line=$script:OreEnvLine}
-    if ($script:OreTerminal) { Show-OreTerminalFailure $script:OreFailure $parameters }
+    if ($script:OreTerminal) { Show-OreTerminalFailure $script:OreFailure $parameters $Heading }
     else {
         Show-OreMessage $script:OreFailure $parameters
         if ($script:OreReport -and $script:OreFailure -ne 'logFailed') { Show-OreMessage 'assistance'; [Console]::WriteLine($script:OreReport) }
@@ -1328,8 +1406,11 @@ function Remove-OrePackageStage([string]$Stage) {
     catch { if ($script:OreReport) { Write-OreDiagnostic ('Temporary cleanup: '+$_.Exception.Message) } }
 }
 function Wait-OreFailure([int]$Result) {
-    if ($Result -ne 0 -and $env:ORE_NO_PAUSE -ne '1' -and ![Console]::IsInputRedirected) {
-        try { [Console]::ReadKey($true) | Out-Null } catch { }
+    if ($Result -ne 0 -and $env:ORE_NO_PAUSE -ne '1' -and ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected) {
+        try {
+            [Console]::WriteLine((Get-OreMessage 'menuCloseHint'))
+            [Console]::ReadKey($true) | Out-Null
+        } catch { }
     }
 }
 $OreVersionProbe = @'
@@ -1384,23 +1465,29 @@ function Read-OreMenuKey { return [Console]::ReadKey($true).Key }
 function Test-OreMenuKey { return [Console]::KeyAvailable }
 function Read-OreChoice([string]$Title, [string]$Primary, [array]$Choices, [string]$Notice = '', [int]$Focus = 0, [int]$AutoStartSeconds = 0, $Refresh) {
     $t = $script:OreTerminal
+    if ($t) { $t.DetailPage = 0 }
     $seconds = $AutoStartSeconds
     $clock = $null
     $hideCursor = $t -and ![Console]::IsOutputRedirected -and [Console]::CursorVisible
+    $watchSize = $t -and ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected
     try {
         if ($hideCursor) { [Console]::CursorVisible=$false }
         while ($true) {
-            try { $count = [Math]::Max(1,[Math]::Min(9,[Console]::WindowHeight-10)) }
-            catch [IO.IOException] { $count = 9 }
-            $first = [Math]::Max(0,$Focus-$count+1)
-            $labels = @($Choices | Select-Object -Skip $first -First $count | ForEach-Object { $_.Label })
+            try { $height = [Console]::WindowHeight; $width = [Console]::WindowWidth }
+            catch [IO.IOException] { $width=80; $height=25 }
+            $first = [Math]::Max(0,$Focus-8)
+            $labels = @($Choices | Select-Object -Skip $first -First 9 | ForEach-Object {
+                if ($_.Columns -and $width -gt 0 -and $Host.UI.RawUI.LengthInBufferCells($_.Label) -gt $width-5) {
+                    ($_.Columns | Where-Object { $_ }) -join '  ·  '
+                } else { $_.Label }
+            })
             if ($seconds) { $labels[0] = Get-OreMessage 'menuStartCountdown' @{seconds=$seconds} }
             $hint = $Notice
             if (!$hint -and $Choices[$Focus].Action -eq 'database') { $hint = Get-OreMessage 'menuDatabaseHint' }
             if ($t) {
                 $t.Title=$Title; $t.Role='accent'; $t.Symbol='◇'; $t.Primary=$Primary
                 $t.Notice=$hint; $t.Log=''; $t.Update=''; $t.Footer=Get-OreMessage 'menuKeys'
-                $t.Choices=$labels; $t.Focus=$Focus-$first
+                $t.Choices=$labels; $t.Focus=$Focus-$first; $t.MenuHeight=$height
                 Write-OreTerminalPanel
             } else {
                 [Console]::WriteLine((Get-OreMessage $Title))
@@ -1412,27 +1499,28 @@ function Read-OreChoice([string]$Title, [string]$Primary, [array]$Choices, [stri
                 }
                 [Console]::WriteLine((Get-OreMessage 'menuKeys'))
             }
-            if ($seconds) {
-                if (!$clock) { $clock = [Diagnostics.Stopwatch]::StartNew() }
-                $shown = $seconds
-                while (!(Test-OreMenuKey) -and $seconds -eq $shown) {
-                    Start-Sleep -Milliseconds 40
-                    $seconds = [Math]::Max(0,$AutoStartSeconds-[int][Math]::Floor($clock.Elapsed.TotalSeconds))
-                }
-                if (!(Test-OreMenuKey)) {
-                    if (!$seconds) { return $Choices[0] }
-                    continue
-                }
-                $seconds = 0
-            }
-            if ($Refresh) {
-                while (!(Test-OreMenuKey)) {
+            if ($seconds -and !$clock) { $clock = [Diagnostics.Stopwatch]::StartNew() }
+            $redraw = $false
+            $shown = $seconds
+            while (($seconds -or $Refresh -or $watchSize) -and !(Test-OreMenuKey)) {
+                if ($Refresh) {
                     if ($Refresh.Wait(80)) { return (New-OreChoice '' 'refresh' $Focus) }
+                } else { Start-Sleep -Milliseconds 60 }
+                if ($seconds) {
+                    $seconds = [Math]::Max(0,$AutoStartSeconds-[int][Math]::Floor($clock.Elapsed.TotalSeconds))
+                    if (!$seconds -and !(Test-OreMenuKey)) { return $Choices[0] }
+                }
+                if ($seconds -ne $shown -or ($watchSize -and ($width -ne [Console]::WindowWidth -or $height -ne [Console]::WindowHeight))) {
+                    $redraw = $true; break
                 }
             }
+            if ($redraw) { continue }
+            $seconds = 0
             switch (Read-OreMenuKey) {
-                'UpArrow'   { $Focus = ($Focus+$Choices.Count-1) % $Choices.Count }
-                'DownArrow' { $Focus = ($Focus+1) % $Choices.Count }
+                'UpArrow'   { $Focus = ($Focus+$Choices.Count-1) % $Choices.Count; if ($t) { $t.DetailPage=0 } }
+                'DownArrow' { $Focus = ($Focus+1) % $Choices.Count; if ($t) { $t.DetailPage=0 } }
+                'LeftArrow' { if ($t.DetailPage -gt 0) { $t.DetailPage-- } }
+                'RightArrow' { if ($t.DetailPage+1 -lt $t.DetailPages) { $t.DetailPage++ } }
                 'Escape'    { return (New-OreChoice '' 'back') }
                 'Enter'     { if (!$Choices[$Focus].Disabled) { return $Choices[$Focus] } }
             }
@@ -1447,6 +1535,19 @@ function Read-OreChoice([string]$Title, [string]$Primary, [array]$Choices, [stri
 function Get-OreMenuSelection([string]$Pointer = 'current') {
     try { Get-OreSelection $Installation $Pointer }
     catch { if ($script:OreReport) { Write-OreDiagnostic $_.Exception.Message } }
+}
+function Test-OreMenuInstallationBusy {
+    # An advisory read for the home screen, including when the selected helper
+    # predates this menu. The worker still acquires the exclusive lease itself.
+    try {
+        $path = Assert-OrePath $Installation (Join-Path $Installation 'cache/launcher.lease')
+        if ([IO.File]::Exists($path)) {
+            [IO.File]::Open($path,'Open','Read','ReadWrite').Dispose()
+        }
+    } catch [IO.IOException] {
+        return ($_.Exception.GetBaseException().HResult -band 0xffff) -eq 32
+    } catch { } # Other validation and filesystem failures belong to the worker.
+    return $false
 }
 function Get-OreInstalledName([string]$Commit) {
     if ($Commit -cnotmatch '^[a-f0-9]{40}\z') { return }
@@ -1470,7 +1571,17 @@ function Get-OreVersionSummary {
         $info = Read-OreJson (Assert-OrePath $Installation (Join-Path $current.Application 'build-info.json')) 16KB
         if ($info.commit -cmatch '^[a-f0-9]{40}\z') { $version = Get-OreInstalledName $info.commit }
     } catch { if ($script:OreReport) { Write-OreDiagnostic $_.Exception.Message } }
-    $mode = if ([IO.File]::Exists((Join-Path $Installation 'updates-paused'))) { 'menuFixed' } else { 'menuLatest' }
+    $mode = 'menuFixed'
+    if (![IO.File]::Exists((Join-Path $Installation 'updates-paused'))) {
+        $skip = $env:ORE_SKIP_UPDATE
+        $mode = 'menuLatestMode'
+        try {
+            $config = Assert-OrePath $Installation (Join-Path $Installation '.env')
+            if (!$skip -and [IO.File]::Exists($config)) { $skip = Import-OreStandaloneEnvironment $config -ReadSetting 'ORE_SKIP_UPDATE' }
+            if ($skip -eq '1') { $mode = 'menuLatestPaused' }
+            elseif (!$skip -or $skip -eq '0') { $mode = 'menuLatest' }
+        } catch { if ($script:OreReport) { Write-OreDiagnostic $_.Exception.Message } }
+    }
     return ((Get-OreMessage $mode)+'  ·  '+$version)
 }
 
@@ -1714,7 +1825,7 @@ function Show-OreVersionManager {
             $current = Get-OreMenuSelection
             $working = Get-OreMenuSelection 'working'
             $previous = Get-OreMenuSelection 'previous'
-            $options = @((New-OreChoice (Get-OreMessage 'menuLatest') 'latest'))
+            $options = @((New-OreChoice (Get-OreMessage 'menuLatestMode') 'latest'))
             foreach ($entry in $installed) {
                 $status = if ($entry.Id -ceq $working.Id) { 'menuLastWorking' } elseif ($entry.Id -ceq $previous.Id) { 'menuPreviousWorking' } else { 'menuInstalled' }
                 $label = Get-OreInstalledName $entry.Commit
@@ -1732,7 +1843,7 @@ function Show-OreVersionManager {
             $options += New-OreChoice (Get-OreMessage 'menuBack') 'back'
             $choice = Read-OreChoice 'menuManage' (Get-OreVersionSummary) $options $notice $focus 0 $refresh
             if ($choice.Action -eq 'refresh') { $refresh=$null; $focus=$choice.Value; continue }
-            $focus = 0
+            $focus = [array]::IndexOf($options,$choice)
             $notice = ''
             $stage = $null
             try {
@@ -1760,8 +1871,12 @@ function Show-OreVersionManager {
                 }
             } catch {
                 if (Test-OreCancellation) { throw }
-                Write-OreDiagnostic $_.Exception.ToString()
-                $notice = (Get-OreMessage $script:OreFailure)+'  '+(Get-OreMessage 'logFile' @{absolutePath=$script:OreReport})
+                $heading = switch ($choice.Action) {
+                    'database' { 'menuLocate' }
+                    'github'   { 'menuGithub' }
+                    default    { 'menuManage' }
+                }
+                Show-OrePackageFailure $_ $heading
             } finally { Remove-OrePackageStage $stage }
         }
     } finally { Close-OreCataloguePage $request }
@@ -1928,11 +2043,20 @@ try {
             ) $notice $focus $autoStartSeconds
             $autoStartSeconds = 0
             if ($choice.Action -eq 'back') { exit 0 }
+            $focus = switch ($choice.Action) { 'manage' { 1 }; 'settings' { 2 }; default { 0 } }
+            if (Test-OreMenuInstallationBusy) {
+                $heading = @('menuStart','menuManage','menuSettings')[$focus]
+                if ($script:OreTerminal) {
+                    Show-OreTerminalFailure 'installationLocked' @{} $heading
+                } else { Show-OreMessage 'installationLocked' }
+                $notice = ''
+                continue
+            }
             if ($choice.Action -in @('manage','settings')) {
                 $screen = if ($choice.Action -eq 'settings') { ' -SettingsOnly' } else { ' -ManageOnly' }
                 & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy RemoteSigned -Command ($worker+$screen+'; exit $LASTEXITCODE')
                 $notice = ''
-                $focus = 0
+                if ($LASTEXITCODE -eq 0) { $focus = 0 }
             } else {
                 Initialize-OreCancellation
                 & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy RemoteSigned -Command ($worker+' -StartOnly; exit $LASTEXITCODE')
@@ -1941,8 +2065,13 @@ try {
                     [Console]::WriteLine()
                     exit $status
                 }
-                $notice = Get-OreMessage 'menuRecoveryHint'
-                $focus = 1
+                if (Test-OreMenuInstallationBusy) {
+                    $notice = Get-OreMessage 'installationLocked'
+                    $focus = 0
+                } else {
+                    $notice = Get-OreMessage 'menuRecoveryHint'
+                    $focus = 1
+                }
             }
         }
     }
@@ -2047,7 +2176,8 @@ try {
     }
 } catch {
     if (Test-OreCancellation) { $script:OreFailure = 'cancelled' }
-    Show-OrePackageFailure $_
+    $heading = if ($ManageOnly) { 'menuManage' } elseif ($SettingsOnly) { 'menuSettings' }
+    Show-OrePackageFailure $_ $heading
 } finally {
     if (Test-OreCancellation) { $result = 130 }
     try { Remove-OrePackageStage $stage } catch { $result = 74 }

@@ -75,6 +75,18 @@
     "en": "Latest release · Automatic updates",
     "ru": "Последний выпуск · Автообновление"
   },
+  "menuLatestMode": {
+    "en": "Latest release",
+    "ru": "Последний выпуск"
+  },
+  "menuLatestPaused": {
+    "en": "Latest release · Updates paused (ORE_SKIP_UPDATE=1)",
+    "ru": "Последний выпуск · Обновления приостановлены (ORE_SKIP_UPDATE=1)"
+  },
+  "menuCloseHint": {
+    "en": "Press any key to close.",
+    "ru": "Нажмите любую клавишу, чтобы закрыть окно."
+  },
   "menuFixed": {
     "en": "Fixed version",
     "ru": "Фиксированная версия"
@@ -352,8 +364,8 @@
     "ru": "В файле .env обнаружена ошибка в строке {line}."
   },
   "installationLocked": {
-    "en": "ORE's installation is locked. Another launcher may still be working. Check the log before retrying.",
-    "ru": "Установка ORE заблокирована. Возможно, другой экземпляр ORE-launcher ещё работает. Перед повторной попыткой проверьте журнал."
+    "en": "This installation is in use. Close the other ORE launcher and try again.",
+    "ru": "Эта установка уже используется. Закройте другой лаунчер ORE и повторите попытку."
   },
   "alreadyRunning": {
     "en": "ORE is already running.",
