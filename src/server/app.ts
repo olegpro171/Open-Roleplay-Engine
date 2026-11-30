@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream';
 import { diagnosticMessage, message } from '../shared/localization.js';
+import { editedPartSchema, turnEditCommandSchema } from '../shared/guidance.js';
 import { authorNoteStatusSchema } from '../shared/author-note.js';
 import { copyBranchSchema, deleteChatSchema, renameBranchSchema } from '../shared/branches.js';
 import { refreshContext } from '../core/context-refresh.js';
@@ -45,7 +46,7 @@ import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
 import { turnPinSchema, transcriptQuerySchema } from '../shared/transcript.js';
 import { fetchModels, OpenAICompatibleProvider, type Provider } from '../provider/openai.js';
-import { connectionSchema, editSchema, impersonateSchema, passwordSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
+import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
 import { trimBoundaryNewlines } from '../shared/text.js';
@@ -717,10 +718,33 @@ export async function createApp(options: {
     store.checkRevision(input.revision, id);
     return promptDiagnostics(store.promptSources(input.settings), store.authorNote(id).settings, store.pinCount(id) > 0);
   });
+  app.post('/api/chats/:chatId/turns/:id/guidance', async (request, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    return reply.code(202).send(coordinator.guidance.editTurn(chatId(request.params), id, 'assistant', turnEditCommandSchema.parse(request.body)));
+  });
+  app.post('/api/chats/:chatId/guidance/:id/cancel', async request => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    coordinator.guidance.cancel(chatId(request.params), id);
+    return { ok: true };
+  });
+  app.get('/api/chats/:chatId/guidance/versions', async request => {
+    const { before } = z.object({ before: z.coerce.number().int().positive().default(Number.MAX_SAFE_INTEGER) }).strict().parse(request.query);
+    return store.guidance.history(chatId(request.params), before);
+  });
+  const guideVersionParams = z.object({ version: z.coerce.number().int().nonnegative() });
+  app.get('/api/chats/:chatId/guidance/versions/:version', async request =>
+    store.guidance.compare(chatId(request.params), guideVersionParams.parse(request.params).version));
+  app.post('/api/chats/:chatId/guidance/versions/:version/restore', async request => {
+    const id = chatId(request.params);
+    const { revision } = z.strictObject({ revision: revisionSchema }).parse(request.body);
+    const result = store.guidance.restore(id, revision, guideVersionParams.parse(request.params).version);
+    coordinator.changed({ kind: 'chat', chatId: id, detail: 'state' });
+    return result;
+  });
   app.get('/api/chats/:chatId/author-note', async request => store.authorNote(chatId(request.params)));
   app.put('/api/chats/:chatId/author-note', async request => {
-    const input = authorNoteStatusSchema.parse(request.body);
-    const result = store.saveAuthorNote(chatId(request.params), input);
+    const input = authorNoteStatusSchema.extend({ session: z.uuid().optional() }).parse(request.body);
+    const result = store.saveAuthorNote(chatId(request.params), input, input.session);
     coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' });
     return result;
   });
@@ -1001,8 +1025,8 @@ export async function createApp(options: {
     });
     app.post(prefix + '/turns/:id/regenerate', async (request, reply) => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-      const input = retrySchema.parse(request.body);
-      return reply.code(202).send(coordinator.regenerate(input.revision, input.requestId, id, chatId(request.params)));
+      const { revision, requestId, ...options } = regenerateSchema.parse(request.body);
+      return reply.code(202).send(coordinator.regenerate(revision, requestId, id, chatId(request.params), options));
     });
     app.post(prefix + '/turns/:id/continue', async (request, reply) => {
       const { id } = z.object({ id: identity }).parse(request.params);
@@ -1017,9 +1041,10 @@ export async function createApp(options: {
       return mutationSnapshot(request);
     });
     app.patch(prefix + '/turns/:id/:part', async request => {
-      const { id, part } = z.object({ id: z.string().uuid(), part: z.enum(['user', 'assistant']) }).parse(request.params);
-      const input = editSchema.parse(request.body);
-      store.editPart(input.revision, id, part, input.text, chatId(request.params)); coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' }); return mutationSnapshot(request);
+      const { id, part } = z.object({ id: z.uuid(), part: editedPartSchema }).parse(request.params);
+      const input = turnEditCommandSchema.partial({ requestId: true }).parse(request.body);
+      coordinator.guidance.editTurn(chatId(request.params), id, part, { ...input, requestId: input.requestId ?? randomUUID() });
+      return mutationSnapshot(request);
     });
     app.post(prefix + '/turns/:id/deletion-impact', async request => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);

@@ -79,7 +79,7 @@ export function checkStoryScroll(theme: Appearance['theme'], width: number) {
     await expect(reply).toContainText('Fourth response section');
     await expect.poll(() => distanceFromEnd(story)).toBeLessThan(2);
     await advance();
-    await expect(story.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(story.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
     await expect.poll(() => distanceFromEnd(story)).toBeLessThan(2);
   });
 }

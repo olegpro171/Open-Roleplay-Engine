@@ -20,7 +20,7 @@ import { databaseSchemaVersion } from '../shared/build-info.js';
 import { AppError } from '../core/errors.js';
 import { MessageError, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { replaceNameMacros } from '../core/prompt.js';
-import { connectionRecordSchema, connectionSettings, savedImpersonateCommandSchema, type ChatSettings, type ChatSnapshot, type EngineSnapshot, type GenerationPage, type Connection, type ConnectionRecord, type Generation, type GenerationStatus, type RequestPreview, type ResponseVariant, type TokenUsage, type Turn } from '../shared/contracts.js';
+import { connectionRecordSchema, connectionSettings, savedRegenerateCommandSchema, savedImpersonateCommandSchema, type ChatSettings, type ChatSnapshot, type EngineSnapshot, type GenerationPage, type Connection, type ConnectionRecord, type Generation, type GenerationStatus, type RequestPreview, type RegenerationOptions, type ResponseVariant, type TokenUsage, type Turn } from '../shared/contracts.js';
 import { impersonationView } from '../core/impersonation.js';
 import { regenerationView } from '../core/regeneration.js';
 import { isOpeningTurn, requireOpeningMessages } from '../core/opening.js';
@@ -50,7 +50,8 @@ import { readEmbeddedTags } from '../core/tags.js';
 import { characterImportResultSchema, tagPolicySchema, type TagPolicy, type CharacterImportReview } from '../shared/tags.js';
 import { upgradePrompt } from '../core/prompt-upgrade.js';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions.js';
-import { authorNoteSchema, defaultAuthorNote, type AuthorNoteStatus } from '../shared/author-note.js';
+import { GuidanceStore } from './guidance-store.js';
+import { authorNoteSettingsSchema, authorNoteSchema, defaultAuthorNote, type AuthorNoteStatus } from '../shared/author-note.js';
 import { contextAtFork } from '../core/branch-context.js';
 import { copyBranchContent } from './branch-copy.js';
 import type { CopyBranch } from '../shared/branches.js';
@@ -82,9 +83,16 @@ function checkCharacterRecordSize(card: LibraryCharacter) {
   }
 }
 
+function retainGuidanceSetting(next: boolean | undefined, previous: boolean | undefined) {
+  const automaticGuidanceEnabled = next ?? previous;
+  // Older clients omit the setting and must not change the saved preference.
+  return automaticGuidanceEnabled === undefined ? {} : { automaticGuidanceEnabled };
+}
+
 export class Store {
   readonly sqlite: Database.Database;
   readonly db;
+  readonly guidance: GuidanceStore;
   readonly contexts: ContextStore;
   readonly drafts: ComposerDraftStore;
   readonly tags: TagStore;
@@ -330,6 +338,14 @@ export class Store {
         })();
         version = 21;
       }
+      if (version === 21) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0022_automatic_guidance.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 22');
+        })();
+        version = 22;
+      }
+      this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
       this.contexts = new ContextStore(this);
@@ -378,8 +394,11 @@ export class Store {
     assertMemoryImpact(review.impact, memoryImpactToken);
     this.applyMemoryLayoutReviews(review.branches);
     const { authorNote, ...shared } = settings;
+    // The guide is projected into the note for prompt assembly. History owns its saved text.
+    const note = authorNote && authorNoteSettingsSchema.parse({ prompt: authorNote.prompt, role: authorNote.role, depth: authorNote.depth,
+      ...retainGuidanceSetting(authorNote.automaticGuidanceEnabled, previous.settings.authorNote?.automaticGuidanceEnabled) });
     this.writeSharedChatSelections(previous.groupId, previous.settings, shared, siblings);
-    this.db.update(schema.chats).set({ settings: { authorNote } }).where(eq(schema.chats.id, chatId)).run();
+    this.db.update(schema.chats).set({ settings: { authorNote: note } }).where(eq(schema.chats.id, chatId)).run();
   }
   private writeSharedChatSelections(groupId: string, previous: ChatSettings, settings: Omit<ChatSettings, 'authorNote'>, branches: string[]) {
     this.db.update(schema.chatGroups).set({ settings }).where(eq(schema.chatGroups.id, groupId)).run();
@@ -424,13 +443,14 @@ export class Store {
   }
   chatHeader(chatId = 'main') {
     const chat = this.chat(chatId);
+    const guidance = this.guidance.text(chatId);
     const connectionId = roleplayConnectionId(chat.settings.connectionId);
     const record = connectionId ? this.db.select().from(schema.connections).where(eq(schema.connections.id, connectionId)).get() : undefined;
     const connection = record ? connectionSettings(record.settings) : null;
     const hasApiKey = Boolean(connectionId && this.db.select().from(schema.credentials).where(eq(schema.credentials.id, connectionId)).get()?.apiKey);
     return {
       id: chatId, groupId: chat.groupId, branchName: chat.branchName, revision: chat.revision,
-      settings: { ...chat.settings, lorebookId: chat.settings.lorebookId ?? null }, connection, hasApiKey,
+      settings: { ...chat.settings, ...(guidance && { authorNote: { ...(chat.settings.authorNote ?? defaultAuthorNote), guidance } }), lorebookId: chat.settings.lorebookId ?? null }, connection, hasApiKey,
       sources: {
         prompt: this.selected<PromptPreset>(chat.settings.promptId, 'prompts'),
         character: this.selected<Character>(chat.settings.characterId, 'characters'),
@@ -541,6 +561,7 @@ export class Store {
   }
   ensureIdle(chatId?: string) {
     if (this.generationRunning(chatId)) throw new AppError(409, 'generation_running', message("errors.cancel_or_wait_for_the_current_response_before"));
+    if (this.guidance.running(chatId)) throw new AppError(409, 'guidance_running', message('guidance.running'));
     if (this.contexts.running(chatId)) throw new AppError(409, 'context_running', message("errors.stop_or_wait_for_memory_preparation_before_editing"));
   }
   bumpRevision(chatId = 'main') {
@@ -637,7 +658,7 @@ export class Store {
       createdAt: chat.createdAt, updatedAt: chat.updatedAt,
       lastMessageAt: this.db.select({ date: sql<string | null>`max(${schema.turns.messageAt})` }).from(schema.turns).where(eq(schema.turns.chatId, chat.id)).get()?.date ?? null,
       turnCount: (this.sqlite.prepare('SELECT count(*) AS n FROM turns WHERE chat_id = ?').get(chat.id) as { n: number }).n,
-      running: this.generationRunning(chat.id) || this.contexts.running(chat.id),
+      running: this.guidance.running(chat.id) || this.generationRunning(chat.id) || this.contexts.running(chat.id),
     }));
   }
   libraryUpdate(knownRevision?: number): (LibrarySnapshot & Required<Pick<LibrarySnapshot, 'lorebookUses'>>) | UnchangedLibrary;
@@ -1076,8 +1097,8 @@ export class Store {
     if (choice.deleteLorebookId && (choice.deleteLorebookId !== linkedLorebook?.book.id || linkedLorebook.inUse)) {
       actionBlockers.push({ reason: 'lorebook_unavailable', branches: [] });
     }
-    if (coordinatingWork || this.generationRunning() || this.contexts.running()) {
-      blockers.push({ reason: 'busy', branches: labels.filter(branch => this.generationRunning(branch.id) || this.contexts.running(branch.id)) });
+    if (coordinatingWork || this.guidance.running() || this.generationRunning() || this.contexts.running()) {
+      blockers.push({ reason: 'busy', branches: labels.filter(branch => this.guidance.running(branch.id) || this.generationRunning(branch.id) || this.contexts.running(branch.id)) });
     }
     const repairs = labels.filter(branch => this.contexts.hasOpenLayoutReview(branch.id));
     if (repairs.length) blockers.push({ reason: 'repair', branches: repairs });
@@ -1227,16 +1248,20 @@ export class Store {
   }
   authorNote(chatId: string): AuthorNoteStatus {
     const chat = this.chat(chatId);
-    return { revision: chat.revision, settings: chat.settings.authorNote ?? defaultAuthorNote };
+    const guidance = this.guidance.text(chatId);
+    return { revision: chat.revision, settings: { ...(chat.settings.authorNote ?? defaultAuthorNote), ...(guidance && { guidance }) } };
   }
-  saveAuthorNote(chatId: string, input: AuthorNoteStatus): AuthorNoteStatus {
-    const note = authorNoteSchema.parse(input.settings);
+  saveAuthorNote(chatId: string, input: AuthorNoteStatus, session?: string): AuthorNoteStatus {
+    const { guidance, automaticGuidanceEnabled, ...handwritten } = authorNoteSchema.parse(input.settings);
     return this.sqlite.transaction(() => {
       this.checkRevision(input.revision, chatId);
       this.ensureIdle(chatId);
       const chat = this.chat(chatId);
       const previous = chat.settings.authorNote ?? defaultAuthorNote;
-      if (isDeepStrictEqual(previous, note)) return this.authorNote(chatId);
+      const note = { ...handwritten, ...retainGuidanceSetting(automaticGuidanceEnabled, previous.automaticGuidanceEnabled) };
+      const changedGuide = guidance !== undefined && guidance !== this.guidance.text(chatId);
+      if (changedGuide) this.guidance.manual(chatId, guidance, session ?? randomUUID());
+      if (!changedGuide && isDeepStrictEqual(previous, note)) return this.authorNote(chatId);
       this.db.update(schema.chats).set({ settings: { authorNote: note }, updatedAt: new Date().toISOString() })
         .where(eq(schema.chats.id, chatId)).run();
       this.bumpRevision(chatId);
@@ -1489,10 +1514,12 @@ export class Store {
     })();
   }
   generation(id: string) { return this.db.select().from(schema.generations).where(eq(schema.generations.id, id)).get(); }
-  beginCompletedResponse(expected: number, requestId: string, turnId: string, chatId: string, kind: 'regeneration' | 'continuation') {
+  beginCompletedResponse(expected: number, requestId: string, turnId: string, chatId: string, kind: 'regeneration' | 'continuation', options: RegenerationOptions = {}) {
     return this.sqlite.transaction(() => {
       const regenerating = kind === 'regeneration';
-      const command = JSON.stringify({ kind: regenerating ? 'regenerate' : 'continue', turnId });
+      const command = JSON.stringify({ kind: regenerating ? 'regenerate' : 'continue', turnId, ...(options.guidance?.trim() ? { guidance: options.guidance } : {}),
+        // Omitted means enabled, including commands saved before this preference existed.
+        ...(options.includePreviousSwipes === false ? { includePreviousSwipes: false } : {}) });
       const existing = this.db.select().from(schema.generations).where(eq(schema.generations.requestId, requestId)).get();
       if (existing) {
         if (existing.command !== command || existing.chatId !== chatId) throw new AppError(409, 'request_id_conflict', message("errors.that_request_identity_was_already_used_for_a"));
@@ -1507,7 +1534,7 @@ export class Store {
       if (!snapshot.connection) throw new AppError(422, 'connection_required', message(regenerating
         ? "errors.select_a_connection_before_regenerating_a_response" : 'continue.connection_required'));
       if (regenerating && isOpeningTurn(snapshot.turns)) requireOpeningMessages(snapshot.sources.prompt);
-      const context = regenerating ? regenerationView(snapshot).context : null;
+      const context = regenerating ? regenerationView(snapshot, options).context : null;
       const continuationVariantId = regenerating ? null : continuationTarget(snapshot, turnId).variantId;
       const id = randomUUID(), now = new Date().toISOString();
       this.db.insert(schema.generations).values({ id, chatId, requestId, command, turnId, kind: regenerating ? 'regeneration' : 'response', status: 'running',
@@ -1517,8 +1544,8 @@ export class Store {
       return { id, fresh: true };
     })();
   }
-  beginRegeneration(expected: number, requestId: string, turnId: string, chatId: string) {
-    return this.beginCompletedResponse(expected, requestId, turnId, chatId, 'regeneration');
+  beginRegeneration(expected: number, requestId: string, turnId: string, chatId: string, options?: RegenerationOptions) {
+    return this.beginCompletedResponse(expected, requestId, turnId, chatId, 'regeneration', options);
   }
   generationSnapshot(id: string): EngineSnapshot {
     const generation = this.generation(id);
@@ -1538,7 +1565,8 @@ export class Store {
       ? { ...snapshot, turnInstruction: { kind: 'opening' } } : snapshot;
     if (generation.kind !== 'regeneration') return view;
     if (target?.id !== generation.turnId || !generation.contextSelection) throw new AppError(409, 'stale_result', message("errors.the_regeneration_endpoint_is_no_longer_available"));
-    return regenerationView({ ...view, context: { ...view.context, ...generation.contextSelection } });
+    const options = savedRegenerateCommandSchema.parse(JSON.parse(generation.command));
+    return regenerationView({ ...view, context: { ...view.context, ...generation.contextSelection } }, options);
   }
   saveGenerationContext(id: string, state: Pick<ChatSnapshot['context'], 'revision' | 'selected' | 'archivedTurnIds'>) {
     const generation = this.generation(id);
@@ -1666,12 +1694,13 @@ export class Store {
           .where(and(eq(schema.generations.status, 'running'), eq(schema.generationKind, kind))).run();
       }
       for (const id of new Set(running.map(g => g.chatId))) this.bumpRevision(id);
+      this.guidance.recover();
       this.contexts.recover();
     })();
   }
   editPart(expected: number, turnId: string, part: 'user' | 'assistant', text: string, chatId = 'main') {
     text = trimBoundaryNewlines(text);
-    this.sqlite.transaction(() => {
+    return this.sqlite.transaction(() => {
       this.checkRevision(expected, chatId); this.ensureIdle(chatId);
       const turn = this.db.select().from(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).get();
       if (!turn) throw new AppError(404, 'turn_not_found', message("errors.turn_not_found"));
@@ -1679,7 +1708,7 @@ export class Store {
       this.db.update(schema.turns).set(part === 'user' ? { userText: text, userRevision: turn.userRevision + 1 } : { assistantText: text, assistantRevision: turn.assistantRevision + 1 }).where(eq(schema.turns.id, turnId)).run();
       if (part === 'assistant' && turn.selectedVariantId) this.db.update(schema.responseVariants).set({ text, sourceRevision: turn.assistantRevision + 1 }).where(eq(schema.responseVariants.id, turn.selectedVariantId)).run();
       this.resetLoreEpoch(chatId);
-      this.bumpRevision(chatId);
+      return { revision: this.bumpRevision(chatId), text, original: part === 'assistant' ? turn.assistantText : turn.userText, position: turn.position };
     })();
   }
   private turnDeletionMemoryReview(turnId: string, chatId: string) {

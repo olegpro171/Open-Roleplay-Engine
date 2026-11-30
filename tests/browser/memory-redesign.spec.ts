@@ -133,7 +133,7 @@ test('shows memory preparation in the pending response version and restores the 
   await expect(version).toHaveValue('1');
 
   await write('POST', '/__test/mode', { mode: 'hold-first-token' });
-  await turn.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await turn.getByRole('button', { name: 'Next response', exact: true }).click();
   await expect(page.locator('.memory-preparation-status')).toContainText('Connecting…');
   await expect(version).toHaveValue('2');
   await expect(status).toHaveText('Preparing memory…');

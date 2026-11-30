@@ -45,7 +45,7 @@ test('dismissing an interrupted swipe survives reload and reopening, and a new i
   interrupt();
   await reopened.reload();
   await expect(next).toBeVisible();
-  await expect(reopened.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+  await expect(reopened.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
   // This tab still displays the second attempt while a fresh tab sees the third.
   await reopened.route('**/api/chats/main/story*', () => {});
   interrupt();

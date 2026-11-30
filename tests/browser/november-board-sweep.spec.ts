@@ -152,13 +152,13 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
         await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}-preparation-notice.png`) });
         const trigger = page.getByRole('button', { name: 'Chat details', exact: true });
         if (await trigger.isVisible() && await trigger.getAttribute('aria-expanded') === 'false') await trigger.click();
-        await page.getByRole('button', { name: 'Author’s note', exact: true }).click();
-        const dialog = page.getByRole('dialog', { name: 'Author’s note', exact: true });
+        await page.getByRole('button', { name: 'Guidance', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Guidance', exact: true });
         await expect(dialog.getByRole('status')).toHaveText('Preparing memory…');
-        await expect(dialog.getByLabel('Note text')).toBeDisabled();
+        await expect(dialog.getByLabel('Author’s note')).toBeDisabled();
         await expect(dialog.getByLabel('Depth', { exact: true })).toHaveValue('0');
         await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}-preparing.png`) });
-        await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
+        await dialog.getByRole('button', { name: 'Close Guidance' }).click();
         const details = page.getByRole('button', { name: 'Chat details', exact: true });
         if (await details.isVisible() && await details.getAttribute('aria-expanded') === 'true') await details.click();
       }
@@ -301,8 +301,8 @@ test('reuses the file drop box and fits the Russian editing controls across them
       await page.getByRole('button', { name: 'Отмена', exact: true }).click();
       await page.getByRole('button', { name: 'История', exact: true }).click();
       if (width <= 800) await page.getByRole('button', { name: 'О чате', exact: true }).click();
-      await page.getByRole('button', { name: 'Заметка автора', exact: true }).click();
-      const note = page.getByRole('dialog', { name: 'Заметка автора', exact: true });
+      await page.getByRole('button', { name: 'Указания', exact: true }).click();
+      const note = page.getByRole('dialog', { name: 'Указания', exact: true });
       const role = note.getByRole('combobox', { name: 'Роль', exact: true });
       await role.click();
       await note.getByRole('option', { name: 'пользователь', exact: true }).click();
@@ -314,7 +314,7 @@ test('reuses the file drop box and fits the Russian editing controls across them
       });
       expect(lines).toBe(1);
       await note.screenshot({ path: testInfo.outputPath(`author-role-${theme}-${width}.png`) });
-      await note.getByRole('button', { name: 'Закрыть заметку автора', exact: true }).click();
+      await note.getByRole('button', { name: 'Закрыть указания', exact: true }).click();
     }
   }
 });

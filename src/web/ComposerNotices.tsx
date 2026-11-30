@@ -10,7 +10,7 @@ const recoverySources = ['turn-edit', 'unconfirmed-send', 'draft-review', 'conti
 type RecoverySource = typeof recoverySources[number];
 type CollapsedWarnings = Partial<Record<RecoverySource, string>>;
 type NoticeIdentity =
-  | { kind: 'outcome'; id: 'regeneration' | 'preparation'; occurrence: string }
+  | { kind: 'outcome'; id: 'regeneration' | 'preparation' | 'guidance'; occurrence: string }
   | { kind: 'warning'; id: RecoverySource; occurrence?: string }
   | { kind: 'progress'; id: 'author-note-delay' | 'awaiting-send' };
 

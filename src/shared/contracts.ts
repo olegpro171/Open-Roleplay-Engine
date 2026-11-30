@@ -142,7 +142,8 @@ export type ChatSnapshot = {
   loreState?: import('./lorebook.js').LoreState;
   loreResolution?: import('./lorebook.js').LoreResolution | null;
 };
-export type TurnInstruction = { kind: 'impersonate'; draft: string } | { kind: 'opening' } | { kind: 'continuation'; turnId: string };
+export type RegenerationInstruction = { kind: 'regeneration'; opening: boolean; alternatives?: string[]; guidance: string };
+export type TurnInstruction = RegenerationInstruction | { kind: 'impersonate'; draft: string } | { kind: 'opening' } | { kind: 'continuation'; turnId: string };
 export type EngineSnapshot = Omit<ChatSnapshot, 'generations'> & { turnInstruction?: TurnInstruction };
 export type ChatToolsSnapshot = EngineSnapshot & { generating: boolean };
 export type MemorySnapshot = Pick<ChatToolsSnapshot, 'id' | 'revision' | 'settings' | 'context' | 'generating'> & {
@@ -171,6 +172,10 @@ export const submissionSchema = z.object({
   dismissSuggestionId: z.string().uuid().optional(),
 }).strict();
 export const retrySchema = z.object({ revision: revisionSchema, requestId: z.string().uuid() }).strict();
+const regenerationOptionsSchema = z.strictObject({ guidance: z.string().max(100_000).optional(), includePreviousSwipes: z.boolean().optional() });
+export type RegenerationOptions = z.infer<typeof regenerationOptionsSchema>;
+export const regenerateSchema = retrySchema.extend(regenerationOptionsSchema.shape);
+export const savedRegenerateCommandSchema = regenerationOptionsSchema.extend({ kind: z.literal('regenerate'), turnId: z.string() });
 export const impersonateSchema = retrySchema.extend({ draft: z.string().max(100_000), sessionId: z.string().uuid() });
 export const savedImpersonateCommandSchema = impersonateSchema.pick({ draft: true, sessionId: true }).extend({ kind: z.literal('impersonate') });
 export type SuggestionChoice = { id: string; text: string; number: number; previous: string | null; next: string | null };

@@ -472,6 +472,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 /* Keep message text behind the dimmed action out of its label. */
 .composer-actions > .action-menu:has(> button:only-child:disabled){border-radius:8px;background:var(--surface)}
 .composer-field {
+  --composer-edit-header-height:44px;
   min-height:calc(2 * var(--field-radius));
   display:grid;
   grid-template-columns:minmax(0,1fr) var(--composer-control-height);
@@ -483,18 +484,26 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   background:var(--input-bg);
 }
 .composer-edit-header {
-  grid-column:1/-1;display:flex;align-items:center;gap:8px;
+  grid-column:1/-1;display:flex;align-items:flex-start;gap:8px;
   margin-inline-start:12px;margin-block-start:4px;
 }
 .composer-edit-preview {
   min-width:0;flex:1;border-inline-start:3px solid var(--accent);padding-inline-start:10px;
   font-size:13px;line-height:1.4;
 }
-.composer-edit-preview strong{display:block;color:var(--header-highlight)}
-.composer-edit-preview span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary)}
-.composer-edit-header button{width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
+.composer-edit-heading,.composer-edit-guidance{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-inline-size:0}
+.composer-edit-heading strong{color:var(--header-highlight)}
+.composer-edit-guidance{gap:0 6px;color:var(--muted);overflow-wrap:anywhere}
+.composer-edit-guidance > .text-link{position:relative;max-inline-size:100%;font-size:inherit;line-height:inherit;text-align:start}
+@media(any-pointer:coarse){
+  /* Extend the touch target without adding space between the lines. */
+  .composer-edit-guidance > .text-link::before{content:"";position:absolute;inset-inline:0;inset-block-start:calc(50% - 22px);block-size:44px}
+}
+.composer-edit-preview > span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary)}
+.composer-edit-header > button{width:44px;height:44px;flex:none;align-self:center;display:grid;place-items:center;border-radius:50%}
 .composer-field:has(.composer-edit-header) :is(textarea,.composer-scrollport) {
-  max-height:min(calc(14lh + 8px), calc(var(--draft-height-limit) - 52px));
+  min-height:calc(1lh + 8px);
+  max-height:min(calc(14lh + 8px), calc(var(--draft-height-limit) - var(--composer-edit-header-height) - 8px));
 }
 .composer :is(.send-turn,.action-menu-trigger){
   display:inline-flex;align-items:center;justify-content:center;
@@ -588,6 +597,8 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   border:1px solid var(--line);
 }
 .composer-notices > .error-banner{border-color:var(--danger-border)}
+.composer-notices > .guidance-progress{grid-template-columns:minmax(0,1fr) fit-content(50%);align-items:center}
+.guidance-progress > p{margin:0}
 .composer-notice-body{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-width:0}
 .composer-notice-body > p{flex:1 1 12rem;margin:0;padding-block:4px;color:inherit}
 .composer-notices button{min-height:44px;margin-inline-start:auto}
@@ -1663,3 +1674,20 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .connection-json button.connection-json-error { text-align:start; color:var(--danger-text); text-decoration:underline; }
 
 .input-limit-label { font-size:12px; font-weight:400; color:var(--muted); }
+
+.guidance-section{min-width:0}
+.guidance-section > h3{margin-block:0}
+.guidance-learning.checkbox{min-block-size:44px;inline-size:fit-content;max-inline-size:100%}
+.guidance-section textarea{min-height:110px}
+.guidance-section summary{padding-block:8px}
+.guidance-section h3{scroll-margin-block-start:80px}
+.guidance-versions{display:grid;gap:6px;justify-items:start}
+.guidance-versions time{color:var(--text-secondary)}
+
+.composer-notice-body:has(.guidance-notice-action)>p{flex:0 1 auto}
+
+.regeneration-dialog textarea{display:block}
+.regeneration-dialog textarea::placeholder{color:var(--muted);opacity:1}
+.regeneration-swipes{margin-block:8px 12px;overflow-wrap:anywhere}
+.regeneration-swipes > .checkbox{min-block-size:44px;inline-size:fit-content;max-inline-size:100%}
+.regeneration-dialog .actions{justify-content:flex-end;margin-block-start:18px}

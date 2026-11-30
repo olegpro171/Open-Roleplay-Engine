@@ -1,6 +1,8 @@
+import { GuidanceSection } from './GuidanceSection';
+import type { NoteDraft } from './useAuthorNote';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AuthorNote as Note, AuthorNoteStatus } from '../shared/author-note';
+import { activeAutomaticGuidance, type AuthorNote as Note, type AuthorNoteStatus } from '../shared/author-note';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { Dropdown } from './Controls';
@@ -23,8 +25,9 @@ export function useAuthorNoteSaveNotice(saving: boolean, error: unknown) {
   return null;
 }
 
-export function AuthorNoteDialog({ note, editor, locked, preparing, missingMessages, saving, error, storageError, close }: {
-  note: Note; editor: SettingsAutosave<Note, AuthorNoteStatus>; locked: boolean; preparing: boolean; missingMessages: boolean;
+export function AuthorNoteDialog({ note, editor, chat, revision, viewVersion, pending, learning, restore, locked, preparing, missingMessages, saving, error, storageError, close }: {
+  note: Note; editor: SettingsAutosave<NoteDraft, AuthorNoteStatus>;
+  chat: string; revision: number; viewVersion: number | null; pending: boolean; learning: boolean; restore: (version: number) => Promise<boolean>; locked: boolean; preparing: boolean; missingMessages: boolean;
   saving: boolean; error: unknown; storageError: boolean; close: () => void;
 }) {
   useLocale();
@@ -38,10 +41,10 @@ export function AuthorNoteDialog({ note, editor, locked, preparing, missingMessa
   return createPortal(<ModalDialog ref={dialog} className="prompt-peek author-note-dialog" aria-labelledby={title}
     onDismiss={close}>
     <div className="peek-content">
-      <div className="peek-heading"><h2 id={title}>{t('author_note.title')}</h2>
-        <button type="button" className="secondary" aria-label={t('author_note.close')} onClick={close}><Icon name="Close" /></button></div>
-      {locked && <p className="small muted" role="status">{t(preparing ? 'app.preparing_memory' : 'author_note.locked')}</p>}
-      <label>{t('author_note.text')}<textarea rows={12} maxLength={100_000} value={note.prompt} disabled={locked}
+      <div className="peek-heading"><h2 id={title}>{t('guidance.dialog_title')}</h2>
+        <button type="button" className="secondary" aria-label={t('guidance.close')} onClick={close}><Icon name="Close" /></button></div>
+      {locked && <p className="small muted" role="status">{t(learning ? 'guidance.running' : preparing ? 'app.preparing_memory' : 'author_note.locked')}</p>}
+      <label>{t('author_note.title')}<textarea rows={12} maxLength={100_000} value={note.prompt} disabled={locked}
         onChange={event => editor.update({ prompt: event.target.value })} /></label>
       <div className="author-note-controls">
         <label>{t('author_note.depth')}<input type="text" inputMode="numeric" pattern="[0-9]+" value={depth} disabled={locked}
@@ -57,7 +60,10 @@ export function AuthorNoteDialog({ note, editor, locked, preparing, missingMessa
       </div>
       {!validDepth && <p className="error-banner" role="alert">{t('author_note.depth_invalid')}</p>}
       <p className="small muted">{t('author_note.depth_help')}</p>
-      {missingMessages && note.prompt.trim() && <WarningDetails message={message('author_note.messages_missing')} />}
+      <GuidanceSection chat={chat} revision={revision} initialVersion={viewVersion} value={note.guidance ?? ''}
+        automaticGuidanceEnabled={note.automaticGuidanceEnabled ?? false} setAutomaticGuidanceEnabled={automaticGuidanceEnabled => editor.update({ automaticGuidanceEnabled })}
+        locked={locked} pending={pending} change={(guidance, session) => editor.update({ guidance, session })} restore={restore} />
+      {missingMessages && (note.prompt.trim() || activeAutomaticGuidance(note).trim()) && <WarningDetails message={message('author_note.messages_missing')} />}
       {storageError && <p className="error-banner" role="alert">{t('author_note.storage_failed')}</p>}
       {saveNotice && <div className={saveNotice.tone === 'warning' ? 'error-banner author-note-save-delay' : 'error-banner'} role="alert">
         <p>{saveNotice.message}</p>

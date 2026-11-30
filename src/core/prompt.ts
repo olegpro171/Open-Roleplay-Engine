@@ -1,4 +1,5 @@
 import { usesMaximumCompression } from '../shared/memory-mode.js';
+import { activeAutomaticGuidance } from '../shared/author-note.js';
 import { chatCompletionRequest } from './chat-completion.js';
 import { message, promptLabel } from '../shared/localization.js';
 import type { ChatSettings, Connection, Message, PromptEntry, RequestPreview, Turn, TurnInstruction } from '../shared/contracts.js';
@@ -19,6 +20,7 @@ import { fitsInputTarget, type InputOvershoot } from './input-target.js';
 import { pinnedBlock } from './pinned-turns.js';
 import { defaultContinuationInstruction, defaultOpeningInstruction } from '../shared/default-prompt.js';
 import { impersonationInstruction } from './impersonation.js';
+import { regenerationMessage } from './regeneration.js';
 import { requireOpeningMessages } from './opening.js';
 export { replaceNameMacros } from './names.js';
 
@@ -48,7 +50,8 @@ function historyMessages(turn: Turn, instruction?: TurnInstruction): Message[] {
   const user = modelText(turn.user.text);
   const assistant = turn.complete ? modelText(turn.assistant.text) : '';
   const messages: Message[] = [];
-  if (user !== '' && (instruction?.kind !== 'opening' || user.trim() !== '')) {
+  const opening = instruction?.kind === 'opening' || (instruction?.kind === 'regeneration' && instruction.opening);
+  if (user !== '' && (!opening || user.trim() !== '')) {
     messages.push({ role: 'user', content: user });
   }
   if (assistant !== '') messages.push({ role: 'assistant', content: assistant });
@@ -88,7 +91,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const preset = sources?.prompt ? promptSchema.parse({
     name: sources.prompt.name, blocks: sources.prompt.blocks,
     continuationInstruction: sources.prompt.continuationInstruction, openingInstruction: sources.prompt.openingInstruction, impersonateInstruction: sources.prompt.impersonateInstruction,
-    includeImpersonateInstruction: sources.prompt.includeImpersonateInstruction,
+    includeImpersonateInstruction: sources.prompt.includeImpersonateInstruction, regenerationInstructions: sources.prompt.regenerationInstructions,
   }) : inlineSettingsPrompt(settings.instructions);
   const summariesEnabled = hasPromptMarker(preset, 'summary');
   const maximum = usesMaximumCompression(settings.memoryMode, summariesEnabled, Boolean(settings.contextPresetId));
@@ -104,25 +107,33 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const messagesBlock = preset.blocks.find(block => block.enabled && block.kind === 'marker' && block.marker === 'messages');
   const instruction = options.turnInstruction;
   const continuationTurnId = instruction?.kind === 'continuation' ? instruction.turnId : undefined;
+  // Regenerate's action follows all depth insertions. An opening cue still anchors depth as a user input.
+  const regenerationText = instruction?.kind === 'regeneration' && messagesBlock
+    ? regenerationMessage(instruction, preset.regenerationInstructions, sources?.persona?.name ?? 'You', card?.name ?? 'Character') : '';
+  const regeneration: Entry | null = regenerationText ? {
+    message: { role: 'user', content: regenerationText },
+    kind: 'prompt', ...promptLabel(message('regenerate.instruction')),
+  } : null;
   let nextInput: Entry | null = null;
   if (instruction?.kind === 'impersonate') {
     if (preset.includeImpersonateInstruction !== false) {
       const content = impersonationInstruction(preset.impersonateInstruction, instruction.draft, sources?.persona?.name ?? 'You', card?.name ?? 'Character');
       nextInput = { message: { role: 'system', content }, kind: 'prompt', ...promptLabel(message('impersonate.instruction')) };
     }
-  } else if (instruction) {
-    const opening = instruction.kind === 'opening';
+  } else if (instruction && (instruction.kind !== 'regeneration' || instruction.opening)) {
+    const opening = instruction.kind !== 'continuation';
     if (opening) requireOpeningMessages(preset);
     else if (!messagesBlock) throw new AppError(422, 'continuation_unavailable', message('continue.messages_required'));
     const custom = resolve((opening ? preset.openingInstruction : preset.continuationInstruction) ?? '');
     const fallback = opening ? defaultOpeningInstruction : defaultContinuationInstruction;
     nextInput = {
       message: { role: 'user', content: custom.trim() ? custom : resolve(fallback) },
-      kind: instruction.kind, ...promptLabel(message(opening ? 'opening.instruction' : 'continue.instruction')),
+      kind: opening ? 'opening' : 'continuation', ...promptLabel(message(opening ? 'opening.instruction' : 'continue.instruction')),
     };
   }
   const authorNote = settings.authorNote;
-  if (authorNote?.prompt.trim() && !messagesBlock) {
+  const guideText = modelText(activeAutomaticGuidance(authorNote));
+  if ((authorNote?.prompt.trim() || guideText.trim()) && !messagesBlock) {
     warningMessages.push(message('author_note.messages_missing'));
   }
   if (!hasPromptMarker(preset, 'pinned_messages') && turns.some(turn => turn.pinned && turn.complete)) {
@@ -225,6 +236,13 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const historyInjections = [
     ...historyLore.map(entry => ({ depth: entry.destination?.depth ?? 0, entry: loreEntry(entry) })),
     ...(depthNote ? [depthNote] : []),
+    ...(authorNote && guideText.trim() ? [{
+      depth: authorNote.depth,
+      entry: {
+        message: { role: authorNote.role, content: 'Writing preferences (follow the player’s handwritten direction if it conflicts):\n' + guideText },
+        kind: 'prompt' as const, ...promptLabel(message('guidance.title')),
+      },
+    }] : []),
     ...(authorNote?.prompt.trim() ? [{
       depth: authorNote.depth,
       entry: {
@@ -240,6 +258,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
       const limit = Math.min(settings.targetInputTokens, connection.contextWindow - connection.maxOutputTokens);
       const required = [...entries, ...historyInjections.map(injection => injection.entry)];
       if (nextInput) required.push(nextInput);
+      if (regeneration) required.push(regeneration);
       let used = countInput(required.map(entry => entry.message)).inputTokens;
       let start = turns.length;
       // Pending input and the continuation target are required. Other turns
@@ -259,6 +278,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     // Opening and Continue act as new user messages for history-depth placement.
     if (nextInput && instruction?.kind !== 'impersonate') history.push(nextInput);
     const expanded = injectHistory(history, entry => Boolean(entry.message.content.trim()), historyInjections);
+    if (regeneration) expanded.push(regeneration);
     entries = entries.slice(0, historyIndex).concat(expanded, entries.slice(historyIndex));
   }
   if (nextInput && instruction?.kind === 'impersonate') entries.push(nextInput);

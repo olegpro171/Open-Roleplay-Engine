@@ -51,6 +51,7 @@ export type StorySnapshot = Pick<ChatSnapshot, 'id' | 'revision' | 'settings' | 
   pinCount: number;
   latestTurn: { id: string; complete: boolean; continuationBlocked?: import('./localization.js').LocalizedMessage | null } | null;
   latestGeneration: StoryGeneration | null;
+  guidance?: import('./guidance.js').GuidanceOutcome;
   suggestion?: StorySuggestion;
   preparing: boolean;
   preparation: StoryPreparation | null;

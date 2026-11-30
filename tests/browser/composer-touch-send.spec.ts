@@ -101,7 +101,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
 
     await tap(.5);
     await expect(input).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
     expect(commands).toHaveLength(1);
     const saved: unknown = await page.request.get(`/api/chats/${id}`).then(r => r.json());
     expect(saved).toMatchObject({ turns: [{ user: { text: 'I open the tower door.' }, complete: true }] });
@@ -133,7 +133,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await expect(input).toHaveValue('Keep the next draft.');
     await expect.poll(async () => page.request.get('/__test/requests').then(r => r.json())).toHaveLength(2);
     await page.request.post('/__test/finish');
-    await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
 
     // Explicit keyboard focus and native button activation remain available.
     await page.request.post('/__test/mode', { data: { mode: 'normal' } });
@@ -143,7 +143,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await page.screenshot({ path: testInfo.outputPath('phone-keyboard-focused-send.png') });
     await send.press('Space');
     await expect(input).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
     expect(commands).toHaveLength(4);
     const final: unknown = await page.request.get(`/api/chats/${id}`).then(r => r.json());
     expect(final).toMatchObject({ turns: [
@@ -241,6 +241,12 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
       revision, turns: [{ user: 'I lift the lantern.', assistant: text, complete: true }],
     } });
     expect(seeded.ok()).toBe(true);
+    const notePath = `/api/chats/${id}/author-note`;
+    const note = await page.request.get(notePath).then(response => response.json());
+    const enabled = await page.request.put(notePath, { headers: { Origin: browserApp.url }, data: {
+      revision: note.revision, settings: { ...note.settings, automaticGuidanceEnabled: true },
+    } });
+    expect(enabled.ok()).toBe(true);
     const draft = page.getByLabel('Your next turn');
     const draftText = 'I follow the path.\n'.repeat(24);
     await draft.fill(draftText);
@@ -276,7 +282,10 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
     const field = page.getByLabel('Edit assistant text');
     const save = page.getByRole('button', { name: 'Save edit', exact: true });
     const cancel = page.getByRole('button', { name: 'Cancel edit', exact: true });
-    for (const action of [cancel, save]) {
+    const skip = page.getByRole('button', { name: 'Skip this time', exact: true });
+    const update = page.getByRole('button', { name: 'Update on save', exact: true });
+    for (const [action, width] of [[cancel, device.viewport.width], [save, 320]] as const) {
+      await page.setViewportSize({ ...device.viewport, width });
       await edit.tap();
       await expect(field).toBeFocused();
       expect(await field.evaluate((node, initial) => node === initial, composerNode)).toBe(true);
@@ -288,6 +297,11 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
       await expect(field).toBeFocused();
       await field.tap();
       await openKeyboard();
+      const linkBounds = await skip.boundingBox();
+      if (!linkBounds) throw new Error('The guidance link must be visible');
+      await page.touchscreen.tap(linkBounds.x + linkBounds.width / 2, linkBounds.y + linkBounds.height + 4);
+      await expect(update).toBeVisible();
+      await expect(field).toBeFocused();
       await expect.poll(bottomGap).toBeLessThan(2);
       await expect.poll(() => page.locator('.composer-scrollport').evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
       const more = page.getByRole('button', { name: 'Composer actions' });
@@ -299,7 +313,7 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
       await field.press('Escape');
       await expect(impersonate).toBeHidden();
       await expect(field).toHaveValue(text);
-      for (const button of [more, cancel, save]) {
+      for (const button of [more, cancel, save, update]) {
         const box = await button.boundingBox();
         if (!box) throw new Error('Edit action must be visible');
         expect(box.y).toBeGreaterThan(0);

@@ -249,7 +249,10 @@ it('does not start post-response preparation when the response fails acceptance'
 it.each(['prepare', 'send', 'regenerate', 'post-reply'] as const)('takes the same two full batches for %s after a sharp target drop', async trigger => {
   const f = fixture({ allowInputOvershoot: trigger === 'post-reply', maximumOvershootTokens: 20_000 }, trigger === 'regenerate' ? 8 : 7);
   const input = sourceText(7);
-  f.target(700);
+  // Give the regeneration fixture room for its required prior response and framing
+  // so the same two earlier batches still need compression.
+  const limit = trigger === 'regenerate' ? 850 : 700;
+  f.target(limit);
   if (trigger === 'prepare') {
     const pending = f.store.begin(f.state().revision, randomUUID(), input, f.chatId);
     f.store.finish(pending.id, 'failed', '');
@@ -270,12 +273,13 @@ it.each(['prepare', 'send', 'regenerate', 'post-reply'] as const)('takes the sam
   })));
   expect(steps[1].inputBefore).toBe(steps[0].inputAfter);
   for (const step of steps) expect(step.inputAfter).toBeLessThan(step.inputBefore);
-  expect(steps[1].inputAfter).toBeLessThanOrEqual(700);
+  expect(steps[1].inputAfter).toBeLessThanOrEqual(limit);
   if (trigger === 'regenerate') {
     const generation = state.generations[0];
     expect(generation).toMatchObject({ status: 'succeeded', kind: 'regeneration' });
     expect(generation.request?.budget.inputTokens).toBe(steps[1].inputAfter);
-    expect(generation.request?.body.messages.at(-1)?.content).toBe(input);
+    expect(generation.request?.body.messages.at(-2)).toEqual({ role: 'user', content: input });
+    expect(generation.request?.body.messages.at(-1)?.content).toContain('1. Leon waits by the door.');
     const followUp = state.context.jobs.find(job => job.automatic);
     expect(followUp).toMatchObject({ status: 'succeeded', generatedCount: 0, reusedCount: 2 });
   } else if (trigger === 'prepare') {

@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { authorNoteStatusSchema } from '../../src/shared/author-note';
 import type { RequestPreview, ChatSnapshot } from '../../src/shared/contracts';
+import type { StorySnapshot } from '../../src/shared/transcript';
 import { defaultContextPreset } from '../../src/shared/context';
+import { themeSchema } from '../../src/shared/appearance';
 
 const headers = { Origin: 'http://127.0.0.1:4173' };
 async function setup(page: Page) {
@@ -29,13 +31,25 @@ async function setup(page: Page) {
   return id;
 }
 async function state(page: Page, id: string): Promise<ChatSnapshot> { return page.request.get(`/api/chats/${id}`).then(response => response.json()); }
+async function guidanceStatus(page: Page, id: string) {
+  const story: StorySnapshot = await page.request.get(`/api/chats/${id}/story`).then(response => response.json());
+  return story.guidance?.status;
+}
 async function note(page: Page, id: string) { return authorNoteStatusSchema.parse(await page.request.get(`/api/chats/${id}/author-note`).then(response => response.json())); }
 async function openNote(page: Page) {
-  await expect(page.getByLabel('Your next turn')).toBeVisible();
+  await expect(page.locator('#turn-input')).toBeVisible();
   const details = page.getByRole('button', { name: 'Chat details', exact: true });
   if (await details.isVisible() && await details.getAttribute('aria-expanded') === 'false') await details.click();
-  await page.getByRole('button', { name: 'Author’s note', exact: true }).click();
-  return page.getByRole('dialog', { name: 'Author’s note', exact: true });
+  await page.getByRole('button', { name: 'Guidance', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Guidance', exact: true });
+}
+async function setAutomaticGuidance(page: Page, id: string, enabled: boolean) {
+  const dialog = await openNote(page);
+  await dialog.getByRole('checkbox', { name: 'Enable automatic guidance' }).setChecked(enabled);
+  await expect.poll(async () => (await note(page, id)).settings.automaticGuidanceEnabled).toBe(enabled);
+  await dialog.getByRole('button', { name: 'Close Guidance' }).click();
+  const details = page.getByRole('button', { name: 'Chat details', exact: true });
+  if (await details.isVisible() && await details.getAttribute('aria-expanded') === 'true') await details.click();
 }
 
 for (const width of [1280, 390]) test(`autosaves the per-chat note and sends it at history depth at ${width}px`, async ({ page }, testInfo) => {
@@ -58,7 +72,7 @@ for (const width of [1280, 390]) test(`autosaves the per-chat note and sends it 
   await role.press('ArrowDown');
   await role.press('Enter');
   await expect.poll(async () => (await note(page, id)).settings.role).toBe('user');
-  await dialog.getByLabel('Note text').fill('Let {{char}} trust {{user}}.');
+  await dialog.getByLabel('Author’s note').fill('Let {{char}} trust {{user}}.');
   await dialog.getByLabel('Depth', { exact: true }).fill('1');
   await role.click();
   await dialog.getByRole('option', { name: 'assistant', exact: true }).click();
@@ -67,7 +81,7 @@ for (const width of [1280, 390]) test(`autosaves the per-chat note and sends it 
   await page.screenshot({ path: testInfo.outputPath('author-note.png') });
   expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
+  await dialog.getByRole('button', { name: 'Close Guidance' }).click();
   // Phone Chat details can remain open after dismissing its modal.
   const details = page.getByRole('button', { name: 'Chat details', exact: true });
   if (await details.isVisible() && await details.getAttribute('aria-expanded') === 'true') await details.click();
@@ -84,7 +98,7 @@ for (const width of [1280, 390]) test(`autosaves the per-chat note and sends it 
     await send.click();
     await expect.poll(async () => (await state(page, id)).generations[0]?.status).toBe('running');
     const locked = await openNote(page);
-    await expect(locked.getByLabel('Note text')).toBeDisabled();
+    await expect(locked.getByLabel('Author’s note')).toBeDisabled();
     await expect(locked.getByLabel('Depth', { exact: true })).toBeDisabled();
     await expect(locked.getByLabel('Role', { exact: true })).toBeDisabled();
     await page.keyboard.press('Escape');
@@ -97,8 +111,8 @@ for (const width of [1280, 390]) test(`autosaves the per-chat note and sends it 
   expect((await state(page, id)).generations[0].request?.body).toEqual(preview.body);
   await page.reload();
   const reopened = await openNote(page);
-  await expect(reopened.getByLabel('Note text')).toHaveValue('Let {{char}} trust {{user}}.');
-  await reopened.getByLabel('Note text').fill('');
+  await expect(reopened.getByLabel('Author’s note')).toHaveValue('Let {{char}} trust {{user}}.');
+  await reopened.getByLabel('Author’s note').fill('');
   await expect.poll(async () => (await note(page, id)).settings).toEqual({ prompt: '', depth: 1, role: 'assistant' });
   await page.mouse.click(3, 3);
   await expect(reopened).not.toBeVisible();
@@ -111,9 +125,9 @@ test('retains failed edits across dismissal/reload and releases Send after retry
   await page.route(path, route => route.request().method() === 'PUT'
     ? route.fulfill({ status: 500, json: { message: 'Synthetic note save failure.' } }) : route.continue());
   const dialog = await openNote(page);
-  await dialog.getByLabel('Note text').fill('Recover this note.');
+  await dialog.getByLabel('Author’s note').fill('Recover this note.');
   await expect(dialog.getByRole('alert')).toContainText('Synthetic note save failure.');
-  await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
+  await dialog.getByRole('button', { name: 'Close Guidance' }).click();
   const send = page.getByRole('button', { name: 'Send', exact: true });
   await expect(send).toBeDisabled();
   const notice = page.getByRole('alert').filter({ hasText: 'Retry saving before sending.' });
@@ -122,20 +136,20 @@ test('retains failed edits across dismissal/reload and releases Send after retry
   await expect(send).toBeDisabled();
   await expect(page.getByLabel('Your next turn')).toHaveValue('Keep my draft.');
   const fromSidebar = await openNote(page);
-  await expect(fromSidebar.getByLabel('Note text')).toHaveValue('Recover this note.');
+  await expect(fromSidebar.getByLabel('Author’s note')).toHaveValue('Recover this note.');
   await expect(fromSidebar.getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
-  await fromSidebar.getByRole('button', { name: 'Close Author’s note' }).click();
+  await fromSidebar.getByRole('button', { name: 'Close Guidance' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Composer actions' })).toHaveAccessibleDescription('Show composer notices');
   await expect(notice).toHaveCount(0);
   await expect(send).toBeDisabled();
   const restored = await openNote(page);
   await expect(restored.getByRole('alert')).toContainText('Synthetic note save failure.');
-  await expect(restored.getByLabel('Note text')).toHaveValue('Recover this note.');
+  await expect(restored.getByLabel('Author’s note')).toHaveValue('Recover this note.');
   await page.unroute(path);
   await restored.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect.poll(async () => (await note(page, id)).settings.prompt).toBe('Recover this note.');
-  await restored.getByRole('button', { name: 'Close Author’s note' }).click();
+  await restored.getByRole('button', { name: 'Close Guidance' }).click();
   await expect(send).toBeEnabled();
 
   // The server commits but the acknowledgement is lost. Retry must recognize the saved value.
@@ -151,11 +165,11 @@ test('retains failed edits across dismissal/reload and releases Send after retry
     await route.abort('failed');
   });
   const uncertain = await openNote(page);
-  await uncertain.getByLabel('Note text').fill('Already committed.');
+  await uncertain.getByLabel('Author’s note').fill('Already committed.');
   await expect(uncertain.getByRole('alert')).toBeVisible();
   await uncertain.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(uncertain.getByRole('alert')).not.toBeVisible();
-  await uncertain.getByRole('button', { name: 'Close Author’s note' }).click();
+  await uncertain.getByRole('button', { name: 'Close Guidance' }).click();
   await expect(send).toBeEnabled();
   expect(puts).toBe(1);
 });
@@ -167,10 +181,10 @@ test('a stalled save becomes retryable and cannot leave Send permanently locked'
   await page.getByLabel('Your next turn').fill('Wait for the note.');
   await page.route(path, route => route.request().method() === 'PUT' ? undefined : route.continue());
   const dialog = await openNote(page);
-  await dialog.getByLabel('Note text').fill('Stalled note.');
+  await dialog.getByLabel('Author’s note').fill('Stalled note.');
   await page.clock.runFor(1100);
   await expect(dialog.getByRole('alert')).toContainText('taking longer');
-  await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
+  await dialog.getByRole('button', { name: 'Close Guidance' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.runFor(1100);
   const slow = page.getByRole('alert').filter({ hasText: 'taking longer' });
@@ -205,26 +219,29 @@ test('keeps an unresolved save with its chat while another chat remains usable',
   } });
   expect(otherResponse.ok()).toBe(true);
   const otherId: string = (await otherResponse.json()).id;
+  await setAutomaticGuidance(page, id, true);
   const path = `**/api/chats/${id}/author-note`;
   await page.route(path, route => route.request().method() === 'PUT'
     ? route.fulfill({ status: 500, json: { message: 'First chat save failed.' } }) : route.continue());
   const dialog = await openNote(page);
-  await dialog.getByLabel('Note text').fill('Only the first chat.');
+  await dialog.getByLabel('Author’s note').fill('Only the first chat.');
   await expect(dialog.getByRole('alert')).toContainText('First chat save failed.');
-  await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
+  await dialog.getByRole('button', { name: 'Close Guidance' }).click();
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
   await page.getByRole('button', { name: 'Independent note chat', exact: true }).click();
   await page.getByLabel('Your next turn').fill('Second chat can send.');
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   const independent = await openNote(page);
-  await expect(independent.getByLabel('Note text')).toHaveValue('');
-  await independent.getByLabel('Note text').fill('Only the second chat.');
+  await expect(independent.getByRole('checkbox', { name: 'Enable automatic guidance' })).not.toBeChecked();
+  await expect(independent.getByLabel('Author’s note')).toHaveValue('');
+  await independent.getByLabel('Author’s note').fill('Only the second chat.');
   await expect.poll(async () => (await note(page, otherId)).settings.prompt).toBe('Only the second chat.');
-  await independent.getByRole('button', { name: 'Close Author’s note' }).click();
+  await independent.getByRole('button', { name: 'Close Guidance' }).click();
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
   await page.getByRole('button', { name: original.settings.title, exact: true }).click();
   const recovered = await openNote(page);
-  await expect(recovered.getByLabel('Note text')).toHaveValue('Only the first chat.');
+  await expect(recovered.getByRole('checkbox', { name: 'Enable automatic guidance' })).toBeChecked();
+  await expect(recovered.getByLabel('Author’s note')).toHaveValue('Only the first chat.');
   await page.unroute(path);
   await recovered.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect.poll(async () => (await note(page, id)).settings.prompt).toBe('Only the first chat.');
@@ -254,10 +271,10 @@ test('a note acknowledgement releases a superseded transcript load and keeps res
     await page.getByRole('button', { name: 'Load older turns', exact: true }).evaluate(button => { if (button instanceof HTMLButtonElement) button.click(); });
     await expect.poll(() => requested).toBe(true);
     const dialog = await openNote(page);
-    await dialog.getByLabel('Note text').fill('Keep refreshes working.');
+    await dialog.getByLabel('Author’s note').fill('Keep refreshes working.');
     await expect.poll(async () => (await note(page, id)).settings.prompt).toBe('Keep refreshes working.');
     release();
-    await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
+    await dialog.getByRole('button', { name: 'Close Guidance' }).click();
     await expect(page.getByRole('button', { name: 'Load older turns', exact: true })).toBeEnabled();
     await page.getByLabel('Your next turn').fill('Respond after the note save.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -290,9 +307,9 @@ test('an unresolved note never disables Stop for memory work started by another 
   await page.route(`**/api/chats/${id}/author-note`, route => route.request().method() === 'PUT'
     ? route.fulfill({ status: 500, json: { message: 'Retained note failure.' } }) : route.continue());
   const dialog = await openNote(page);
-  await dialog.getByLabel('Note text').fill('Save after the other device finishes.');
+  await dialog.getByLabel('Author’s note').fill('Save after the other device finishes.');
   await expect(dialog.getByRole('alert')).toContainText('Retained note failure.');
-  await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
+  await dialog.getByRole('button', { name: 'Close Guidance' }).click();
   await page.request.post('/__test/mode', { data: { mode: 'hold' } });
   let jobId: string | null = null;
   try {
@@ -330,18 +347,436 @@ test('preserves a queued revert through reload after the earlier write loses its
   });
   try {
     const dialog = await openNote(page);
-    await dialog.getByLabel('Note text').fill('Temporary note.');
+    await dialog.getByLabel('Author’s note').fill('Temporary note.');
     await expect.poll(async () => (await note(page, id)).settings.prompt).toBe('Temporary note.');
-    await dialog.getByLabel('Note text').fill('');
+    await dialog.getByLabel('Author’s note').fill('');
     release();
     await expect(dialog.getByRole('alert')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close Author’s note' }).click();
+    await dialog.getByRole('button', { name: 'Close Guidance' }).click();
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await page.unroute(path);
     await page.reload();
     await expect.poll(async () => (await note(page, id)).settings.prompt).toBe('');
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
     const restored = await openNote(page);
-    await expect(restored.getByLabel('Note text')).toHaveValue('');
+    await expect(restored.getByLabel('Author’s note')).toHaveValue('');
   } finally { release(); }
+});
+
+test.describe('Automatic guidance', () => {
+  let originalTheme: string | undefined;
+  test.afterEach(async ({ page }) => {
+    await page.request.post('/__test/mode', { data: { mode: 'normal' } });
+    if (originalTheme !== undefined) {
+      const current = await page.request.get('/api/application/appearance').then(response => response.json());
+      expect((await page.request.put('/api/application/appearance', { headers,
+        data: { revision: current.revision, settings: { ...current.settings, theme: originalTheme } },
+      })).ok()).toBe(true);
+      originalTheme = undefined;
+    }
+  });
+
+  test('toggles guidance in the composer header for the current edit', async ({ page }, testInfo) => {
+    const id = await setup(page);
+    originalTheme = (await page.request.get('/api/application/appearance').then(response => response.json())).settings.theme;
+    const seeded = await page.request.put(`/api/__test/transcripts/${id}`, { headers, data: {
+      revision: (await state(page, id)).revision,
+      turns: [{ user: 'I wait outside.', assistant: 'The door opens.', complete: true }],
+    } });
+    expect(seeded.ok()).toBe(true);
+    await page.reload();
+    const calls = async () => (await page.request.get('/__test/requests').then(response => response.json())).length as number;
+    const baseline = await calls();
+    const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
+    const more = page.getByRole('button', { name: 'Composer actions', exact: true });
+    const menu = page.getByRole('menu', { name: 'Composer actions', exact: true });
+    const header = page.locator('.composer-edit-header');
+    const title = header.getByText('Editing message', { exact: true });
+    const skip = page.getByRole('button', { name: 'Skip this time', exact: true });
+    const update = page.getByRole('button', { name: 'Update on save', exact: true });
+    const onStatus = page.getByText('Guidance update on save', { exact: true });
+    const skipStatus = page.getByText('Skipping guidance update', { exact: true });
+    const editResponse = turn.getByRole('button', { name: 'Edit response', exact: true });
+    const save = page.getByRole('button', { name: 'Save edit', exact: true });
+    const cancel = page.getByRole('button', { name: 'Cancel edit', exact: true });
+    const input = page.locator('#turn-input');
+    const draft = 'A separate draft for the next turn.';
+    await input.fill(draft);
+    await expect(header).toHaveCount(0);
+    await editResponse.click();
+    await expect(header).toHaveText(/^Editing message\s*The door opens\.$/);
+    await expect(skip.or(update)).toHaveCount(0);
+    await header.screenshot({ path: testInfo.outputPath('guidance-off.png') });
+    await cancel.click();
+    await setAutomaticGuidance(page, id, true);
+    const dialog = await openNote(page);
+    await dialog.getByRole('textbox', { name: 'Automatic guidance', exact: true }).fill('Keep the scene quiet.');
+    await expect.poll(async () => (await note(page, id)).settings.guidance).toBe('Keep the scene quiet.');
+    await dialog.getByRole('button', { name: 'Close Guidance' }).click();
+    await editResponse.click();
+    await expect(onStatus).toBeVisible();
+    await more.click();
+    await expect(menu.getByRole('menuitem', { name: 'Impersonate' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Save without updating guidance' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await input.fill('The door opens slowly.');
+    for (const theme of themeSchema.options) {
+      const current = await page.request.get('/api/application/appearance').then(response => response.json());
+      const saved = await page.request.put('/api/application/appearance', { headers, data: {
+        revision: current.revision, settings: { ...current.settings, theme },
+      } });
+      expect(saved.ok()).toBe(true);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [1280, 460, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(skip).toBeInViewport({ ratio: 1 });
+        const [heading, status, link] = await Promise.all([title, onStatus, skip].map(label => label.evaluate(node => {
+          const text = document.createRange();
+          text.selectNodeContents(node);
+          const { top, bottom } = text.getBoundingClientRect();
+          return { top, bottom };
+        })));
+        const headerTop = await header.evaluate(node => node.getBoundingClientRect().top);
+        expect(heading.top - headerTop).toBeLessThanOrEqual(4);
+        expect(status.top - heading.bottom).toBeLessThanOrEqual(4);
+        expect(link.top - status.bottom).toBeLessThanOrEqual(4);
+        if (width === 1280) {
+          const headingCenter = (heading.top + heading.bottom) / 2;
+          expect((status.top + status.bottom) / 2).toBeCloseTo(headingCenter, 0);
+          expect((link.top + link.bottom) / 2).toBeCloseTo(headingCenter, 0);
+        }
+        await skip.focus();
+        await header.screenshot({ path: testInfo.outputPath(`guidance-on-${theme}-${width}.png`) });
+        await skip.press('Enter');
+        await expect(skipStatus).toBeVisible();
+        await expect(update).toBeFocused();
+        await expect(update).toBeInViewport({ ratio: 1 });
+        await expect(cancel).toBeInViewport({ ratio: 1 });
+        await expect(save).toBeInViewport({ ratio: 1 });
+        expect(await header.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await header.screenshot({ path: testInfo.outputPath(`guidance-skipped-${theme}-${width}.png`) });
+        await update.press('Enter');
+        await expect(onStatus).toBeVisible();
+        await expect(input).toHaveValue('The door opens slowly.');
+      }
+    }
+
+    const attempts: unknown[] = [];
+    await page.route(`**/chats/${id}/turns/*/assistant`, route => {
+      attempts.push(route.request().postDataJSON());
+      return attempts.length === 1 ? route.fulfill({ status: 503, json: { message: 'Temporary save failure' } }) : route.continue();
+    });
+    await skip.click();
+    await input.press('ControlOrMeta+Enter');
+    await expect(page.getByText('Temporary save failure', { exact: true })).toBeVisible();
+    await expect(input).toHaveValue('The door opens slowly.');
+    await expect(skipStatus).toBeVisible();
+    expect((await state(page, id)).turns[0].assistant.text).toBe('The door opens.');
+    await save.click();
+    await expect(turn).toContainText('The door opens slowly.');
+    await expect(input).toHaveValue(draft);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toEqual(attempts[0]);
+
+    await turn.getByRole('button', { name: 'Edit input', exact: true }).click();
+    await expect(onStatus).toBeVisible();
+    await input.fill('I wait by the door.');
+    await skip.click();
+    await save.click();
+    await expect(turn).toContainText('I wait by the door.');
+    await expect(input).toHaveValue(draft);
+    expect(await calls()).toBe(baseline);
+    expect(await guidanceStatus(page, id)).toBeUndefined();
+    expect((await note(page, id)).settings).toMatchObject({ automaticGuidanceEnabled: true, guidance: 'Keep the scene quiet.' });
+
+    await page.request.post('/__test/mode', { data: { mode: 'guidance-change' } });
+    await editResponse.click();
+    await skip.click();
+    await cancel.click();
+    await editResponse.click();
+    await expect(onStatus).toBeVisible();
+    await skip.click();
+    await update.click();
+    await input.fill('The door creaks open.');
+    await save.click();
+    await expect(page.getByText('Automatic guidance updated', { exact: true })).toBeVisible();
+    expect(await calls()).toBe(baseline + 1);
+
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+    await page.reload();
+    await page.getByRole('button', { name: 'Ред. ответ', exact: true }).click();
+    const russianSkip = page.getByRole('button', { name: 'Пропустить сейчас', exact: true });
+    await expect(russianSkip).toBeInViewport({ ratio: 1 });
+    await russianSkip.click();
+    await expect(page.getByRole('button', { name: 'Обновить при сохранении', exact: true })).toBeInViewport({ ratio: 1 });
+    expect(await header.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await header.screenshot({ path: testInfo.outputPath('guidance-skipped-ru-320.png') });
+  });
+
+  test('learns on ordinary edit saves when enabled, opens the diff, and pauses using the saved guide when disabled', async ({ page }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const id = await setup(page);
+    originalTheme = (await page.request.get('/api/application/appearance').then(response => response.json())).settings.theme;
+    async function setTheme(theme: typeof themeSchema.options[number]) {
+      const current = await page.request.get('/api/application/appearance').then(response => response.json());
+      const saved = await page.request.put('/api/application/appearance', { headers, data: {
+        revision: current.revision, settings: { ...current.settings, theme },
+      } });
+      expect(saved.ok()).toBe(true);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    }
+    const title = 'Use shorter sentences.';
+    const requests = () => page.request.get('/__test/requests').then(response => response.json()) as Promise<{ body: { messages: {role:string;content:string}[] } }[]>;
+    const imported = await page.request.put(`/api/__test/transcripts/${id}`, { headers, data: { revision:(await state(page,id)).revision, turns:[
+      {user:'First input',assistant:'First answer',complete:true},{user:'Later unrelated scene',assistant:'Later answer',complete:true},
+    ] } });
+    expect(imported.ok()).toBe(true);
+    await page.reload();
+    const dialog = await openNote(page);
+    const enabled = dialog.getByRole('checkbox', { name: 'Enable automatic guidance' });
+    const automatic = dialog.getByRole('region', { name: 'Automatic guidance', exact: true });
+    const collapsedGuidance = /^Automatic guidance\s*Enable automatic guidance$/;
+    await expect(enabled).not.toBeChecked();
+    await expect(automatic).toHaveText(collapsedGuidance);
+    await expect(automatic.getByRole('textbox')).toHaveCount(0);
+    await automatic.screenshot({ path: testInfo.outputPath('guidance-disabled-desktop.png') });
+    await dialog.getByLabel('Author’s note').fill('Handwritten secret.');
+    await expect.poll(async () => (await note(page,id)).settings.prompt).toBe('Handwritten secret.');
+    await dialog.getByRole('button',{name:'Close Guidance'}).click();
+    const first = page.locator('.turn').first();
+    const edit = first.getByRole('button',{ name:'Edit response',exact:true });
+    await edit.click();
+    const input = page.locator('#turn-input');
+    await input.fill('Ordinary saved variant.');
+    const baseline = (await requests()).length;
+    await page.getByRole('button',{ name:'Save edit',exact:true }).click();
+    await expect(first).toContainText('Ordinary saved variant.');
+    expect(await requests()).toHaveLength(baseline);
+    await setAutomaticGuidance(page, id, true);
+    expect(await requests()).toHaveLength(baseline);
+    await page.reload();
+    await openNote(page);
+    await expect(automatic.locator('details')).not.toHaveAttribute('open','');
+    for (const width of [1280,390]) {
+      await page.setViewportSize({width,height:844});
+      for (const theme of themeSchema.options) {
+        await setTheme(theme);
+        await expect(enabled).toBeChecked();
+        await automatic.scrollIntoViewIfNeeded();
+        await expect(automatic).toBeInViewport({ ratio: 1 });
+        await dialog.screenshot({path:testInfo.outputPath(`guidance-setting-${theme}-${width}.png`)});
+      }
+    }
+    await dialog.getByRole('button',{name:'Close Guidance'}).click();
+    await edit.click(); await input.fill('Short answer.');
+    const saveEdit = page.getByRole('button',{ name:'Save edit', exact:true });
+    await page.request.post('/__test/mode',{data:{mode:'guidance-change'}});
+    await saveEdit.click();
+    await expect(page.getByText('Automatic guidance updated',{exact:true})).toBeVisible();
+    expect(await requests()).toHaveLength(baseline+1);
+    const utility = (await requests()).at(-1)!.body.messages;
+    expect(utility).toHaveLength(2);
+    expect(JSON.parse(utility[1].content)).toEqual({before:'Ordinary saved variant.',after:'Short answer.',guide:''});
+    expect(JSON.stringify(utility)).not.toContain('Handwritten secret.');
+    await page.getByRole('button',{name:'View change'}).click();
+    await expect(dialog.getByRole('heading',{name:'Selected version #1'})).toBeInViewport();
+    await expect(dialog.getByRole('button',{name:/From edit to turn 1/})).toBeVisible();
+    const guide = dialog.getByRole('textbox',{name:'Automatic guidance',exact:true});
+    await expect(guide).toHaveValue(title);
+    for (const width of [1280,390]) {
+      await page.setViewportSize({width,height:844});
+      for (const theme of themeSchema.options) {
+        await setTheme(theme);
+        await dialog.locator('.comparison-editors').scrollIntoViewIfNeeded();
+        expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await page.screenshot({path:testInfo.outputPath(`history-${theme}-${width}.png`)});
+      }
+    }
+    await dialog.getByRole('button',{name:'Initial empty guide'}).click();
+    await dialog.getByRole('button',{name:'Restore this version'}).click();
+    await expect(guide).toHaveValue('');
+    await dialog.getByRole('button',{name:/From edit to turn 1/}).click();
+    await dialog.getByRole('button',{name:'Restore this version'}).click();
+    await expect(guide).toHaveValue(title);
+    await enabled.uncheck();
+    await expect(automatic).toHaveText(collapsedGuidance);
+    await expect(guide).toHaveCount(0);
+    await expect(dialog.getByLabel('Author’s note')).toHaveValue('Handwritten secret.');
+    await expect.poll(async () => (await note(page, id)).settings).toMatchObject({ automaticGuidanceEnabled: false, guidance: title });
+    await expect(page.getByRole('button', { name: 'View change', includeHidden: true })).toHaveCount(0);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const theme of themeSchema.options) {
+        await setTheme(theme);
+        await expect(enabled).toBeInViewport({ ratio: 1 });
+        await automatic.screenshot({ path: testInfo.outputPath(`guidance-disabled-${theme}-${width}.png`) });
+      }
+    }
+    await enabled.check();
+    await expect(guide).toHaveValue(title);
+    await expect(dialog.getByRole('button',{name:/From edit to turn 1/})).toBeVisible();
+    await expect.poll(async () => (await note(page, id)).settings.automaticGuidanceEnabled).toBe(true);
+    await dialog.getByRole('button',{name:'Close Guidance'}).click();
+    const editInput = first.getByRole('button', { name: 'Edit input', exact: true });
+    await editInput.click();
+    await input.fill('A new player message.');
+    await page.request.post('/__test/mode',{data:{mode:'guidance-unchanged'}});
+    await input.press('ControlOrMeta+Enter');
+    await expect.poll(() => guidanceStatus(page, id)).toBe('unchanged');
+    await expect(first).toContainText('A new player message.');
+    await expect(editInput).toBeEnabled();
+    await expect(page.locator('.composer-notices')).toBeEmpty();
+    expect((await note(page, id)).settings.guidance).toBe(title);
+    expect(await requests()).toHaveLength(baseline+2);
+    const inputUtility = (await requests()).at(-1)!.body.messages;
+    expect(inputUtility[0].content).toContain('player message');
+    expect(JSON.parse(inputUtility[1].content)).toEqual({ before: 'First input', after: 'A new player message.', guide: title });
+    await page.request.post('/__test/mode',{data:{mode:'normal'}});
+    await input.fill('What now?'); await page.getByRole('button',{name:'Send',exact:true}).click();
+    await expect.poll(async () => (await state(page,id)).generations[0]?.status).toBe('succeeded');
+    const sent = (await requests()).at(-1)!.body.messages;
+    const index = sent.findIndex(part => part.content.includes(title));
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(sent[index+1].content).toBe('Handwritten secret.');
+    await edit.click(); await input.fill('Saved with guidance paused.');
+    await setAutomaticGuidance(page, id, false);
+    const pausedHeader = page.locator('.composer-edit-header');
+    await expect(pausedHeader).toHaveText(/^Editing message\s*Short answer\.$/);
+    await pausedHeader.screenshot({ path: testInfo.outputPath('guidance-off-phone.png') });
+    await expect(input).toHaveValue('Saved with guidance paused.');
+    await saveEdit.click();
+    await expect(first).toContainText('Saved with guidance paused.');
+    expect(await requests()).toHaveLength(baseline+3);
+    const paused = await note(page, id);
+    expect(paused.settings.guidance).toBe(title);
+    const preview = await page.request.post(`/api/chats/${id}/preview`, { headers, data: { revision: paused.revision, text: 'What next?' } });
+    expect(preview.ok(), await preview.text()).toBe(true);
+    const messages = (await preview.json()).body.messages as { content: string }[];
+    expect(messages.some(message => message.content.includes(title))).toBe(false);
+    expect(messages.some(message => message.content === 'Handwritten secret.')).toBe(true);
+
+    await edit.click(); await input.fill('My unsaved wording.');
+    const turnId = (await state(page, id)).turns[0].id;
+    const competingEdit = await page.request.patch(`/api/chats/${id}/turns/${turnId}/assistant`, {
+      headers, data: { revision: paused.revision, text: 'Wording saved by another device.' },
+    });
+    expect(competingEdit.ok(), await competingEdit.text()).toBe(true);
+    await expect(first).toContainText('Wording saved by another device.');
+    await setAutomaticGuidance(page, id, true);
+    await saveEdit.click();
+    await expect(page.getByText('The chat changed on another device. Review the latest state and try again.')).toBeVisible();
+    await expect(input).toHaveValue('My unsaved wording.');
+    expect((await state(page, id)).turns[0].assistant.text).toBe('Wording saved by another device.');
+    expect(await requests()).toHaveLength(baseline+3);
+  });
+
+  test('recovers a manual guide session, records a clear, and reconciles a lost paid acknowledgement', async ({ page }) => {
+    const id = await setup(page);
+    const seeded = await page.request.put(`/api/__test/transcripts/${id}`, {headers,data:{ revision:(await state(page,id)).revision,
+      turns:[{user:'The river',assistant:'The water glints.',complete:true}] }});
+    expect(seeded.ok()).toBe(true);
+    await page.reload();
+    await setAutomaticGuidance(page, id, true);
+    const dialog = await openNote(page), guide = dialog.getByRole('textbox',{name:'Automatic guidance',exact:true});
+    await guide.fill('Short');
+    await expect.poll(async () => (await note(page,id)).settings.guidance).toBe('Short');
+    const path = `**/api/chats/${id}/author-note`;
+    await page.route(path, route => route.request().method() === 'PUT'
+      ? route.fulfill({ status:500,json:{ message:'Synthetic offline edit' } }) : route.continue());
+    await guide.fill('Short sentences.');
+    await expect(dialog.getByRole('alert')).toContainText('Synthetic offline edit');
+    await page.unroute(path); await page.reload();
+    await expect.poll(async () => (await note(page,id)).settings.guidance).toBe('Short sentences.');
+    await openNote(page);
+    await dialog.getByText('Version history',{exact:true}).click();
+    await expect(dialog.getByRole('button',{name:/Manual edit/})).toHaveCount(1);
+    await dialog.getByRole('button',{name:'Clear guidance'}).click();
+    await expect.poll(async () => (await note(page,id)).settings.guidance ?? '').toBe('');
+    await expect(dialog.getByRole('button',{name:/Manual edit/})).toHaveCount(2);
+    await dialog.getByRole('button',{name:'Close Guidance'}).click();
+    const getCalls = () => page.request.get('/__test/requests').then(response => response.json());
+    const count = (await getCalls()).length;
+    await page.request.post('/__test/mode',{data:{mode:'guidance-unchanged'}});
+    await page.getByRole('button',{name:'Edit response',exact:true}).click();
+    await page.locator('#turn-input').fill('It glints.');
+    const learn = page.getByRole('button',{name:'Save edit', exact:true});
+    const edits: unknown[] = [];
+    await page.route(`**/chats/${id}/turns/*/assistant`,async route => {
+      edits.push(route.request().postDataJSON());
+      if (edits.length === 1) {
+        expect((await route.fetch()).ok()).toBe(true);
+        await route.fulfill({status:503,json:{message:'Lost acknowledgement'}});
+      } else await route.continue();
+    });
+    await learn.click();
+    await expect(page.getByText('Lost acknowledgement',{exact:true})).toBeVisible();
+    await expect.poll(() => guidanceStatus(page, id)).toBe('unchanged');
+    await learn.click();
+    await expect(learn).toHaveCount(0);
+    expect(edits).toHaveLength(2); expect(edits[1]).toEqual(edits[0]);
+    await expect(page.locator('.composer-notices')).toBeEmpty();
+    await page.reload();
+    await expect(page.getByRole('article', { name: 'Turn 1', exact: true })).toContainText('It glints.');
+    await expect(page.locator('.composer-notices')).toBeEmpty();
+    expect(await getCalls()).toHaveLength(count+1);
+  });
+
+  test('reconnects to one learning request and preserves the edit through cancel and a broken stream', async ({ page }, testInfo) => {
+    test.setTimeout(60_000);
+    const id = await setup(page);
+    const seeded = await page.request.put(`/api/__test/transcripts/${id}`, {headers,data:{ revision:(await state(page,id)).revision,
+      turns:[{user:'On the river',assistant:'The boat rocks.',complete:true}] }});
+    expect(seeded.ok()).toBe(true);
+    await page.reload();
+    await setAutomaticGuidance(page, id, true);
+    const dialog = await openNote(page);
+    await dialog.getByRole('textbox',{name:'Automatic guidance',exact:true}).fill('Keep the river quiet.');
+    await expect.poll(async () => (await note(page,id)).settings.guidance).toBe('Keep the river quiet.');
+    await dialog.getByRole('button',{name:'Close Guidance'}).click();
+    const calls = async () => (await page.request.get('/__test/requests').then(response => response.json())).length as number;
+    const baseline = await calls();
+    const edit = page.getByRole('button',{name:'Edit response',exact:true});
+    const learn = page.getByRole('button',{name:'Save edit', exact:true});
+    await page.request.post('/__test/mode',{data:{mode:'hold'}});
+    await edit.click(); await page.locator('#turn-input').fill('It rocks.'); await learn.click();
+    await expect.poll(calls).toBe(baseline+1);
+    await page.reload();
+    const progress = page.getByRole('status').filter({ hasText: 'Updating Automatic guidance…' });
+    const cancel = progress.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(progress).toBeVisible();
+    await expect(edit).toBeDisabled();
+    for (const theme of themeSchema.options) {
+      const current = await page.request.get('/api/application/appearance').then(response => response.json());
+      const saved = await page.request.put('/api/application/appearance', { headers, data: {
+        revision: current.revision, settings: { ...current.settings, theme },
+      } });
+      expect(saved.ok()).toBe(true);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(cancel).toBeInViewport({ ratio: 1 });
+        const bounds = await cancel.boundingBox();
+        expect(bounds!.width).toBeGreaterThan(bounds!.height);
+        expect(bounds!.height).toBeGreaterThanOrEqual(44);
+        await progress.screenshot({ path: testInfo.outputPath(`guidance-progress-${theme}-${width}.png`) });
+      }
+    }
+    await cancel.press('Enter');
+    await expect.poll(() => guidanceStatus(page, id)).toBe('cancelled');
+    await expect(edit).toBeEnabled();
+    await expect(page.locator('.composer-notices')).toBeEmpty();
+    await page.request.post('/__test/finish');
+    expect((await state(page,id)).turns[0].assistant.text).toBe('It rocks.');
+    expect(await calls()).toBe(baseline+1);
+    await page.reload();
+    await expect(page.getByRole('article', { name: 'Turn 1', exact: true })).toContainText('It rocks.');
+    await expect(page.locator('.composer-notices')).toBeEmpty();
+    await page.request.post('/__test/mode',{data:{mode:'broken'}});
+    await edit.click(); await page.locator('#turn-input').fill('It drifts.'); await learn.click();
+    await expect(page.getByText('Message edit saved. Automatic guidance could not be updated.')).toBeVisible();
+    expect((await state(page,id)).turns[0].assistant.text).toBe('It drifts.');
+    expect((await note(page,id)).settings.guidance).toBe('Keep the river quiet.');
+    expect(await calls()).toBe(baseline+2);
+  });
 });

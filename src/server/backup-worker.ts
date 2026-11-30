@@ -36,7 +36,8 @@ function inspect(task: Extract<Task, { kind: 'inspect' }>, report: ReportBackupP
       content.pragma('temp_store = FILE');
       const singleBranches = task.version < 16;
       const largeCards = task.version >= 18;
-      const tables = backupTables.filter(table => !singleBranches || table !== 'chat_groups');
+      const tables = backupTables.filter(table => (!singleBranches || table !== 'chat_groups')
+        && (task.version >= 22 || (table !== 'guidance_versions' && table !== 'guidance_operations')));
       const total = portableRowCount(source, tables);
       if (total > backupLimits.rows) throw invalidBackup('Portable content exceeds the 100,000-row limit.');
       report('reconstruct', 0, total);

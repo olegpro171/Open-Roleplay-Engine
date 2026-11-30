@@ -62,6 +62,7 @@ export const promptBlockSchema = z.discriminatedUnion('kind', [
 export const promptSchema = z.strictObject({
   name, blocks: z.array(promptBlockSchema).max(100),
   continuationInstruction: text.optional(), openingInstruction: text.optional(), impersonateInstruction: text.optional(),
+  regenerationInstructions: z.strictObject({ before: text.optional(), after: text.optional(), guidance: text.optional() }).optional(),
   includeImpersonateInstruction: z.boolean().optional(),
 }).superRefine((value, ctx) => {
   if (new Set(value.blocks.map(b => b.id)).size !== value.blocks.length) ctx.addIssue({ code: 'custom', message: 'Block identities must be unique.' });

@@ -9,6 +9,8 @@ import { summaryRefusalCheckSchema, summaryRetrySchema, contextPresetSchema, typ
 import { lorebookSchema, loreDiagnosticSchema, lorePlacements, loreRoleSchema } from '../shared/lorebook.js';
 import { canonicalTagName, tagNameSchema } from '../shared/tags.js';
 import { cropPixels, cropSchema, pictureLimits } from '../shared/pictures.js';
+import { guideVersionSchema, guideTextSchema, guidanceOutcomeSchema } from '../shared/guidance.js';
+import { authorNoteSettingsSchema } from '../shared/author-note.js';
 import { backupLimits, backupTables, type BackupTable, type ReportBackupProgress } from '../shared/backups.js';
 import { localizedMessageSchema } from '../shared/localization.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
@@ -355,8 +357,28 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
   for (const row of rows(db, 'chats')) {
     id.parse(row.id); num(row, 'revision'); id.parse(row.group_id);
     z.string().trim().min(1).max(100).nullable().parse(row.branch_name);
-    parseRecord(chatSettingsSchema.pick({ authorNote: true }),row,'chats','settings');
+    parseRecord(z.strictObject({ authorNote: authorNoteSettingsSchema.optional() }),row,'chats','settings');
     if (earlierPending.get(row.id, row.id)) throw invalidBackup('A pending turn occurs before the latest turn.');
+  }
+  for (const row of rows(db,'guidance_versions')) {
+    guideVersionSchema.parse({ version: row.version, kind: row.kind, source: row.source, updatedAt: row.updated_at });
+    guideTextSchema.parse(row.text);
+    z.uuid().nullable().parse(row.session);
+  }
+  if (db.prepare('SELECT 1 FROM guidance_versions GROUP BY chat_id HAVING COUNT(*) != MAX(version) LIMIT 1').get()) {
+    throw invalidBackup('Guidance version history is incomplete.');
+  }
+  for (const row of rows(db,'guidance_operations')) {
+    const outcome = guidanceOutcomeSchema.parse({ id: row.id, status: row.status, resultVersion: row.result_version });
+    z.string().regex(/^[0-9a-f]{64}$/).parse(row.fingerprint);
+    id.parse(row.turn_id); integer.positive().parse(row.ordinal); integer.parse(row.source_revision); integer.parse(row.guide_version);
+    if ((outcome.status === 'updated') !== (outcome.resultVersion !== null)
+      || (row.guide_version && !db.prepare('SELECT 1 FROM guidance_versions WHERE chat_id=? AND version=?').get(row.chat_id,row.guide_version))
+      || (outcome.resultVersion && !db.prepare("SELECT 1 FROM guidance_versions WHERE chat_id=? AND version=? AND kind='edit' AND source=?").get(row.chat_id,outcome.resultVersion,row.ordinal))) {
+      throw invalidBackup('Guidance update references an unavailable version.');
+    }
+    if (row.request !== null) parseRecord(requestSchema,row,'guidance_operations','request');
+    if (row.usage !== null) parseRecord(usageSchema,row,'guidance_operations','usage');
   }
   for (const row of rows(db, 'lore_states')) {
     requireLibrary(str(row, 'book_id'), 'lorebooks'); num(row, 'epoch');

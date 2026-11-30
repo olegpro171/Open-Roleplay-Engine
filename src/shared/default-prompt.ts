@@ -1,6 +1,12 @@
 import type { PromptPreset } from './library.js';
 
 // Factory model-bound content; preserve literal text independently of interface language.
+export const defaultRegenerationInstructions = {
+  before: 'Write a new response using the scene and player input as they currently stand. Below are earlier response versions saved for this turn. Some may reflect an earlier version of the scene or the player’s input. Treat them as alternatives. Use the current story to determine what has happened.',
+  after: 'Where an earlier version still fits the current scene, explore a meaningfully different action, reaction, or revelation. Follow the player’s current input even when it makes an earlier version irrelevant.',
+  guidance: 'Follow the player’s guidance for this version, including any parts they want to keep: {{guidance}}',
+};
+
 export const defaultContinuationInstruction = '[OOC: Continue the scene from the previous reply. The player has supplied no new action. Advance the scene through your characters or the environment. Leave the player character’s actions, dialogue, and decisions to the player.]';
 
 export const defaultImpersonateInstruction = `Write the player’s next message in this roleplay. You are drafting for {{user}}. The earlier user messages are examples of how the player writes. Follow their language, point of view, tense, formatting, and usual length where those are established. If this is the player’s first message, use the persona and the scene to choose a fitting voice.

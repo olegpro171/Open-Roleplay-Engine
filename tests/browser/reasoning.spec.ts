@@ -171,7 +171,7 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   const replyBottom = await reply.boundingBox();
   if (!selectorBox || !replyBottom) throw new Error('Missing turn footer');
   expect(selectorBox.y).toBeGreaterThanOrEqual(replyBottom.y + replyBottom.height);
-  for (const name of ['Edit input', 'Edit response', 'Regenerate', 'Pin', 'More turn actions']) {
+  for (const name of ['Edit input', 'Edit response', 'Regenerate…', 'Pin', 'More turn actions']) {
     const action = controls.getByRole('button', { name, exact: true });
     await expect(action).toBeEnabled();
     const box = await action.boundingBox();
@@ -242,7 +242,7 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   } })).ok()).toBe(true);
   await page.reload();
   // Cancelling a replacement restores the selected response and its own reasoning.
-  await turn.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await turn.getByRole('button', { name: 'Next response', exact: true }).click();
   await expect(reply).toHaveText('Reasoning…');
   await expect(preview).toContainText('Reasoning line 80');
   await expect(preview).not.toContainText('The newest thought');
@@ -257,7 +257,7 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   await popup.getByRole('button', { name: 'Close', exact: true }).click();
   expect((await state()).turns[0].variants).toHaveLength(1);
   await request.post('/__test/mode', { data: { mode: 'normal' } });
-  await turn.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await turn.getByRole('button', { name: 'Next response', exact: true }).click();
   await expect(turn.getByRole('textbox', { name: 'Response version', exact: true })).toHaveValue('2');
   await expect(preview).toHaveCount(0);
   await checkReasoningAvailable(false);

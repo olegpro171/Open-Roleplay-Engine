@@ -1,11 +1,16 @@
 import { message } from '../shared/localization.js';
-import type { EngineSnapshot } from '../shared/contracts.js';
+import { defaultRegenerationInstructions } from '../shared/default-prompt.js';
+import type { PromptPreset } from '../shared/library.js';
+import { modelText } from './model-text.js';
+import { expandActionMacros, replaceNameMacros } from './names.js';
+import { isOpeningTurn } from './opening.js';
+import type { EngineSnapshot, RegenerationInstruction, RegenerationOptions } from '../shared/contracts.js';
 import { refKey } from '../shared/context.js';
 import { AppError } from './errors.js';
 import { summaryDependencies } from './context-corrections.js';
 
 /** A request-local endpoint. The stored turn remains complete throughout. */
-export function regenerationView(snapshot: EngineSnapshot): EngineSnapshot {
+export function regenerationView(snapshot: EngineSnapshot, { guidance = '', includePreviousSwipes = true }: RegenerationOptions = {}): EngineSnapshot {
   const target = snapshot.turns.at(-1);
   if (!target?.complete) throw new AppError(409, 'no_completed_turn', message("errors.only_the_latest_completed_turn_can_be_regenerated"));
   const turns = snapshot.turns.map(turn => turn.id === target.id
@@ -37,8 +42,32 @@ export function regenerationView(snapshot: EngineSnapshot): EngineSnapshot {
     selected.push(ref);
     archivedTurnIds.push(...node.turns.map(source => source.turnId));
   }
-  return { ...snapshot, turns, context: { ...snapshot.context, summaries, selected, archivedTurnIds },
+  const turnInstruction: RegenerationInstruction = { kind: 'regeneration', opening: isOpeningTurn(snapshot.turns),
+    alternatives: includePreviousSwipes ? target.variants?.map(variant => variant.text) ?? [target.assistant.text] : undefined, guidance };
+  return { ...snapshot, turns, turnInstruction, context: { ...snapshot.context, summaries, selected, archivedTurnIds },
     // Regeneration is a history replacement. Resolve matching from its input,
     // with fresh prior-match state, rather than counting the old response twice.
     loreState: { epoch: snapshot.loreState?.epoch ?? 0, entries: {} } };
+}
+
+export function regenerationMessage(instruction: RegenerationInstruction, custom: PromptPreset['regenerationInstructions'], user: string, char: string): string {
+  const framing = (key: 'before' | 'after') => {
+    const text = modelText(replaceNameMacros(custom?.[key] ?? '', user, char));
+    return text.trim() ? text : defaultRegenerationInstructions[key];
+  };
+  const sections: string[] = [];
+  if (instruction.alternatives) {
+    const alternatives = instruction.alternatives.map(modelText).filter(text => text.trim());
+    if (alternatives.length) sections.push(framing('before'));
+    for (const [index, text] of alternatives.entries()) sections.push(`${index + 1}. ${text}`);
+    sections.push(framing('after'));
+  }
+  const guidance = modelText(instruction.guidance);
+  if (guidance.trim()) {
+    const expand = (template: string) => modelText(expandActionMacros(template, /{{\s*(guidance|user|char)\s*}}/gi,
+      { guidance, user, char }, message('regenerate.instruction_length')));
+    const text = expand(custom?.guidance ?? '');
+    sections.push(text.trim() ? text : expand(defaultRegenerationInstructions.guidance));
+  }
+  return sections.join('\n\n');
 }

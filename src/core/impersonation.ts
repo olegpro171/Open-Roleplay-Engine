@@ -1,3 +1,4 @@
+import { expandActionMacros } from './names.js';
 import { AppError } from './errors.js';
 import { modelText } from './model-text.js';
 import { message } from '../shared/localization.js';
@@ -31,14 +32,7 @@ export function impersonationView(snapshot: EngineSnapshot, draft: string): Engi
 export function impersonationInstruction(custom: string | undefined, draft: string, user: string, char: string) {
   const template = custom?.trim() ? custom : defaultImpersonateInstruction;
   const values: Record<string, string> = { draft, user, char };
-  let length = template.length;
-  const result = template.replace(/{{\s*(draft|user|char)\s*}}/gi, (match, key: string) => {
-    const value = values[key.toLowerCase()];
-    length += value.length - match.length;
-    // Bound repeated insertions before allocating the expanded string.
-    if (length > 4_000_000) throw new AppError(422, 'instruction_too_long', message('impersonate.instruction_length'));
-    return value;
-  });
+  const result = expandActionMacros(template, /{{\s*(draft|user|char)\s*}}/gi, values, message('impersonate.instruction_length'));
   const content = modelText(result);
   if (!content.trim()) throw new AppError(422, 'empty_instruction', message('impersonate.empty_instruction'));
   return content;

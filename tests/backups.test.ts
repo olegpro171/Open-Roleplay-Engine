@@ -61,6 +61,35 @@ describe('portable backup persistence',() => {
     expect(destination.libraries().connections.find(item => item.id === reported)).toMatchObject({ contextWindow: 28_000, modelWindowReport });
   });
 
+  it('restores Automatic guidance history and its paid request without resuming the command', async () => {
+    const source = store('guide-source'), backups = service(source,'guide-source');
+    const note = source.authorNote('main');
+    source.saveAuthorNote('main', { revision: note.revision, settings: { ...note.settings, automaticGuidanceEnabled: true } });
+    seedTranscript(source,source.authorNote('main').revision,'main',[{ user:'Player',assistant:'First',complete:true }]);
+    const turn = source.readTurns('main')[0].id;
+    const command = { revision:source.authorNote('main').revision,requestId:randomUUID(),text:'Edited' };
+    source.guidance.editTurn('main', turn, 'assistant', command);
+    const request = { endpoint:'http://localhost/v1/chat/completions',body:{ model:'mock',stream:true as const,max_tokens:50,messages:[] },coverage:[],
+      budget:{ inputTokens:5,targetInputTokens:950,reservedOutputTokens:50,contextWindow:1000,verified:false as const,method:'test' } };
+    source.guidance.recordRequest('main',command.requestId,request);
+    source.guidance.finish('main',command.requestId,'succeeded','Prefer short replies.',{inputTokens:5,outputTokens:4,totalTokens:9});
+    source.guidance.restore('main',source.authorNote('main').revision,0);
+    const second = { revision:source.authorNote('main').revision,requestId:randomUUID(),text:'Another edit' };
+    source.guidance.editTurn('main', turn, 'assistant', second);
+    const destination = store('guide-target'), target = service(destination,'guide-target');
+    const review = await target.inspect(Readable.from([await bytes(backups)]),owner);
+    target.commit(review.stageId,owner,receipt(review));
+    expect(destination.authorNote('main').settings.automaticGuidanceEnabled).toBe(true);
+    expect(destination.guidance.history('main',100)).toEqual(source.guidance.history('main',100));
+    expect(destination.guidance.outcome('main')).toMatchObject({ status:'interrupted' });
+    expect(destination.guidance.running()).toBe(false);
+    expect(destination.readTurns('main')[0].assistant.text).toBe('Another edit');
+    expect(destination.sqlite.prepare("SELECT request,usage FROM guidance_operations WHERE status='updated'").get())
+      .toEqual({request:JSON.stringify(request),usage:JSON.stringify({inputTokens:5,outputTokens:4,totalTokens:9})});
+    destination.guidance.restore('main',destination.authorNote('main').revision,1);
+    expect(destination.guidance.text('main')).toBe('Prefer short replies.');
+  });
+
   it('restores Impersonate request history without reopening a live suggestion or adding a turn', async () => {
     const source = store('suggestion-source'), backups = service(source, 'suggestion-source');
     const connection = { name: 'Synthetic', endpoint: 'http://localhost/v1', model: 'mock', contextWindow: 32_000, maxOutputTokens: 500, customParameters: {} };
@@ -160,6 +189,7 @@ describe('portable backup persistence',() => {
   });
 
   it.each([
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 22 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 21 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 20 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 19 },
@@ -199,6 +229,12 @@ describe('portable backup persistence',() => {
     const expectedTurns = source.snapshot(chatId).turns;
     const path = join(directory,'input.sqlite');
     writeFileSync(path,await bytes(sourceBackups));
+    if (version === 21) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("DROP TABLE guidance_versions; DROP TABLE guidance_operations; PRAGMA user_version=21; UPDATE backup_metadata SET data=json_set(data,'$.schema',21)");
+      } finally { legacy.close(); }
+    }
     if (version === 20) {
       const legacy = new Database(path);
       try {

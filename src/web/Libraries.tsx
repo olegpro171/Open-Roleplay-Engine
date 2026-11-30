@@ -7,7 +7,7 @@ import { libraryEditorTitle, newLibraryLabel, searchLibraryLabel, sortLibraryLab
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale, currentPack } from './localization';
 import { libraryLabel, characterFieldLabel, markerLabel as localizedMarkerLabel, stateLabel } from './localization-labels';
 import { librarySortSchema, readLibrarySort, sortLibraryItems, sortLibraryRecords, sortOptions, type LibrarySort } from './library-sorting';
-import { defaultContinuationInstruction, defaultImpersonateInstruction, defaultOpeningInstruction } from '../shared/default-prompt';
+import { defaultRegenerationInstructions, defaultContinuationInstruction, defaultImpersonateInstruction, defaultOpeningInstruction } from '../shared/default-prompt';
 import { chatGroupId, preferredBranch } from './chat-selection';
 import { ChatCardActivity } from './ChatCardActivity';
 import { SpeechColorSelector } from './SpeechColorSelector';
@@ -824,6 +824,24 @@ function PromptInstruction({ title, label, help, custom, fallback, change, child
   </details>;
 }
 
+function RegenerationFields({ value, change }: { value: PromptPreset; change: (value: PromptPreset) => void }) {
+  useLocale();
+  const [open, setOpen] = useState(false);
+  const instructions = value.regenerationInstructions;
+  const custom = Object.values(instructions ?? {}).some(text => text?.trim());
+  return <details className="editor-disclosure library-editor-disclosure" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><span><span>{t('turn_controls.regenerate')}</span>
+      <small className="muted">{t(custom ? 'libraries.prompt_instruction_custom' : 'libraries.prompt_instruction_default')}</small></span>
+      <Icon name="ArrowShortBottom" /></summary>
+    {open && (['before', 'after', 'guidance'] as const).map(key => <label key={key} className="prompt-instruction-body">
+      {t(`regenerate.${key}`)}
+      {key === 'guidance' && <small>{t('regenerate.help', { variable: '{{guidance}}' })}</small>}
+      <EditorTextarea aria-label={t(`regenerate.${key}`)} maxLength={100_000} value={instructions?.[key] ?? defaultRegenerationInstructions[key]}
+        onChange={event => change({ ...value, regenerationInstructions: { ...instructions, [key]: event.target.value } })} />
+    </label>)}
+  </details>;
+}
+
 function ImpersonateBlocks({ value, change }: { value: PromptPreset; change: (value: PromptPreset) => void }) {
   const selected = impersonateBlockIds(value.blocks);
   function toggle(block: PromptBlock, checked: boolean) {
@@ -876,6 +894,7 @@ function PromptEditor({ value, change }: { value: PromptPreset; change: (value: 
     </div>
     <div role="tabpanel" id={`${id}-instructions-panel`}
       aria-labelledby={`${id}-instructions-tab`} hidden={activeTab !== 'instructions'}>
+      <RegenerationFields value={value} change={change} />
       <PromptInstruction title={t('continue.action')} label={t('continue.instruction')} help={t('continue.instruction_help')}
         custom={value.continuationInstruction} fallback={defaultContinuationInstruction}
         change={continuationInstruction => change({ ...value, continuationInstruction })} />

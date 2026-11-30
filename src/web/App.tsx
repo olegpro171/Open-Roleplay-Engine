@@ -17,7 +17,7 @@ import { Icon } from './Icon';
 import { PersonaIcon } from './PersonaIcon';
 import { ApplicationSettings } from './ApplicationSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { MemorySnapshot, RequestPreview } from '../shared/contracts';
 import { api, ApiError, datasetChanged } from './api';
 import { changeSchema } from '../shared/changes';
@@ -44,6 +44,7 @@ import { TranscriptScrollBoundary } from './TranscriptScrollBoundary';
 import { useChatDraft } from './useChatDraft';
 import { ComposerNoticePanel, useComposerNotices, type ComposerNotice } from './ComposerNotices';
 import { composerDraftSchema } from '../shared/composer-draft';
+import { regenerateResponse, usePreviousSwipesPreference } from './regenerate-response';
 import { continueResponse } from './continue-response';
 import { TurnControls } from './TurnControls';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
@@ -55,13 +56,15 @@ import { ChatCharacterPortrait } from './Pictures';
 import { useComposerKeyboard } from './useComposerKeyboard';
 import { useTouchScrollGuard } from './useTouchScrollGuard';
 import { useSettingsAutosave } from './useSettingsAutosave';
+import { stagedCommand } from './staged-command';
+import { turnEditCommandSchema } from '../shared/guidance';
 import { useAuthorNote } from './useAuthorNote';
 import { AuthorNoteDialog, useAuthorNoteSaveNotice } from './AuthorNote';
 import { lanStatusSchema, type LanSettings, type LanStatus } from '../shared/lan';
 
 type Session = { setupRequired: boolean; authenticated: boolean };
 type TranscriptJump = { chatId: string; turnId: string; revision: number };
-type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number };
+type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number; skipGuidance: boolean };
 type AppFailure =
   | { kind: 'loading'; message: MessageText; timedOut?: string[] }
   | { kind: 'action'; message: MessageText };
@@ -119,6 +122,7 @@ export function App() {
   snapshotRef.current = snapshot;
   const [toolSnapshot, setToolSnapshot] = useState<MemorySnapshot | null>(null);
   const [toolError, setToolError] = useTextState('');
+  const swipePreference = usePreviousSwipesPreference();
   const [toolRetry, setToolRetry] = useState(0);
   const [toolRefresh, setToolRefresh] = useState(0);
   const [pageLoading, setPageLoading] = useState(false);
@@ -164,12 +168,25 @@ export function App() {
   const [awaitingSend, setAwaitingSend] = useState<string | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const composerForm = useRef<HTMLFormElement>(null);
+  const observeEditHeader = useCallback((header: HTMLDivElement | null) => {
+    const field = header?.parentElement;
+    if (!header || !field) return;
+    const measure = () => field.style.setProperty('--composer-edit-header-height', `${header.offsetHeight}px`);
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      field.style.removeProperty('--composer-edit-header-height');
+    };
+  }, []);
   const editingComposer = useRef<HTMLFormElement | null>(null);
   const editSaveInFlight = useRef(false);
   const [peek, setPeek] = useState(false);
   const [pinnedChat, setPinnedChat] = useState<string | null>(null);
   const [jumpTarget, setJumpTarget] = useState<TranscriptJump | null>(null);
   const [branchDialog, setBranchDialog] = useState<{ through?: { id: string; ordinal: number } } | null>(null);
+  const [viewGuideVersion, setViewGuideVersion] = useState<number | null>(null);
   const [authorNoteOpen, setAuthorNoteOpen] = useState(false);
   useEffect(() => { setAuthorNoteOpen(false); setBranchDialog(null); }, [chatId, tab]);
   const [contextExpanded, setContextExpanded] = useState(false);
@@ -588,10 +605,17 @@ export function App() {
   const preparation = snapshot?.preparation;
   const preparing = preparation?.status === 'running' ? preparation : undefined;
   const regenerationPreparation = active?.kind === 'regeneration' && preparing?.generationId === active.id;
-  const working = Boolean(active || preparing);
-  const authorNote = useAuthorNote(snapshot, working || busy || dataChanged, (id, status) => {
+  const guidance = snapshot?.guidance;
+  const learning = guidance?.status === 'running';
+  const working = Boolean(active || preparing || learning);
+  const authorNote = useAuthorNote(snapshot, working || busy || dataChanged, (id, status, savedFrom) => {
     const current = snapshotRef.current;
     if (current?.id !== id || status.revision < current.revision) return;
+    // An acknowledged local Guidance write advances the branch once without changing the edited turn.
+    if (savedFrom !== undefined && status.revision === savedFrom + 1) {
+      setEdit(previous => previous?.revision === savedFrom && selectedChat.current === id && !editSaveInFlight.current
+        ? { ...previous, revision: status.revision } : previous);
+    }
     // Retire pagination together with its read identity; its old finally block
     // can no longer release the loading flag after that identity changes.
     loadId.current++;
@@ -711,7 +735,9 @@ export function App() {
   const canSendSuggestion = canSendTurn && !drafts.unconfirmedRequestId;
   const canGenerateOpening = canStartAction && !memoryStale && snapshot?.totalTurns === 0;
   const canImpersonate = canStartAction && !impersonateMemoryStale && !pending && !drafts.unconfirmedRequestId;
-  const canSaveEdit = Boolean(composerEdit && snapshot?.id === chatId && !busy && !working && !dataChanged);
+  const automaticGuidanceEnabled = snapshot?.settings.authorNote?.automaticGuidanceEnabled === true;
+  const guidanceSavePending = authorNote.pending && (automaticGuidanceEnabled || authorNote.draft?.automaticGuidanceEnabled);
+  const canSaveEdit = Boolean(composerEdit && snapshot?.id === chatId && !busy && !working && !dataChanged && !guidanceSavePending);
   const enterKeyBehavior = chatBehaviorError ? 'button-only' : chatBehavior?.settings.enterKeyBehavior ?? 'button-only';
   const mobileKeyboard = isPhoneOrTablet(navigator);
   const macKeyboard = isMacKeyboard(navigator);
@@ -721,7 +747,7 @@ export function App() {
         : enterKeyBehavior === 'enter' && !mobileKeyboard ? t('continue.shortcut_enter') : t('continue.action'))
       : enterKeyBehavior === 'ctrl-enter' ? t(macKeyboard ? 'chat_behavior.send_ctrl_mac' : 'chat_behavior.send_ctrl')
         : enterKeyBehavior === 'enter' && !mobileKeyboard ? t('chat_behavior.send_enter') : t('app.send');
-  const saveEditTitle = enterKeyBehavior === 'ctrl-enter' ? t(macKeyboard ? 'chat_behavior.save_edit_ctrl_mac' : 'chat_behavior.save_edit_ctrl')
+  const saveEditTitle = guidanceSavePending ? t('author_note.pending') : enterKeyBehavior === 'ctrl-enter' ? t(macKeyboard ? 'chat_behavior.save_edit_ctrl_mac' : 'chat_behavior.save_edit_ctrl')
     : enterKeyBehavior === 'enter' && !mobileKeyboard ? t('chat_behavior.save_edit_enter') : t('app.save_edit');
 
   function submitWithChatShortcut(event: KeyboardEvent<HTMLTextAreaElement>, allowed: boolean) {
@@ -777,12 +803,18 @@ export function App() {
     }
   }
 
-  async function saveEdit(event: FormEvent) {
-    event.preventDefault();
+  async function saveEdit() {
     if (!snapshot || !edit || !canSaveEdit || editSaveInFlight.current) return;
+    const { skipGuidance } = edit;
     editSaveInFlight.current = true;
     try {
-      const saved = await branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/turns/${edit.turnId}/${edit.part}`, 'PATCH', { revision: edit.revision, text: edit.text }));
+      // Separate save choices while retaining the existing identities for ordinary saves.
+      const action = skipGuidance ? `edit-no-guidance-${edit.part}-${edit.turnId}`
+        : (edit.part === 'assistant' ? 'learn-' : 'edit-input-') + edit.turnId;
+      const saved = await branchCommand(snapshot.id, () => stagedCommand(action, snapshot.id, turnEditCommandSchema,
+        () => ({ requestId: newId(), revision: edit.revision, text: edit.text, ...(skipGuidance && { skipGuidance: true }) }),
+        body => api<{ revision: number }>(`/chats/${snapshot.id}/turns/${edit.turnId}/${edit.part}`, 'PATCH', body, AbortSignal.timeout(15_000)),
+        body => body.revision === edit.revision && body.text === edit.text && Boolean(body.skipGuidance) === skipGuidance));
       if (saved) setEdit(current => current === edit ? null : current);
     } finally {
       editSaveInFlight.current = false;
@@ -793,6 +825,14 @@ export function App() {
     close={() => setConnectionWarning(current => current === 'visible' ? 'dismissed' : current)} />;
   const noteSaveNotice = useAuthorNoteSaveNotice(!authorNoteOpen && authorNote.saving, authorNote.error);
   const notices: ComposerNotice[] = [];
+  if (guidance && snapshot && !learning && guidance.status !== 'cancelled' && guidance.status !== 'unchanged') notices.push({
+    id: 'guidance', kind: 'outcome', occurrence: guidance.id, role: 'status',
+    message: t(`guidance.${guidance.status}`),
+    tone: guidance.status === 'failed' || guidance.status === 'stale' || guidance.status === 'interrupted' ? 'warning' : undefined,
+    action: automaticGuidanceEnabled && authorNote.draft?.automaticGuidanceEnabled !== false && guidance.resultVersion !== null && <span className="guidance-notice-action"><span aria-hidden="true">·</span> <button type="button" className="quiet" onClick={() => {
+      setViewGuideVersion(guidance.resultVersion); setAuthorNoteOpen(true);
+    }}>{t('guidance.view')}</button></span>,
+  });
   if (recoveredEdit) notices.push({
     id: 'turn-edit', occurrence: `${recoveredEdit.turnId}:${recoveredEdit.part}`, role: 'alert', kind: 'warning', message: t('app.the_edited_turn_was_removed_or_replaced'),
     detail: messageId => <>
@@ -1018,7 +1058,7 @@ export function App() {
         <button className="quiet chat-navigation-action" onClick={() => setTab('memory')}><Icon name="List" />{t("app.inspect_memory")}</button>
         <button className="quiet chat-navigation-action" aria-haspopup="dialog" onClick={() => setBranchDialog({})}><Icon name="GitBranch" />{t("branches.title")}</button>
         <button className="quiet chat-navigation-action" aria-haspopup="dialog" onClick={openPins}><Icon name="BookmarkOutline" />{t('pins.title')}</button>
-        <button className="quiet chat-navigation-action" onClick={() => setAuthorNoteOpen(true)}><Icon name="TagOutline" />{t('author_note.title')}</button>
+        <button className="quiet chat-navigation-action" onClick={() => { setViewGuideVersion(null); setAuthorNoteOpen(true); }}><Icon name="TagOutline" />{t('guidance.dialog_title')}</button>
         <button className="quiet chat-navigation-action" onClick={() => setTab('request')}><Icon name="Code" />{t("app.request_inspector")}</button>
       </>}>
       <TranscriptScrollBoundary label={t("app.conversation")} snapshot={snapshot} editing={Boolean(composerEdit)}
@@ -1086,14 +1126,17 @@ export function App() {
                 : turn.id === snapshot.latestTurn?.id && (snapshot.connection || !turn.complete)
                   ? {
                     kind: 'regenerate', disabled: !snapshot.connection || working || busy || authorNote.pending || Boolean(edit),
-                    run: () => void command(() => api(turn.complete ? `/chats/${snapshot.id}/turns/${turn.id}/regenerate` : `/chats/${snapshot.id}/retry`,
-                      'POST', { revision: snapshot.revision, requestId: newId() })),
+                    run: () => void command(() => turn.complete ? regenerateResponse(snapshot.id, turn.id, snapshot.revision, swipePreference.includePreviousSwipes)
+                      : api(`/chats/${snapshot.id}/retry`, 'POST', { revision: snapshot.revision, requestId: newId() })),
+                    options: turn.complete ? { ...swipePreference, error, missingMessages: !hasPromptMarker(snapshot.sources.prompt, 'messages'),
+                      submit: guidance => command(() => regenerateResponse(snapshot.id, turn.id, snapshot.revision, swipePreference.includePreviousSwipes, guidance)),
+                    } : undefined,
                   }
                   : null}
               select={id => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/turns/${turn.id}/variants/${id}/select`, 'POST', { revision: snapshot.revision }))}
               edit={part => {
                 const text = turn[part].text;
-                setEdit({ turnId: turn.id, part, original: text, text, revision: snapshot.revision });
+                setEdit({ turnId: turn.id, part, original: text, text, revision: snapshot.revision, skipGuidance: false });
                 // Mobile WebKit opens the native keyboard when focus is part of the tap.
                 composerForm.current?.querySelector('textarea')?.focus({ preventScroll: true });
               }}
@@ -1143,10 +1186,17 @@ export function App() {
             dismiss={() => void command(() => api(`/chats/${snapshot.id}/suggestions/${suggestion.id}/dismiss`, 'POST', {}, AbortSignal.timeout(8000)))}
             stop={() => void command(() => api(`/generations/${suggestion.id}/cancel`, 'POST', {}))}
             retry={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, suggestion.sessionId, suggestion.requestId))} />}
+          {learning && <div className="recovery composer-notice guidance-progress" role="status">
+            <p>{t('guidance.running')}</p>
+            <button type="button" className="secondary" disabled={busy || dataChanged} onClick={() => void command(() =>
+              api(`/chats/${snapshot.id}/guidance/${guidance.id}/cancel`, 'POST', {}))}>
+              <Icon name="Close" />{t('character_import.cancel')}
+            </button>
+          </div>}
           {composerNotices.visible.map(notice => <ComposerNoticePanel key={notice.id} notice={notice} dismiss={composerNotices.dismiss} />)}
         </div>
         <form ref={composerForm} className={isIOS ? 'composer composer-ios' : 'composer'} data-keyboard-visible={keyboardViewport ? true : undefined}
-          onSubmit={composerEdit ? saveEdit : event => { event.preventDefault(); void send(); }} onMouseDown={event => {
+          onSubmit={event => { event.preventDefault(); if (composerEdit) void saveEdit(); else void send(); }} onMouseDown={event => {
             // Keep the touch target above the keyboard until its click lands.
             if (isPhoneOrTablet(navigator) && event.button === 0 && event.target instanceof Element
               && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
@@ -1167,10 +1217,19 @@ export function App() {
               </ActionMenu>
             </div>
             <div className="composer-field">
-              {composerEdit && <div className="composer-edit-header">
+              {composerEdit && <div className="composer-edit-header" ref={observeEditHeader}>
                 <div className="composer-edit-preview">
-                  <strong>{t("app.editing_message")}</strong>
-                  <span>{composerEdit.original.trim() || t("app.blank")}</span>
+                  <div className="composer-edit-heading">
+                    <strong>{t('app.editing_message')}</strong>
+                    {automaticGuidanceEnabled && <div className="composer-edit-guidance">
+                      <span aria-live="polite">{t(composerEdit.skipGuidance ? 'app.edit_guidance_skipped' : 'app.edit_guidance_on')}</span>
+                      <button type="button" className="text-link" disabled={busy || dataChanged}
+                        onClick={() => setEdit(current => current === composerEdit ? { ...current, skipGuidance: !current.skipGuidance } : current)}>
+                        {t(composerEdit.skipGuidance ? 'app.edit_guidance_update' : 'app.edit_guidance_skip')}
+                      </button>
+                    </div>}
+                  </div>
+                  <span>{composerEdit.original.trim() || t('app.blank')}</span>
                 </div>
                 <button type="button" className="quiet" disabled={busy} onClick={cancelEdit}
                   aria-label={t("app.cancel_edit")} title={t("app.cancel_edit")}><Icon name="Close" /></button>
@@ -1240,6 +1299,8 @@ export function App() {
       jump={(turnId, revision) => moveTranscript({ chatId: snapshot.id, turnId, revision })} />}
     {peek && <PromptPeek stale={memoryStale} request={inspectionCurrent ? preview.request : null} error={inspectionError} retry={preview.retry} close={() => setPeek(false)} />}
     {authorNoteOpen && tab === 'story' && snapshot && authorNote.draft && <AuthorNoteDialog key={snapshot.id} note={authorNote.draft} editor={authorNote.editor}
+      chat={snapshot.id} revision={snapshot.revision} viewVersion={viewGuideVersion} pending={authorNote.pending} learning={learning}
+      restore={version => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/guidance/versions/${version}/restore`, 'POST', { revision: snapshot.revision }))}
       locked={working || busy || dataChanged} preparing={Boolean(preparing)} missingMessages={!hasPromptMarker(snapshot.sources.prompt, 'messages')}
       saving={authorNote.saving} error={authorNote.error} storageError={authorNote.storageError} close={() => setAuthorNoteOpen(false)} />}
 

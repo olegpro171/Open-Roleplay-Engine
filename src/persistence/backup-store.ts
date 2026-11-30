@@ -45,6 +45,9 @@ export function sanitizePortable(db: Database.Database, report?: ReportBackupPro
   db.transaction(() => {
     db.exec('DELETE FROM sessions; DELETE FROM owners; DELETE FROM runtime_owner; DELETE FROM lore_commands; DELETE FROM data_commands; DELETE FROM branch_commands; DELETE FROM composer_drafts; DELETE FROM composer_suggestion_sessions;');
     db.prepare("UPDATE dataset_state SET epoch = 'initial' WHERE id = 1").run();
+    db.exec("UPDATE guidance_operations SET status='interrupted' WHERE status='running'; UPDATE guidance_versions SET session=NULL");
+    const rotateGuidance = db.prepare('UPDATE guidance_operations SET id=?, fingerprint=? WHERE chat_id=? AND id=?');
+    for (const row of rows(db,'guidance_operations','chat_id,id')) rotateGuidance.run(randomUUID(), '0'.repeat(64), row.chat_id, row.id);
     const interrupted = message('outcome.backupInterrupted');
     db.prepare("UPDATE generations SET status = 'interrupted', error = ?, error_message = ? WHERE status = 'running'").run(interrupted.fallback, JSON.stringify(interrupted));
     const rotateRequest = db.prepare('UPDATE generations SET request_id = ? WHERE id = ?');
@@ -75,7 +78,7 @@ export function sanitizePortable(db: Database.Database, report?: ReportBackupPro
 }
 
 function childCount(db: Database.Database, chatId: string): number {
-  return ['turns','generations','summaries','context_jobs','lore_states','lore_operations'].reduce((sum,table) => sum + z.object({ n: z.number() }).parse(db.prepare(`SELECT count(*) n FROM ${table} WHERE chat_id = ?`).get(chatId)).n,0)
+  return ['turns','guidance_versions','guidance_operations','generations','summaries','context_jobs','lore_states','lore_operations'].reduce((sum,table) => sum + z.object({ n: z.number() }).parse(db.prepare(`SELECT count(*) n FROM ${table} WHERE chat_id = ?`).get(chatId)).n,0)
     + z.object({ n: z.number() }).parse(db.prepare('SELECT count(*) n FROM response_variants JOIN turns ON turns.id = response_variants.turn_id WHERE turns.chat_id = ?').get(chatId)).n
     + z.object({ n: z.number() }).parse(db.prepare('SELECT count(*) n FROM context_steps JOIN context_jobs ON context_jobs.id = context_steps.job_id WHERE context_jobs.chat_id = ?').get(chatId)).n;
 }

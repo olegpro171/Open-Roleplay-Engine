@@ -208,7 +208,7 @@ test('keeps suggestions usable after a cancelled regeneration and after the stor
   await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
   const opening = page.getByRole('article', { name: 'Turn 1', exact: true });
   await f.setMode('hold-first-token');
-  await opening.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await opening.getByRole('button', { name: 'Next response', exact: true }).click();
   await opening.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled({ timeout: 2000 });
   await f.setMode('normal');

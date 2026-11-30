@@ -1,3 +1,4 @@
+import { defaultRegenerationInstructions as framing } from '../../src/shared/default-prompt';
 import { defaultPrompt } from '../../src/shared/library';
 import { expect } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
@@ -92,11 +93,12 @@ test('edits the opening instruction and regenerates a greeting without losing it
 
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
   await expect(turn.getByText(original, { exact: true })).toBeVisible();
-  await turn.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await turn.getByRole('button', { name: 'Next response', exact: true }).click();
   await expect(turn.getByText(reply, { exact: true })).toBeVisible();
   const [call] = await calls();
   expect(call.body.messages.filter(part => part.role !== 'system')).toEqual([
     { role: 'user', content: 'Open with Mira addressing You about the delayed ferry.' },
+    { role: 'user', content: [framing.before, '1. ' + original, framing.after].join('\n\n') },
   ]);
   const saved = await state();
   expect(saved.turns[0].variants?.map(variant => variant.text)).toEqual([original, reply]);

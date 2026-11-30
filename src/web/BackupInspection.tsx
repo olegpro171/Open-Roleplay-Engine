@@ -13,6 +13,8 @@ const labels = {
   tags: 'character_editor.tags',
   library: 'backup.table.library',
   chats: 'backup.table.chats',
+  guidance_operations: 'guidance.operations',
+  guidance_versions: 'guidance.history',
   turns: 'backup.table.turns',
   response_variants: 'backup.table.response_variants',
   generations: 'backup.table.generations',
@@ -126,7 +128,7 @@ function BackupRecord({ stageId,table,item }: { stageId: string; table: BackupTa
   },[open,offset,attempt,stageId,table,item.key,field]);
   return <details className="backup-record" open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{item.label}</summary>{open && <>
     {error ? <p role="alert">{error} <button onClick={() => setAttempt(value => value+1)}>{t("application_settings.retry_record")}</button></p> : !leaf ? <p role="status">{t("application_settings.loading_record")}</p> : <>
-      {item.chatId && <div className="backup-chat-children">{(['turns','response_variants','generations','context_states','summaries','context_jobs','context_steps','lore_epochs','lore_states','lore_operations'] as const).map(child => <BackupBranch key={child} stageId={stageId} table={child} chat={item.chatId} />)}</div>}
+      {item.chatId && <div className="backup-chat-children">{(['turns','response_variants','generations','guidance_versions','guidance_operations','context_states','summaries','context_jobs','context_steps','lore_epochs','lore_states','lore_operations'] as const).map(child => <BackupBranch key={child} stageId={stageId} table={child} chat={item.chatId} />)}</div>}
       {leaf.imageUrl && <img src={leaf.imageUrl} alt={t("application_settings.saved_picture")} loading="lazy" />}
       <dl>{leaf.fields.map(field => <div key={field.name}><dt>{field.name}</dt><dd>{field.value}</dd></div>)}</dl>
       {leaf.textFields && leaf.textFields.length > 0 && <label>{t("application_settings.record_text_field")}<Dropdown aria-label={t("application_settings.record_text_field")} value={leaf.field ?? ''} onChange={value => { setOffset(0); setField(value); }} options={leaf.textFields.map(name => ({ value: name,label: name }))} /></label>}
