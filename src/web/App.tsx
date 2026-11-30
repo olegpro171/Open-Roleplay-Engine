@@ -28,8 +28,7 @@ import { useGenerationHistory } from './useGenerationHistory';
 import { hasPromptMarker, type LibrarySnapshot, type UnchangedLibrary } from '../shared/library';
 import { ChatSetup } from './ChatSetup';
 import { Libraries, type LibraryDestination } from './Libraries';
-import type { ChatParticipantsValue } from './ChatParticipants';
-import { NewChatPage } from './NewChatPage';
+import { emptyNewChatSelections, NewChatPage, type NewChatSelections } from './NewChatPage';
 import { useConfirmation } from './Confirmation';
 import { LibraryDraftContext, useLibraryLeaveGuard } from './LibraryDraft';
 import { useEditorLeaveGuard } from './EditorLeaveGuard';
@@ -156,7 +155,7 @@ export function App() {
   const keyboardViewport = useComposerKeyboard(isPhoneOrTablet(navigator) && view === 'story');
   useTouchScrollGuard(isIOS && session?.authenticated === true && view === 'story');
   const [libraryTarget, setLibraryTarget] = useState<LibraryDestination | null>(null);
-  const [homeParticipants, setHomeParticipants] = useState<ChatParticipantsValue>({ characterId: null, personaId: null });
+  const [homeSelections, setHomeSelections] = useState(emptyNewChatSelections);
   const reviewMemoryCleanup = useMemoryCleanup(command, `${chatId}:${tab}:${session?.authenticated}`);
   const drafts = useChatDraft(chatId, view === 'story' && snapshot?.id === chatId ? chatId : null, session?.authenticated === true && !dataChanged);
   const draft = drafts.text;
@@ -913,8 +912,8 @@ export function App() {
     setLibraryTarget(destination);
     setTab('library');
   }
-  function chooseHomeParticipant(key: keyof ChatParticipantsValue, id: string | null) {
-    setHomeParticipants(current => ({ ...current, [key]: id }));
+  function chooseHomeSelection(key: keyof NewChatSelections, id: string | null) {
+    setHomeSelections(current => ({ ...current, [key]: id }));
   }
   if (!library) return <main className="login">{dataChanged ? datasetChangeNotice : <p>{t("app.loading_your_story")}</p>}
     {error && <p role="alert">{error}</p>}
@@ -1010,9 +1009,9 @@ export function App() {
     {view === 'story' && !snapshot && !failure && <main className="document-panel"><p role="status">{t('app.loading_your_story')}</p></main>}
     {view === 'new-chat' && <NewChatPage library={library} defaults={chatDefaults} busy={busy || dataChanged} pendingTurnEdit={Boolean(edit)}
       run={command} openLibrary={openLibrary} openChat={(id, destination) => {
-        setHomeParticipants({ characterId: null, personaId: null });
+        setHomeSelections(emptyNewChatSelections);
         openChat(id, destination);
-      }} preferredParticipants={homeParticipants} chooseParticipant={chooseHomeParticipant} />}
+      }} selections={homeSelections} chooseSelection={chooseHomeSelection} />}
     {view === 'story' && snapshot && <ChatWorkspace sidebar={sidebar} navigation dismissDetails={jumpTarget?.chatId === snapshot.id} actions={<>
         <button className="quiet chat-navigation-action" disabled={busy} onClick={event => closeChat(event.currentTarget)}><Icon name="Close" />{t('story_home.close_chat')}</button>
         <button className="quiet chat-navigation-action" aria-label={t("app.chat_settings")} onClick={() => setTab('settings')}><Icon name="Settings" />{t("app.chat_settings_2", { value: snapshot.promptDiagnostics?.length ? ` (${snapshot.promptDiagnostics.length})` : '' })}</button>
@@ -1200,7 +1199,7 @@ export function App() {
       <Libraries library={library} defaults={chatDefaults} appearance={appearance.settings} currentBranchId={snapshot?.id ?? null} branchSelections={branchSelections}
         busy={busy} run={command} openChat={openChat} openNewChat={openNewChat} initialTarget={libraryTarget} recoveredDraft={libraryLeave.drafts.recovered()}
         leaveEditor={libraryLeave.leave} clearDraft={libraryLeave.drafts.clear} setupFinished={(destination, participant) => {
-          if (participant) chooseHomeParticipant(participant.kind === 'characters' ? 'characterId' : 'personaId', participant.id);
+          if (participant) chooseHomeSelection(participant.kind === 'characters' ? 'characterId' : 'personaId', participant.id);
           setLibraryTarget(null);
           // Existing editor drafts use 'story' as the persisted return to new-chat setup.
           if (destination === 'story' || !selectedChat.current) openNewChat();

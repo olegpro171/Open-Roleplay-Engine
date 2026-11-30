@@ -9,12 +9,16 @@ import { LibraryCard } from './LibraryCard';
 import { PictureSquare } from './Pictures';
 import { message as msg, t, useLocale } from './localization';
 import { useConfirmation } from './Confirmation';
+import { sortLibraryRecords } from './library-sorting';
 import { libraryLabel } from './localization-labels';
 import { useCreateChat } from './useCreateChat';
 
 const compactLayoutQuery = '(max-width: 800px)';
 
-export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, openLibrary, openChat, preferredParticipants, chooseParticipant }: {
+export type NewChatSelections = ChatParticipantsValue & { connectionId: string | null; promptId: string | null };
+export const emptyNewChatSelections: NewChatSelections = { characterId: null, personaId: null, connectionId: null, promptId: null };
+
+export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, openLibrary, openChat, selections, chooseSelection }: {
   library: LibrarySnapshot;
   defaults: ChatDefaultsStatus;
   busy: boolean;
@@ -22,8 +26,8 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   openLibrary: (destination: LibraryDestination) => void;
   openChat: (id: string, destination: 'story' | 'settings') => void;
-  preferredParticipants: ChatParticipantsValue;
-  chooseParticipant: (key: keyof ChatParticipantsValue, id: string | null) => void;
+  selections: NewChatSelections;
+  chooseSelection: (key: keyof NewChatSelections, id: string | null) => void;
 }) {
   useLocale();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -44,20 +48,22 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
     const position = scrollBeforeSelection.current;
     scrollBeforeSelection.current = null;
     if (position !== null && scroller.current) scroller.current.scrollTop = position;
-  }, [preferredParticipants]);
+  }, [selections]);
 
   function selectParticipant(key: keyof ChatParticipantsValue, id: string) {
     // WebKit can scroll the page when a preview is replaced even if its size stays the same.
     scrollBeforeSelection.current = scroller.current?.scrollTop ?? null;
-    chooseParticipant(key, id || null);
+    chooseSelection(key, id || null);
   }
 
   const { connectionId, promptId } = resolveChatDefaults(defaults.settings, library);
-  const connection = library.connections.find(item => item.id === connectionId);
-  const prompt = library.prompts.find(item => item.id === promptId);
-  const character = library.characters.find(item => item.id === preferredParticipants.characterId)
+  const chosenConnection = library.connections.find(item => item.id === selections.connectionId);
+  const chosenPrompt = library.prompts.find(item => item.id === selections.promptId);
+  const connection = chosenConnection ?? library.connections.find(item => item.id === connectionId);
+  const prompt = chosenPrompt ?? library.prompts.find(item => item.id === promptId);
+  const character = library.characters.find(item => item.id === selections.characterId)
     ?? (library.characters.length === 1 ? library.characters[0] : undefined);
-  const persona = library.personas.find(item => item.id === preferredParticipants.personaId);
+  const persona = library.personas.find(item => item.id === selections.personaId);
   const picture = library.characterPictures.find(item => item.characterId === character?.id);
   const create = (kind: SetupLibrary) => openLibrary({ kind, action: 'create', returnTo: 'story' });
   const browse = (kind: LibraryDestination['kind']) => openLibrary({ kind, action: 'browse' });
@@ -68,7 +74,9 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
 
   function startChat(returnFocus: HTMLElement) {
     if (busy || !connection || !character) return;
-    const start = () => void createChat(character, persona?.id ?? null);
+    const start = () => void createChat(character, {
+      personaId: persona?.id ?? null, connectionId: chosenConnection?.id, promptId: chosenPrompt?.id,
+    });
     if (!pendingTurnEdit) { start(); return; }
     confirmStart({
       title: msg('new_chat.start'),
@@ -118,11 +126,21 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
     onClick={() => create('connections')} disabled={busy || !!connection} />;
   const connectionHeading = t('libraries.connection');
   const noConnection = t('story_home.no_connection_selected');
-  const connectionSummary = connection
-    ? <p role="status" title={compact ? `${connection.name} · ${connection.model}` : undefined}>
-      <strong>{connection.name}</strong>{compact ? ' · ' : <br />}<span className="muted">{connection.model}</span>
-    </p>
-    : null;
+  function renderSelection(kind: 'connections' | 'prompts', selected: { id: string; name: string }, detail: string) {
+    const records: readonly { id: string; name: string }[] = library[kind];
+    if (records.length === 1) return <p role="status" title={compact ? `${selected.name} · ${detail}` : undefined}>
+      <strong>{selected.name}</strong>{compact ? ' · ' : <br />}<span className="muted">{detail}</span>
+    </p>;
+    const isConnection = kind === 'connections';
+    return <div className="story-home-picker">
+      <Dropdown fadeLabel aria-label={isConnection ? connectionHeading : t('story_home.prompt')} disabled={busy}
+        value={selected.id} options={sortLibraryRecords(records, kind, library.dates).map(item => ({ value: item.id, label: item.name }))}
+        onChange={id => chooseSelection(isConnection ? 'connectionId' : 'promptId', id)} />
+      <small className="muted" title={detail}>{detail}</small>
+    </div>;
+  }
+
+  const connectionSummary = connection && renderSelection('connections', connection, connection.model);
   const defaultPanels = <div key="defaults" className="story-home-defaults">
     <section className={`story-home-panel story-home-summary${connection ? '' : ' blocks-chat'}`} aria-labelledby="story-home-connection">
       <div className="story-home-summary-content">
@@ -150,10 +168,7 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
     <section className="story-home-panel story-home-summary" aria-labelledby="story-home-prompt">
       <div className="story-home-summary-content">
         <h2 id="story-home-prompt">{t('story_home.prompt')}</h2>
-        {prompt && <p role="status">
-          <strong>{prompt.name}</strong>{compact ? ' · ' : <br />}
-          <span className="muted">{t('libraries.block_count', { count: prompt.blocks.length })}</span>
-        </p>}
+        {prompt && renderSelection('prompts', prompt, t('libraries.block_count', { count: prompt.blocks.length }))}
       </div>
       <div className="actions">
         {renderLibraryShortcut('prompts')}
