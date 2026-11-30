@@ -144,9 +144,21 @@ test.describe('iPhone composer', () => {
     }
     await draft.press('Meta+ArrowDown');
     await draft.press('Enter');
-    await draft.pressSequentially('Fin.');
-    await expect(draft).toHaveValue(text + '\nFin.');
-    await expect.poll(() => scrollport.evaluate(port => port.scrollHeight - port.clientHeight - port.scrollTop)).toBeLessThanOrEqual(5);
+    const ending = 'Fin.';
+    await draft.pressSequentially(ending);
+    await expect(draft).toHaveValue(text + '\n' + ending);
+    // WebKit can leave bottom padding below visible text. Allow one CSS pixel for layout rounding.
+    await expect.poll(() => scrollport.evaluate((port, ending) => {
+      const tail = port.querySelector('.composer-speech-text')?.lastChild;
+      if (!(tail instanceof Text) || !tail.data.endsWith(ending)) return Infinity;
+      const range = document.createRange();
+      range.setStart(tail, tail.length - ending.length);
+      range.setEnd(tail, tail.length);
+      const line = range.getBoundingClientRect();
+      const top = port.getBoundingClientRect().top + port.clientTop;
+      const bottom = top + port.clientHeight;
+      return line.height > 0 ? Math.max(0, top - line.top, line.bottom - bottom) : Infinity;
+    }, ending), { message: 'The newly typed text is visible in the composer scrollport' }).toBeLessThanOrEqual(1);
     await expect(draft).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });

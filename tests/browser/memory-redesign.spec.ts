@@ -461,27 +461,34 @@ test('Prepare restores verbatim turns and shows the saved manual edit as retaine
   }
 });
 
-async function expectPreparationLayout(settings: Locator, labels: { preset: string; edit: string; target: string; save: string }) {
-  const [label, dropdown, edit, input, save] = await Promise.all([
+async function expectPreparationLayout(settings: Locator, labels: { preset: string; edit: string; target: string; save: string }, editPlacement?: 'beside' | 'below') {
+  const [label, dropdown, edit, target, input, save] = await Promise.all([
     settings.getByText(labels.preset, { exact: true }).boundingBox(),
     settings.getByRole('combobox', { name: labels.preset, exact: true }).boundingBox(),
     settings.getByRole('button', { name: labels.edit, exact: true }).boundingBox(),
+    settings.getByText(labels.target, { exact: true }).boundingBox(),
     settings.getByLabel(labels.target, { exact: true }).boundingBox(),
     settings.getByRole('button', { name: labels.save, exact: true }).boundingBox(),
   ]);
-  if (!label || !dropdown || !edit || !input || !save) throw new Error('Missing preparation settings controls');
-  expect(label.x + label.width).toBeLessThan(dropdown.x);
-  expect(Math.abs(label.y + label.height / 2 - dropdown.y - dropdown.height / 2)).toBeLessThan(2);
-  expect(edit.y).toBeGreaterThanOrEqual(dropdown.y + dropdown.height);
-  expect(Math.abs(edit.x - dropdown.x)).toBeLessThan(2);
-  expect(Math.abs(input.x - dropdown.x)).toBeLessThan(2);
-  expect(input.y).toBeGreaterThanOrEqual(edit.y + edit.height);
-  expect(Math.abs(save.x + save.width - dropdown.x - dropdown.width)).toBeLessThan(2);
-  if (save.y >= input.y + input.height) {
-    expect(save.y - input.y - input.height).toBeLessThan(12);
+  if (!label || !dropdown || !edit || !target || !input || !save) throw new Error('Missing preparation settings controls');
+  expect(label.y + label.height).toBeLessThan(dropdown.y);
+  expect(Math.abs(label.x - dropdown.x)).toBeLessThan(2);
+  const editBelow = edit.y >= dropdown.y + dropdown.height;
+  if (editPlacement) expect(editBelow ? 'below' : 'beside').toBe(editPlacement);
+  if (editBelow) {
+    expect(Math.abs(edit.x - dropdown.x)).toBeLessThan(2);
   } else {
-    expect(save.x).toBeGreaterThanOrEqual(input.x + input.width);
+    expect(edit.x).toBeGreaterThan(dropdown.x + dropdown.width);
+    expect(Math.abs(edit.y + edit.height - dropdown.y - dropdown.height)).toBeLessThan(2);
   }
+  expect(input.y).toBeGreaterThan(Math.max(edit.y + edit.height, dropdown.y + dropdown.height));
+  expect(Math.abs(target.x - dropdown.x)).toBeLessThan(2);
+  const targetGap = input.x - (target.x + target.width);
+  expect(targetGap).toBeGreaterThan(0);
+  expect(targetGap).toBeLessThan(16);
+  expect(Math.abs(target.y + target.height / 2 - input.y - input.height / 2)).toBeLessThan(2);
+  expect(save.y).toBeGreaterThan(input.y + input.height);
+  expect(Math.abs(save.x - dropdown.x)).toBeLessThan(2);
 }
 
 test('keeps the Memory view in place when switching summaries and localizes authority', async ({ page, browserApp }, testInfo) => {
@@ -561,7 +568,8 @@ test('keeps the Memory view in place when switching summaries and localizes auth
         await page.screenshot({ path: testInfo.outputPath(`memory-overview-${theme}-${width}.png`) });
       }
       await settings.scrollIntoViewIfNeeded();
-      await expectPreparationLayout(settings, { preset: 'Context preset', edit: 'Edit context preset', target: 'Input target', save: 'Save' });
+      await expectPreparationLayout(settings, { preset: 'Context preset', edit: 'Edit context preset', target: 'Input target', save: 'Save' },
+        width === 1280 ? 'beside' : width === 320 ? 'below' : undefined);
       await expect(inputTarget).toBeInViewport();
       await expect(save).toBeInViewport();
       await settings.screenshot({ path: testInfo.outputPath(`memory-settings-${theme}-${width}.png`) });
@@ -629,7 +637,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await expect(save).toBeDisabled();
   await expectPreparationLayout(settings, {
     preset: 'Пресет контекста', edit: 'Изменить пресет', target: 'Целевой размер входа', save: 'Сохранить',
-  });
+  }, 'below');
   await settings.screenshot({ path: testInfo.outputPath('russian-memory-settings-320.png') });
   const summaryPicker = page.getByRole('combobox', { name: 'Просмотр сохранённой сводки', exact: true });
   await summaryPicker.click();
