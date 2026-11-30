@@ -80,7 +80,7 @@ test('sends the selected preset blocks in order, the selected reply, and literal
   const turn = f.state().turns[0];
   const other = f.store.beginRegeneration(f.state().revision, randomUUID(), turn.id, f.chatId);
   f.store.finish(other.id, 'succeeded', 'Enter now.');
-  f.store.saveAuthorNote(f.chatId, { revision: f.state().revision, settings: { role: 'system', depth: 0, prompt: 'Ordinary note only.' } });
+  f.store.saveAuthorNote(f.chatId, { revision: f.state().revision, settings: { role: 'system', depth: 0, prompt: 'The key is warm.' } });
   f.store.setTurnPin(f.chatId, turn.id, f.state().revision, true);
   const before = f.state(), draft = 'Rephrase {{char}} and $&. ![](https://example.com/p.png)';
   const savedDraft = f.store.drafts.save(f.chatId, { baseRevision: 0, edit: { editorId: randomUUID(), sequence: 1 }, text: draft }).draft;
@@ -93,6 +93,7 @@ test('sends the selected preset blocks in order, the selected reply, and literal
   expect(request.body.messages).toEqual([
     ...['Mira', 'Keeper of the keys.', 'Patient', 'A locked door.', '“Wait here.”', 'The door opens inward.', 'Rowan\nA traveler.', expect.stringContaining('[Turn 1]')].map(content => ({ role: 'system', content })),
     { role: 'user', content: 'I knock.' }, { role: 'assistant', content: 'Enter now.' },
+    { role: 'system', content: 'The key is warm.' },
     { role: 'system', content: 'Keep Rowan concise.' },
     { role: 'system', content: 'Draft for Rowan, facing Mira. Guidance: Rephrase {{char}} and $&. ' },
   ]);
@@ -114,6 +115,7 @@ test('sends the selected preset blocks in order, the selected reply, and literal
 test('selects disabled Main prompt blocks for Impersonate with their own roles and field selections', async () => {
   const f = fixture();
   seedTranscript(f.store, f.state().revision, f.chatId, [{ user: 'I wave.', assistant: 'Come in.', complete: true }]);
+  f.store.saveAuthorNote(f.chatId, { revision: f.state().revision, settings: { role: 'assistant', depth: 1, prompt: '{{char}} lowers her voice.' } });
   f.store.setTurnPin(f.chatId, f.state().turns[0].id, f.state().revision, true);
   f.store.saveLibrary(f.store.libraryRevision(), 'prompts', {
     name: 'Player voice', impersonateInstruction: 'Your move.',
@@ -132,7 +134,8 @@ test('selects disabled Main prompt blocks for Impersonate with their own roles a
   await f.settle(f.start());
   expect(f.calls[0].body.messages).toEqual([
     { role: 'system', content: 'Only write NPCs' }, { role: 'assistant', content: 'Quietly.' },
-    { role: 'user', content: 'Mira' }, { role: 'user', content: 'I wave.' }, { role: 'assistant', content: 'Come in.' },
+    { role: 'user', content: 'Mira' }, { role: 'user', content: 'I wave.' },
+    { role: 'assistant', content: 'Mira lowers her voice.' }, { role: 'assistant', content: 'Come in.' },
     { role: 'system', content: 'Your move.' },
   ]);
   const sent = f.coordinator.start(f.state().revision, randomUUID(), 'My turn.', f.chatId);
@@ -145,7 +148,9 @@ test('selects disabled Main prompt blocks for Impersonate with their own roles a
 
 test('sends a single selected block, skips an empty request, and can send the instruction alone', async () => {
   const f = fixture();
+  f.store.saveAuthorNote(f.chatId, { revision: f.state().revision, settings: { role: 'system', depth: 0, prompt: 'The key is warm.' } });
   const preset = { name: 'Player voice', blocks: [
+    { id: 'history', name: 'History', kind: 'marker' as const, marker: 'messages' as const, role: 'system' as const, enabled: true, impersonate: false },
     { id: 'voice', name: 'Voice', kind: 'text' as const, role: 'user' as const, enabled: false, impersonate: true, text: 'I answer softly.' },
   ] };
   f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...preset, includeImpersonateInstruction: false, impersonateInstruction: '' }, f.promptId);
@@ -175,11 +180,15 @@ test('prepares over-budget managed history before drafting and reuses it on retr
     { user: 'I knock.', assistant: 'Come in.', complete: true },
   ]);
   f.store.setTurnPin(f.chatId, f.state().turns[1].id, f.state().revision, true);
+  const note = { role: 'system' as const, depth: 0, prompt: 'The key is warm.' };
+  f.store.saveAuthorNote(f.chatId, { revision: f.state().revision, settings: note });
   const before = f.state().turns;
   const saved = await f.settle(f.start('stall'));
   expect(f.calls).toHaveLength(2);
   const request = saved?.request;
-  expect(request?.layout?.map(part => part.kind)).toEqual(['character','character','character','character','character','lore','persona','memory','pinned','history','history','prompt','prompt']);
+  expect(f.calls[0].body.messages.map(message => message.content).join('\n')).not.toContain(note.prompt);
+  expect(request?.body.messages).toContainEqual({ role: note.role, content: note.prompt });
+  expect(request?.layout?.map(part => part.kind)).toEqual(['character','character','character','character','character','lore','persona','memory','pinned','history','history','prompt','prompt','prompt']);
   expect(request?.history?.verbatimTurnIds).toEqual([before[1].id]);
   expect(f.state().context.archivedTurnIds).toEqual([before[0].id]);
   expect(f.state().context.jobs).toHaveLength(1);
