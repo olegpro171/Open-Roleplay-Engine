@@ -521,14 +521,17 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .composer-text-timeline:has(> .composer-speech){timeline-scope:--composer-scroll}
 /* The temporary sizing textarea follows the live field in the DOM. */
 .composer-text-timeline:has(> .composer-speech) > textarea:first-child{scroll-timeline:--composer-scroll y}
-.composer-text-timeline > .composer-speech{overflow:clip}
+.composer-text-timeline > .composer-speech {
+  --composer-speech-scroll-end:0px;
+  overflow:clip;
+}
 .composer-text-timeline .composer-speech-text {
   animation:composer-speech-scroll linear both;
   animation-timeline:--composer-scroll;
 }
 @keyframes composer-speech-scroll {
   from{transform:translateY(0)}
-  to{transform:translateY(var(--composer-speech-scroll-end,0px))}
+  to{transform:translateY(var(--composer-speech-scroll-end))}
 }
 @media (forced-colors:none) {
   .composer-text:has(> .composer-speech) textarea{color:transparent;caret-color:var(--text)}

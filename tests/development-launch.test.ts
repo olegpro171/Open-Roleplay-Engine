@@ -4,6 +4,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+// These cases each launch multiple Node and npm subprocesses in sequence.
+const launcherSequenceTimeout = 20_000;
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function fixture() {
@@ -27,7 +29,15 @@ function fixture() {
     writeFileSync(home+'/browser-setting',(process.env.ORE_OPEN_BROWSER ?? '')+'\\n');
   `);
   const run = (args: string[] = [], overrides: NodeJS.ProcessEnv = {}) => spawnSync(join(root, 'start-dev.sh'), args, {
-    cwd: '/', env: { ...process.env, ROLEPLAY_DATABASE: undefined, npm_config_cache: join(root, 'cache'), ...overrides }, encoding: 'utf8',
+    cwd: '/', encoding: 'utf8',
+    env: {
+      ...process.env,
+      ROLEPLAY_DATABASE: undefined,
+      npm_config_cache: join(root, 'cache'),
+      npm_config_offline: 'true',
+      npm_config_update_notifier: 'false',
+      ...overrides,
+    },
   });
   return { root, home: join(root, 'ore-development'), run };
 }
@@ -47,7 +57,7 @@ describe.skipIf(process.platform === 'win32')('system Node development launcher'
     expect(f.run().status).toBe(42);
     expect(existsSync(join(f.home, 'launched'))).toBe(false);
     expect(readFileSync(join(f.home, 'built-edit'), 'utf8')).toBe('Next edit');
-  });
+  }, launcherSequenceTimeout);
   it('loads repository and installation settings with caller overrides', () => {
     const f = fixture(); mkdirSync(f.home);
     writeFileSync(join(f.root, '.env'), 'ROLEPLAY_DATABASE="/synthetic/from file.sqlite"\n');
@@ -58,7 +68,7 @@ describe.skipIf(process.platform === 'win32')('system Node development launcher'
     expect(f.run([], { ROLEPLAY_DATABASE: '/synthetic/override.sqlite', ORE_OPEN_BROWSER: '1' }).status).toBe(0);
     expect(readFileSync(join(f.home, 'launched'), 'utf8')).toContain('/synthetic/override.sqlite');
     expect(readFileSync(join(f.home, 'browser-setting'), 'utf8')).toBe('1\n');
-  });
+  }, launcherSequenceTimeout);
   it('reports missing system tools and rejects arguments and a linked installation', () => {
     const f = fixture();
     const bin = join(f.root, 'bin'); mkdirSync(bin); symlinkSync('/usr/bin/dirname', join(bin, 'dirname'));
