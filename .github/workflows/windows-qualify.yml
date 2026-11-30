@@ -9,33 +9,71 @@ permissions:
   contents: read
 
 jobs:
-  qualify:
-    if: github.ref == 'refs/heads/staging' && github.repository == 'olegpro171/Open-Roleplay-Engine'
+  vitest:
+    name: Build and Vitest
+    if: &staging_candidate github.ref == 'refs/heads/staging' && github.repository == 'olegpro171/Open-Roleplay-Engine'
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - &setup_node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.19.0
           cache: npm
-      - name: Install locked dependencies and browser engines
-        shell: pwsh
-        run: |
-          npm ci
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx playwright install chromium webkit
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify sources
-        shell: pwsh
-        run: |
-          node scripts/release/generate-windows-launcher.mjs --check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - &install_dependencies
+        name: Install locked dependencies
+        run: npm ci
+      - name: Check generated Windows launcher
+        run: node scripts/release/generate-windows-launcher.mjs --check
+      - &build
+        name: Build sources
+        run: npm run build
+      - name: Run Vitest
+        run: npm test
+
+  playwright:
+    name: Playwright ${{ matrix.shard }}/3
+    if: *staging_candidate
+    runs-on: windows-2022
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - *checkout
+      - *setup_node
+      - *install_dependencies
+      - name: Install browser engines
+        run: npx playwright install chromium webkit
+      - *build
+      - name: Run browser tests
+        run: npx playwright test --shard=${{ matrix.shard }}/3
+      - name: Retain browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-diagnostics-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  qualify:
+    name: Package and verify Windows release
+    needs: [vitest, playwright]
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - *checkout
+      - *setup_node
+      - *install_dependencies
       - name: Build exact staging commit with the private Windows runtime
         shell: powershell
         run: |
@@ -65,7 +103,5 @@ jobs:
           path: |
             ${{ runner.temp }}/ORE-ci-install/logs/
             ${{ runner.temp }}/ORE-package-acceptance-logs/
-            playwright-report/
-            test-results/
           if-no-files-found: ignore
           retention-days: 7
