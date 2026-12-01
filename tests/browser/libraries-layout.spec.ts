@@ -320,15 +320,16 @@ test('fits loaded multiline text, preserves manual sizing while typing and remea
     if (!name || !title) throw new Error('Missing character identity fields');
     if (width > 800) expect(title.y).toBe(name.y);
     const pictureEditor = page.getByRole('region', { name: 'Character picture', exact: true });
-    const picture = await pictureEditor.locator('.picture-editor-square').boundingBox();
+    const picture = await pictureEditor.locator('.picture-square').boundingBox();
     const choosePicture = await pictureEditor.getByRole('button', { name: 'Choose picture', exact: true }).boundingBox();
-    const pictureControls = await pictureEditor.locator(width > 800 ? '.picture-editor-controls' : '.picture-editor-controls > .actions').boundingBox();
-    if (!picture || !choosePicture || !pictureControls) throw new Error('Missing picture controls');
-    expect(choosePicture.x).toBeGreaterThan(picture.x + picture.width);
-    const alignment = width > 800
-      ? (pictureControls.y + pictureControls.height / 2) - (picture.y + picture.height / 2)
-      : pictureControls.y - picture.y;
-    expect(Math.abs(alignment)).toBeLessThanOrEqual(1);
+    const help = await pictureEditor.getByText(/PNG, JPEG or WebP/).boundingBox();
+    if (!picture || !choosePicture || !help) throw new Error('Missing picture controls');
+    expect(picture.width).toBe(144);
+    expect(picture.height).toBe(picture.width);
+    expect(help.x).toBeGreaterThan(picture.x + picture.width);
+    if (width === 390) expect(choosePicture.y).toBeGreaterThan(picture.y + picture.height);
+    else expect(choosePicture.x).toBe(help.x);
+    expect(choosePicture.y).toBeGreaterThanOrEqual(help.y + help.height);
     await page.getByRole('tab', { name: 'Greetings', exact: true }).click();
     const greetingGroup = page.getByRole('group', { name: 'Alternate greetings', exact: true });
     const groupBounds = await greetingGroup.boundingBox();

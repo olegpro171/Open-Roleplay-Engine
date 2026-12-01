@@ -28,7 +28,7 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
     await page.getByRole('button', { name: `New ${kind}`, exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);
     const color = page.getByRole('button', { name: 'Speech color', exact: true });
-    const unset = page.getByText('Not set', { exact: true });
+    const unset = page.getByRole('group', { name: 'Speech color selection' }).getByText('Default', { exact: true });
     await expect(unset).toBeVisible();
     await unset.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`${kind}-color-unset-editor.png`), fullPage: true });
@@ -210,12 +210,15 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
       if (kind === 'character') await page.getByRole('button', { name: `${name}`, exact: true }).click();
       else await page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) }).getByRole('heading').getByRole('button').click();
       if (kind === 'persona') {
-        await expect(page.getByText('Not set', { exact: true })).toBeVisible();
+        await expect(page.getByRole('group', { name: 'Speech color selection' }).getByText('Default', { exact: true })).toBeVisible();
         await page.getByRole('button', { name: 'Set color', exact: true }).click();
         await chooseColor(page, 'Speech color', '#ffffff');
       }
       await page.getByRole('button', { name: 'Clear color', exact: true }).click();
-      await expect(page.getByText('Not set', { exact: true })).toBeVisible();
+      const inherited = page.getByRole('group', { name: 'Speech color selection' }).getByText('Default', { exact: true });
+      await expect(inherited).toBeVisible();
+      await expect(inherited.locator('.color-picker-swatch')).toHaveCSS('background-color',
+        kind === 'character' ? 'rgb(238, 170, 136)' : 'rgb(153, 187, 221)');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     }

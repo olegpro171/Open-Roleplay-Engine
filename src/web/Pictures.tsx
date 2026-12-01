@@ -1,7 +1,7 @@
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { LocalizedError, useTextState, errorText, t, message as msg, useLocale } from './localization';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { LibraryImport } from './LibraryImport';
 import { Icon } from './Icon';
@@ -73,46 +73,69 @@ export function PictureEditor({ value, change, original, disabled, processing }:
   const cropTrigger = useRef<HTMLButtonElement>(null);
   const attempt = useRef(0), abort = useRef<AbortController | null>(null);
   useEffect(() => () => { attempt.current++; abort.current?.abort(); }, []);
-  return <section className="full picture-editor" aria-label={t("pictures.character_picture")}><div className="picture-editor-square">{value ? <CroppedPicture image={value} /> : <PictureSquare />}</div><div className="picture-editor-controls"><div className="actions">
-    <LibraryImport label={t(value ? 'pictures.replace_picture' : 'pictures.choose_picture')}
-      description={t('pictures.png_jpeg_or_webp_up_to_10')} accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
-      disabled={disabled || working} onChange={async event => {
-      const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
-      const current = ++attempt.current; abort.current?.abort(); const controller = new AbortController(); abort.current = controller;
-      setWorking(true); processing(true); setError('');
-      try {
-        if (file.size > pictureLimits.bytes) throw new LocalizedError(msg("pictures.pictures_are_limited_to_10_mb"));
-        const base64 = await fileBase64(file);
-        if (current !== attempt.current) return;
-        const image = await api<PictureAnalysis>('/pictures/preview', 'POST', { base64 }, controller.signal);
-        if (current === attempt.current) change({ origin: 'local', base64, width: image.width, height: image.height, crop: image.crop, preview: image.preview });
-      } catch (error) { if (current === attempt.current) setError(errorText(error, msg("pictures.could_not_read_this_picture"))); }
-      finally { if (current === attempt.current) { setWorking(false); processing(false); } }
-    }} />
-    {value && <><button ref={cropTrigger} type="button" className="secondary" disabled={disabled || working} onClick={async () => {
-      if (value.origin === 'local') { setCropOpen(true); return; }
-      const current = ++attempt.current, controller = new AbortController(); abort.current?.abort(); abort.current = controller;
-      setWorking(true); processing(true); setError('');
-      try {
-        if (!original || original.key !== value.key) throw new LocalizedError(msg("pictures.the_saved_source_changed_choose_its_original"));
-        const response = await fetch(original.originalUrl, { credentials: 'same-origin', signal: controller.signal });
-        if (!response.ok) throw new LocalizedError(msg("pictures.could_not_load_the_saved_original_refresh"));
-        const base64 = await fileBase64(new File([await response.blob()], 'original'));
-        const previewResponse = await fetch(value.preview, { credentials: 'same-origin', signal: controller.signal });
-        if (!previewResponse.ok) throw new LocalizedError(msg("pictures.could_not_load_the_working_preview_try"));
-        const preview = `data:image/png;base64,${await fileBase64(new File([await previewResponse.blob()], 'preview'))}`;
-        if (current === attempt.current) {
-          change({ origin: 'local', base64, savedKey: value.key, width: value.width, height: value.height, preview, crop: value.crop });
-          // The user may have switched editor tabs while the original was loading.
-          if (cropTrigger.current?.getClientRects().length) setCropOpen(true);
-        }
-      } catch (error) { if (current === attempt.current) setError(errorText(error, msg("pictures.could_not_prepare_this_crop"))); }
-      finally { if (current === attempt.current) { setWorking(false); processing(false); } }
-    }}>{t("pictures.adjust_crop")}</button><button type="button" className="quiet" disabled={disabled || working} onClick={() => { change(null); setError(''); }}>{t("pictures.remove_picture")}</button></>}
-  </div>{value && Math.min(value.width, value.height) < pictureLimits.thumbEdge && <p className="small muted">{t("pictures.small_original_enlarging_it_cannot_add_detail")}</p>}
-  <p className="small muted">{t("pictures.png_jpeg_or_webp_up_to_10")}</p>
-  {working && <p role="status">{t("pictures.validating_and_preparing_picture")}</p>}{error && <p role="alert">{t("pictures.your_previous_picture_draft_is_retained", { error: error })}</p>}</div>
-  {cropOpen && value && <CropDialog focusTarget={cropTrigger.current} image={value} close={() => setCropOpen(false)} apply={crop => { change({ ...value, crop }); setCropOpen(false); }} />}</section>;
+  async function choosePicture(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
+    const current = ++attempt.current; abort.current?.abort(); const controller = new AbortController(); abort.current = controller;
+    setWorking(true); processing(true); setError('');
+    try {
+      if (file.size > pictureLimits.bytes) throw new LocalizedError(msg("pictures.pictures_are_limited_to_10_mb"));
+      const base64 = await fileBase64(file);
+      if (current !== attempt.current) return;
+      const image = await api<PictureAnalysis>('/pictures/preview', 'POST', { base64 }, controller.signal);
+      if (current === attempt.current) change({ origin: 'local', base64, width: image.width, height: image.height, crop: image.crop, preview: image.preview });
+    } catch (error) { if (current === attempt.current) setError(errorText(error, msg("pictures.could_not_read_this_picture"))); }
+    finally { if (current === attempt.current) { setWorking(false); processing(false); } }
+  }
+  async function adjustCrop() {
+    if (!value) return;
+    if (value.origin === 'local') { setCropOpen(true); return; }
+    const current = ++attempt.current, controller = new AbortController(); abort.current?.abort(); abort.current = controller;
+    setWorking(true); processing(true); setError('');
+    try {
+      if (!original || original.key !== value.key) throw new LocalizedError(msg("pictures.the_saved_source_changed_choose_its_original"));
+      const response = await fetch(original.originalUrl, { credentials: 'same-origin', signal: controller.signal });
+      if (!response.ok) throw new LocalizedError(msg("pictures.could_not_load_the_saved_original_refresh"));
+      const base64 = await fileBase64(new File([await response.blob()], 'original'));
+      const previewResponse = await fetch(value.preview, { credentials: 'same-origin', signal: controller.signal });
+      if (!previewResponse.ok) throw new LocalizedError(msg("pictures.could_not_load_the_working_preview_try"));
+      const preview = `data:image/png;base64,${await fileBase64(new File([await previewResponse.blob()], 'preview'))}`;
+      if (current === attempt.current) {
+        change({ origin: 'local', base64, savedKey: value.key, width: value.width, height: value.height, preview, crop: value.crop });
+        // The user may have switched editor tabs while the original was loading.
+        if (cropTrigger.current?.getClientRects().length) setCropOpen(true);
+      }
+    } catch (error) { if (current === attempt.current) setError(errorText(error, msg("pictures.could_not_prepare_this_crop"))); }
+    finally { if (current === attempt.current) { setWorking(false); processing(false); } }
+  }
+
+  return <section className="picture-editor" aria-label={t('pictures.character_picture')}>
+    {value ? <button ref={cropTrigger} type="button" className="secondary picture-crop-trigger" disabled={disabled || working}
+      aria-haspopup="dialog" onClick={adjustCrop}>
+      <span className="picture-editor-square"><CroppedPicture image={value} /></span>
+      <span className="picture-crop-caption">{t('pictures.adjust_crop')}</span>
+    </button> : <PictureSquare />}
+    <div className="picture-editor-controls">
+      <div className="picture-editor-description">
+        <strong className="picture-editor-label">{t('pictures.character_picture')}</strong>
+        <p className="small muted">{t('pictures.png_jpeg_or_webp_up_to_10')}</p>
+      </div>
+      <div className="actions">
+        <LibraryImport label={t(value ? 'pictures.replace_picture' : 'pictures.choose_picture')}
+          description={t('pictures.png_jpeg_or_webp_up_to_10')} accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+          disabled={disabled || working} onChange={choosePicture} />
+        {value && <button type="button" className="quiet picture-remove" aria-label={t('pictures.remove_picture')}
+          title={t('pictures.remove_picture')} disabled={disabled || working} onClick={() => { change(null); setError(''); }}>
+          <Icon name="TrashOutline" />
+        </button>}
+      </div>
+    </div>
+    {value && Math.min(value.width, value.height) < pictureLimits.thumbEdge &&
+      <p className="small muted">{t('pictures.small_original_enlarging_it_cannot_add_detail')}</p>}
+    {working && <p role="status">{t('pictures.validating_and_preparing_picture')}</p>}
+    {error && <p role="alert">{t('pictures.your_previous_picture_draft_is_retained', { error })}</p>}
+    {cropOpen && value && <CropDialog focusTarget={cropTrigger.current} image={value} close={() => setCropOpen(false)}
+      apply={crop => { change({ ...value, crop }); setCropOpen(false); }} />}
+  </section>;
 }
 export function CropDialog({ image, close, apply, focusTarget }: { focusTarget?: HTMLElement | null; image: NonNullable<PictureDraft>; close: () => void; apply: (crop: PictureCrop) => void }) {
   useLocale();

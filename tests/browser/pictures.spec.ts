@@ -194,7 +194,7 @@ test('keeps a cached crop draft available after another editor replaces its pict
   expect(await page.request.get(recovered.originalUrl).then(response => response.body())).toEqual(original);
 });
 
-test('fits Russian color controls and centers picture actions across the editor breakpoint', async ({ page }, testInfo) => {
+test('keeps Russian picture and color controls grouped as the editor narrows', async ({ page }, testInfo) => {
   await login(page);
   const name = 'Russian picture layout';
   await page.getByRole('button', { name: 'New character', exact: true }).click();
@@ -230,26 +230,20 @@ test('fits Russian color controls and centers picture actions across the editor 
     expect(after.y).toBe(before.y);
     await page.getByRole('button', { name: 'Задать цвет', exact: true }).click();
     await picture.scrollIntoViewIfNeeded();
-    const square = await picture.locator('.picture-editor-square').boundingBox();
-    const upload = picture.getByRole('button', { name: 'Заменить', exact: true });
-    const controls = await picture.locator('.picture-editor-controls > .actions').boundingBox();
-    if (!square || !controls) throw new Error('Missing picture layout');
-    expect(controls.x).toBeGreaterThan(square.x + square.width);
-    if (width > 800) {
-      const content = await picture.locator('.picture-editor-controls').boundingBox();
-      if (!content) throw new Error('Missing picture controls');
-      expect(Math.abs(content.y + content.height / 2 - square.y - square.height / 2)).toBeLessThanOrEqual(1);
-    } else {
-      expect(Math.abs(controls.y - square.y)).toBeLessThanOrEqual(1);
-    }
-    const uploadFont = await upload.evaluate(element => {
-      const style = getComputedStyle(element);
-      return { size: style.fontSize, weight: style.fontWeight };
-    });
-    expect(await picture.getByRole('button', { name: 'Обрезать', exact: true }).evaluate(element => {
-      const style = getComputedStyle(element);
-      return { size: style.fontSize, weight: style.fontWeight };
-    })).toEqual(uploadFont);
+    const crop = await picture.getByRole('button', { name: 'Обрезать', exact: true }).boundingBox();
+    const upload = await picture.getByRole('button', { name: 'Заменить', exact: true }).boundingBox();
+    const remove = await picture.getByRole('button', { name: 'Удалить изображение', exact: true }).boundingBox();
+    if (!crop || !upload || !remove) throw new Error('Missing picture actions');
+    expect(crop.width).toBe(144);
+    if (width <= 390) expect(upload.y).toBeGreaterThan(crop.y + crop.height);
+    else expect(upload.x).toBeGreaterThan(crop.x + crop.width);
+    expect(remove.x).toBeGreaterThanOrEqual(upload.x + upload.width);
+    expect(remove.y).toBe(upload.y);
+    const colorBounds = await color.boundingBox();
+    const pictureBounds = await picture.boundingBox();
+    if (!colorBounds || !pictureBounds) throw new Error('Missing appearance fields');
+    if (width === 1280) expect(colorBounds.x).toBeGreaterThan(pictureBounds.x + pictureBounds.width);
+    if (width <= 390) expect(colorBounds.y).toBeGreaterThan(pictureBounds.y + pictureBounds.height);
     expect(await picture.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`russian-picture-editor-${width}.png`) });
