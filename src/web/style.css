@@ -54,8 +54,21 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 .library-sidebar .eyebrow{margin-bottom:20px}
 .library-tabs{display:flex;flex-direction:column;gap:6px}
 .library-tabs button{text-align:left;min-height:44px;padding:11px 14px;background:none;border-color:transparent;color:var(--muted);font-size:14px;font-weight:500}
-.prompt-instruction-body{padding-block:4px 14px}
-.impersonate-blocks{margin-block:4px 12px}
+.prompt-action > summary small { margin-inline-start:auto; text-align:end; }
+.prompt-action-fields { display:grid; gap:18px; padding:10px 4px 14px; }
+.prompt-instruction-field { display:grid; align-items:start; gap:8px; }
+.prompt-instruction-field small { display:block; margin-block-start:3px; line-height:1.5; }
+.prompt-instruction-field textarea { min-height:4.75rem; font-weight:400; }
+@container (min-width:640px) {
+  .prompt-instruction-field { grid-template-columns:minmax(11rem,24%) minmax(0,1fr); gap:24px; }
+}
+.regeneration-reference { border:0; }
+.regeneration-reference > summary { justify-content:flex-start; width:fit-content; padding:6px; gap:6px; font-size:13px; color:var(--muted); }
+.regeneration-reference > summary .ui-icon { width:14px; height:14px; }
+.regeneration-reference-body { max-inline-size:68ch; padding:0 6px 6px; font-size:13px; }
+.regeneration-reference-body :is(p,dl,dd) { margin:0; }
+.regeneration-reference-body dt { margin-block-start:10px; font-weight:550; }
+.regeneration-reference-body dd { color:var(--muted); }
 .impersonate-blocks .checkbox{min-height:44px;overflow-wrap:anywhere;margin:0}
 .library-panel{min-width:0;padding:34px 42px 70px;scrollbar-color:var(--scrollbar) transparent;overscroll-behavior:contain;container:library / inline-size}
 @media(min-width:801px){.library-workspace .library-panel{padding-top:0}}

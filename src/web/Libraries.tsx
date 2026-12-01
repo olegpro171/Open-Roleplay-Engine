@@ -805,45 +805,55 @@ function ConnectionTools({ connection, parameters, connectionId, apiKey, disable
     {result && <div className="connection-test-result" role="status"><p className="small connection-success">{formatMessage(result.localized ?? result.message)}</p>{result.request && <><p className="small">{result.usage ? t("libraries.token_usage_input_output", { value: result.usage.inputTokens.toLocaleString(locale()), value2: result.usage.outputTokens.toLocaleString(locale()) }) : t("libraries.token_usage_unavailable")}</p><details><summary>{t("libraries.test_request_and_response")}</summary><pre>{JSON.stringify({ request: result.request, response: result.response, usage: result.usage }, null, 2)}</pre></details></>}</div>}
   </section>;
 }
-function PromptInstruction({ title, label, help, custom, fallback, change, children }: {
-  title: string; label: string; help: string; custom?: string; fallback: string; change: (text: string) => void; children?: ReactNode;
-}) {
+function PromptActionSection({ title, custom, children }: { title: string; custom: boolean; children: ReactNode }) {
   useLocale();
-  const helpId = useId();
   const [open, setOpen] = useState(false);
-  return <details className="editor-disclosure library-editor-disclosure" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="editor-disclosure library-editor-disclosure prompt-action" open={open}
+    onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>
-      <span>
-        <span>{title}</span>
-        <small className="muted">{t(custom?.trim() ? 'libraries.prompt_instruction_custom' : 'libraries.prompt_instruction_default')}</small>
-      </span>
+      <span>{title}</span>
+      <small className="muted">{t(custom ? 'libraries.prompt_instruction_custom' : 'libraries.prompt_instruction_default')}</small>
       <Icon name="ArrowShortBottom" />
     </summary>
-    {open && children}
-    {open && <label className="prompt-instruction-body">
-      <small id={helpId}>{help}</small>
-      <EditorTextarea aria-label={label} aria-describedby={helpId} maxLength={100_000}
-        value={custom ?? fallback} onChange={event => change(event.target.value)} />
-    </label>}
+    {open && <div className="prompt-action-fields">{children}</div>}
   </details>;
+}
+
+function PromptInstructionField({ label, help, value, change }: {
+  label: string; help: string; value: string; change: (text: string) => void;
+}) {
+  const id = useId();
+  return <div className="prompt-instruction-field">
+    <div>
+      <label htmlFor={id}>{label}</label>
+      <small className="muted" id={`${id}-help`}>{help}</small>
+    </div>
+    <EditorTextarea id={id} aria-describedby={`${id}-help`} maxLength={100_000}
+      value={value} onChange={event => change(event.target.value)} />
+  </div>;
 }
 
 function RegenerationFields({ value, change }: { value: PromptPreset; change: (value: PromptPreset) => void }) {
   useLocale();
-  const [open, setOpen] = useState(false);
   const instructions = value.regenerationInstructions;
   const custom = Object.values(instructions ?? {}).some(text => text?.trim());
-  return <details className="editor-disclosure library-editor-disclosure" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><span><span>{t('turn_controls.regenerate')}</span>
-      <small className="muted">{t(custom ? 'libraries.prompt_instruction_custom' : 'libraries.prompt_instruction_default')}</small></span>
-      <Icon name="ArrowShortBottom" /></summary>
-    {open && (['before', 'after', 'guidance'] as const).map(key => <label key={key} className="prompt-instruction-body">
-      {t(`regenerate.${key}`)}
-      {key === 'guidance' && <small>{t('regenerate.help', { variable: '{{guidance}}' })}</small>}
-      <EditorTextarea aria-label={t(`regenerate.${key}`)} maxLength={100_000} value={instructions?.[key] ?? defaultRegenerationInstructions[key]}
-        onChange={event => change({ ...value, regenerationInstructions: { ...instructions, [key]: event.target.value } })} />
-    </label>)}
-  </details>;
+  return <PromptActionSection title={t('turn_controls.regenerate')} custom={custom}>
+    {(['before', 'after', 'guidance'] as const).map(key => <PromptInstructionField key={key}
+      label={t(`regenerate.${key}`)}
+      help={key === 'guidance' ? t('regenerate.help', { variable: '{{guidance}}' }) : t(`regenerate.${key}_help`)}
+      value={instructions?.[key] ?? defaultRegenerationInstructions[key]}
+      change={text => change({ ...value, regenerationInstructions: { ...instructions, [key]: text } })} />)}
+    <details className="editor-disclosure regeneration-reference">
+      <summary>{t('libraries.how_prompt_is_assembled')}<Icon name="ArrowShortBottom" /></summary>
+      <div className="regeneration-reference-body">
+        <p>{t('regenerate.assembly_sources')}</p>
+        <dl>
+          <dt>{t('regenerate.with_previous')}</dt><dd>{t('regenerate.assembly_placement')}</dd>
+          <dt>{t('regenerate.without_previous')}</dt><dd>{t('regenerate.assembly_options')}</dd>
+        </dl>
+      </div>
+    </details>
+  </PromptActionSection>;
 }
 
 function ImpersonateBlocks({ value, change }: { value: PromptPreset; change: (value: PromptPreset) => void }) {
@@ -861,6 +871,7 @@ function ImpersonateBlocks({ value, change }: { value: PromptPreset; change: (va
   return <details className="editor-disclosure impersonate-blocks" aria-label={t('impersonate.blocks')}>
     <summary>{t('impersonate.blocks')}<Icon name="ArrowShortBottom" /></summary>
     <div className="editor-disclosure-content">
+      <small className="muted">{t('impersonate.blocks_help')}</small>
       {value.blocks.map(block => <label key={block.id} className="checkbox">
         <input type="checkbox" checked={selected.has(block.id)} onChange={event => toggle(block, event.target.checked)} />
         {block.name.trim() || t('libraries.block_name')}
@@ -899,17 +910,22 @@ function PromptEditor({ value, change }: { value: PromptPreset; change: (value: 
     <div role="tabpanel" id={`${id}-instructions-panel`}
       aria-labelledby={`${id}-instructions-tab`} hidden={activeTab !== 'instructions'}>
       <RegenerationFields value={value} change={change} />
-      <PromptInstruction title={t('continue.action')} label={t('continue.instruction')} help={t('continue.instruction_help')}
-        custom={value.continuationInstruction} fallback={defaultContinuationInstruction}
-        change={continuationInstruction => change({ ...value, continuationInstruction })} />
-      <PromptInstruction title={t('impersonate.action')} label={t('impersonate.instruction')} help={t('impersonate.help', { variable: '{{draft}}' })}
-        custom={value.impersonateInstruction} fallback={defaultImpersonateInstruction}
-        change={impersonateInstruction => change({ ...value, impersonateInstruction })}>
+      <PromptActionSection title={t('continue.action')} custom={Boolean(value.continuationInstruction?.trim())}>
+        <PromptInstructionField label={t('continue.instruction')} help={t('continue.instruction_help')}
+          value={value.continuationInstruction ?? defaultContinuationInstruction}
+          change={continuationInstruction => change({ ...value, continuationInstruction })} />
+      </PromptActionSection>
+      <PromptActionSection title={t('impersonate.action')} custom={Boolean(value.impersonateInstruction?.trim())}>
+        <PromptInstructionField label={t('impersonate.instruction')} help={t('impersonate.help', { variable: '{{draft}}' })}
+          value={value.impersonateInstruction ?? defaultImpersonateInstruction}
+          change={impersonateInstruction => change({ ...value, impersonateInstruction })} />
         <ImpersonateBlocks value={value} change={change} />
-      </PromptInstruction>
-      <PromptInstruction title={t('libraries.opening_scene')} label={t('opening.instruction')} help={t('opening.instruction_help')}
-        custom={value.openingInstruction} fallback={defaultOpeningInstruction}
-        change={openingInstruction => change({ ...value, openingInstruction })} />
+      </PromptActionSection>
+      <PromptActionSection title={t('libraries.opening_scene')} custom={Boolean(value.openingInstruction?.trim())}>
+        <PromptInstructionField label={t('opening.instruction')} help={t('opening.instruction_help')}
+          value={value.openingInstruction ?? defaultOpeningInstruction}
+          change={openingInstruction => change({ ...value, openingInstruction })} />
+      </PromptActionSection>
     </div>
   </>;
 }

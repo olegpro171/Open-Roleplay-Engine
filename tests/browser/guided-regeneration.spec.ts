@@ -30,6 +30,8 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
   const before = page.getByRole('textbox', { name: 'Before previous responses' });
   const after = page.getByRole('textbox', { name: 'After previous responses' });
   const guidance = page.getByRole('textbox', { name: 'With player guidance' });
+  const assembly = page.getByText('How the message is assembled', { exact: true });
+  const withoutReplies = page.getByText('Without previous replies', { exact: true });
   await composer.fill(draft);
   for (const theme of themeSchema.options) {
     await setTheme(theme);
@@ -67,6 +69,12 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
       await expect(after).toBeInViewport();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`regenerate-preset-${theme}-${width}.png`) });
+      await expect(withoutReplies).toBeHidden();
+      await assembly.press('Enter');
+      await expect(withoutReplies).toBeVisible();
+      await withoutReplies.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`regeneration-reference-${theme}-${width}.png`) });
+      await assembly.press('Enter');
     }
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await story.click();
