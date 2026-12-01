@@ -4,7 +4,7 @@ import { chatCompletionRequest } from './chat-completion.js';
 import { message, promptLabel } from '../shared/localization.js';
 import type { ChatSettings, Connection, Message, PromptEntry, RequestPreview, Turn, TurnInstruction } from '../shared/contracts.js';
 import { AppError } from './errors.js';
-import { hasPromptMarker, promptSchema, promptWarningMessages, type PromptSources } from '../shared/library.js';
+import { hasPromptMarker, promptSchema, promptWarningMessages, type PromptPreset, type PromptSources } from '../shared/library.js';
 import { emptyContextState, type ContextState, type SummaryNode } from '../shared/context.js';
 import { selectedContext, sourceOf } from './context.js';
 import { countInput, countText, messageFramingTokens } from './tokens.js';
@@ -26,6 +26,14 @@ export { replaceNameMacros } from './names.js';
 
 export function estimateInputTokens(messages: Message[]): number {
   return countInput(messages).inputTokens;
+}
+
+export function estimatePromptTextTokens({ blocks }: PromptPreset): number {
+  let tokens = 0;
+  for (const block of blocks) {
+    if (block.enabled && block.kind === 'text') tokens += countText(modelText(block.text));
+  }
+  return tokens;
 }
 
 /** Represent unsent composer input for a request-local preview or lore scan. */

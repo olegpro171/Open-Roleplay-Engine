@@ -115,6 +115,8 @@ export type LibrarySnapshot = {
   characterPictures: CharacterPicture[];
   tags: Tag[]; characterTags: CharacterTag[];
   revision: number; personas: Saved<LibraryPersona>[]; characters: Saved<LibraryCharacter>[]; prompts: Saved<PromptPreset>[];
+  promptTextTokens?: Record<string, number>;
+  participantTextTokens?: Record<string, number>;
   connections: (Saved<ConnectionRecord> & { hasApiKey: boolean })[]; chats: ChatSummary[];
   contexts: Saved<ContextPreset>[];
   lorebooks: Saved<Lorebook>[];

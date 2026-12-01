@@ -35,6 +35,10 @@ The accepted stack is strict TypeScript, React/Vite, Node/Fastify, SQLite with b
 
 The prompt preset editor opens on **Main prompt**, which lists the ordered blocks and markers. **Action instructions** contains separate disclosures for **Regenerate**, **Continue**, **Impersonate** and **Opening scene**. Both tabs share the preset draft and its Save/Cancel actions.
 
+Prompt cards in Libraries show the total number of blocks and an approximate token count for the enabled Main prompt text blocks. The estimate uses the reference tokenizer on the saved text before name substitution and message framing.
+
+Each Main prompt text block shows a live estimate beside its name when collapsed and beside **Block text** when expanded, including when the block is disabled. The count measures the draft with the same reference tokenizer and omits display-only Markdown images.
+
 **Impersonate → Included prompt blocks** lists every Main prompt block in preset order. Each checkbox controls inclusion for Impersonate. Blocks disabled in Main prompt start unchecked. Enabled Summary, Messages, Character, individual character fields, Persona and Pinned messages start checked. Text blocks and card instruction markers are opt-in. Selecting an alternative for a single-instance marker switches its placement for Impersonate. Selected blocks keep their roles and field selections, and Messages preserves the original conversation roles. When Messages is included in Impersonate, it also carries the chat’s [Author’s note](docs/COMPATIBILITY.md#chat-authors-notes) at its configured role and depth. Character depth notes apply only to ordinary roleplay requests.
 
 The Impersonate system instruction starts checked and follows the selected blocks. Switching it off preserves its text for later use. It supports one literal expansion of `{{draft}}`, `{{user}}` and `{{char}}`. Blank or omitted instructions use the built-in default. The selected lorebook uses the same admission rules as Send, with any nonblank composer guidance counted once as the newest player input for matching. Admitted entries use the character or history positions available in the selected blocks. Generating a suggestion leaves the branch’s lore match counts unchanged.
@@ -84,6 +88,10 @@ Selecting a model for a new Connection fills **Model context window** when its e
 The context preset editor opens on **Memory settings**, with separate groups for turns and summary promotion. **Prompts** contains the extraction, compression and repair instructions. Both tabs share the editable preset name, summarization Connection, draft and Save/Cancel actions.
 
 The Character editor opens on **Profile** for the portrait, speech color, description, personality, scenario, example dialogue and optional card instructions. **Greetings** holds the greeting and alternate greetings. **Lore & tags** holds the default lorebook and local tag assignments. All three tabs share the name, title/comment and character draft.
+
+Character and Persona Library cards show a reference token estimate on the title row. Character counts the saved Name, Description, Personality, Scenario and Example dialogue fields. Persona counts the saved description. Both measure text before name substitution and message framing. Prompt Peek shows the assembled input for the selected chat.
+
+The Character and Persona editors estimate the current draft beside each model-facing text field, including names, greetings and card instructions. The estimates use the same reference tokenizer and omit display-only Markdown images.
 
 Shared reusable edits affect future requests in selecting chats and retain existing request bodies and greetings. Shared-record edits are blocked during response and memory preparation. The built-in prompt and context presets are protected from deletion and display their saved names. Fresh installations and confirmed context resets use **Эпистемика 1.5-RU**, with summarization using each chat’s Connection. Restore and Reset apply current factory values. A context layout change still requires the applicable memory impact review. App updates preserve previously saved presets.
 

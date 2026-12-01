@@ -22,6 +22,10 @@ export function countText(text: string): number {
 
 export const messageFramingTokens = (role: Message['role']) => 3 + countText(role);
 
+export function countNonblankText(text: string): number {
+  return text.trim() ? countText(text) : 0;
+}
+
 export function countInput(messages: Message[]) {
   const contentTokens = messages.map(message => countText(message.content));
   // Shared small allowance, deliberately independent of the endpoint's template.

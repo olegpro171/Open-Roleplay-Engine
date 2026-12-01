@@ -10,12 +10,12 @@ import type { CharacterSaveCommand } from '../shared/library';
 import { PictureEditor, PictureSquare, pictureMutation, savedPictureDraft } from './Pictures';
 import { useContext, useEffect, useId, useMemo, useRef, useState, type InvalidEvent, type MouseEventHandler } from 'react';
 import { flushSync } from 'react-dom';
-import { EditorNameField, revealInvalidField } from './LibraryEditorFields';
+import { EditorNameField, EstimatedEditorTextarea, revealInvalidField } from './LibraryEditorFields';
+import { EditorTokenEstimates } from './EditorTokenEstimate';
 import { EditorTabs } from './EditorTabs';
 import { EditorActions } from './EditorActions';
 import { CopyLibraryDraft, LibraryDraftNotice, useLibraryEditorDraft } from './LibraryDraft';
 import type { DraftOf, SetupReturn } from './library-draft';
-import { EditorTextarea } from './EditorTextarea';
 import { readCharacterAlternateGreetings, characterLabel, maxAlternateGreetings, type LibraryCharacter, type LibrarySnapshot } from '../shared/library';
 import type { TagPolicy, TagReview } from '../shared/tags';
 import { ApiError, api } from './api';
@@ -171,20 +171,16 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     };
   }
   function textField(field: 'description' | 'personality' | 'scenario' | 'mes_example' | 'first_mes', label: string, help: string, placeholder?: string) {
-    const helpId = `${formId}-${field}-help`;
-    return <label className="full">{label}
-      <small id={helpId}>{help}</small>
-      <EditorTextarea aria-label={label} aria-describedby={helpId} placeholder={placeholder} maxLength={100_000} value={data[field]}
-        onChange={event => setData({ ...data, [field]: event.target.value })} />
-    </label>;
+    return <EstimatedEditorTextarea className="full" label={label} help={help} options={{ omitBlank: true, visibleOnly: true }}
+      placeholder={placeholder} maxLength={100_000} value={data[field]} onChange={event => setData({ ...data, [field]: event.target.value })} />;
   }
-  return <NumberDraftContext.Provider value={numberDraft}>
+  return <EditorTokenEstimates><NumberDraftContext.Provider value={numberDraft}>
     <form id={formId} onSubmit={event => { event.preventDefault(); void save(); }}>
       <LibraryDraftNotice recovered={recovered} storageError={storageError} />
       <fieldset disabled={draftControlsDisabled} className="tabbed-library-editor character-editor">
         <legend className="sr-only">{t("character_editor.character", { value: initial.id ? t("libraries.edit_2") : t("libraries.create") })}</legend>
         <div className="library-editor-identity">
-          <EditorNameField value={data.name} change={name => setData({ ...data, name })}
+          <EditorNameField estimateTokens value={data.name} change={name => setData({ ...data, name })}
             help={initial.id ? undefined : t('story_home.character_editor_help')} />
           <label>{t('character_editor.title_comment')}
             <input aria-label={t('character_editor.title_comment')} aria-describedby={`${formId}-title-help`}
@@ -219,10 +215,9 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
               {alternatives.map((greeting, index) => {
                 const label = t('character_editor.alternate_greeting', { value: index + 1 });
                 return <div className="alternate-greeting" key={index}>
-                  <label>{label}
-                    <EditorTextarea id={`${alternativesId}-${index}`} aria-label={label} maxLength={100_000} value={greeting}
-                      onChange={event => setData({ ...data, alternate_greetings: alternatives.map((text, position) => position === index ? event.target.value : text) })} />
-                  </label>
+                  <EstimatedEditorTextarea id={`${alternativesId}-${index}`} label={label} maxLength={100_000} value={greeting}
+                    options={{ omitBlank: true, visibleOnly: true }}
+                    onChange={event => setData({ ...data, alternate_greetings: alternatives.map((text, position) => position === index ? event.target.value : text) })} />
                   <button type="button" className="quiet" aria-label={t('character_editor.remove_alternate_greeting', { value: index + 1 })}
                     onClick={() => setData({ ...data, alternate_greetings: alternatives.filter((_, position) => position !== index) })}>
                     {t('character_editor.remove_greeting')}
@@ -288,7 +283,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
       <EditorActions formId={formId} disabled={draftControlsDisabled || processing || stale} cancelDisabled={busy || pending} close={close} />
     </form>
     {manager && <TagManager library={library} busy={busy || pending} run={run} committed={committed} close={() => setManager(false)} />}
-  </NumberDraftContext.Provider>;
+  </NumberDraftContext.Provider></EditorTokenEstimates>;
 }
 
 function CharacterReconciliation({ library, characterId, disabled, reconcile }: { library: LibrarySnapshot; characterId?: string; disabled: boolean; reconcile: () => void }) {
@@ -338,9 +333,8 @@ function CardInstructions({ value, change }: { value: LibraryCharacter; change?:
       {change && <button type="button" className="secondary" onClick={() => change({ ...value, [field]: '' })}>{t("character_editor.clear_invalid", { value: label.toLowerCase() })}</button>}
     </div>;
     if (!change) return <p className="prose small full" key={field}>{label}: {instruction.data || t("character_editor.empty")}</p>;
-    return <label className="full" key={field}>{label}
-      <EditorTextarea aria-label={label} maxLength={100_000} value={instruction.data} onChange={event => change({ ...value, [field]: event.target.value })} />
-    </label>;
+    return <EstimatedEditorTextarea className="full" key={field} label={label} maxLength={100_000} value={instruction.data}
+      options={{ omitBlank: true, visibleOnly: true }} onChange={event => change({ ...value, [field]: event.target.value })} />;
   }
   return <details className="editor-disclosure library-editor-disclosure" open={open} onToggle={event => {
     const expanded = event.currentTarget.open;
@@ -357,8 +351,9 @@ function CardInstructions({ value, change }: { value: LibraryCharacter; change?:
       {!note.success ? <div className="full">
         {change && <button type="button" className="secondary" onClick={() => change({ ...value, depth_prompt: { prompt: '', depth: 2, role: 'system' } })}>{t("character_editor.clear_invalid_character_depth_note")}</button>}
       </div> : change ? <>
-        <label className="full">{t("character_editor.character_depth_note")}<EditorTextarea aria-label={t("character_editor.character_depth_note_2")} maxLength={100_000} value={note.data.prompt} onChange={event => change({ ...value, depth_prompt: { ...note.data, prompt: event.target.value } })} />
-        </label>
+        <EstimatedEditorTextarea className="full" label={t('character_editor.character_depth_note')} aria-label={t('character_editor.character_depth_note_2')}
+          options={{ omitBlank: true, visibleOnly: true }} maxLength={100_000} value={note.data.prompt}
+          onChange={event => change({ ...value, depth_prompt: { ...note.data, prompt: event.target.value } })} />
         <label className="library-editor-setting character-note-depth"><span>{t("character_editor.character_note_depth")}</span><NumberInput draftField="characterDepth" aria-label={t("character_editor.character_note_depth_2")} required min={0} max={1000} value={note.data.depth} onChange={depth => change({ ...value, depth_prompt: { ...note.data, depth } })} />
         </label>
         <label>{t("character_editor.character_note_role")}<Dropdown aria-label={t("character_editor.character_note_role_2")} value={note.data.role} onChange={role => {

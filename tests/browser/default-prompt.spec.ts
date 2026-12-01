@@ -108,7 +108,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
     const messagesName = messages.getByRole('textbox', { name: 'Block name', exact: true });
     if (width === 390) {
       await expect(expand).toHaveAccessibleName('Pre-history instructions Expand block 1');
-      await expect(expand).toHaveAccessibleDescription('system');
+      await expect(expand).toHaveAccessibleDescription('system ≈ 0 tok.');
       await expect(nameField).toBeHidden();
       await expect(role).toBeHidden();
       await expect(moveDown).toBeHidden();
@@ -129,7 +129,13 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       if (!blockName || boxes.some(box => !box)) throw new Error('Wide prompt block controls are missing');
       for (const box of boxes) if (box) expect(Math.abs(centerY(blockName) - centerY(box))).toBeLessThan(1);
       await expect(messagesName).toHaveValue('Messages');
-      expect((await messagesName.boundingBox())?.width).toBeCloseTo(blockName.width);
+      await expect(expand).toHaveAccessibleDescription('≈ 0 tok.');
+      const estimate = await first.getByText('≈ 0 tok.', { exact: true }).filter({ visible: true }).boundingBox();
+      const markerName = await messagesName.boundingBox();
+      if (!estimate || !markerName) throw new Error('Wide block name or estimate is missing');
+      expect(markerName.x).toBeCloseTo(blockName.x);
+      expect(markerName.width).toBeCloseTo(blockName.width);
+      expect(estimate.x).toBeGreaterThan(blockName.x + blockName.width);
     }
     await first.screenshot({ path: testInfo.outputPath('collapsed-text-block.png') });
     await expect(messages.getByText('Original roles', { exact: true }).filter({ visible: true })).toBeVisible();
@@ -140,6 +146,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
     await expect(blocks).toHaveCount(0);
     const instructions = page.getByRole('tabpanel', { name: 'Action instructions', exact: true });
     await expect(instructions.locator('summary')).toHaveText([
+      /^Regenerate\s*Built-in instruction$/,
       /^Continue\s*Built-in instruction$/,
       /^Impersonate\s*Built-in instruction$/,
       /^Opening scene\s*Built-in instruction$/,
@@ -264,7 +271,7 @@ for (const width of [1440, 320]) test(`keeps edits across prompt tabs and reveal
     await moved.getByRole('button', { name: 'Ferry dialogue Collapse block 2', exact: true }).click();
     await moved.getByRole('checkbox').uncheck();
     const summary = moved.getByRole('button', { name: 'Ferry dialogue Expand block 2', exact: true });
-    await expect(summary).toHaveAccessibleDescription('assistant');
+    await expect(summary).toHaveAccessibleDescription('assistant ≈ 6 tok.');
     await expect(summary).toHaveAttribute('aria-expanded', 'false');
 
     const last = page.getByRole('region', { name: 'Prompt block 9', exact: true });

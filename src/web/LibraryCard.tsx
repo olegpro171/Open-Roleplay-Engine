@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { characterLabel } from '../shared/library';
-import { useLocale } from './localization';
+import { locale, t, useLocale } from './localization';
 
-export function LibraryCard({ title, description, picture, tools, details, open, disabled, heading = 'h2' }: {
+export function LibraryCard({ title, description, picture, tools, details, tokenEstimate, open, disabled, heading = 'h2' }: {
   title: { name: string; titleComment?: string };
   description: string;
   picture?: ReactNode;
   tools?: ReactNode;
   details?: string;
+  tokenEstimate?: number;
   open?: () => void;
   disabled?: boolean;
   heading?: 'h2' | 'h3';
 }) {
+  useLocale();
   const Heading = heading;
   const label = <span className="library-card-title">{title.name}
     {title.titleComment && <span className="character-comment"> · {title.titleComment}</span>}
@@ -24,6 +26,9 @@ export function LibraryCard({ title, description, picture, tools, details, open,
           <Heading title={characterLabel(title)}>
             {open ? <button type="button" className="library-card-open" disabled={disabled} onClick={open}>{label}</button> : label}
           </Heading>
+          {tokenEstimate !== undefined && <span className="library-card-token-estimate">
+            {t('libraries.participant_card_token_estimate', { tokens: tokenEstimate.toLocaleString(locale()) })}
+          </span>}
           {tools && <div className="library-card-tools">{tools}</div>}
         </div>
         <LibraryDescription text={description} />
@@ -34,7 +39,6 @@ export function LibraryCard({ title, description, picture, tools, details, open,
 }
 
 function LibraryDescription({ text }: { text: string }) {
-  useLocale();
   const node = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
   useEffect(() => {

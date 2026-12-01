@@ -176,6 +176,10 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
 }
 
 export function FadingSelectLabel({ label }: { label: string }) {
+  return <FadingLabel label={label} className="select-label" />;
+}
+
+export function FadingLabel({ label, className, id }: { label: string; className: string; id?: string }) {
   const clipped = useRef<HTMLSpanElement>(null);
   const [overflows, setOverflows] = useState(false);
   useLayoutEffect(() => {
@@ -187,7 +191,7 @@ export function FadingSelectLabel({ label }: { label: string }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, [label]);
-  return <span className="select-label fading-select-label" ref={clipped} data-overflows={overflows || undefined}
+  return <span id={id} className={`${className} fading-label`} ref={clipped} data-overflows={overflows || undefined}
     title={overflows ? label : undefined}>{label}</span>;
 }
 

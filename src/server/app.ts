@@ -37,7 +37,9 @@ import { ChatDefaultsSettings } from './chat-defaults.js';
 import { readCardFile, readCharacterCardFile, readCharacterCardUpload } from './card-import.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { AppError, BackupValidationError } from '../core/errors.js';
-import { assembleRequest, withDraftInput } from '../core/prompt.js';
+import { assembleRequest, estimatePromptTextTokens, withDraftInput } from '../core/prompt.js';
+import { estimateCharacterTextTokens } from '../core/character-prompt.js';
+import { modelText } from '../core/model-text.js';
 import { countText } from '../core/tokens.js';
 import type { SummaryTokenCount } from '../shared/context.js';
 import { continuationTarget } from '../core/continuation.js';
@@ -421,7 +423,16 @@ export async function createApp(options: {
       knownRevision: z.coerce.number().int().nonnegative().optional(),
       includeLorebookUses: z.enum(['true', 'false']).optional(),
     }).strict().parse(request.query);
-    return store.libraryUpdate(knownRevision, includeLorebookUses !== 'false');
+    const snapshot = store.libraryUpdate(knownRevision, includeLorebookUses !== 'false');
+    if ('unchanged' in snapshot) return snapshot;
+    return {
+      ...snapshot,
+      promptTextTokens: Object.fromEntries(snapshot.prompts.map(preset => [preset.id, estimatePromptTextTokens(preset)])),
+      participantTextTokens: Object.fromEntries([
+        ...snapshot.characters.map(card => [card.id, estimateCharacterTextTokens(card)] as const),
+        ...snapshot.personas.map(persona => [persona.id, countText(modelText(persona.description))] as const),
+      ]),
+    };
   });
   async function saveLibrary(request: FastifyRequest, id?: string) {
     const input = libraryCommandSchema.parse(request.body);
