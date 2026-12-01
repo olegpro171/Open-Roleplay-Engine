@@ -70,7 +70,7 @@ test('drafts, retries with edited guidance, replaces the draft and sends exactly
   expect(await f.calls()).toHaveLength(4);
 });
 
-test('sends a suggestion as a new turn with an empty composer', async ({ page }) => {
+test('a promptly acknowledged suggestion stays in place until Story shows the sent turn', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
   const panel = page.getByRole('region', { name: 'Suggested turn' });
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
@@ -78,7 +78,35 @@ test('sends a suggestion as a new turn with an empty composer', async ({ page })
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
   await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
-  await panel.getByRole('button', { name: 'Send', exact: true }).click();
+  const send = panel.getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeEnabled();
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  const waiting = page.getByRole('status').filter({ hasText: 'Awaiting confirmation…' });
+  const before = await panel.boundingBox();
+  let releaseSend!: () => void;
+  const sendGate = new Promise<void>(resolve => { releaseSend = resolve; });
+  let releaseStory!: () => void;
+  const storyGate = new Promise<void>(resolve => { releaseStory = resolve; });
+  await page.route(`**/api/chats/${f.chatId}/turns`, async route => { await sendGate; await route.continue(); });
+  await page.route(`**/api/chats/${f.chatId}/story*`, async route => { await storyGate; await route.continue(); });
+  try {
+    await send.press('Enter');
+    await expect(send).toBeDisabled();
+    await page.clock.runFor(500);
+    await expect(waiting).toHaveCount(0);
+    expect(await panel.boundingBox()).toEqual(before);
+    const confirmed = page.waitForResponse(response => response.url().endsWith(`/chats/${f.chatId}/turns`) && response.ok());
+    releaseSend();
+    await (await confirmed).finished();
+    await page.clock.runFor(1_000);
+    await expect(waiting).toHaveCount(0);
+    expect(await panel.boundingBox()).toEqual(before);
+  } finally {
+    releaseSend();
+    releaseStory();
+    await page.clock.resume();
+  }
   await expect(panel).toHaveCount(0);
   await expect.poll(async () => (await f.state()).turns.at(-1)).toMatchObject({ user: { text: suggestion }, complete: true });
   expect((await f.state()).turns.map(turn => turn.user.text)).toEqual(['', suggestion]);

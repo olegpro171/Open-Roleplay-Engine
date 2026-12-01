@@ -165,7 +165,7 @@ export function App() {
   const draft = drafts.text;
   const refreshDraft = drafts.refresh;
   const [busy, setBusy] = useState(false);
-  const [awaitingSend, setAwaitingSend] = useState<string | null>(null);
+  const [awaitingSend, setAwaitingSend] = useState<{ chatId: string; showNotice: boolean } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const composerForm = useRef<HTMLFormElement>(null);
   const observeEditHeader = useCallback((header: HTMLDivElement | null) => {
@@ -761,7 +761,8 @@ export function App() {
     const id = snapshot.id;
     const sent = suggested || continuationTarget ? null : drafts.stage(id, snapshot.revision, suggestion?.id);
     sendInFlight.current = true;
-    setAwaitingSend(id);
+    setAwaitingSend({ chatId: id, showNotice: false });
+    const noticeTimer = window.setTimeout(() => setAwaitingSend({ chatId: id, showNotice: true }), 1_000);
     setBusy(true); setFailure(null);
     let accepted = false;
     const deadline = AbortSignal.timeout(8_000);
@@ -782,6 +783,7 @@ export function App() {
         setFailure({ kind: 'action', message: deadline.aborted ? msg('composer_draft.unconfirmed') : errorText(error) });
       }
     } finally {
+      window.clearTimeout(noticeTimer);
       setAwaitingSend(null);
       // An uncertain send may be retried with its saved identity even when a read is stalled.
       if (accepted) await refreshQueue.requestBatch(workspaceRefresh);
@@ -857,8 +859,9 @@ export function App() {
     action: <button type="button" onClick={drafts.review}>{t('app.use_recovered_draft')}</button>,
   });
   if (drafts.storage === 'failed') notices.push({ id: 'draft-storage', role: 'alert', kind: 'warning', message: t('app.draft_could_not_be_saved_in_this') });
-  if (awaitingSend === snapshot?.id) notices.push({ id: 'awaiting-send', role: 'status', kind: 'progress', message: t('composer_draft.waiting') });
-  else {
+  if (awaitingSend && awaitingSend.chatId === snapshot?.id) {
+    if (awaitingSend.showNotice) notices.push({ id: 'awaiting-send', role: 'status', kind: 'progress', message: t('composer_draft.waiting') });
+  } else {
     if (connectionWarning) notices.push({ id: 'offline', role: 'status', kind: 'warning', message: t('composer_draft.offline') });
     if (drafts.unconfirmedRequestId && !drafts.recovery) notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
   }
@@ -1241,7 +1244,7 @@ export function App() {
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
                 onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}
                 placeholder={composerEdit ? undefined : t("app.what_happens_next")} value={composerEdit?.text ?? draft}
-                readOnly={composerEdit ? busy : awaitingSend === snapshot.id && Boolean(drafts.unconfirmedRequestId)}
+                readOnly={composerEdit ? busy : awaitingSend?.chatId === snapshot.id && Boolean(drafts.unconfirmedRequestId)}
                 onValueChange={text => {
                   if (composerEdit) setEdit({ ...composerEdit, text });
                   else { drafts.change(text); setPeek(false); }
