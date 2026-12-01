@@ -11,8 +11,8 @@ import { selectLibraryCategory } from './library-card-helpers';
 const reply = 'The lantern flickers. 🕯';
 const original = 'Mira waits by the dock.';
 
-test('previews an opening, recovers from HTTP 400 and preserves the next draft', async ({ page }) => {
-  const { state, calls, setMode } = await setup(page);
+test('previews an opening, retries provider failures through the response selector and preserves the next draft', async ({ page }) => {
+  const { state, calls, setMode, write } = await setup(page);
   const story = page.getByRole('button', { name: 'Story', exact: true });
   const open = page.getByRole('button', { name: 'generate an opening', exact: true });
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
@@ -31,11 +31,11 @@ test('previews an opening, recovers from HTTP 400 and preserves the next draft',
   await open.focus();
   await page.keyboard.press('Enter');
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
-  const regenerate = turn.getByRole('button', { name: 'Regenerate', exact: true });
+  const next = turn.getByRole('button', { name: 'Next response', exact: true });
+  const version = turn.getByRole('textbox', { name: 'Response version', exact: true });
   const send = page.getByRole('button', { name: 'Send', exact: true });
-  const failure = turn.getByRole('status').filter({ hasText: /The provider could not accept the request \(HTTP 400\)/ });
-  await expect(regenerate).toBeEnabled();
-  await expect(failure).toBeVisible();
+  const status = turn.getByRole('status');
+  await expect(status).toHaveText(/The provider could not accept the request \(HTTP 400\)/);
   await expect(send).toBeDisabled();
   await expect(open).toHaveCount(0);
   await expect(turn.getByRole('button', { name: 'Edit input', exact: true })).toHaveCount(0);
@@ -44,18 +44,33 @@ test('previews an opening, recovers from HTTP 400 and preserves the next draft',
   expect((await calls())[0].body).toEqual(preview);
   await page.reload();
   await expect(composer).toHaveValue('Keep this as my reply to the opening.');
-  await setMode('normal');
-  await regenerate.focus();
+  await expect(version).toHaveValue('0');
+  await expect(next).toBeEnabled();
+  // The provider transport rejects redirects and Story shows its generic request failure.
+  await setMode(302);
+  await next.click();
+  await expect(status).toHaveText('The model request failed or timed out. Check the Connection and retry.');
+  await expect(version).toHaveValue('0');
+  await expect(next).toBeEnabled();
+  await setMode('hold-first-token');
+  await next.focus();
   await page.keyboard.press('Enter');
+  await expect(turn.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
+  await expect(version).toHaveValue('1');
+  await expect(next).toBeDisabled();
+  await expect.poll(async () => (await calls()).length).toBe(3);
+  await write('/__test/finish', {});
+  await expect(turn.getByText('The lantern', { exact: true })).toBeVisible();
+  await write('/__test/finish', {});
   await expect(turn.getByText(reply, { exact: true })).toBeVisible();
-  await expect(failure).toHaveCount(0);
+  await expect(status).toHaveCount(0);
   await expect(send).toBeEnabled();
   await expect(composer).toHaveValue('Keep this as my reply to the opening.');
   const saved = await state();
   expect(saved.turns).toHaveLength(1);
   expect(saved.turns[0]).toMatchObject({ id: pending.id, complete: true, user: { text: '' }, assistant: { text: reply } });
   expect(saved.generations[0].request?.body).toEqual(preview);
-  expect((await calls()).map(call => call.body)).toEqual([preview, preview]);
+  expect((await calls()).map(call => call.body)).toEqual([preview, preview, preview]);
 });
 
 test('edits the opening instruction and regenerates a greeting without losing it', async ({ page }, testInfo) => {

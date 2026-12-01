@@ -3,19 +3,19 @@ import { Icon } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import type { TranscriptTurn } from '../shared/transcript';
 
-export function ResponseVariants({ turn, locked, regenerating, regenerate, select }: {
+export function ResponseVariants({ turn, locked, generatingVersion, regenerate, select }: {
   turn: TranscriptTurn; locked: boolean;
-  regenerating: boolean;
+  generatingVersion: boolean;
   regenerate?: () => void;
   select: (id: string) => Promise<boolean>;
 }) {
   useLocale();
-  const variants = turn.variants ?? [];
+  const variants = turn.complete ? turn.variants ?? [] : [];
   const activeIndex = variants.findIndex(variant => variant.id === turn.assistant.variantId);
   // Reserve a display slot; a response variant is saved only after success.
-  const versionCount = turn.complete ? variants.length + Number(regenerating) : 1;
-  const activeNumber = regenerating ? versionCount : turn.complete ? activeIndex + 1 : 1;
-  return <VariantSelector kind="response" number={activeNumber} total={versionCount} locked={locked || !turn.complete}
+  const versionCount = variants.length + Number(generatingVersion);
+  const activeNumber = generatingVersion ? versionCount : activeIndex + 1;
+  return <VariantSelector kind="response" number={activeNumber} total={versionCount} locked={locked}
     selectionIdentity={turn.assistant.variantId + ':' + turn.assistant.revision}
     nextAction={regenerate && activeIndex === variants.length - 1 ? { label: t('turn_controls.regenerate_response'), run: regenerate } : undefined}
     choose={number => select(variants[number - 1].id)} />;
@@ -33,6 +33,7 @@ export function VariantSelector({ kind, number, total, locked, selectionIdentity
   const previousLabel = t(suggestion ? 'impersonate.previous' : 'response_variants.previous_response');
   const nextLabel = t(suggestion ? 'impersonate.next' : 'response_variants.next_response');
   const nextTitle = nextAction?.label ?? nextLabel;
+  const jumpTitle = total > 0 ? t(suggestion ? 'impersonate.jump' : 'response_variants.response_version_1_to_press_enter_to', { versionCount: total }) : undefined;
   const validDraft = draft === null || (/^\d+$/.test(draft) && Number(draft) >= 1 && Number(draft) <= total);
   useEffect(() => setDraft(null), [selectionIdentity, number, total]);
 
@@ -57,7 +58,7 @@ export function VariantSelector({ kind, number, total, locked, selectionIdentity
       <Icon name="ArrowShortBack" />
     </button>
     <input className="variant-number" type="text" inputMode="numeric" aria-label={t(suggestion ? 'impersonate.version' : 'response_variants.response_version')}
-      title={t(suggestion ? 'impersonate.jump' : 'response_variants.response_version_1_to_press_enter_to', { versionCount: total })}
+      title={jumpTitle}
       autoComplete="off" spellCheck={false} disabled={locked || !total} aria-invalid={!validDraft || undefined}
       value={draft ?? String(number)} onChange={event => setDraft(event.target.value)}
       onFocus={event => event.currentTarget.select()}

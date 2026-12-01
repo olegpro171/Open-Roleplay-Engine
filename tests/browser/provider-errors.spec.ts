@@ -43,6 +43,9 @@ for (const theme of themeSchema.options) {
     const diagnostic = turn.getByRole('status').filter({ hasText: 'HTTP 429' });
     await expect(diagnostic).toContainText(/usage limit was reached \(HTTP 429\)/);
     await expect(turn.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(turn.getByRole('textbox', { name: 'Response version', exact: true })).toHaveValue('0');
+    await expect(turn.getByRole('button', { name: 'Previous response', exact: true })).toBeDisabled();
+    await expect(turn.getByRole('button', { name: 'Next response', exact: true })).toBeEnabled();
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Language', exact: true }).click();
@@ -54,12 +57,20 @@ for (const theme of themeSchema.options) {
     const composer = page.getByRole('textbox', { name: 'Ваш следующий ход' });
     const send = page.getByRole('button', { name: 'Отправить', exact: true });
     const regenerate = turn.getByRole('button', { name: 'Повтор', exact: true });
+    const variants = turn.getByRole('group', { name: 'Версии ответа', exact: true });
+    const version = variants.getByRole('textbox', { name: 'Версия ответа', exact: true });
+    const next = variants.getByRole('button', { name: 'Следующий ответ', exact: true });
+    const total = variants.getByLabel('Версий ответа: 0', { exact: true });
     await composer.fill('My next message stays in the composer.');
     await expect(send).toBeDisabled();
     await expect(page.locator('.composer-notices')).toBeHidden();
+    await expect(version).toBeDisabled();
+    await expect(next).toHaveAccessibleDescription('Повтор');
     for (const width of [1768, 801, 800, 320, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(regenerate).toBeInViewport({ ratio: 1 });
+      await expect(next).toBeInViewport({ ratio: 1 });
+      await expect(total).toBeInViewport({ ratio: 1 });
       await expect(diagnostic).toBeInViewport({ ratio: 1 });
       await expect(composer).toBeInViewport();
       await expect(send).toBeInViewport();
@@ -76,8 +87,10 @@ for (const theme of themeSchema.options) {
     }
 
     await post('/__test/mode', { mode: 'normal' });
-    await regenerate.click();
+    await next.click();
     await expect(turn.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
+    await expect(version).toHaveValue('1');
+    await expect(variants.getByLabel('Версий ответа: 1', { exact: true })).toBeVisible();
     await expect(page.getByText(input, { exact: true })).toHaveCount(1);
     await expect(diagnostic).toHaveCount(0);
     await expect(send).toBeEnabled();
