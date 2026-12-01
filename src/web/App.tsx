@@ -1126,7 +1126,7 @@ export function App() {
                 : turn.id === snapshot.latestTurn?.id && (snapshot.connection || !turn.complete)
                   ? {
                     kind: 'regenerate', disabled: !snapshot.connection || working || busy || authorNote.pending || Boolean(edit),
-                    run: () => void command(() => turn.complete ? regenerateResponse(snapshot.id, turn.id, snapshot.revision, swipePreference.includePreviousSwipes)
+                    run: () => void command(() => turn.complete ? regenerateResponse(snapshot.id, turn.id, snapshot.revision, false)
                       : api(`/chats/${snapshot.id}/retry`, 'POST', { revision: snapshot.revision, requestId: newId() })),
                     options: turn.complete ? { ...swipePreference, error, missingMessages: !hasPromptMarker(snapshot.sources.prompt, 'messages'),
                       submit: guidance => command(() => regenerateResponse(snapshot.id, turn.id, snapshot.revision, swipePreference.includePreviousSwipes, guidance)),

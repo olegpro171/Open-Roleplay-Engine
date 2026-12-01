@@ -108,7 +108,7 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
   expect((await state()).generations[0].request?.body).toEqual(dispatched[0].body);
 });
 
-test('captures the swipe preference for quick and dialog attempts after editing the player input', async ({ page }) => {
+test('excludes previous swipes from the right arrow and honors the dialog preference after editing player input', async ({ page }) => {
   const { chatId, calls, state, write } = await setupScene(page);
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
   await write('/api/library/default', { revision: library.revision, kind: 'prompts', data: {
@@ -159,7 +159,7 @@ test('captures the swipe preference for quick and dialog attempts after editing 
   await expect(version).toHaveValue('1');
   await expect(next).toHaveAccessibleDescription('Regenerate response');
   await next.press('Enter');
-  await checkAttempt(formatSwipes());
+  await checkAttempt();
   await previous.click();
   await expect(version).toHaveValue('1');
   await expect(turn).toContainText(first);
@@ -190,5 +190,7 @@ test('captures the swipe preference for quick and dialog attempts after editing 
   await submit.click();
   await checkAttempt(formatSwipes() + '\n\n' + guide('Keep the tide.'));
   await next.click();
-  await checkAttempt(formatSwipes());
+  await checkAttempt();
+  await options.click();
+  await expect(include).toBeChecked();
 });

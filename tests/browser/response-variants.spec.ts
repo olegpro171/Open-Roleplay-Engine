@@ -253,6 +253,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('article')).toHaveCount(2);
   await expect(page.getByLabel('Your next turn')).toBeEnabled();
+  await expect.poll(async () => (await state()).turns[1]?.complete).toBe(true);
   await command(`/api/chats/${chat.id}/selections`, { revision: (await state()).revision, settings: { title: 'Variant proof', targetInputTokens: 200, connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id } }, 'PUT');
   await command(`/api/chats/${chat.id}/context/prepare`, { revision: (await state()).revision, requestId: crypto.randomUUID(), mode: 'prepare' });
   await expect.poll(async () => (await state()).context.jobs[0]?.status).toBe('succeeded');
