@@ -2,6 +2,23 @@ import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
 
+test('keeps the reading passage visible when hiding the sidebar reflows a narrow desktop chat', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 760 });
+  const paragraphs = Array.from({ length: 32 }, (_, i) =>
+    `Stop ${i + 1}. ` + 'The keeper walks along the pier, checking each mooring line before the night ferry arrives. '.repeat(3).trim());
+  await setupScene(page, paragraphs.join('\n\n'));
+  const passage = page.getByText(paragraphs[15], { exact: true });
+  await passage.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await expect(page.getByRole('button', { name: 'Latest turn' })).toBeVisible();
+  const initial = (await passage.boundingBox())!;
+  await page.getByRole('button', { name: 'Hide chat sidebar' }).click();
+  await expect(passage).toBeInViewport({ ratio: 1 });
+  expect((await passage.boundingBox())!.height).toBeLessThan(initial.height);
+  await page.getByRole('button', { name: 'Show chat sidebar' }).click();
+  await expect(passage).toBeInViewport({ ratio: 1 });
+  expect((await passage.boundingBox())!.height).toEqual(initial.height);
+});
+
 for (const width of [1440, 390]) {
   test(`Story scrolls to the window edge as the composer changes height at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 760 });
@@ -47,6 +64,13 @@ for (const width of [1440, 390]) {
     await page.mouse.wheel(0, -400);
     await expect.poll(scrollTop).toBeLessThan(end - 300);
     const readingTop = await scrollTop();
+    if (width > 800) {
+      for (const name of ['Hide chat sidebar', 'Show chat sidebar']) {
+        await page.getByRole('button', { name, exact: true }).click();
+        await expect.poll(edgeGaps).toEqual([0, 0]);
+        expect(await scrollTop()).toBeCloseTo(readingTop, 0);
+      }
+    }
     await draft.clear();
     await expect.poll(edgeGaps).toEqual([0, 0]);
     expect(await scrollTop()).toBeCloseTo(readingTop, 0);

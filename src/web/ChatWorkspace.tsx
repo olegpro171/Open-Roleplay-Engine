@@ -30,11 +30,11 @@ type ChatWorkspaceProps = {
   dismissDetails?: boolean;
   children: ReactNode;
 } & (
-  | { navigation: true; returnToChat?: never }
-  | { navigation?: false; returnToChat: (() => void) | undefined }
+  | { storySidebarVisible: boolean; returnToChat?: never }
+  | { storySidebarVisible?: never; returnToChat: (() => void) | undefined }
 );
 
-export function ChatWorkspace({ chatTitle, sidebar, actions, navigation = false, dismissDetails = false, returnToChat, children }: ChatWorkspaceProps) {
+export function ChatWorkspace({ chatTitle, sidebar, actions, storySidebarVisible, dismissDetails = false, returnToChat, children }: ChatWorkspaceProps) {
   useLocale();
   useEscapeAction(returnToChat);
   const [expanded, setExpanded] = useState(false);
@@ -78,8 +78,9 @@ export function ChatWorkspace({ chatTitle, sidebar, actions, navigation = false,
       wide.removeEventListener('change', resize);
     };
   }, [expanded, dismissDetails]);
+  const navigation = storySidebarVisible !== undefined;
   const pageActions = <div className={`chat-page-actions${navigation ? '' : ' editor-actions floating-controls'}`}>{actions}</div>;
-  return <main className="story-layout">
+  return <main className="story-layout" data-sidebar-hidden={storySidebarVisible === false || undefined}>
     {target && createPortal(<button ref={toggle} type="button" className="quiet chat-details-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={() => {
       if (!expanded) openedWith.current = popupInput();
       setExpanded(!expanded);
@@ -94,7 +95,7 @@ export function ChatWorkspace({ chatTitle, sidebar, actions, navigation = false,
       setExpanded(false);
       toggle.current?.focus({ preventScroll: true });
     }} />}
-    <aside className={`story-meta${navigation ? ' story-navigation' : ''}`} aria-label={t("chat_workspace.current_chat")}>
+    <aside id={navigation ? 'story-sidebar' : undefined} className={`story-meta${navigation ? ' story-navigation' : ''}`} aria-label={t("chat_workspace.current_chat")}>
       <div ref={details} id={detailsId} className={`chat-details${expanded ? ' expanded' : ''}`} onKeyDown={event => {
         const first = details.current?.querySelector<HTMLElement>('summary, button:not(:disabled)');
         if (expanded && event.key === 'Tab' && event.shiftKey && event.target === first) {

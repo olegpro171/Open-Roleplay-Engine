@@ -28,19 +28,29 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
   } } });
   expect(renamed.ok(), await renamed.text()).toBe(true);
   const details = header.getByRole('button', { name: title + ' — Chat details', exact: true });
+  const hideSidebar = header.getByRole('button', { name: 'Hide chat sidebar', exact: true });
+  const showSidebar = header.getByRole('button', { name: 'Show chat sidebar', exact: true });
   const menu = header.getByRole('button', { name: 'Workspace', exact: true });
   const choices = page.getByRole('menu', { name: 'Workspace', exact: true });
+  const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
+  const composer = page.locator('.composer-surface');
+  const sidebar = page.getByRole('complementary', { name: 'Current chat' });
+  await page.setViewportSize({ width: 1600, height: 844 });
+  await expect(sidebar.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  const maxTurnWidth = (await turn.boundingBox())!.width;
+  const maxComposerWidth = (await composer.boundingBox())!.width;
   for (const theme of themeSchema.options) {
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     const saved = await page.request.put('/api/application/appearance', { headers, data: { revision: appearance.revision, settings: { ...appearance.settings, theme } } });
     expect(saved.ok()).toBe(true);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    for (const width of [320, 390, 599, 600, 780, 800, 801, 1280]) {
+    for (const width of [320, 390, 599, 600, 780, 800, 801, 1049, 1050, 1051, 1280, 1600]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(header.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
       const versions = page.getByRole('group', { name: 'Response versions', exact: true });
       await expect(versions).toHaveCount(2);
       if (width <= 800) {
+        await expect(hideSidebar).toBeHidden();
         await expect(details).toBeInViewport({ ratio: 1 });
         expect((await details.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         await expect(details.locator('svg')).toBeInViewport({ ratio: 1 });
@@ -69,7 +79,34 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
           const last = (await tabs.last().boundingBox())!;
           expect(last.height).toBeGreaterThanOrEqual(44);
           expect(last.x + last.width).toBeLessThan((await details.boundingBox())!.x);
-        } else await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+        } else {
+          const sidebarTitle = page.getByRole('heading', { name: title, exact: true });
+          await expect(sidebarTitle).toBeVisible();
+          const sidebarWidth = (await sidebar.boundingBox())!.width;
+          const turnBefore = (await turn.boundingBox())!;
+          const composerBefore = (await composer.boundingBox())!;
+          const buttonBefore = (await hideSidebar.boundingBox())!;
+          const settingsTab = (await tabs.last().boundingBox())!;
+          expect(buttonBefore.x).toBeGreaterThan(settingsTab.x + settingsTab.width);
+          await hideSidebar.press('Enter');
+          await expect(showSidebar).toBeFocused();
+          await expect(showSidebar).toHaveAttribute('aria-expanded', 'false');
+          await expect(sidebarTitle).toBeHidden();
+          expect(await showSidebar.boundingBox()).toEqual(buttonBefore);
+          for (const [content, before, maximum] of [[turn, turnBefore, maxTurnWidth], [composer, composerBefore, maxComposerWidth]] as const) {
+            const after = (await content.boundingBox())!;
+            expect(after.width).toBeCloseTo(Math.min(before.width + sidebarWidth, maximum), 0);
+            expect(after.x).toBeLessThan(before.x);
+          }
+          const centered = (await composer.boundingBox())!;
+          expect(centered.x + centered.width / 2).toBeCloseTo(width / 2, 0);
+          expect(await page.locator('.transcript').evaluate(node => node.getBoundingClientRect().right)).toBeCloseTo(width, 0);
+          if ([801, 1280].includes(width)) await page.screenshot({ path: testInfo.outputPath(theme + '-sidebar-hidden-' + width + '.png') });
+          await showSidebar.press('Space');
+          await expect(hideSidebar).toHaveAttribute('aria-expanded', 'true');
+          await expect(sidebarTitle).toBeVisible();
+          expect(await composer.boundingBox()).toEqual(composerBefore);
+        }
       }
       if ([390, 780, 1280].includes(width)) {
         await page.screenshot({ path: testInfo.outputPath(theme + '-story-' + width + '.png') });
@@ -105,4 +142,42 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
   expect(lastTab.x + lastTab.width).toBeLessThan((await rusTitle.boundingBox())!.x);
   await russianTabs.last().click();
   await expect(russianTabs.last()).toHaveAttribute('aria-current', 'page');
+});
+
+test('remembers the desktop Story sidebar while mobile details and chat tools stay accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: 'Create owner account' }).click();
+  const header = page.getByRole('banner');
+  const hide = header.getByRole('button', { name: 'Hide chat sidebar' });
+  const show = header.getByRole('button', { name: 'Show chat sidebar' });
+  const draft = page.getByLabel('Your next turn');
+  await draft.fill('I wait at the dock.');
+  await hide.click();
+  await page.reload();
+  await expect(show).toBeVisible();
+  await expect(draft).toHaveValue('I wait at the dock.');
+  await navigateWorkspace(page, 'Libraries');
+  await expect(show).toBeHidden();
+  await navigateWorkspace(page, 'Story');
+  await expect(show).toBeVisible();
+
+  await page.setViewportSize({ width: 800, height: 844 });
+  await expect(show).toBeHidden();
+  await header.getByRole('button', { name: /Chat details$/ }).click();
+  await page.getByRole('button', { name: 'Chat settings', exact: true }).click();
+  await page.setViewportSize({ width: 801, height: 844 });
+  await expect(page.getByRole('complementary', { name: 'Current chat' })).toBeVisible();
+  await expect(show).toBeHidden();
+  await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+  await expect(show).toBeVisible();
+  const secondTab = await page.context().newPage();
+  await secondTab.goto('/');
+  await secondTab.getByRole('button', { name: 'Show chat sidebar' }).click();
+  await expect(hide).toBeVisible();
+  await secondTab.close();
+  await page.reload();
+  await expect(hide).toBeVisible();
+  await expect(draft).toHaveValue('I wait at the dock.');
 });

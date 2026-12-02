@@ -1,5 +1,6 @@
 import { requestInputLimit, usesMaximumCompression } from '../shared/memory-mode';
 import { WorkspaceNavigation, type WorkspaceDestination } from './WorkspaceNavigation';
+import { useBrowserBooleanPreference } from './useBrowserBooleanPreference';
 import { ActionMenu } from './ActionMenu';
 import { impersonate, sendSuggestion, SuggestionPanel } from './Impersonation';
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
@@ -124,6 +125,7 @@ export function App() {
   const [toolSnapshot, setToolSnapshot] = useState<MemorySnapshot | null>(null);
   const [toolError, setToolError] = useTextState('');
   const swipePreference = usePreviousSwipesPreference();
+  const [storySidebarVisible, setStorySidebarVisible] = useBrowserBooleanPreference('ore-story-sidebar-visible', true);
   const [toolRetry, setToolRetry] = useState(0);
   const [toolRefresh, setToolRefresh] = useState(0);
   const [pageLoading, setPageLoading] = useState(false);
@@ -1031,6 +1033,7 @@ export function App() {
     });
   }
 
+  const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
   return <ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app"
     style={keyboardViewport ? {
       position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
@@ -1040,6 +1043,12 @@ export function App() {
       <div className="brand"><BrandMark /><div><strong>{t("app.ore")}</strong><small>{t("app.your_stories_room_to_continue")}</small></div></div>
       <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
         busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
+      {view === 'story' && snapshot && <div className="story-sidebar-control">
+        <button type="button" className="quiet" title={sidebarToggleLabel} aria-label={sidebarToggleLabel}
+          aria-controls="story-sidebar" aria-expanded={storySidebarVisible} onClick={() => setStorySidebarVisible(!storySidebarVisible)}>
+          <Icon name={storySidebarVisible ? 'SidebarHide' : 'SidebarShow'} />
+        </button>
+      </div>}
       <div className="chat-details-slot" ref={setChatDetailsTarget} />
       <FadingLabel className="workspace-title" label={workspaceLabels[currentWorkspace]} />
       {connectionWarning === 'dismissed' && <div className="server-outage" role="status">
@@ -1064,7 +1073,7 @@ export function App() {
         setHomeSelections(emptyNewChatSelections);
         openChat(id, destination);
       }} selections={homeSelections} chooseSelection={chooseHomeSelection} />}
-    {view === 'story' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} navigation dismissDetails={jumpTarget?.chatId === snapshot.id} actions={<>
+    {view === 'story' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} storySidebarVisible={storySidebarVisible} dismissDetails={jumpTarget?.chatId === snapshot.id} actions={<>
         <button className="quiet chat-navigation-action" disabled={busy} onClick={event => closeChat(event.currentTarget)}><Icon name="Close" />{t('story_home.close_chat')}</button>
         <button className="quiet chat-navigation-action" aria-label={t("app.chat_settings")} onClick={() => setTab('settings')}><Icon name="Settings" />{t("app.chat_settings_2", { value: snapshot.promptDiagnostics?.length ? ` (${snapshot.promptDiagnostics.length})` : '' })}</button>
         <button className="quiet chat-navigation-action" onClick={() => setTab('memory')}><Icon name="List" />{t("app.inspect_memory")}</button>
