@@ -216,6 +216,37 @@ for (const width of [1440, 390]) test(`scales open turn editors without losing t
   }
 });
 
+test('reflows an unchanged multiline draft as the window narrows, shortens and expands', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { initial } = await setup(page);
+  try {
+    const composer = page.getByRole('textbox', { name: 'Your next turn' });
+    const paragraph = 'I lift the lantern and watch the ferry drift past the far bank. '.repeat(5).trim();
+    const draft = paragraph + '\n\n' + paragraph;
+    await composer.fill(draft);
+    const height = () => composer.evaluate(field => field.clientHeight);
+    const scrollRange = () => composer.evaluate(field => field.scrollHeight - field.clientHeight);
+    await expect.poll(scrollRange).toBeLessThanOrEqual(1);
+    const wideHeight = await height();
+
+    await page.setViewportSize({ width: 930, height: 900 });
+    await expect.poll(height).toBeGreaterThan(wideHeight);
+    await expect.poll(scrollRange).toBeLessThanOrEqual(1);
+    const narrowHeight = await height();
+
+    await page.setViewportSize({ width: 930, height: 320 });
+    await expect.poll(height).toBeLessThan(narrowHeight);
+    await expect.poll(scrollRange).toBeGreaterThan(1);
+
+    await page.setViewportSize({ width: 930, height: 900 });
+    await expect.poll(height).toBe(narrowHeight);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(height).toBe(wideHeight);
+    await expect.poll(scrollRange).toBeLessThanOrEqual(1);
+    await expect(composer).toHaveValue(draft);
+  } finally { await preference(page, initial.settings.enterKeyBehavior); }
+});
+
 test('keeps horizontal scrolling out of the chat composer', async ({ page, setAppearance }, testInfo) => {
   const { initial } = await setup(page);
   const composer = page.getByLabel('Your next turn');

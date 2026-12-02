@@ -67,11 +67,7 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
       fitContent();
     });
     observer.observe(field);
-    window.addEventListener('resize', fitContent);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', fitContent);
-    };
+    return () => observer.disconnect();
   }, [autoSize, value, textScale, sharedScroll]);
 
   useLayoutEffect(() => {
