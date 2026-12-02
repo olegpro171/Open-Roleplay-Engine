@@ -88,7 +88,7 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 .library-card,.chat-card{border:1px solid var(--line);background:var(--surface);min-width:0;position:relative;transition:background .15s}
 .chat-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;grid-template-areas:"avatar text activity actions";align-items:center;column-gap:12px;border-radius:10px}
 .chat-card:has(.chat-card-open[aria-current]){border-color:var(--accent-line)}
-.chat-card>.character-avatar{grid-area:avatar}
+.chat-card>.character-avatar{grid-area:avatar;width:48px;height:48px}
 .chat-card-text{grid-area:text;min-width:0}
 .chat-card-text h2{margin:0;font-size:16px;line-height:1.4}
 .chat-card-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin-block-start:2px}
@@ -1389,7 +1389,8 @@ button.text-link>.ui-icon{width:14px;height:14px}
 @media(forced-colors:active),(prefers-reduced-transparency:reduce){.library-card-description.overflows{mask-image:none}}
 :is(.soft-card-list,.chat-list){gap:8px}
 .soft-card-list .library-card{border-radius:10px}
-.soft-card-list .library-card-body,.chat-card{padding:8px 14px}
+.soft-card-list .library-card-body{padding:8px 14px}
+.chat-card{padding:10px 14px}
 .soft-card-list .library-card-content{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:start}
 .soft-card-list .library-card-heading{display:contents}
 .soft-card-list .library-card-heading h2{grid-column:1;grid-row:1;font-size:16px}
@@ -1401,10 +1402,12 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .soft-card-list .library-card-details{grid-column:1;grid-row:3;margin:3px 0 0;font-size:12px;line-height:1.45}
 @media(min-width:801px){
   :is(.soft-card-list,.chat-list){gap:12px}
-  .soft-card-list .library-card-body,.chat-card{padding:12px 18px}
+  .soft-card-list .library-card-body{padding:12px 18px}
+  .chat-card{padding:14px 18px}
   @container library (width > 520px){
     :is(.soft-card-list,.chat-list){gap:14px}
-    .soft-card-list .library-card-body,.chat-card{padding:16px 20px}
+    .soft-card-list .library-card-body{padding:16px 20px}
+    .chat-card{padding:18px 20px}
     .soft-card-list .library-card-heading h2,.chat-card-text h2{font-size:18px}
   }
 }
