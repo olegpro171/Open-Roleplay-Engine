@@ -275,6 +275,7 @@ export function useChatDraft(id: string | null, activeId: string | null, enabled
 
   const current = id === null ? null : drafts.entry(id);
   return {
+    localEditId: current?.local.editId,
     savedRevision: current?.remote && !current.local.sync?.pending && current.remote.text === current.local.text ? current.remote.revision : null,
     replace: drafts.replace.bind(drafts),
     recovery: current && draftRecovery(current),

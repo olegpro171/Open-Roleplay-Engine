@@ -38,7 +38,7 @@ import { Dropdown, FadingLabel } from './Controls';
 import { appendContinuation, trimBoundaryNewlines } from '../shared/text';
 import { Memory } from './Memory';
 import { PreparationStatus, TranscriptNotices } from './PreparationStatus';
-import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot } from '../shared/transcript';
+import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot, type StorySuggestion } from '../shared/transcript';
 import { BudgetBreakdown, InputMeter, RequestInputGauge, PromptPeek, LoreInspection, requestWarnings } from './PromptPeek';
 import { WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
 import { useTranscriptScroll } from './useTranscriptScroll';
@@ -52,7 +52,7 @@ import { TurnControls } from './TurnControls';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { ChatMessage } from './ChatMessage';
 import { ChatMarkdown } from './ChatMarkdown';
-import { ChatTextarea } from './ChatTextarea';
+import { ChatTextarea, focusComposerAtEnd } from './ChatTextarea';
 import { ChatDetailsTarget, ChatWorkspace, useEscapeAction } from './ChatWorkspace';
 import { ChatCharacterPortrait } from './Pictures';
 import { useComposerKeyboard } from './useComposerKeyboard';
@@ -175,12 +175,26 @@ export function App() {
   const [homeSelections, setHomeSelections] = useState(emptyNewChatSelections);
   const reviewMemoryCleanup = useMemoryCleanup(command, `${chatId}:${tab}:${session?.authenticated}`);
   const drafts = useChatDraft(chatId, view === 'story' && snapshot?.id === chatId ? chatId : null, session?.authenticated === true && !dataChanged);
-  const draft = drafts.text;
+  const [applyingSuggestion, setApplyingSuggestion] = useState<{ chatId: string; attempt: StorySuggestion; draft: string; localEditId: string } | null>(null);
+  const [appliedSuggestionId, setAppliedSuggestionId] = useState<string>();
+  const savingSuggestion = applyingSuggestion?.chatId === chatId ? applyingSuggestion : null;
+  // Draft and Story notifications can arrive in either order before the PUT returns.
+  // Keep the previous display through acknowledgement, unless the player types a newer edit.
+  const draft = savingSuggestion && savingSuggestion.localEditId === drafts.localEditId ? savingSuggestion.draft : drafts.text;
   const refreshDraft = drafts.refresh;
   const [busy, setBusy] = useState(false);
   const [awaitingSend, setAwaitingSend] = useState<{ chatId: string; showNotice: boolean } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const composerForm = useRef<HTMLFormElement>(null);
+  const suggestionFocus = useRef<{ field: HTMLTextAreaElement; localEditId: string } | null>(null);
+  useLayoutEffect(() => {
+    const request = suggestionFocus.current;
+    suggestionFocus.current = null;
+    if (!request || request.localEditId !== drafts.localEditId) return;
+    const { field } = request;
+    if (!field.isConnected || field.form !== composerForm.current) return;
+    focusComposerAtEnd(field);
+  }, [appliedSuggestionId, drafts.localEditId]);
   const observeEditHeader = useCallback((header: HTMLDivElement | null) => {
     const field = header?.parentElement;
     if (!header || !field) return;
@@ -658,7 +672,7 @@ export function App() {
   const impersonateMemoryStale = impersonateUsesSummary && memoryNeedsReview;
   const pending = snapshot?.latestTurn?.complete === false;
   const latest = snapshot?.latestGeneration;
-  const suggestion = snapshot?.suggestion;
+  const suggestion = savingSuggestion?.attempt ?? (snapshot?.suggestion?.id === appliedSuggestionId ? undefined : snapshot?.suggestion);
   const recoveredEdit = edit && snapshot && snapshot.existingEditTurnId !== edit.turnId
     && !snapshot.page.turns.some(turn => turn.id === edit.turnId) ? edit : null;
   const composerEdit = recoveredEdit ? null : edit;
@@ -751,6 +765,27 @@ export function App() {
       const branch = libraryCache.current?.chats.find(branch => branch.id === id);
       return !datasetChanged() && story?.id === id && story.revision >= revision && Boolean(branch && branch.revision >= revision);
     });
+  }
+  async function editSuggestion(text: string) {
+    const { savedRevision: base, localEditId } = drafts;
+    if (!snapshot || !suggestion || base === null || !localEditId || busy) return;
+    const id = snapshot.id;
+    const field = composerForm.current?.elements.namedItem('turn-input');
+    setApplyingSuggestion({ chatId: id, attempt: suggestion, draft, localEditId });
+    setBusy(true);
+    setFailure(null);
+    try {
+      await drafts.replace(id, text, base, suggestion.id);
+      if (datasetChanged()) return;
+      if (selectedChat.current === id && field instanceof HTMLTextAreaElement) suggestionFocus.current = { field, localEditId };
+      setAppliedSuggestionId(suggestion.id);
+    } catch (error) {
+      if (selectedChat.current === id) setFailure({ kind: 'action', message: errorText(error) });
+    } finally {
+      setApplyingSuggestion(null);
+      setBusy(false);
+      void refresh(workspaceRefresh);
+    }
   }
   const canStartAction = Boolean(snapshot?.connection && !connectionWarning && !busy && !working
     && !authorNote.pending && !dataChanged && drafts.ready && !drafts.recovery && !edit);
@@ -1220,10 +1255,7 @@ export function App() {
             canGenerate={canImpersonate}
             canSend={canSendSuggestion} send={text => void send({ text, attemptId: suggestion.id })}
             canReplace={!composerEdit && drafts.savedRevision !== null && !connectionWarning && !drafts.recovery && !drafts.unconfirmedRequestId}
-            replace={text => {
-              const base = drafts.savedRevision;
-              return base === null ? Promise.resolve(false) : command(() => drafts.replace(snapshot.id, text, base, suggestion.id));
-            }} preparing={preparing?.generationId === suggestion.id} actionsBlocked={busy || dataChanged}
+            replace={editSuggestion} preparing={preparing?.generationId === suggestion.id} actionsBlocked={busy || dataChanged}
             dismiss={() => void command(() => api(`/chats/${snapshot.id}/suggestions/${suggestion.id}/dismiss`, 'POST', {}, AbortSignal.timeout(8000)))}
             stop={() => void command(() => api(`/generations/${suggestion.id}/cancel`, 'POST', {}))}
             retry={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, suggestion.sessionId, suggestion.requestId))} />}

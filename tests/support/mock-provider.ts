@@ -46,7 +46,7 @@ export async function startMockProvider() {
       response.end('data: [DONE]\n\n');
     };
     if (currentMode === 'scroll-stream') {
-      const reply = (section: string) => `\n\n${section}\n\n${'The keeper describes another room.\n\n'.repeat(30)}`;
+      const reply = (section: string) => `\n\n${section}\n\n${'The keeper describes another room.\n\n'.repeat(30)}"Right this way."\n\n`;
       const chunks = [
         { reasoning: syntheticReasoningStart }, { reasoning: syntheticReasoningTail },
         { content: reply('First response section') }, { content: reply('Second response section') },

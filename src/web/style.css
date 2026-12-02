@@ -585,6 +585,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   overflow:clip;
 }
 .composer-text-timeline .composer-speech-text {
+  transform:translateY(var(--composer-speech-scroll-position,0px));
   animation:composer-speech-scroll linear both;
   animation-timeline:--composer-scroll;
 }

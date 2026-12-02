@@ -34,7 +34,7 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
   canSend, replace, send, retry, stop, dismiss, preparing, actionsBlocked }: {
   chatId: string; generation?: StoryGeneration; showReasoning: boolean; attempt: StorySuggestion;
   speechColor: string; textScale: ChatTextScale;
-  draft: string; canGenerate: boolean; canReplace: boolean; replace: (text: string) => Promise<boolean>;
+  draft: string; canGenerate: boolean; canReplace: boolean; replace: (text: string) => void;
   canSend: boolean; send: (text: string) => void;
   retry: () => void; stop: () => void; dismiss: () => void; preparing: boolean; actionsBlocked: boolean;
 }) {
@@ -61,11 +61,6 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
       .catch(reason => { if (!controller.signal.aborted) setFailure({ request, error: errorText(reason) }); });
     return () => controller.abort();
   }, [request, chatId, session, number, running]);
-  async function apply(text: string) {
-    const composer = document.getElementById('turn-input');
-    if (!await replace(text)) return;
-    if (composer?.isConnected) composer.focus();
-  }
   const choice = loaded?.choice;
   const ready = !number || loaded?.request === request;
   const error = !ready && failure?.request === request ? failure.error : undefined;
@@ -125,7 +120,7 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
         <TurnActionButton action="send" label={t('app.send')} disabled={!canSend || !actionableChoice}
           onClick={() => { if (actionableChoice) send(actionableChoice.text); }} />
         <TurnActionButton action="edit" label={t('impersonate.edit')} disabled={!canApply}
-          onClick={() => { if (actionableChoice) void apply(actionableChoice.text); }} />
+          onClick={() => { if (actionableChoice) replace(actionableChoice.text); }} />
         <TurnActionButton action="dismiss" label={t('app.dismiss')} disabled={running || actionsBlocked} onClick={dismiss} />
       </div>
     </div>

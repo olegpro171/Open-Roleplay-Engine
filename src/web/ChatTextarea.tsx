@@ -115,10 +115,22 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
 
 function measureOverlay(field: HTMLTextAreaElement, layer: HTMLDivElement) {
   const gutter = field.offsetWidth - field.clientWidth;
-  const offset = supportsComposerScrollTimeline ? field.clientHeight - field.scrollHeight : field.scrollTop;
   layer.style.right = `${gutter}px`;
-  if (supportsComposerScrollTimeline) layer.style.setProperty('--composer-speech-scroll-end', `${offset}px`);
-  else layer.scrollTop = offset;
+  if (supportsComposerScrollTimeline) {
+    layer.style.setProperty('--composer-speech-scroll-end', `${field.clientHeight - field.scrollHeight}px`);
+    // The highlight can mount already scrolled, before the timeline's first sample.
+    layer.style.setProperty('--composer-speech-scroll-position', `${-field.scrollTop}px`);
+  } else layer.scrollTop = field.scrollTop;
+}
+
+export function focusComposerAtEnd(field: HTMLTextAreaElement) {
+  field.focus({ preventScroll: true });
+  field.setSelectionRange(field.value.length, field.value.length);
+  const sharedPort = field.closest('.composer-scrollport');
+  const port = sharedPort ?? field;
+  port.scrollTop = port.scrollHeight;
+  const layer = field.parentElement?.querySelector<HTMLDivElement>('.composer-speech');
+  if (!sharedPort && layer) measureOverlay(field, layer);
 }
 
 function ComposerSpeech({ value, textScale, textarea, sharedScroll }: {

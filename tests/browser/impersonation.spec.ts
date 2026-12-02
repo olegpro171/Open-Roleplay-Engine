@@ -578,6 +578,105 @@ test('keeps the suggestion open after a failed draft save and closes it after a 
   expect(await f.calls()).toHaveLength(1);
 });
 
+test('keeps the previous draft visible during Edit confirmation and preserves newer typing', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const composer = page.getByRole('textbox', { name: 'Your next turn' });
+  const draftPath = `/api/chats/${f.chatId}/draft`;
+  const readDraft = () => page.request.get(draftPath).then(response => response.json());
+  const guidance = 'Ask Mira about the ferry.';
+  await composer.fill(guidance);
+  await expect.poll(async () => (await readDraft()).text).toBe(guidance);
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  const edit = panel.getByRole('button', { name: 'Edit', exact: true });
+  await expect(edit).toBeEnabled();
+
+  let release!: () => void;
+  const acknowledgement = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**' + draftPath, async route => {
+    if (route.request().method() !== 'PUT' || !route.request().postDataJSON().dismissSuggestionId) return route.continue();
+    const saved = await route.fetch();
+    await acknowledgement;
+    await route.fulfill({ response: saved });
+  });
+  const replacement = 'I keep writing while the save is being confirmed.';
+  try {
+    const draftRead = page.waitForResponse(async response => response.url().endsWith(draftPath)
+      && response.request().method() === 'GET' && (await response.json()).text !== guidance);
+    const closedStory = page.waitForResponse(async response => response.url().includes(`/chats/${f.chatId}/story?`)
+      && !(await response.json()).suggestion);
+    await edit.press('Enter');
+    await Promise.all([draftRead, closedStory]);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(edit).toBeVisible();
+    await expect(composer).toHaveValue(guidance);
+    await composer.fill(replacement);
+    await composer.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(2, 6));
+  } finally {
+    release();
+  }
+  await expect(panel).toBeHidden();
+  await expect(composer).toHaveValue(replacement);
+  expect(await composer.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd])).toEqual([2, 6]);
+  await expect.poll(async () => (await readDraft()).text).toBe(replacement);
+});
+
+test('opens a long suggestion at its editable end in one frame even when Story refresh is delayed', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits by the ferry.\n\n'.repeat(60));
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const composer = page.getByRole('textbox', { name: 'Your next turn' });
+  await f.setMode('scroll-stream');
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  await expect(panel.getByRole('status')).toHaveText('Reasoning…');
+  for (let step = 0; step < 6; step++) await f.write('/__test/finish', {});
+  const edit = panel.getByRole('button', { name: 'Edit', exact: true });
+  await expect(edit).toBeEnabled();
+  const transcript = page.locator('.transcript');
+  const readingPosition = await transcript.evaluate(node => { node.scrollTop = 120; return node.scrollTop; });
+  await expect(page.getByRole('button', { name: 'Latest turn' })).toBeVisible();
+
+  let releaseStory!: () => void;
+  const storyGate = new Promise<void>(resolve => { releaseStory = resolve; });
+  await page.route(`**/api/chats/${f.chatId}/story*`, async route => { await storyGate; await route.continue(); });
+  const transition = await composer.evaluateHandle((field: HTMLTextAreaElement) => {
+    const observed = { overlap: false, focused: false, caretAtEnd: false, lastQuoteVisible: false, distanceFromEnd: -1, overflow: 0 };
+    const sample = () => {
+      if (document.querySelector('.suggestion-panel')) {
+        if (field.value) observed.overlap = true;
+        requestAnimationFrame(sample);
+      } else {
+        const port = field.closest('.composer-scrollport') ?? field;
+        const quote = field.parentElement?.querySelector('.composer-speech .direct-speech:last-of-type')?.getBoundingClientRect();
+        const bounds = port.getBoundingClientRect();
+        observed.lastQuoteVisible = Boolean(quote && quote.top >= bounds.top && quote.bottom <= bounds.bottom);
+        observed.focused = document.activeElement === field;
+        observed.caretAtEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
+        observed.overflow = port.scrollHeight - port.clientHeight;
+        observed.distanceFromEnd = observed.overflow - port.scrollTop;
+      }
+    };
+    requestAnimationFrame(sample);
+    return observed;
+  });
+  try {
+    await edit.click();
+    await expect(panel).toBeHidden({ timeout: 3000 });
+    await expect(composer).toBeFocused();
+    await expect(page.locator('.composer').getByRole('button', { name: 'Send' })).toBeEnabled();
+    await expect.poll(() => transition.evaluate(result => result.overflow)).toBeGreaterThan(100);
+    const firstFrame = await transition.jsonValue();
+    expect(firstFrame).toMatchObject({ overlap: false, focused: true, caretAtEnd: true, lastQuoteVisible: true });
+    expect(Math.abs(firstFrame.distanceFromEnd)).toBeLessThanOrEqual(1);
+    expect(await transcript.evaluate(node => node.scrollTop)).toBeCloseTo(readingPosition, 0);
+    const saved = await page.request.get(`/api/chats/${f.chatId}/draft`).then(response => response.json());
+    await expect(composer).toHaveValue(saved.text);
+  } finally {
+    releaseStory();
+  }
+});
+
 test('follows streamed suggestion text, pauses on upward scroll and resumes at the end', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const f = await setupScene(page, 'Mira waits.');
