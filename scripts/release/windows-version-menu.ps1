@@ -8,7 +8,7 @@ function Format-OreVersionRows([array]$Choices) {
     $widths = New-Object 'int[]' $rows[0].Columns.Count
     foreach ($row in $rows) {
         for ($i=0; $i -lt $widths.Length; $i++) {
-            $widths[$i] = [Math]::Max($widths[$i],$row.Columns[$i].Length)
+            $widths[$i] = [Math]::Max($widths[$i],(Get-OreCellWidth $row.Columns[$i]))
         }
     }
     foreach ($row in $rows) {
@@ -16,7 +16,7 @@ function Format-OreVersionRows([array]$Choices) {
         while ($last -gt 0 -and !$row.Columns[$last]) { $last-- }
         $fields = for ($i=0; $i -le $last; $i++) {
             if ($i -eq $last) { $row.Columns[$i] }
-            elseif ($widths[$i]) { ([string]$row.Columns[$i]).PadRight($widths[$i]) }
+            elseif ($widths[$i]) { ([string]$row.Columns[$i])+(' '*($widths[$i]-(Get-OreCellWidth $row.Columns[$i]))) }
         }
         $row.Label = $fields -join '  ·  '
     }
@@ -37,7 +37,7 @@ function Read-OreChoice([string]$Title, [string]$Primary, [array]$Choices, [stri
             catch [IO.IOException] { $width=80; $height=25 }
             $first = [Math]::Max(0,$Focus-8)
             $labels = @($Choices | Select-Object -Skip $first -First 9 | ForEach-Object {
-                if ($_.Columns -and $width -gt 0 -and $Host.UI.RawUI.LengthInBufferCells($_.Label) -gt $width-5) {
+                if ($_.Columns -and $width -gt 0 -and (Get-OreCellWidth $_.Label) -gt $width-5) {
                     ($_.Columns | Where-Object { $_ }) -join '  ·  '
                 } else { $_.Label }
             })
@@ -157,31 +157,27 @@ function Get-OreLocalVersions {
             if ($info.kind -cne 'release' -or $info.platform -cne 'win32' -or $info.arch -cne 'x64' -or
                 $info.commit -cnotmatch '^[a-f0-9]{40}$' -or $info.node -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { continue }
             $runtime = 'node-v'+$info.node+'-win32-x64'
-            $minimum = 0
-            $file = Assert-OrePath $Installation (Join-Path $path 'scripts/release/windows-launcher-version.mjs')
-            if ([IO.File]::Exists($file)) {
-                if ((New-Object IO.FileInfo $file).Length -gt 16KB) { continue }
-                if ([IO.File]::ReadAllText($file) -cnotmatch '(?m)^export const minimumLauncherVersion = ([0-9]+);') { continue }
-                $minimum = [int]$Matches[1]
-            }
-            if ($prepared.Id -ceq $id) {
-                $receipt = Assert-OrePath $Installation (Join-Path $Installation 'cache/prepared-update')
-                Assert-OreLongTree $receipt
-                $minimum = [Math]::Max($minimum,(Read-OrePreparedMinimumLauncherVersion $receipt))
-            }
-            @{Id=$id; Commit=$info.commit; Runtime=$runtime; Application=$path; MinimumLauncherVersion=$minimum;
+            $candidate = @{Id=$id; Commit=$info.commit; Runtime=$runtime; Application=$path;
               Node=(Assert-OrePath $Installation (Join-Path $Installation ('runtime/'+$runtime+'/node.exe')))}
+            $candidate.MinimumLauncherVersion = Get-OreSelectionMinimum $Installation $candidate $prepared
+            $candidate
         } catch { Write-OreDiagnostic ('Cannot list installed version '+$id+': '+$_.Exception.Message) }
     }
 }
 
+function Write-OreDatabaseProbe([string]$Stage) {
+    # Use this launcher's guards even when the candidate or retained toolkit predates them.
+    foreach ($name in $OreDatabaseProbeFiles.Keys) {
+        [IO.File]::WriteAllText((Join-Path $Stage $name),$OreDatabaseProbeFiles[$name],(New-Object Text.UTF8Encoding $false))
+    }
+    return (Join-Path $Stage 'windows-version-probe.mjs')
+}
 function Test-OreFixedVersion($Candidate, [string]$Stage) {
     $script:OreFailure = 'verificationFailed'
     $tools = Join-Path $Candidate.Application 'scripts/release'
     Test-OreInstalled $Candidate $tools
     $info = Read-OreJson (Join-Path $Candidate.Application 'build-info.json') 16KB
-    $probe = Join-Path $Stage 'verify-fixed.mjs'
-    [IO.File]::WriteAllText($probe,$OreVersionProbe,(New-Object Text.UTF8Encoding $false))
+    $probe = Write-OreDatabaseProbe $Stage
     $status = Invoke-OreProcess $Candidate.Node @($probe,$Installation,$Candidate.Application,[string]$info.schema) $script:OreReport
     if ($status -eq 2) { $script:OreFailure='menuDatabaseBlocked' }
     if ($status -ne 0) { throw 'Fixed version preflight failed.' }
@@ -296,6 +292,43 @@ function Close-OreCataloguePage($Request) {
         Remove-OrePackageStage $Request.Stage
     }
 }
+function Get-OreRepairTarget([string]$Commit, $Local) {
+    if ($Local) { return $Local }
+    # A missing app directory or unreadable build-info still leaves the exact
+    # selection in these pointers. Confirm its full ID/runtime against the ZIP.
+    foreach ($pointer in @('current','working','previous','recovery/current','cache/prepared-update/current')) {
+        $selection = Get-OreMenuSelection $pointer
+        if ($selection -and ($selection.Id -ceq ('release-'+$Commit) -or $selection.Id.StartsWith(('release-'+$Commit.Substring(0,12)+'-'),[StringComparison]::Ordinal))) { return $selection }
+    }
+}
+function Restore-OrePublishedVersion($Target, $Release, [string]$Stage) {
+    $script:OreFailure = 'downloadFailed'
+    $candidate = Expand-OreRelease $Release $Stage
+    $script:OreFailure = 'menuRepairFailed'
+    if ($Target.Id -cne $candidate.Id -or $Target.Runtime -cne $candidate.Runtime) { throw 'The downloaded release does not match the retained build and runtime.' }
+    Show-OreMessage 'menuRepairing'
+    $source = Join-Path $Stage 'payload'
+    $inventory = Read-OreJson (Join-Path $source 'checksums.json') 16MB
+    $directories = @("app/$($candidate.Id)", "runtime/$($candidate.Runtime)", "recovery/$($candidate.Id)")
+    foreach ($directory in $directories) {
+        $root = Assert-OrePath $Installation (Join-Path $Installation $directory)
+        if ([OreLongPaths]::Exists($root)) { Assert-OreLongTree $root }
+    }
+    # Root tools follow the recovery toolkit, which can be newer than the
+    # selected application. Use the same root tool list as package publication.
+    $recovery = Get-OreMenuSelection 'recovery/current'
+    $ownsRootTools = $recovery -and $recovery.Id -ceq $candidate.Id -and $recovery.Runtime -ceq $candidate.Runtime
+    foreach ($file in $inventory) {
+        $parts = $file.path -split '/',3
+        if ($parts.Count -eq 3) {
+            if ($directories -cnotcontains ($parts[0]+'/'+$parts[1])) { continue }
+        } elseif (!$ownsRootTools -or $OreWindowsRootTools -cnotcontains $file.path) { continue }
+        if (Test-OreCancellation) { throw 'Repair cancelled.' }
+        [OreLongPaths]::RestoreFile($source,$Installation,$file.path.Replace('/','\'),$file.bytes,$file.sha256)
+    }
+    # A repair has no activation step. Every replaced entry is already the
+    # verified content of this release; interruption can be retried from scratch.
+}
 function Select-OrePublishedVersion([array]$Installed, $Request) {
     $page = 1
     while ($true) {
@@ -326,15 +359,36 @@ function Select-OrePublishedVersion([array]$Installed, $Request) {
                 'next' { $page++ }
                 'prev' { $page-- }
                 'menuAvailable' {
-                    if (!(Confirm-OrePin $choice.Value.Label)) { continue }
+                    $release = $choice.Value.Release
+                    $target = Get-OreRepairTarget $release.Commit $choice.Value.Local
+                    if ($target) {
+                        $action = Read-OreChoice 'menuGithub' $choice.Value.Label @(
+                            (New-OreChoice (Get-OreMessage 'menuPin') 'pin')
+                            (New-OreChoice (Get-OreMessage 'menuRepairFiles') 'repair')
+                            (New-OreChoice (Get-OreMessage 'menuBack') 'back')
+                        ) (Get-OreMessage 'menuRepairHint')
+                        if ($action.Action -eq 'repair') {
+                            Restore-OrePublishedVersion $target $release $stage
+                            return 'repaired'
+                        }
+                        if ($action.Action -ne 'pin') { continue }
+                    } elseif (!(Confirm-OrePin $choice.Value.Label)) { continue }
                     Show-OreMessage 'menuVerifying'
                     if ($choice.Value.Local) { Set-OreInstalledVersion $choice.Value.Local $stage }
                     else {
-                        $release = $choice.Value.Release
                         $script:OreFailure = 'downloadFailed'
                         $candidate = Expand-OreRelease $release $stage
                         Test-OreFixedVersion $candidate $stage
-                        Set-OreFixedSelection { Publish-OreRelease $candidate $release $stage $Installation }
+                        $candidateHelper = Join-Path $candidate.Application 'scripts/release/windows-package-launcher.ps1'
+                        $retained = if (!(Test-OreGuardedHelper $candidateHelper)) { Get-OrePackageHelper $Installation @('recovery/current') }
+                        if ($retained -and (Test-OreGuardedHelper $retained)) {
+                            $installer = Assert-OrePath $Installation (Join-Path ([IO.Path]::GetDirectoryName($retained)) 'windows-package-install.mjs')
+                            Set-OreFixedSelection {
+                                $script:OreFailure = 'activationFailed'
+                                $argsList = @($installer,'--pin-application',(Join-Path $stage 'payload'),$Installation,$release.Commit)
+                                if ((Invoke-OreProcess $candidate.Node $argsList $script:OreReport) -ne 0) { throw 'Could not pin the downloaded application.' }
+                            }
+                        } else { Set-OreFixedSelection { Publish-OreRelease $candidate $release $stage $Installation } }
                     }
                     return $true
                 }
@@ -364,13 +418,20 @@ function Select-OreRecoveryDatabase {
     if ($env:ROLEPLAY_DATABASE) { $script:OreFailure='menuDatabaseOverride'; throw 'Database override in effect.' }
     $toolkit = Get-OreSelection $Installation 'recovery/current'
     if (!$toolkit) { throw 'Missing recovery toolkit.' }
-    $directory = Assert-OrePath $Installation (Join-Path $Installation ('recovery/'+$toolkit.Id))
-    Assert-OreLongTree $directory
-    Assert-OreLongTree ([IO.Path]::GetDirectoryName($toolkit.Node))
+    $current = Get-OreMenuSelection
+    $target = if ($current -and [IO.Directory]::Exists($current.Application)) { $current } else { $toolkit }
+    if (!$target) { throw 'No installed application is available to inspect the database.' }
+    Assert-OreLongTree $target.Application
+    Assert-OreLongTree ([IO.Path]::GetDirectoryName($target.Node))
     $file = Read-OreDatabaseFile
     if (!$file) { return $false }
-    $argsList = @((Join-Path $directory 'recover.mjs'),$Installation,'--database','external',$file)
-    if ((Invoke-OreProcess $toolkit.Node $argsList $script:OreReport) -ne 0) { throw 'Database selection failed.' }
+    $info = Read-OreJson (Join-Path $target.Application 'build-info.json') 16KB
+    $stage = New-OrePackageStage
+    try {
+        $probe = Write-OreDatabaseProbe $stage
+        $argsList = @($probe,$Installation,$target.Application,[string]$info.schema,$file)
+        if ((Invoke-OreProcess $target.Node $argsList $script:OreReport) -ne 0) { throw 'Database selection failed.' }
+    } finally { Remove-OrePackageStage $stage }
     return $true
 }
 
@@ -425,7 +486,11 @@ function Show-OreVersionManager {
                     'github' {
                         $refresh=$null
                         if ($request.Closed) { $request=$null }
-                        if (Select-OrePublishedVersion $installed $request) { return }
+                        $result = Select-OrePublishedVersion $installed $request
+                        if ('repaired' -ceq $result) {
+                            $notice = Get-OreMessage 'menuRepairComplete'
+                            $installed = @(Get-OreLocalVersions | Sort-Object { $_.Id })
+                        } elseif ($result) { return }
                     }
                     'database' { if (Select-OreRecoveryDatabase) { return } }
                 }

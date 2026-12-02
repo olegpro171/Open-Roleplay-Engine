@@ -47,23 +47,60 @@ function Initialize-OrePackageEnvironment {
     $envPath = Join-Path $Installation '.env'
     if (![IO.File]::Exists($envPath)) { $empty = [IO.File]::Open($envPath,[IO.FileMode]::CreateNew); $empty.Dispose() }
     $script:OreFailure = 'invalidEnv'
-    Import-OreStandaloneEnvironment $envPath
+    $settingLines = @{}
+    Import-OreStandaloneEnvironment $envPath -SettingLines $settingLines
     Clear-OreInjection
     $env:ORE_PACKAGE_LEASE_HOME = $Installation
-    if ($env:ORE_SKIP_UPDATE -and $env:ORE_SKIP_UPDATE -notin @('0','1')) { throw 'Invalid skip-update setting.' }
-    foreach ($key in @('ROLEPLAY_DATABASE','ROLEPLAY_TLS_CERT','ROLEPLAY_TLS_KEY')) {
+    foreach ($key in @('ORE_SKIP_UPDATE','ROLEPLAY_DATABASE','ROLEPLAY_TLS_CERT','ROLEPLAY_TLS_KEY')) {
         $value = [Environment]::GetEnvironmentVariable($key,'Process')
-        if ($null -ne $value) {
+        if ($null -eq $value) { continue }
+        try {
+            if ($key -eq 'ORE_SKIP_UPDATE') {
+                if ($value -and $value -notin @('0','1')) { throw 'Invalid skip-update setting.' }
+                continue
+            }
             if ([string]::IsNullOrWhiteSpace($value)) { throw 'Empty database/TLS override.' }
             if (![IO.Path]::IsPathRooted($value)) { $value = Join-Path $Invoking $value }
             [Environment]::SetEnvironmentVariable($key,[IO.Path]::GetFullPath($value),'Process')
+        } catch {
+            $script:OreEnvSetting = $key
+            if ($settingLines.ContainsKey($key)) { $script:OreEnvLine=$settingLines[$key]; $script:OreFailure='invalidFileSetting' }
+            else { $script:OreFailure='invalidProcessSetting' }
+            throw ('Invalid launcher setting: '+$key)
         }
     }
+    # All callers hold the installation lease and have waited out the previous
+    # job. No stage from this session has been allocated yet.
+    Remove-OreAbandonedPackageStages
 }
 function New-OrePackageStage {
     $stage = Join-Path $Installation ('cache/p'+[guid]::NewGuid().ToString('N').Substring(0,8))
-    [IO.Directory]::CreateDirectory($stage) | Out-Null
+    # An external receipt survives interrupted recursive deletion. Unmarked
+    # legacy or unrelated directories with the same short name stay untouched.
+    New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
+    try {
+        $receipt = [IO.File]::Open($stage+'.ore-stage',[IO.FileMode]::CreateNew)
+        try {
+            $bytes = [Text.Encoding]::ASCII.GetBytes('ORE-package-stage:1:'+ [IO.Path]::GetFileName($stage))
+            $receipt.Write($bytes,0,$bytes.Length)
+        } finally { $receipt.Dispose() }
+    } catch { [IO.Directory]::Delete($stage); throw }
     return $stage
+}
+function Remove-OreAbandonedPackageStages {
+    $cache = Assert-OrePath $Installation (Join-Path $Installation 'cache')
+    foreach ($receipt in [IO.Directory]::EnumerateFiles($cache,'*.ore-stage')) {
+        $name = [IO.Path]::GetFileName($receipt)
+        if ($name -cnotmatch '^(p[0-9a-f]{8})\.ore-stage\z') { continue }
+        $id = $Matches[1]
+        try {
+            Assert-OrePath $cache $receipt | Out-Null
+            if ((New-Object IO.FileInfo $receipt).Length -gt 64 -or [IO.File]::ReadAllText($receipt) -cne ('ORE-package-stage:1:'+$id)) { continue }
+            $stage = Assert-OrePath $cache (Join-Path $cache $id)
+            if ([IO.Directory]::Exists($stage)) { Remove-OreLongTree $stage }
+            [IO.File]::Delete($receipt)
+        } catch { if ($script:OreReport) { Write-OreDiagnostic ('Interrupted stage cleanup: '+$_.Exception.Message) } }
+    }
 }
 function Test-OreInstalled([hashtable]$Selection, [string]$Tools) {
     if (!$Selection -or ![IO.File]::Exists($Selection.Node)) { throw 'No usable installed runtime.' }
@@ -72,12 +109,12 @@ function Test-OreInstalled([hashtable]$Selection, [string]$Tools) {
     $verify = Assert-OrePath $Installation (Join-Path $Tools 'windows-install-verify.mjs')
     if ((Invoke-OreProcess $Selection.Node @($verify,$Selection.Application) $script:OreReport) -ne 0) { throw 'Installed application verification failed.' }
 }
-function Show-OrePackageFailure($Failure, [string]$Heading) {
+function Show-OrePackageFailure($Failure, [string]$Heading, [hashtable]$Details = @{}) {
     if ($script:OreFailure -eq 'folderCollision' -and ($Failure.Exception -is [UnauthorizedAccessException] -or $Failure.Exception.InnerException -is [UnauthorizedAccessException])) { $script:OreFailure = 'notWritable' }
     if ($script:OreReport -and $script:OreFailure -ne 'logFailed') {
         try { Write-OreDiagnostic ($Failure.Exception.ToString()) } catch { $script:OreFailure = 'logFailed' }
     }
-    $parameters = @{folder='ORE-internal';line=$script:OreEnvLine}
+    $parameters = @{folder='ORE-internal';line=$script:OreEnvLine;setting=$script:OreEnvSetting} + $Details
     if ($script:OreTerminal) { Show-OreTerminalFailure $script:OreFailure $parameters $Heading }
     else {
         Show-OreMessage $script:OreFailure $parameters
@@ -86,7 +123,10 @@ function Show-OrePackageFailure($Failure, [string]$Heading) {
 }
 function Remove-OrePackageStage([string]$Stage) {
     if (!$Stage) { return }
-    try { Remove-OreLongTree $Stage }
+    try {
+        Remove-OreLongTree $Stage
+        if ([IO.Path]::GetFileName($Stage) -cmatch '^p[0-9a-f]{8}\z') { [IO.File]::Delete($Stage+'.ore-stage') }
+    }
     catch { if ($script:OreReport) { Write-OreDiagnostic ('Temporary cleanup: '+$_.Exception.Message) } }
 }
 function Wait-OreFailure([int]$Result) {

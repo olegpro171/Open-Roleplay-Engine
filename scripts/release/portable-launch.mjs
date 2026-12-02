@@ -91,9 +91,8 @@ try {
   if (!existsSync(resolve(application, 'scripts/release/application-start.mjs'))) {
     const { resolveDatabase, recordDatabaseReady } = await import('./database-location.mjs');
     const { inspectDatabase } = await import('./check-database.mjs');
-    legacyDatabase = resolveDatabase(home);
+    legacyDatabase = resolveDatabase(home, process.env, true, path => inspectDatabase(application, path, info.schema));
     recordLegacyReady = () => recordDatabaseReady(home, legacyDatabase);
-    if (existsSync(legacyDatabase.path)) inspectDatabase(application, legacyDatabase.path, info.schema);
   }
   if (logBroken) process.exit(74);
   say('starting');

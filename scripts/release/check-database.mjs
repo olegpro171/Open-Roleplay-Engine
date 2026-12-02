@@ -1,8 +1,10 @@
 // Load SQLite from the target application with its matching Node/native ABI.
 // No WAL, migration, ownership or schema writes are allowed in this preflight.
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import databaseOwner from './database-owner.cjs';
 
 export function inspectDatabase(application, path, maximum, checkOwner = false) {
   const Database = createRequire(resolve(application, 'package.json'))('better-sqlite3');
@@ -10,13 +12,13 @@ export function inspectDatabase(application, path, maximum, checkOwner = false) 
   try {
     const schema = db.pragma('user_version', { simple: true });
     if (!Number.isInteger(schema) || schema < 0 || schema > maximum) throw new Error(`Database schema ${schema} is not supported by this application (maximum ${maximum}). Restore a compatible pre-upgrade snapshot to a NEW filename, then explicitly select that copy. The database was not downgraded.`);
+    if (schema === 0 || db.prepare(readFileSync(new URL('./database-identity.sql', import.meta.url), 'utf8')).pluck().get() !== 1) {
+      throw new Error('This file is not a recognized ORE database. Choose the SQLite file containing your ORE chats.');
+    }
     const owners = checkOwner && db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='runtime_owner'").get();
     if (owners) {
-      for (const row of db.prepare('SELECT process_id FROM runtime_owner').all()) {
-        if (!Number.isInteger(row.process_id) || row.process_id < 1) throw new Error('Invalid database ownership record.');
-        try { process.kill(row.process_id, 0); }
-        catch (error) { if (error.code === 'ESRCH') continue; throw new Error('Cannot verify database ownership. Stop all ORE processes before recovery.'); }
-        throw new Error('This database still has a live owner. Stop ORE before recovery.');
+      for (const row of db.prepare('SELECT process_id, token FROM runtime_owner').all()) {
+        if (databaseOwner.ownerIsAlive(row)) throw new Error('This database still has a live owner. Stop ORE before recovery.');
       }
     }
     return schema;

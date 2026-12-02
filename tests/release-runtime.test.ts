@@ -4,7 +4,8 @@ import { databaseSchemaVersion } from '../src/shared/build-info.js';
 import { removeSortingSchema } from './support/legacy-sorting.js';
 import { afterEach, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import { execFileSync, fork } from 'node:child_process';
+import { execFileSync, fork, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,34 @@ import { createApp } from '../src/server/app.js';
 const directories: string[] = [];
 const temporary = () => { const directory = mkdtempSync(join(tmpdir(), 'ORE space-история-')); directories.push(directory); return directory; };
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
+
+it.skipIf(process.platform !== 'win32')('rejects a live database owner but recovers when Windows assigns its PID to a different process', async () => {
+  const path = join(temporary(), 'story.sqlite');
+  const inspect = () => spawnSync(process.execPath, [resolve('scripts/release/check-database.mjs'), applicationRoot, path, String(databaseSchemaVersion)], { encoding: 'utf8' });
+  const store = new Store(path);
+  let token: string;
+  try {
+    token = store.sqlite.prepare('SELECT token FROM runtime_owner').pluck().get() as string;
+    expect(inspect().stderr).toContain('live owner');
+    expect(() => new Store(path)).toThrow('already using this database');
+  } finally { store.close(); }
+  const unrelated = spawn(process.execPath, ['-e', 'process.send("ready"); process.on("disconnect", () => process.exit())'], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  try {
+    await once(unrelated, 'message');
+    const saved = new Database(path);
+    try { saved.prepare('INSERT INTO runtime_owner (id, process_id, token) VALUES (1, ?, ?)').run(unrelated.pid, token); }
+    finally { saved.close(); }
+    const check = inspect();
+    expect(check.status, check.stderr).toBe(0);
+    const reopened = new Store(path);
+    try { expect(reopened.sqlite.prepare('SELECT process_id FROM runtime_owner').pluck().get()).toBe(process.pid); }
+    finally { reopened.close(); }
+  } finally {
+    const exited = once(unrelated, 'exit');
+    unrelated.disconnect();
+    await exited;
+  }
+});
 
 it('anchors default installation paths independently of the invoking working directory', () => {
   const directory = temporary();

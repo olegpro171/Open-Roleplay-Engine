@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync, existsSync, cpSync, realpathSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { inventory, omitDependencyDeclarations } from '../scripts/release/stage.mjs';
 import { activatePreparedWindowsPackage, installWindowsPackage, prepareWindowsPackage, verifyWindowsPackage } from '../scripts/release/windows-package-install.mjs';
 import { launcherVersion } from '../scripts/release/windows-launcher-version.mjs';
@@ -35,6 +36,159 @@ function fixture() {
 }
 
 describe('Windows package verification and atomic code publication', () => {
+ it.skipIf(process.platform !== 'win32').each(['latest','fixed'] as const)('repairs the same published selection after a failed attempt in %s mode while preserving saved files', (mode) => {
+  const f = fixture(), pkg = f.packageFor(), stage = join(f.home, 'cache/repair-test');
+  const app = join(f.home, 'app', pkg.id), node = join(f.home, 'runtime',runtime,'node.exe');
+  const helper = join(app, 'scripts/release/windows-package-launcher.ps1');
+  const recovery = join(f.home,'recovery',pkg.id,'windows-package-launcher.ps1');
+  const metadata=join(pkg.payload,'app',pkg.id,'build-info.json');
+  const info=JSON.parse(readFileSync(metadata,'utf8'));
+  writeFileSync(metadata,JSON.stringify({...info,node:'24.19.0'}));
+  pkg.seal();
+  mkdirSync(stage, { recursive: true });
+  const archive = join(f.root,'original-payload');
+  cpSync(pkg.payload,archive,{recursive:true});
+  cpSync(archive,join(stage,'payload'),{recursive:true});
+  installWindowsPackage(pkg.payload, f.home, commit);
+  if (mode === 'latest') rmSync(join(app,'build-info.json'));
+  rmSync(helper);
+  writeFileSync(node,'damaged shared runtime');
+  writeFileSync(recovery,'damaged recovery helper');
+  if (mode === 'latest') rmSync(join(f.home,'updates-paused'));
+  writeFileSync(join(f.home,'working'),pkg.selection);
+  const probe = join(f.root,'repair.ps1');
+  writeFileSync(probe, `$ErrorActionPreference='Stop'
+$batch=[IO.File]::ReadAllText((Resolve-Path ORE-launcher.bat),[Text.Encoding]::UTF8)
+$marker='# ORE_POWERSHELL_PAYLOAD'
+$start=$batch.LastIndexOf($marker)+$marker.Length
+. ([scriptblock]::Create($batch.Substring($start,$batch.IndexOf('# Bootstrap contract 2.')-$start)))
+$Installation=$env:ORE_TEST_HOME; $LauncherVersion=100
+function Show-OreMessage { }
+function Get-OreMessage($id) { return $id }
+function Write-OreDiagnostic { }
+function New-OrePackageStage { return $env:ORE_TEST_STAGE }
+function Remove-OrePackageStage { }
+function Read-OreChoice($title,$primary,$options) {
+    if ($options[0].Action -eq 'menuAvailable') { return $options[0] }
+    $repair=$options | Where-Object Action -eq 'repair'
+    if (!$repair) { throw 'No repair action for the damaged selected release.' }
+    return $repair
+}
+function Expand-OreRelease($release,$stage) {
+    $payload=Join-Path $stage 'payload'
+    Test-OrePackageFiles $payload
+    return Get-OreSelection $payload
+}
+$worker=[PowerShell]::Create()
+$null=$worker.AddScript({param($commit) @{Name='Published build';Date='2026-01-01';Status='menuAvailable';Release=@{Commit=$commit;MinimumLauncherVersion=1}}}).AddArgument($env:ORE_TEST_COMMIT)
+$request=@{Worker=$worker;Async=$worker.BeginInvoke();Stop=(New-Object Threading.CancellationTokenSource); NamesReady=(New-Object Threading.ManualResetEventSlim); Stage=$env:ORE_TEST_STAGE}
+$held=$null
+try {
+    if ($env:ORE_TEST_HOLD) { $held=[IO.File]::Open($env:ORE_TEST_HOLD,'Open','Read','Read') }
+    Select-OrePublishedVersion @(Get-OreLocalVersions) $request
+} finally { if ($held) { $held.Dispose() }; $worker.Dispose() }
+`);
+  const run = (hold = '') => spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','RemoteSigned','-File',probe],{
+   encoding:'utf8',timeout:30000,
+   env:{...process.env, ORE_TEST_HOME:f.home, ORE_TEST_STAGE:stage, ORE_TEST_COMMIT:commit, ORE_TEST_HOLD:hold},
+  });
+  const result = run(node);
+  expect(result.status).not.toBe(0);
+  expect(existsSync(helper),result.stdout+result.stderr).toBe(true);
+  expect(readFileSync(helper,'utf8')).toBe('synthetic helper');
+  expect(readFileSync(node,'utf8')).toBe('damaged shared runtime');
+  expect(readFileSync(join(f.home,'current'),'utf8')).toBe(pkg.selection);
+  // A retry receives a fresh verified copy even after an earlier file was repaired.
+  cpSync(archive,join(stage,'payload'),{recursive:true});
+  const complete = run();
+  expect(complete.status,complete.stderr).toBe(0);
+  expect(readFileSync(node,'utf8')).toBe('synthetic runtime');
+  expect(readFileSync(helper,'utf8')).toBe('synthetic helper');
+  expect(readFileSync(recovery,'utf8')).toBe('synthetic helper');
+  for (const pointer of ['current','working','recovery/current']) expect(readFileSync(join(f.home,pointer),'utf8')).toBe(pkg.selection);
+  expect(existsSync(join(f.home,'updates-paused'))).toBe(mode === 'fixed');
+  expect(readFileSync(join(f.home,'data/retained'),'utf8')).toBe('synthetic private content');
+  expect(readFileSync(join(f.home,'recover-app.bat'),'utf8')).toBe('synthetic recover-app.bat');
+  expect(readFileSync(join(f.home,'.env'),'utf8')).toBe('retained .env');
+ },65000);
+ it.skipIf(process.platform !== 'win32').each(['matching','newer toolkit','other runtime','damaged pointer'] as const)('repairs Windows root recovery commands only for the owning build and runtime (%s)', (owner) => {
+  const f=fixture(), installed=f.packageFor();
+  const stage=join(f.home,'cache','repair'), payload=join(stage,'payload');
+  cpSync(installed.payload,payload,{recursive:true});
+  installWindowsPackage(installed.payload,f.home,commit);
+  const wrapper=join(f.home,'recover-app.bat'), helper=join(f.home,'windows-common.ps1');
+  if (owner === 'matching') {
+   rmSync(wrapper);
+   writeFileSync(helper,'damaged root helper');
+  } else if (owner === 'newer toolkit') {
+   const newer=f.packageFor(nextCommit);
+   writeFileSync(join(newer.payload,'recover-app.bat'),'newer recovery entry');
+   writeFileSync(join(newer.payload,'windows-common.ps1'),'newer recovery helper');
+   newer.seal();
+   installWindowsPackage(newer.payload,f.home,nextCommit);
+   // A guarded pin selects the older application and retains the newer toolkit.
+   writeFileSync(join(f.home,'current'),installed.selection);
+  } else {
+   const selection=owner === 'other runtime' ? installed.selection.replace(runtime,'node-v24.20.0-win32-x64') : 'incomplete';
+   writeFileSync(join(f.home,'recovery','current'),selection);
+   writeFileSync(wrapper,'retained recovery entry');
+   writeFileSync(helper,'retained recovery helper');
+  }
+  const recoveryPointer=readFileSync(join(f.home,'recovery/current'),'utf8');
+  const retained=['recover.command','README.md','personal.ps1'];
+  for (const file of retained) writeFileSync(join(f.home,file),'retained '+file);
+  const run=spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','RemoteSigned','-Command',`
+$ErrorActionPreference='Stop'
+$batch=[IO.File]::ReadAllText((Resolve-Path ORE-launcher.bat),[Text.Encoding]::UTF8)
+$marker='# ORE_POWERSHELL_PAYLOAD'
+$start=$batch.LastIndexOf($marker)+$marker.Length
+. ([scriptblock]::Create($batch.Substring($start,$batch.IndexOf('# Bootstrap contract 2.')-$start)))
+$Installation=$env:ORE_TEST_HOME
+function Show-OreMessage { }
+function Expand-OreRelease($release,$stage) {
+    $payload=Join-Path $stage 'payload'
+    Test-OrePackageFiles $payload
+    return Get-OreSelection $payload
+}
+Restore-OrePublishedVersion (Get-OreSelection $Installation) @{Commit=$env:ORE_TEST_COMMIT} $env:ORE_TEST_STAGE
+`],{env:{...process.env,ORE_TEST_HOME:f.home,ORE_TEST_STAGE:stage,ORE_TEST_COMMIT:commit},encoding:'utf8',timeout:20000});
+  expect(run.status,run.stdout+run.stderr).toBe(0);
+  if (owner === 'matching') {
+   expect(existsSync(wrapper),'missing recovery entry after repair').toBe(true);
+   expect(readFileSync(wrapper,'utf8')).toBe('synthetic recover-app.bat');
+   expect(readFileSync(helper,'utf8')).toBe('synthetic windows-common.ps1');
+  } else {
+   const prefix=owner === 'newer toolkit' ? 'newer' : 'retained';
+   expect(readFileSync(wrapper,'utf8')).toBe(prefix+' recovery entry');
+   expect(readFileSync(helper,'utf8')).toBe(prefix+' recovery helper');
+  }
+  for (const file of retained) expect(readFileSync(join(f.home,file),'utf8')).toBe('retained '+file);
+  expect(readFileSync(join(f.home,'current'),'utf8')).toBe(installed.selection);
+  expect(readFileSync(join(f.home,'recovery/current'),'utf8')).toBe(recoveryPointer);
+ },25000);
+ it.skipIf(process.platform !== 'win32').each(['latest','fixed'] as const)('blocks an installed selection below its launcher minimum before live startup in %s mode', (mode) => {
+  const f = fixture(), installed = f.packageFor();
+  installWindowsPackage(installed.payload, f.home, commit);
+  const tools=join(f.home,'app',installed.id,'scripts/release');
+  writeFileSync(join(tools,'windows-launcher-version.mjs'),'export const minimumLauncherVersion = 6;\n');
+  writeFileSync(join(f.home,'.ore-installation'),'ORE-installation:1\n');
+  writeFileSync(join(f.home,'.env'),'');
+  if (mode === 'latest') rmSync(join(f.home,'updates-paused'));
+  const started=join(f.root,'started');
+  const helper=join(tools,'windows-package-launcher.ps1');
+  const source=readFileSync(resolve('scripts/release/windows-package-launcher.ps1'),'utf8');
+  const output=source.replace('# The installed helper owns the lease',`function Test-OreInstalled { }
+function Invoke-OreProcess { [IO.File]::WriteAllText($env:ORE_TEST_STARTED,''); return 0 }
+# The installed helper owns the lease`);
+  writeFileSync(helper,output);
+  const result=spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','RemoteSigned','-File',helper,'-Installed','-Installation',f.home,'-Invoking',f.root,'-Language','en','-LauncherVersion','5'],{
+   encoding:'utf8', timeout:20000,env:{...process.env,ORE_TEST_STARTED:started,ORE_SKIP_UPDATE:'0',ORE_NO_PAUSE:'1'},
+  });
+  expect(existsSync(started),result.stdout+result.stderr).toBe(false);
+  expect(result.status).toBe(1);
+  expect(result.stdout).toMatch(/launcher.*6/iu);
+  expect(readFileSync(join(f.home,'current'),'utf8')).toBe(installed.selection);
+ },25000);
  it.skipIf(process.platform !== 'win32').each([
   { name: 'a clean shutdown', status: 0, message: 'ORE stopped.' },
   { name: 'startup cancellation', status: 1, message: 'Cancelled. Run the launcher again to retry.' },
@@ -47,6 +201,7 @@ describe('Windows package verification and atomic code publication', () => {
   const app = join(f.home, 'app', installed.id), tools = join(app, 'scripts/release');
   const helper = join(tools, 'windows-package-launcher.ps1');
   const interrupt = join(f.root, 'interrupt'), observed = join(f.root, 'observed');
+  writeFileSync(join(tools,'windows-launcher-version.mjs'),'export const minimumLauncherVersion = 1;\n');
   for (const name of ['windows-install-verify.mjs', 'application-assets.mjs']) cpSync(resolve('scripts/release', name), join(tools, name));
   cpSync(process.execPath, join(f.home, 'runtime', runtime, 'node.exe'));
   writeFileSync(join(app, 'build-info.json'), JSON.stringify({ kind: 'release', commit, schema: 1, node: process.versions.node, platform: process.platform, arch: process.arch }));
@@ -73,7 +228,7 @@ process.exitCode = ${status};
     }
     return [OreCancellation]::IsCancelled
 }\n${body}`));
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', helper, '-Installed', '-Installation', f.home, '-Invoking', f.root, '-Language', 'en'], {
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', helper, '-Installed', '-Installation', f.home, '-Invoking', f.root, '-Language', 'en','-LauncherVersion','1'], {
    encoding: 'utf8', timeout: 20000,
    env: { ...process.env, ORE_NO_PAUSE: '1', ORE_TEST_WINDOW_INTERRUPT: interrupt, ORE_TEST_WINDOW_OBSERVED: observed },
   });
@@ -324,6 +479,51 @@ if ($result) { throw 'Old launcher activated a prepared update.' }
   expect(readFileSync(join(f.home, 'recovery/current'), 'utf8')).toBe(first.selection);
   expect(readFileSync(join(f.home, 'recover-app.bat'), 'utf8')).toBe('synthetic recover-app.bat');
  });
+ it.skipIf(process.platform !== 'win32')('finishes package publication when a short Windows sharing violation clears', () => {
+  const f=fixture(), pkg=f.packageFor();
+  const toolkit=join(pkg.payload,'recovery',pkg.id), denied=join(f.root,'rename-denied');
+  const runner=join(f.root,'publish.mjs');
+  const installer=pathToFileURL(resolve('scripts/release/windows-package-install.mjs')).href;
+  // Observe the actual OS failure before releasing the Windows handle. Timing
+  // a sleep against package verification would not establish a rename collision.
+  writeFileSync(runner,`import fs from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
+import {installWindowsPackage} from ${JSON.stringify(installer)};
+const nativeRename=fs.renameSync;
+fs.renameSync=(source,destination)=>{
+  try { return nativeRename(source,destination); }
+  catch(error) {
+    if(source===${JSON.stringify(toolkit)}) fs.writeFileSync(${JSON.stringify(denied)},error.code);
+    throw error;
+  }
+};
+syncBuiltinESMExports();
+installWindowsPackage(${JSON.stringify(pkg.payload)},${JSON.stringify(f.home)},${JSON.stringify(commit)});
+`);
+  const run=spawnSync('powershell.exe',['-NoProfile','-Command',`
+$ErrorActionPreference='Stop'
+$handle=[IO.File]::Open($env:ORE_TEST_HELD,'Open','Read','Read')
+try {
+    $start=New-Object Diagnostics.ProcessStartInfo
+    $start.FileName=$env:ORE_TEST_NODE
+    $start.Arguments='"'+$env:ORE_TEST_PUBLISH+'"'
+    $start.UseShellExecute=$false
+    $child=[Diagnostics.Process]::Start($start)
+    $deadline=[Diagnostics.Stopwatch]::StartNew()
+    while (![IO.File]::Exists($env:ORE_TEST_DENIED) -and !$child.HasExited -and $deadline.Elapsed.TotalSeconds -lt 7) { $null=$child.WaitForExit(5) }
+} finally { $handle.Dispose() }
+try {
+    if (!$child.WaitForExit(3000)) { $child.Kill(); throw 'Publisher did not stop.' }
+    exit $child.ExitCode
+} finally { $child.Dispose() }
+`],{env:{...process.env,ORE_TEST_HELD:join(toolkit,'windows-package-launcher.ps1'),ORE_TEST_NODE:process.execPath,ORE_TEST_PUBLISH:runner,ORE_TEST_DENIED:denied},encoding:'utf8',timeout:15000});
+  expect(existsSync(denied),run.stdout+run.stderr).toBe(true);
+  expect(readFileSync(denied,'utf8')).toMatch(/^(EPERM|EACCES|EBUSY)$/u);
+  expect(run.status,run.stdout+run.stderr).toBe(0);
+  expect(readFileSync(join(f.home,'current'),'utf8')).toBe(pkg.selection);
+  expect(readFileSync(join(f.home,'recovery/current'),'utf8')).toBe(pkg.selection);
+  expect(readFileSync(join(f.home,'data/retained'),'utf8')).toBe('synthetic private content');
+ },20000);
  it('retries an interrupted publication with complete immutable orphan directories', () => {
   const f = fixture(), p = f.packageFor();
   mkdirSync(join(f.home, 'app')); cpSync(join(p.payload, 'app', p.id), join(f.home, 'app', p.id), { recursive: true });

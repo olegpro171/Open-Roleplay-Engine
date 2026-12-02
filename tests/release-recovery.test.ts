@@ -7,12 +7,20 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Store } from '../src/persistence/store.js';
-import { releaseServer } from './support/release-server.js';
+import { createHistoricalStory, releaseServer } from './support/release-server.js';
+import { inventory } from '../scripts/release/stage.mjs';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function root() { const path = realpathSync(mkdtempSync(join(tmpdir(), 'ORE recovery-история-'))); roots.push(path); return path; }
 const locationModule = JSON.stringify(pathToFileURL(resolve('scripts/release/database-location.mjs')).href);
+function pickLocation(home: string, database?: string) {
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { selectDatabase } from ${locationModule};
+    const [home, file] = process.argv.slice(1);
+    selectDatabase(home, file ? {kind:'external',path:file} : {kind:'repository'}, process.cwd(), 22);
+  `, home, database ?? '']);
+}
 function resolveLocation(home: string, database?: string, ready = false) {
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `import {resolveDatabase,recordDatabaseReady} from ${locationModule}; const home=process.argv[1]; const env={ORE_DATABASE_DEFAULT:'repository',...(process.argv[2]?{ROLEPLAY_DATABASE:process.argv[2]}:{})}; const result=resolveDatabase(home,env); ${ready ? 'recordDatabaseReady(home,result);' : ''} console.log(JSON.stringify({path:result.path,mustExist:result.mustExist}));`, home, database ?? ''], { encoding: 'utf8' });
   return result;
@@ -47,7 +55,7 @@ function recoveryFixture(standalone = false) {
   const current = `release-current\n${runtime}\n`, previous = `release-previous\n${runtime}\n`;
   writeFileSync(join(home, 'current'), current); writeFileSync(join(home, 'previous'), previous);
   const path = join(home, 'data/roleplay.sqlite');
-  const database = new Database(path); database.exec("CREATE TABLE sentinel (text TEXT); INSERT INTO sentinel VALUES ('preserve this story'); PRAGMA user_version=13;"); database.close();
+  createHistoricalStory(path, 'preserve this story');
   const run = (args: string[], env: NodeJS.ProcessEnv = {}) => {
     const environment = { ...process.env, ...env }; delete environment.ROLEPLAY_DATABASE;
     return spawnSync(process.execPath, [resolve('scripts/release/recover.mjs'), home, ...args], { encoding: 'utf8', env: { ...environment, ...env }, timeout: 20000 });
@@ -56,6 +64,33 @@ function recoveryFixture(standalone = false) {
 }
 
 describe('database location identity and relocation', () => {
+  it('keeps an established installation path protected after selecting a different default', () => {
+    const home = root(), original = join(home, 'data/roleplay.sqlite'), other = join(home, 'restored.sqlite');
+    mkdirSync(join(home, 'data')); createHistoricalStory(original, 'original'); createHistoricalStory(other, 'restored');
+    pickLocation(home, original);
+    pickLocation(home, other);
+    renameSync(original, original+'.saved');
+    expect(resolveLocation(home, original).stderr).toContain('Established database is missing');
+    expect(existsSync(original)).toBe(false);
+  });
+  it.skipIf(process.platform !== 'win32')('recognizes the same missing external Windows file with a different spelling', () => {
+    const home = root(), file = join(home, 'Story.sqlite');
+    writeFileSync(file, 'original'); expect(resolveLocation(home, file).status).toBe(0);
+    renameSync(file, file+'.saved');
+    expect(resolveLocation(home, join(home, 'STORY.sqlite')).stderr).toContain('Established database is missing');
+  });
+  it('keeps the selected installation database with its folder when it is copied or moved', () => {
+    const directory = root(), home = join(directory, 'original'), copy = join(directory, 'copy'), moved = join(directory, 'moved');
+    const file = join(home, 'data/roleplay.sqlite');
+    mkdirSync(join(home, 'data'), { recursive: true }); createHistoricalStory(file, 'original');
+    pickLocation(home, file);
+    cpSync(home, copy, { recursive: true });
+    expect(JSON.parse(resolveLocation(copy).stdout)).toEqual({ path: join(copy, 'data/roleplay.sqlite'), mustExist: true });
+    renameSync(home, moved);
+    const result = resolveLocation(moved);
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ path: join(moved, 'data/roleplay.sqlite'), mustExist: true });
+  });
   it('resolves a repository default relative to its new folder and never recreates the old path', () => {
     const directory = root(), repository = join(directory, 'before'), home = join(repository, 'ore-portable');
     mkdirSync(home, { recursive: true }); mkdirSync(join(repository, 'data'));
@@ -79,9 +114,9 @@ describe('database location identity and relocation', () => {
   it('stops ambiguous moved legacy metadata and supports explicit selection of the moved existing database', () => {
     const directory = root(), repository = join(directory, 'moved'), home = join(repository, 'ore-portable'); mkdirSync(home, { recursive: true }); mkdirSync(join(repository, 'data'));
     const missing = join(directory, 'original/data/roleplay.sqlite'); writeFileSync(join(home, 'database-path.txt'), missing+'\n');
-    writeFileSync(join(repository, 'data/roleplay.sqlite'), 'Moved saved story');
+    createHistoricalStory(join(repository, 'data/roleplay.sqlite'), 'Moved saved story');
     const before = resolveLocation(home); expect(before.status).not.toBe(0); expect(before.stderr).toContain('Legacy database path is ambiguous'); expect(existsSync(missing)).toBe(false);
-    execFileSync(process.execPath, ['--input-type=module', '-e', `import {selectDatabase} from ${locationModule}; selectDatabase(process.argv[1],{kind:'repository'});`, home]);
+    pickLocation(home);
     const after = resolveLocation(home); expect(after.status, after.stderr).toBe(0); expect(JSON.parse(after.stdout).path).toBe(join(repository, 'data/roleplay.sqlite'));
   });
   it('does not recreate a disappeared legacy default database', () => {
@@ -108,6 +143,123 @@ describe('database location identity and relocation', () => {
 });
 
 describe('explicit application recovery', () => {
+  it.skipIf(process.platform !== 'win32')('selects a database with the installed recovery command after its matching application has been pruned', () => {
+    const f = recoveryFixture(true), restored = join(f.home, 'data/restored.sqlite'), wrong = join(f.home, 'notes.db');
+    const retained = join(f.home, 'recovery/release-previous');
+    mkdirSync(retained, { recursive: true }); cpSync(resolve('scripts/release'), retained, { recursive: true });
+    writeFileSync(join(f.home, 'recovery/current'), f.previous);
+    writeFileSync(join(f.home, '.ore-installation'), 'ORE-installation:1\n');
+    cpSync(resolve('scripts/release/installed-entries/recover-app.bat.in'), join(f.home, 'recover-app.bat'));
+    for (const file of ['recover-windows.ps1','windows-common.ps1','windows-snapshot.ps1','windows-package-lock.ps1','windows-standalone-common.ps1']) {
+      cpSync(resolve('scripts/release', file), join(f.home, file));
+    }
+    createHistoricalStory(restored, 'restored story');
+    const notes = new Database(wrong); notes.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY)'); notes.close();
+    const before = readFileSync(wrong);
+    const run = (file: string) => spawnSync('cmd.exe', ['/d','/s','/c','""%ORE_TEST_RECOVER%" --database external "%ORE_TEST_DATABASE%""'], {
+      windowsVerbatimArguments: true, cwd: f.home, encoding: 'utf8', timeout: 20000,
+      env: { ...process.env, ORE_NO_PAUSE: '1', ORE_TEST_RECOVER: join(f.home, 'recover-app.bat'), ORE_TEST_DATABASE: file },
+    });
+    const toolkitInfo = join(f.home, 'app/release-previous/build-info.json');
+    writeFileSync(toolkitInfo, JSON.stringify({ ...JSON.parse(readFileSync(toolkitInfo, 'utf8')), schema: 22 }));
+    const newer = join(f.home, 'newer.sqlite'); new Store(newer).close();
+    const incompatible = run(newer);
+    expect(incompatible.status, incompatible.stdout+incompatible.stderr).not.toBe(0);
+    expect(incompatible.stdout+incompatible.stderr).toContain('maximum 13');
+    expect(existsSync(join(f.home, 'database-location.json'))).toBe(false);
+    rmSync(join(f.home, 'app/release-previous'), { recursive: true });
+    const picked = run(restored); expect(picked.status, picked.stdout+picked.stderr).toBe(0);
+    const saved = readFileSync(join(f.home, 'database-location.json'));
+    const rejected = run(wrong); expect(rejected.status, rejected.stdout+rejected.stderr).not.toBe(0);
+    expect(rejected.stdout+rejected.stderr).toContain('not a recognized ORE database');
+    expect(readFileSync(join(f.home, 'database-location.json'))).toEqual(saved);
+    expect(readFileSync(wrong)).toEqual(before);
+  }, 45000);
+  it.skipIf(process.platform !== 'win32')('pins a historical archive while keeping the guarded toolkit for its next live startup', () => {
+    const f = recoveryFixture(true), runtime = f.current.trim().split('\n')[1];
+    const root = resolve(f.home, '..'), stage = join(f.home, 'cache/staging'), payload = join(stage, 'payload');
+    const retained = join(f.home, 'recovery/release-current');
+    mkdirSync(retained, { recursive: true }); cpSync(resolve('scripts/release'), retained, { recursive: true });
+    writeFileSync(join(f.home, 'recovery/current'), f.current);
+    writeFileSync(join(f.home, 'working'), f.current);
+    writeFileSync(join(f.home, '.ore-installation'), 'ORE-installation:1\n');
+    writeFileSync(join(f.home, 'recover-app.bat'), 'preserve current recovery entry');
+    for (const name of ['app', 'recovery', 'data', 'cache', 'logs', 'languages']) mkdirSync(join(payload, name), { recursive: true });
+    cpSync(join(f.home, 'runtime'), join(payload, 'runtime'), { recursive: true });
+    const app = join(payload, 'app/release-previous');
+    renameSync(join(f.home, 'app/release-previous'), app);
+    const tools = join(app, 'scripts/release');
+    // The historical package verifier required its then-public start-app.bat.
+    const files = join(tools, 'windows-package-files.mjs');
+    writeFileSync(files, readFileSync(files, 'utf8').replace("['recover-app.bat']", "['start-app.bat', 'recover-app.bat']"));
+    writeFileSync(join(tools, 'windows-package-launcher.ps1'), "throw 'Unprotected historical helper was invoked'");
+    cpSync(tools, join(payload, 'recovery/release-previous'), { recursive: true });
+    for (const file of ['start-app.bat','recover-app.bat','start.command','recover.command','start-windows.ps1','recover-windows.ps1','windows-common.ps1','windows-snapshot.ps1','windows-package-lock.ps1','windows-package.ps1','windows-standalone-common.ps1','README.md','LICENSE']) {
+      writeFileSync(join(payload, file), 'historical '+file);
+    }
+    writeFileSync(join(payload, 'current'), f.previous); writeFileSync(join(payload, 'recovery/current'), f.previous);
+    writeFileSync(join(payload, 'checksums.json'), JSON.stringify(inventory(payload)));
+    const entry = join(root, 'ORE-launcher.bat');
+    const overrides = `function Get-OreHttps { throw 'Offline fixture' }
+function Read-OreChoice($title,$primary,$options) {
+    if ($title -eq 'menuGithub') { return $options | Where-Object Action -eq 'menuAvailable' }
+    return $options | Where-Object Action -eq 'pin'
+}
+function Start-OreCataloguePage {
+    $worker=[PowerShell]::Create()
+    $null=$worker.AddScript({@{Name='Older';Date='';Status='menuAvailable';Release=@{Commit='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';MinimumLauncherVersion=0}}})
+    return @{Worker=$worker;Async=$worker.BeginInvoke();Stop=(New-Object Threading.CancellationTokenSource); NamesReady=(New-Object Threading.ManualResetEventSlim)}
+}
+function New-OrePackageStage { return $env:ORE_TEST_STAGE }
+function Remove-OrePackageStage { }
+function Expand-OreRelease {
+    $payload=Join-Path $env:ORE_TEST_STAGE 'payload'
+    Test-OrePackageFiles $payload
+    return Get-OreSelection $payload
+}
+`;
+    const batch = readFileSync('ORE-launcher.bat','utf8');
+    const before = batch.lastIndexOf('# ORE_POWERSHELL_PAYLOAD') + '# ORE_POWERSHELL_PAYLOAD'.length;
+    const fixture = join(root, 'pin.ps1');
+    writeFileSync(fixture, '\uFEFF'+batch.slice(before,batch.indexOf('# Bootstrap contract 2.'))+overrides+`
+$ErrorActionPreference='Stop'; $script:OreLanguage='en'; $Installation=$env:ORE_TEST_HOME; $script:OreReport=Join-Path $Installation 'report.txt'
+$Installation=Initialize-OreStandaloneHome $Installation
+$lease=Acquire-OrePackageLease $Installation
+try { $env:ORE_PACKAGE_LEASE_HOME=$Installation; Select-OrePublishedVersion @() } finally { $lease.Dispose() }`);
+    const pin = spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','RemoteSigned','-File',fixture], {
+      encoding:'utf8',timeout:45000,env:{...process.env,ORE_TEST_STAGE:stage,ORE_TEST_HOME:f.home},
+    });
+    expect(pin.status, pin.stdout+pin.stderr).toBe(0);
+    expect(readFileSync(join(f.home, 'current'),'utf8')).toBe(f.previous);
+    expect(readFileSync(join(f.home, 'recovery/current'),'utf8')).toBe(f.current);
+    expect(readFileSync(join(f.home, 'recover-app.bat'),'utf8')).toBe('preserve current recovery entry');
+    expect(existsSync(join(f.home, 'start-app.bat'))).toBe(false);
+    const unrelated = join(root, 'notes.db'), notes = new Database(unrelated);
+    notes.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY)'); notes.close();
+    const original = readFileSync(unrelated);
+    writeFileSync(entry,batch);
+    const launch = spawnSync('cmd.exe',['/d','/s','/c','""%ORE_TEST_ENTRY%""'],{
+      windowsVerbatimArguments:true,encoding:'utf8',timeout:20000,cwd:root,
+      env:{...process.env,ORE_TEST_ENTRY:entry,ROLEPLAY_DATABASE:unrelated,ORE_NO_PAUSE:'1',ORE_OPEN_BROWSER:'0'},
+    });
+    expect(launch.status,launch.stdout+launch.stderr).toBe(1);
+    expect(startupReports(f.home)).toContain('not a recognized ORE database');
+    expect(readFileSync(unrelated)).toEqual(original);
+    expect(existsSync(join(f.home, 'database-location.json'))).toBe(false);
+  }, 75000);
+  it.each([0, 13])('preserves the current location and an unrelated SQLite file at schema %i', version => {
+    const f = recoveryFixture(true), other = join(f.home, 'notes.db');
+    const db = new Database(other);
+    db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT); INSERT INTO notes VALUES (1, 'personal note')");
+    db.pragma(`user_version=${version}`); db.close();
+    const before = readFileSync(other), location = join(f.home, 'database-location.json');
+    const result = f.run(['--database', 'external', other]);
+    expect(result.status, result.stderr).not.toBe(0);
+    expect(existsSync(location)).toBe(false);
+    expect(() => new Store(other)).toThrow(/ORE database/);
+    expect(readFileSync(other)).toEqual(before);
+    expect(readdirSync(f.home).filter(file => file.startsWith('notes.db'))).toEqual(['notes.db']);
+  });
   it.skipIf(process.platform !== 'win32')('pins a retained version from the launcher and refuses an incompatible database without changing mode', () => {
     const f = recoveryFixture(true), managed = f.home, entry = join(managed, '..', 'ORE-launcher.bat');
     writeFileSync(join(managed, '.ore-installation'), 'ORE-installation:1\n');
@@ -150,7 +302,7 @@ function Read-OreDatabaseFile { return $env:ORE_MENU_TEST_DATABASE }
     expect(readFileSync(database)).toEqual(dbBytes);
     expect(readFileSync(join(managed,'current'),'utf8')).toBe(f.current);
     expect(existsSync(join(managed,'updates-paused'))).toBe(false);
-    const restored = new Database(moved); restored.pragma('user_version=13'); restored.close();
+    createHistoricalStory(moved, 'restored story');
     run('manage','database','back');
     expect(state(managed).default.path).toBe(moved);
     run('manage','local','pin','back');
@@ -178,7 +330,7 @@ function Read-OreDatabaseFile { return $env:ORE_MENU_TEST_DATABASE }
     const launch = spawnSync(process.execPath, [join(f.home, 'app/release-current/scripts/release/portable-launch.mjs'), f.home], { encoding: 'utf8', env: { ...process.env, ORE_DATABASE_DEFAULT: 'installation', ROLEPLAY_DATABASE: f.path, ORE_OPEN_BROWSER: '0' } });
     expect(launch.status).toBe(1); expect(startupReports(f.home)).toContain('Database schema 14'); expect(launch.stdout).not.toContain('Local:'); expect(readFileSync(f.path)).toEqual(before);
     const restored = join(f.home, 'data/restored-copy.sqlite');
-    const copy = new Database(restored); copy.exec("CREATE TABLE sentinel (text TEXT); INSERT INTO sentinel VALUES ('older snapshot'); PRAGMA user_version=13;"); copy.close();
+    createHistoricalStory(restored, 'older snapshot');
     const recovered = f.run(['--previous'], { ROLEPLAY_DATABASE: restored }); expect(recovered.status, recovered.stderr).toBe(0);
     expect(readFileSync(f.path)).toEqual(before); expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(f.previous);
   });
@@ -202,7 +354,7 @@ function Read-OreDatabaseFile { return $env:ORE_MENU_TEST_DATABASE }
   });
   it('rejects an active database owner and a retained app whose launcher fails without changing selection', () => {
     const f = recoveryFixture(), db = new Database(f.path);
-    db.exec(`CREATE TABLE runtime_owner (process_id INTEGER); INSERT INTO runtime_owner VALUES (${process.pid});`); db.close();
+    db.prepare('INSERT INTO runtime_owner(id, process_id, token) VALUES (1, ?, ?)').run(process.pid, 'fixture-owner'); db.close();
     const owned = f.run(['--previous']); expect(owned.status).not.toBe(0); expect(owned.stderr).toContain('live owner'); expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(f.current);
     const stopped = new Database(f.path); stopped.exec('DELETE FROM runtime_owner'); stopped.close();
     writeFileSync(join(f.home, 'app/release-previous/scripts/release/portable-launch.mjs'), 'process.exit(0);');

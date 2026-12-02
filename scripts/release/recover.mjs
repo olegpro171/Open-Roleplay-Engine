@@ -45,9 +45,15 @@ async function recover() {
     }
     if (action === '--database') {
       const [kind, path] = args;
-      if ((kind === 'repository' || kind === 'installation') && args.length === 1) selectDatabase(home, { kind });
-      else if (kind === 'external' && args.length === 2) selectDatabase(home, { kind, path });
-      else throw new Error('Use --database repository, --database installation, or --database external ABSOLUTE_PATH.');
+      if (!((kind === 'repository' || kind === 'installation') && args.length === 1) && !(kind === 'external' && args.length === 2)) {
+        throw new Error('Use --database repository, --database installation, or --database external ABSOLUTE_PATH.');
+      }
+      // Pinning can leave a newer independent toolkit. Check the target of the next live launch.
+      const current = readSelection(home);
+      const selected = current && existsSync(join(home, 'app', current.id)) ? current : readSelection(home, 'recovery/current');
+      if (!selected) throw new Error('No installed application is available to inspect the database.');
+      const target = application(selected.id);
+      selectDatabase(home, path === undefined ? { kind } : { kind, path }, target.path, target.info.schema, target.node);
       console.log('Existing database location selected. No database was created or changed.');
       return;
     }

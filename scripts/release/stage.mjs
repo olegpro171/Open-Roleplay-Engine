@@ -13,11 +13,13 @@ import { pruneDevelopmentBuilds } from './build-retention.mjs';
 
 const recoveryFiles = [
   'load-env.sh', 'recover.mjs', 'database-location.mjs', 'selection.mjs', 'startup-smoke.mjs',
-  'check-database.mjs', 'portable-launch.mjs', 'application-start.mjs', 'application-assets.mjs',
+  'check-database.mjs', 'database-owner.cjs', 'database-identity.sql', 'portable-launch.mjs', 'application-start.mjs', 'application-assets.mjs',
   'launcher-messages.mjs', 'launcher-messages.json', 'launcher-lock.mjs',
 ];
 const windowsRecoveryFiles = [
   'windows-install-verify.mjs', 'windows-package-launcher.ps1', 'windows-package-protocol',
+  'windows-package-install.mjs', 'stage.mjs', 'windows-package-files.mjs', 'windows-launcher-version.mjs',
+  'build-retention.mjs', 'build-timing.mjs',
 ];
 const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex');
 export function inventory(root, directory = root, developmentModules = null) {
@@ -104,8 +106,7 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
       if (release && windows) omitDependencyDeclarations(join(staging, 'node_modules'));
     });
     mkdirSync(join(staging, 'scripts/release'), { recursive: true });
-    const applicationFiles = ['native-smoke.mjs', 'package-portable.mjs', 'stage.mjs', 'windows-package-files.mjs', 'build-timing.mjs', 'build-retention.mjs', ...toolkitFiles];
-    if (windows) applicationFiles.push('windows-package-install.mjs', 'windows-launcher-version.mjs');
+    const applicationFiles = new Set(['native-smoke.mjs', 'package-portable.mjs', 'stage.mjs', 'windows-package-files.mjs', 'build-timing.mjs', 'build-retention.mjs', ...toolkitFiles]);
     for (const name of applicationFiles) cpSync(join(work, 'scripts/release', name), join(staging, 'scripts/release', name));
     cpSync(noticeDirectory, join(staging, 'notices'), { recursive: true, verbatimSymlinks: true });
     cpSync(join(work, 'docs/RELEASES.md'), join(staging, 'README.md'));

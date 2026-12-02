@@ -8,10 +8,11 @@ import { libraryDeletionResultSchema, type LibraryDeletionChoice, type LibraryDe
 import { hasLibraryDependencies, libraryItemLabels, resolveLibraryDependencies, selectionKeys } from './library-dependencies.js';
 import { datasetEpoch } from './backup-store.js';
 import Database from 'better-sqlite3';
+import databaseOwner from '#database-owner';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { and, asc, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { upgradeSingleBranches } from './branch-upgrade.js';
@@ -77,6 +78,20 @@ const initialSettings: ChatSettings = {
 
 export const defaultMigrationsDirectory = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? '../../migrations/' : '../../../migrations/', import.meta.url));
 
+function checkedDatabaseVersion(db: Database.Database, allowCreation: boolean): number {
+  const version: unknown = db.pragma('user_version', { simple: true });
+  if (typeof version !== 'number' || version < 0 || version > databaseSchemaVersion) {
+    throw new Error(`Unsupported database schema ${String(version)}. This ORE supports up to ${databaseSchemaVersion}. Use the newer application; the database was not downgraded.`);
+  }
+  if (version === 0) {
+    if (allowCreation && !db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) return 0;
+  } else {
+    const identity = readFileSync(resolve(defaultMigrationsDirectory, '../scripts/release/database-identity.sql'), 'utf8');
+    if (db.prepare(identity).pluck().get() === 1) return version;
+  }
+  throw new Error('This file is not a recognized ORE database. Choose the SQLite file containing your ORE chats.');
+}
+
 function checkCharacterRecordSize(card: LibraryCharacter) {
   if (Buffer.byteLength(JSON.stringify(card)) > characterCardLimits.recordBytes) {
     throw new AppError(400, 'character_record_too_large', message('errors.character_record_too_large'));
@@ -97,16 +112,24 @@ export class Store {
   readonly drafts: ComposerDraftStore;
   readonly tags: TagStore;
   readonly pictures: PictureStore;
-  private readonly ownerToken = randomUUID();
+  private readonly ownerToken: string;
 
   constructor(filename: string, migrationsDirectory = defaultMigrationsDirectory, options: { mustExist?: boolean } = {}) {
+    const existing = filename !== ':memory:' && (options.mustExist || existsSync(filename));
     if (filename !== ':memory:' && !options.mustExist) mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
-    this.sqlite = new Database(filename, { fileMustExist: options.mustExist ?? false });
-    if (filename !== ':memory:') chmodSync(filename, 0o600);
-    const storedVersion: unknown = this.sqlite.pragma('user_version', { simple: true });
-    if (typeof storedVersion !== 'number' || storedVersion < 0 || storedVersion > databaseSchemaVersion) {
+    if (existing) {
+      const readOnly = new Database(filename, { readonly: true, fileMustExist: true });
+      try { checkedDatabaseVersion(readOnly, false); } finally { readOnly.close(); }
+    }
+    this.sqlite = new Database(filename, { fileMustExist: existing });
+    let storedVersion: number;
+    try {
+      // A file can be replaced between preflight and writable open.
+      storedVersion = checkedDatabaseVersion(this.sqlite, !existing);
+      if (filename !== ':memory:') chmodSync(filename, 0o600);
+    } catch (error) {
       this.sqlite.close();
-      throw new Error(`Unsupported database schema ${String(storedVersion)}. This ORE supports up to ${databaseSchemaVersion}. Use the newer application; the database was not downgraded.`);
+      throw error;
     }
     this.sqlite.pragma('journal_mode = WAL');
     this.sqlite.pragma('foreign_keys = ON');
@@ -120,17 +143,19 @@ export class Store {
       })();
       version = 1;
     }
+    this.ownerToken = databaseOwner.createOwnerToken(filename !== ':memory:');
     this.db = drizzle(this.sqlite, { schema });
     try {
-      // Claim ownership before migrating an existing database.
+      // Checking a Windows process instance can require a system call through
+      // PowerShell. Keep it outside the write transaction, then compare the
+      // recorded claim again in case another opener won the race.
+      const ownerQuery = this.sqlite.prepare<[], { process_id: number; token: string }>('SELECT process_id, token FROM runtime_owner WHERE id = 1');
+      const observed = ownerQuery.get();
+      const occupied = () => Object.assign(new Error('Another server is already using this database. Stop it before starting another.'), { code: 'ORE_DATABASE_OWNED' });
+      if (observed && databaseOwner.ownerIsAlive(observed)) throw occupied();
       this.sqlite.transaction(() => {
-        const owner = this.sqlite.prepare('SELECT process_id FROM runtime_owner WHERE id = 1').get() as { process_id: number } | undefined;
-        if (owner) {
-          let alive = true;
-          try { process.kill(owner.process_id, 0); }
-          catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') alive = false; }
-          if (alive) throw Object.assign(new Error('Another server is already using this database. Stop it before starting another.'), { code: 'ORE_DATABASE_OWNED' });
-        }
+        const owner = ownerQuery.get();
+        if (owner && (owner.process_id !== observed?.process_id || owner.token !== observed.token)) throw occupied();
         this.sqlite.prepare('INSERT INTO runtime_owner (id, process_id, token) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET process_id = excluded.process_id, token = excluded.token').run(process.pid, this.ownerToken);
       }).immediate();
       if (!newDatabase && version < databaseSchemaVersion && filename !== ':memory:') {

@@ -1,7 +1,7 @@
 // Application startup owns database resolution/compatibility and ready recording.
 // The external updater and foreground controller never open saved SQLite data.
 import { fork } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { resolveDatabase, recordDatabaseReady } from './database-location.mjs';
 import { inspectDatabase } from './check-database.mjs';
@@ -18,7 +18,6 @@ process.once('disconnect', stop);
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, stop);
 try {
   send({ type: 'startup-progress', stage: 'resolving-database' });
-  const database = resolveDatabase(home);
   const establishedEnvironment = { ...process.env };
   delete establishedEnvironment.ORE_LAUNCH_REPORT;
   delete establishedEnvironment.ORE_LAUNCH_EVENTS;
@@ -26,7 +25,7 @@ try {
   delete establishedEnvironment.ORE_WINDOWS_BUILD_EVENTS;
   const info = mode === '--working-tree' ? (await import('../../dist/server/server/installation.js')).buildInfo() : JSON.parse(readFileSync(resolve(application, 'build-info.json'), 'utf8'));
   send({ type: 'startup-progress', stage: 'checking-database' });
-  if (existsSync(database.path)) inspectDatabase(application, database.path, info.schema);
+  const database = resolveDatabase(home, process.env, true, path => inspectDatabase(application, path, info.schema));
   if (!stopping) {
     send({ type: 'startup-progress', stage: 'loading-server' });
     child = fork(resolve(application, 'dist/server/server/main.js'), [], {

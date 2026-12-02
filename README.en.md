@@ -85,6 +85,8 @@ In **Launcher settings**, choose what opens once ORE is ready. The default is yo
 
 To stay on a particular version, use the arrow keys to choose **Manage versions**. Select an installed build or choose **Browse releases**, then confirm **Use this version**. Both lists show the title published on GitHub. Opening Manage versions refreshes titles and keeps them available offline. The launcher checks the build against your database before switching. A fixed version starts offline and pauses automatic updates. Choose **Latest release · Automatic updates** to resume them. Press **Esc** to go back.
 
+If installed program files are missing or damaged, choose **Manage versions → Browse releases**, select the installed release, then choose **Repair installed files**. Repair needs an internet connection and can be retried after an interruption. Your chats and version choice stay in place.
+
 If an older launcher can’t update ORE, download the new launcher from [Releases](https://github.com/olegpro171/Open-Roleplay-Engine/releases), stop the app, replace `ORE-launcher.bat` beside the existing `ORE-internal/` folder, and double-click it.
 
 The `ORE-internal/` folder contains the app’s data. Deleting it will remove your saved data.

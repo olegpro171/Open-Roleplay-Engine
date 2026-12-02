@@ -3,20 +3,23 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { resolveDatabase, selectDatabase } from './database-location.mjs';
+import { inspectDatabase } from './check-database.mjs';
 
-const [installation, application, schemaText] = process.argv.slice(2);
-const moduleUrl = name => pathToFileURL(join(application, 'scripts/release', name)).href;
-const { resolveDatabase } = await import(moduleUrl('database-location.mjs'));
-const { inspectDatabase } = await import(moduleUrl('check-database.mjs'));
-const { verifyStartup } = await import(moduleUrl('startup-smoke.mjs'));
+const [installation, application, schemaText, pickedFile] = process.argv.slice(2);
 
 try {
   const schema = Number(schemaText);
   if (!Number.isSafeInteger(schema) || schema < 1) throw new Error('Invalid candidate database schema.');
+  if (pickedFile !== undefined) {
+    selectDatabase(installation, { kind: 'external', path: pickedFile }, application, schema);
+    process.exit(0);
+  }
   const database = resolveDatabase(installation, process.env, false);
   if (existsSync(database.path)) inspectDatabase(application, database.path, schema, true);
 } catch (error) {
   console.error(error.message);
   process.exit(2);
 }
+const { verifyStartup } = await import(pathToFileURL(join(application, 'scripts/release/startup-smoke.mjs')).href);
 await verifyStartup(application, process.execPath, join(installation, 'cache'));

@@ -31,6 +31,24 @@ function Test-OreLauncherAllowsUpdate([int]$LauncherVersion, [int]$MinimumVersio
     Show-OreMessage 'launcherUpdateRequired' @{required=$MinimumVersion;url='https://github.com/olegpro171/Open-Roleplay-Engine/releases/latest'}
     return $false
 }
+function Read-OreInstalledMinimum([string]$Installation, [string]$Application) {
+    $tools = Join-Path $Application 'scripts/release'
+    $path = Assert-OrePath $Installation (Join-Path $tools 'windows-launcher-version.mjs')
+    if (![IO.File]::Exists($path)) {
+        $id = [IO.Path]::GetFileName($Application)
+        foreach ($directory in @($tools,(Join-Path $Installation ('recovery/'+$id)))) {
+            $helper = Assert-OrePath $Installation (Join-Path $directory 'windows-package-launcher.ps1')
+            if ([IO.File]::Exists($helper) -and (New-Object IO.FileInfo $helper).Length -le 1MB -and (Test-OreVersionedHelper $helper)) {
+                throw 'The versioned installation is missing its launcher requirement.'
+            }
+        }
+        return 0 # Releases predating launcher versioning.
+    }
+    if ((New-Object IO.FileInfo $path).Length -gt 16KB -or [IO.File]::ReadAllText($path) -cnotmatch '(?m)^export const minimumLauncherVersion = (0|[1-9][0-9]*);\r?$') {
+        throw 'Invalid installed launcher requirement.'
+    }
+    return [int]$Matches[1]
+}
 function Read-OrePreparedMinimumLauncherVersion([string]$Prepared) {
     $filename = 'minimum-launcher-version'
     $path = Join-Path $Prepared $filename
@@ -41,6 +59,17 @@ function Read-OrePreparedMinimumLauncherVersion([string]$Prepared) {
     $records = Read-OreJson (Join-Path $Prepared 'checksums.json') 16KB
     $match = @($records | Where-Object { $_.path -ceq $filename })
     if ($match.Count -ne 1 -or $match[0].sha256 -cne (Get-OreHash $path)) { throw 'Prepared launcher requirement differs from its inventory.' }
+    return $minimum
+}
+function Get-OreSelectionMinimum([string]$Installation, $Selection, $PreparedCandidate) {
+    $minimum = Read-OreInstalledMinimum $Installation $Selection.Application
+    # Explicit recovery can select an already prepared candidate before its
+    # receipt is consumed. The published requirement also applies when pinned.
+    if ($PreparedCandidate -and $Selection.Id -and $PreparedCandidate.Id -ceq $Selection.Id -and $PreparedCandidate.Runtime -ceq $Selection.Runtime) {
+        $receipt = Assert-OrePath $Installation (Join-Path $Installation 'cache/prepared-update')
+        Assert-OreLongTree $receipt
+        $minimum = [Math]::Max($minimum,(Read-OrePreparedMinimumLauncherVersion $receipt))
+    }
     return $minimum
 }
 
@@ -94,8 +123,26 @@ function Test-OrePackageFiles([string]$Directory) {
     }
     if ($files.Count -ne $records.Count+1) { throw 'Unlisted package files.' }
 }
+function Test-OreHeaderMarker([string]$Path, [string]$Marker, [int]$Lines) {
+    # Package publication can move the inspected directory immediately after discovery.
+    $reader = [IO.File]::OpenText($Path)
+    try {
+        for ($i = 0; $i -lt $Lines; $i++) {
+            $line = $reader.ReadLine()
+            if ($null -eq $line) { break }
+            if ($line -ceq $Marker) { return $true }
+        }
+        return $false
+    } finally { $reader.Dispose() }
+}
+function Test-OreGuardedHelper([string]$Helper) {
+    return Test-OreHeaderMarker $Helper '# ORE capability: guarded-database-start' 4
+}
 function Get-OrePackageHelper([string]$HomePath, [string[]]$Pointers = @('current','recovery/current'), [hashtable]$Candidate) {
     # Protocol-1 source updaters never regain control of a package installation.
+    $startup = !$PSBoundParameters.ContainsKey('Pointers') -and !$Candidate
+    $historical = $null
+    $sawGuarded = $false
     foreach ($pointer in $Pointers) {
         $selection = if ($Candidate) { $Candidate } else { Get-OreSelection $HomePath $pointer }
         if (!$selection) { continue }
@@ -103,8 +150,17 @@ function Get-OrePackageHelper([string]$HomePath, [string[]]$Pointers = @('curren
         $protocol = Assert-OrePath $HomePath (Join-Path $tools 'windows-package-protocol')
         if (![IO.File]::Exists($protocol)) { continue }
         if ((New-Object IO.FileInfo $protocol).Length -gt 16 -or [IO.File]::ReadAllText($protocol).Trim() -cne '2') { throw 'Unsupported installed package protocol.' }
+        $helper = Assert-OrePath $HomePath (Join-Path $tools 'windows-package-launcher.ps1')
+        if (![IO.File]::Exists($helper)) { continue }
+        $length = (New-Object IO.FileInfo $helper).Length
+        if (!$length -or $length -gt 1MB) { continue }
+        try { $guarded = Test-OreGuardedHelper $helper }
+        catch [IO.IOException] { continue } catch [UnauthorizedAccessException] { continue }
+        if ($guarded) { $sawGuarded = $true }
         $complete = $true
-        foreach ($name in @('windows-package-launcher.ps1','portable-launch.mjs','application-start.mjs','database-location.mjs','check-database.mjs','selection.mjs','application-assets.mjs','launcher-lock.mjs','launcher-messages.mjs','launcher-messages.json','windows-install-verify.mjs')) {
+        $required = @('portable-launch.mjs','application-start.mjs','database-location.mjs','check-database.mjs','selection.mjs','application-assets.mjs','launcher-lock.mjs','launcher-messages.mjs','launcher-messages.json','windows-install-verify.mjs')
+        if ($guarded) { $required += @('database-identity.sql','database-owner.cjs') }
+        foreach ($name in $required) {
             $path = Assert-OrePath $HomePath (Join-Path $tools $name)
             try {
                 if (![IO.File]::Exists($path) -or !(New-Object IO.FileInfo $path).Length) { $complete = $false; break }
@@ -112,14 +168,14 @@ function Get-OrePackageHelper([string]$HomePath, [string[]]$Pointers = @('curren
             } catch [IO.IOException] { $complete = $false; break } catch [UnauthorizedAccessException] { $complete = $false; break }
         }
         if (!$complete) { continue }
-        $helper = Join-Path $tools 'windows-package-launcher.ps1'
-        if ((New-Object IO.FileInfo $helper).Length -gt 1MB) { continue }
         $tokens = $null; $errors = $null
         try { [Management.Automation.Language.Parser]::ParseFile($helper,[ref]$tokens,[ref]$errors) | Out-Null }
         catch [IO.IOException] { continue } catch [UnauthorizedAccessException] { continue }
-        if (!$errors.Count) { return $helper }
+        if ($errors.Count) { continue }
+        if (!$startup -or $guarded) { return $helper }
+        if (!$historical) { $historical = $helper }
     }
-    return $null
+    if (!$sawGuarded) { return $historical }
 }
 
 function Assert-OreForwardRelease([string]$Commit, [string]$Target, [string]$Stage) {
@@ -133,8 +189,7 @@ function Assert-OreForwardRelease([string]$Commit, [string]$Target, [string]$Sta
 }
 function Test-OreVersionedHelper([string]$Helper) {
     # Discovery has already validated the helper and bounded its size.
-    $header = [IO.File]::ReadLines($Helper,[Text.Encoding]::UTF8) | Select-Object -First 3
-    return $header -ccontains '# ORE capability: minimum-launcher-version'
+    return Test-OreHeaderMarker $Helper '# ORE capability: minimum-launcher-version' 3
 }
 function Expand-OreRelease([hashtable]$Release, [string]$Stage) {
     Show-OreMessage 'downloadingVersion'
@@ -142,7 +197,7 @@ function Expand-OreRelease([hashtable]$Release, [string]$Stage) {
     Get-OreHttps $release.Checksum $checksum 30
     if ((New-Object IO.FileInfo $checksum).Length -gt 1KB -or [IO.File]::ReadAllText($checksum).Trim() -cne ($release.Sha256+'  ORE-windows-x64.zip')) { throw 'Release checksums disagree.' }
     $archive = Join-Path $stage 'package.zip'
-    Get-OreHttps $release.Archive $archive 600
+    Get-OreHttps $release.Archive $archive 120 $release.Bytes
     $script:OreFailure = 'verificationFailed'
     if ((New-Object IO.FileInfo $archive).Length -ne $release.Bytes -or (Get-OreHash $archive) -cne $release.Sha256) { throw 'Package checksum/size mismatch.' }
     Show-OreMessage 'preparingVersion'

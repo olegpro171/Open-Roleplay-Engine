@@ -12,6 +12,7 @@ $script:OreMaintenanceStarted = $false
 $readyReceipt = $null
 $preparedOnShutdown = $false
 $result = 1
+$failureDetails = @{}
 $script:OreTerminal = New-OreTerminal
 $script:OrePendingUpdates = $null
 try {
@@ -40,6 +41,14 @@ try {
         $script:OreFailure = 'startupFailed'
     }
     $prepared = Join-Path $Installation 'cache/prepared-update'
+    $preparedCandidate = try { Get-OreSelection $Installation 'cache/prepared-update/current' }
+        catch { Write-OreDiagnostic $_.Exception.Message } # Stale unrelated work is handled by prepared activation.
+    $minimum = Get-OreSelectionMinimum $Installation $selection $preparedCandidate
+    if ($LauncherVersion -lt $minimum) {
+        $script:OreFailure = 'selectedLauncherTooOld'
+        $failureDetails = @{required=$minimum;url='https://github.com/olegpro171/Open-Roleplay-Engine/releases/latest'}
+        throw "Selected build $($selection.Id) requires launcher $minimum; invoked by launcher $LauncherVersion."
+    }
     $activation = if ($updates) { Use-OrePreparedUpdate $selection $prepared $LauncherVersion }
     if ($activation) {
         $selection = $activation.Selection
@@ -53,7 +62,7 @@ try {
     $arguments = @($controller,$Installation,$selection.Application)
     $onOutput = $null
     # The selected toolkit can predate this presenter, including after recovery.
-    if ($script:OreTerminal -and ([IO.File]::ReadLines($controller) | Select-Object -First 1) -ceq '// ORE terminal events 1') {
+    if ($script:OreTerminal -and (Test-OreHeaderMarker $controller '// ORE terminal events 1' 1)) {
         $arguments += '--terminal-events'
         $onOutput = { param($line) Receive-OreTerminalEvent $line }
         $script:OrePendingUpdates = New-Object 'Collections.Concurrent.ConcurrentQueue[object]'
@@ -89,7 +98,7 @@ try {
         $script:OreFailure = 'cancelled'
         $result = 130
     }
-    Show-OrePackageFailure $_
+    Show-OrePackageFailure $_ -Details $failureDetails
 } finally {
     try {
         Stop-OrePackageMaintenance $script:OreMaintenance

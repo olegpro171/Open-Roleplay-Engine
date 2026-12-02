@@ -189,6 +189,8 @@ The Windows launcher offers Start ORE, Manage versions and Launcher settings bef
 
 When another launcher holds the Windows installation, the selected action stays focused for retry after the other launcher closes. After other failed starts the launcher offers version management and explicit database selection. Live startup owns database identity, snapshots and migrations. A missing established database or a failure after live startup begins must never trigger empty replacement or automatic rollback. The owner's working-tree installation remains independent. [Database recovery](docs/RELEASES.md#database-upgrades-and-explicit-recovery) and [working-tree startup](docs/RELEASES.md#working-tree-development)
 
+The Windows release catalogue can repair the exact installed release from its verified package. Repair preserves the selected version, update mode and saved data. Database recovery accepts an existing ORE database and keeps the installation’s own default database relative to its folder, including after an explicit selection.
+
 ## Open decisions and scope
 
 These remain open/future decisions, not tasks or permanent prohibitions: earlier-turn regeneration, product agents/triggers, retrieval and scene detection, character-specific memory permissions, broad provider adaptation, multimedia/multiplayer/plugins, additional formats/bounded CHARX extraction, persona portraits/current-artwork PNG export, semantic authority for conflicting manual additions, handwritten memory with new coverage, accepting partial/empty generated responses, automatic restoration, future summary schemas/strategies, pruning/backup schedules, HTTPS provisioning, stronger local credential protection, signing/platform qualification, and optional startup at login.

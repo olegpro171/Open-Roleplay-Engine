@@ -63,7 +63,10 @@ try {
                 $screen = if ($choice.Action -eq 'settings') { ' -SettingsOnly' } else { ' -ManageOnly' }
                 & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy RemoteSigned -Command ($worker+$screen+'; exit $LASTEXITCODE')
                 $notice = ''
-                if ($LASTEXITCODE -eq 0) { $focus = 0 }
+                if ($LASTEXITCODE -eq 0) {
+                    Restore-OreGreeting
+                    $focus = 0
+                }
             } else {
                 Initialize-OreCancellation
                 & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy RemoteSigned -Command ($worker+' -StartOnly; exit $LASTEXITCODE')
@@ -87,13 +90,14 @@ try {
     if (!$InstallOnly) {
         $setting = Get-OreBrowserSetting
         if ($setting.Mode -ne 'default') {
-            if ($setting.Mode -ceq 'shortcut') {
+            $browserOverride = $env:ORE_OPEN_BROWSER
+            if ($setting.Mode -ceq 'shortcut' -and $null -eq $browserOverride) {
                 $script:OreFailure = 'invalidEnv'
                 $config = Assert-OrePath $Installation (Join-Path $Installation '.env')
-                if ([IO.File]::Exists($config)) { Import-OreStandaloneEnvironment $config }
+                if ([IO.File]::Exists($config)) { $browserOverride = Import-OreStandaloneEnvironment $config -ReadSetting 'ORE_OPEN_BROWSER' }
                 $script:OreFailure = 'helperUnavailable'
             }
-            $openShortcut = $setting.Mode -ceq 'shortcut' -and $env:ORE_OPEN_BROWSER -ne '0'
+            $openShortcut = $setting.Mode -ceq 'shortcut' -and $browserOverride -ne '0'
             $env:ORE_OPEN_BROWSER = '0'
         }
         $versioned = $helper -and (Test-OreVersionedHelper $helper)

@@ -1,5 +1,60 @@
 # The foreground presenter alone moves the cursor. Redirected callers keep the
 # line-oriented transcript, including the original ready URL and log messages.
+function Initialize-OreConsoleCells {
+    try {
+        if (!('OreConsoleCells' -as [type])) {
+            # ConsoleHost can occupy two cells for characters that PowerShell's
+            # RawUI reports as one. Measure with the same console/font without
+            # moving the visible cursor or changing its text or colors.
+            Add-OreType -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class OreConsoleCells {
+    struct Coord { public short X,Y; }
+    struct Info { public Coord Size,Cursor; public short Attributes,Left,Top,Right,Bottom; public Coord Maximum; }
+    [DllImport("kernel32.dll")] static extern SafeFileHandle CreateConsoleScreenBuffer(uint access,uint share,IntPtr security,uint flags,IntPtr data);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleCursorPosition(SafeFileHandle h,Coord pos);
+    [DllImport("kernel32.dll")] static extern bool GetConsoleScreenBufferInfo(SafeFileHandle h,out Info info);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool WriteConsoleW(SafeFileHandle h,string text,int chars,out int written,IntPtr reserved);
+    static readonly SafeFileHandle buffer=CreateConsoleScreenBuffer(0xc0000000,3,IntPtr.Zero,1,IntPtr.Zero);
+    static readonly Dictionary<string,int> widths=new Dictionary<string,int>();
+    public static bool Available { get { return !buffer.IsInvalid; } }
+    public static int Measure(string text) {
+        int total=0;
+        var elements=StringInfo.GetTextElementEnumerator(text);
+        while (elements.MoveNext()) {
+            string glyph=elements.GetTextElement();
+            if (glyph.Length==1 && glyph[0]>=' ' && glyph[0]<='~') { total++; continue; }
+            int width;
+            if (!widths.TryGetValue(glyph,out width)) {
+                Info info; int written;
+                if (!SetConsoleCursorPosition(buffer,new Coord()) ||
+                    !WriteConsoleW(buffer,glyph,glyph.Length,out written,IntPtr.Zero) || written!=glyph.Length ||
+                    !GetConsoleScreenBufferInfo(buffer,out info) || info.Cursor.Y>=info.Size.Y-1) return -1;
+                width=info.Cursor.Y*info.Size.X+info.Cursor.X;
+                if (widths.Count>=2048) widths.Clear();
+                widths.Add(glyph,width);
+            }
+            total+=width;
+        }
+        return total;
+    }
+}
+'@
+        }
+        return [OreConsoleCells]::Available
+    } catch { return $false }
+}
+function Get-OreCellWidth([string]$Text) {
+    if ($script:OreTerminal.MeasureCells) {
+        $width = [OreConsoleCells]::Measure($Text)
+        if ($width -ge 0) { return $width }
+    }
+    return $Host.UI.RawUI.LengthInBufferCells($Text)
+}
 function New-OreTerminal {
     $vt = $Host.UI.SupportsVirtualTerminal -and $env:TERM -ne 'dumb'
     if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { return }
@@ -11,7 +66,7 @@ function New-OreTerminal {
     } else {
         @{accent='228;170;127'; muted='159;168;182'; success='142;182;152'; danger='212;124;122'}
     }
-    return @{Colors=$colors; Color=($vt -and $null -eq $env:NO_COLOR); PlainConsole=!$vt; Start=-1; End=-1; Width=0;
+    return @{Colors=$colors; Color=($vt -and $null -eq $env:NO_COLOR); PlainConsole=!$vt; MeasureCells=(Initialize-OreConsoleCells); Start=-1; End=-1; Width=0;
         Title='launching'; Role='accent'; Symbol='◐'; Primary=''; Update=''; Notice=''; Log=''; Footer=''}
 }
 
@@ -26,16 +81,58 @@ function Show-OreGreeting([int]$Version) {
     if (!$script:OreTerminal) { [Console]::WriteLine("Open Roleplay Engine  ·  $versionLine"); return }
     $mark = @('█▀▀█ █▀▀█ █▀▀','█  █ █▄▄▀ █▀▀','▀▀▀▀ ▀  ▀ ▀▀▀')
     $labels = @('Open Roleplay Engine',(Format-OreTerminalText $versionLine 'muted'),'')
-    [Console]::WriteLine()
-    if ([Console]::WindowWidth -lt 40) {
-        foreach ($row in $mark) { [Console]::WriteLine('  '+(Format-OreTerminalText $row 'accent')) }
-        [Console]::WriteLine('  '+$labels[0]); [Console]::WriteLine('  '+$labels[1])
+    $lines = if ([Console]::WindowWidth -lt 40) {
+        foreach ($row in $mark) { '  '+(Format-OreTerminalText $row 'accent') }
+        '  '+$labels[0]
+        '  '+$labels[1]
     } else {
         for ($i=0; $i -lt $mark.Count; $i++) {
-            [Console]::WriteLine('  '+(Format-OreTerminalText $mark[$i] 'accent')+'   '+$labels[$i])
+            '  '+(Format-OreTerminalText $mark[$i] 'accent')+'   '+$labels[$i]
         }
     }
+    $script:OreTerminal.GreetingLines = $lines
     [Console]::WriteLine()
+    foreach ($line in $lines) { [Console]::WriteLine($line) }
+    [Console]::WriteLine()
+}
+
+function Restore-OreGreeting {
+    $t = $script:OreTerminal
+    if (!$t.Color -or !$t.GreetingLines -or [Console]::CursorLeft -ne 0) { return }
+    # A successful submenu returns to its first panel row. Earlier failed
+    # workers can leave diagnostics between that row and the greeting. Only
+    # recolor visible greeting text, even after scrolling or a layout change.
+    $menuTop = [Console]::CursorTop
+    $top = [Console]::WindowTop
+    if ($menuTop -le $top) { return }
+    $lines = [Collections.Hashtable]::new([StringComparer]::Ordinal)
+    $width = 0
+    foreach ($line in $t.GreetingLines) {
+        if (!$line.Contains([string][char]27)) { continue }
+        $plain = ($line -replace '\x1b\[[0-9;]+m','').TrimEnd()
+        $lines[$plain] = $line.TrimEnd()
+        $width = [Math]::Max($width,(Get-OreCellWidth $plain))
+    }
+    $width = [Math]::Min($width,[Console]::BufferWidth)
+    $moved = $false
+    try {
+        $area = [Management.Automation.Host.Rectangle]::new(0,$top,$width-1,$menuTop-1)
+        $cells = $Host.UI.RawUI.GetBufferContents($area)
+        for ($y=$menuTop-1; $y -ge $top -and $lines.Count; $y--) {
+            $chars = for ($x=0; $x -lt $width; $x++) {
+                $cell = $cells[($y-$top),$x]
+                if ($cell.BufferCellType -ne 'Trailing') { $cell.Character }
+            }
+            $text = (-join $chars).TrimEnd()
+            if (!$lines.ContainsKey($text)) { continue }
+            [Console]::SetCursorPosition(0,$y)
+            $moved = $true
+            [Console]::Write($lines[$text])
+            $lines.Remove($text)
+        }
+    } catch [Management.Automation.Host.HostException] { } # Screen reads can be unavailable.
+    catch [ArgumentOutOfRangeException] { } # Resized during repaint.
+    finally { if ($moved) { [Console]::SetCursorPosition(0,[Math]::Min($menuTop,[Console]::BufferHeight-1)) } }
 }
 
 function Clear-OreTerminalPanel {
@@ -75,13 +172,13 @@ function Clear-OreTerminalPanel {
 }
 
 function Split-OreBoxText([string]$Text, [int]$Width, [switch]$Path) {
-    if ($Host.UI.RawUI.LengthInBufferCells($Text) -le $Width) { return $Text }
+    if ((Get-OreCellWidth $Text) -le $Width) { return $Text }
     $line = ''
     $cells = 0
     $elements = [Globalization.StringInfo]::GetTextElementEnumerator($Text)
     while ($elements.MoveNext()) {
         $element = $elements.GetTextElement()
-        $size = $Host.UI.RawUI.LengthInBufferCells($element)
+        $size = Get-OreCellWidth $element
         if ($cells+$size -gt $Width -and $line) {
             if (!$Path -and $element -eq ' ') {
                 $line
@@ -92,7 +189,7 @@ function Split-OreBoxText([string]$Text, [int]$Width, [switch]$Path) {
             # may need to break inside a component to keep every cell visible.
             $split = if ($Path) { $line.LastIndexOf('\') } else { $line.LastIndexOf(' ') }
             $tail = $line.Substring($split+1)
-            if ($split -ge 0 -and $Host.UI.RawUI.LengthInBufferCells($tail)+$size -le $Width) {
+            if ($split -ge 0 -and (Get-OreCellWidth $tail)+$size -le $Width) {
                 $head = $line.Substring(0,$split+1)
                 if ($Path) { $head } else { $head.TrimEnd() }
                 $line = $tail
@@ -100,7 +197,7 @@ function Split-OreBoxText([string]$Text, [int]$Width, [switch]$Path) {
                 $line
                 $line = ''
             }
-            $cells = $Host.UI.RawUI.LengthInBufferCells($line)
+            $cells = Get-OreCellWidth $line
         }
         $line += $element
         $cells += $size
@@ -122,7 +219,7 @@ function Get-OreFailureBox([int]$Width) {
     for ($i=0; $i -lt $parts.Count; $i++) {
         $isPath = $t.Log -and $i -eq $parts.Count-1
         foreach ($line in (Split-OreBoxText $parts[$i] $inner -Path:$isPath)) {
-            $padding = ' ' * [Math]::Max(0,$inner-$Host.UI.RawUI.LengthInBufferCells($line))
+            $padding = ' ' * [Math]::Max(0,$inner-(Get-OreCellWidth $line))
             if ($i -eq 0) { $line = Format-OreTerminalText $line $t.Role }
             '  '+$rail+' '+$line+$padding+' '+$rail
         }
@@ -260,7 +357,7 @@ function Write-OreTerminalPanel {
     $rows = 0
     $widths = @(foreach ($line in $lines) {
         $visible = $line -replace '\x1b\[[0-9;]+m',''
-        $length = $Host.UI.RawUI.LengthInBufferCells($visible)
+        $length = Get-OreCellWidth $visible
         $rows += 1 + [Math]::Floor($length / $width)
         $length
     })
