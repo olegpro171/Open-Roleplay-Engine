@@ -2,7 +2,7 @@
 # Conservative Bash 3.2; no system Node/npm or package-manager modifications.
 set -euo pipefail
 umask 077
-ore_source=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
+ore_source=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 fail() { echo "ORE build: $*" >&2; exit 1; }
 mode=${1:-}
 source_state=''
@@ -50,21 +50,25 @@ if [ "$mode" = '--local-development' ]; then
   done
 fi
 mkdir -p -- "$ore_home/cache" "$ore_home/runtime" "$ore_home/app" "$ore_home/logs" "$ore_home/languages" "$ore_home/data" || fail 'Installation is not writable.'
-mkdir "$ore_home/cache/build.lock" 2>/dev/null || { echo 'Another build or development session owns cache/build.lock. Stop it before rebuilding.' >&2; exit 75; }
-stage=''
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  unset PERL5OPT PERL5LIB PERLLIB
+  exec perl "$ore_source/scripts/release/source-lease.pl" compile "$ore_home" /bin/bash -c '
+    entry=$1; shift
+    . "$entry"
+  ' ore-build "$ore_source/scripts/release/build-portable.sh" "$@"
+fi
+stage=${ORE_LAUNCH_BUILD_STAGE:-}
+[[ "${stage##*/}" =~ ^build\.[a-zA-Z0-9_]{8}$ ]] && [ "$stage" = "$ore_home/cache/${stage##*/}" ] && [ -d "$stage" ] && [ ! -L "$stage" ] || fail 'Invalid private build stage.'
 cleanup() {
   local build_status=$? attempt
   trap - EXIT
   # Finder or another external writer can recreate files during removal. Keep
   # these diagnostics visible, but do not let optional cleanup prevent startup
-  # or mask the original build failure. Always attempt to release our lock.
+  # or mask the original build failure. The supervisor releases ownership.
   if [ -n "$stage" ] && cd -- "$ore_home"; then
     for attempt in 1 2 3; do
       if rm -rf -- "$stage"; then break; fi
     done
-  fi
-  if ! rmdir "$ore_home/cache/build.lock"; then
-    if [ "$build_status" -eq 0 ]; then build_status=75; fi
   fi
   exit "$build_status"
 }
@@ -80,7 +84,6 @@ if [ "$mode" = '--local-development' ] && [ -f "$ore_home/start.command" ]; then
     fail 'Stop the running development session before rebuilding.'
   fi
 fi
-stage=$(mktemp -d "$ore_home/cache/build.XXXXXXXX")
 export TMPDIR="$stage" TMP="$stage" TEMP="$stage"
 for ore_setting in ${!npm_config_@} ${!NPM_CONFIG_@}; do unset "$ore_setting"; done
 export npm_config_cache="$ore_home/cache/npm" npm_config_userconfig="$stage/npmrc" npm_config_globalconfig="$stage/global-npmrc"

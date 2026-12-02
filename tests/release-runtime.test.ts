@@ -47,6 +47,34 @@ it.skipIf(process.platform !== 'win32')('rejects a live database owner but recov
   }
 });
 
+it.skipIf(!['darwin', 'linux'].includes(process.platform))('reclaims a reused POSIX PID while keeping a live or unverifiable database owner protected', () => {
+  const file = join(temporary(), 'story.sqlite');
+  const db = new Store(file);
+  let live: string;
+  try {
+    live = db.sqlite.prepare('SELECT token FROM runtime_owner').pluck().get() as string;
+    expect(live).toMatch(new RegExp('^'+process.platform+':'));
+    expect(() => new Store(file)).toThrow('already using this database');
+  } finally { db.close(); }
+  const installClaim = (token: string) => {
+    const sqlite = new Database(file);
+    try { sqlite.prepare('INSERT OR REPLACE INTO runtime_owner (id, process_id, token) VALUES (1, ?, ?)').run(process.pid, token); }
+    finally { sqlite.close(); }
+  };
+  const inspect = () => spawnSync(process.execPath, [resolve('scripts/release/check-database.mjs'), applicationRoot, file, String(databaseSchemaVersion)], { encoding: 'utf8' });
+  installClaim('older-token-without-process-start');
+  expect(inspect().stderr).toContain('live owner');
+  expect(() => new Store(file)).toThrow('already using this database');
+  // Simulate the original PID being reassigned, retaining a well-formed earlier start identity.
+  const parts = live.split(':');
+  parts[1] = '0'.repeat(parts[1].length);
+  installClaim(parts.join(':'));
+  const check = inspect(); expect(check.status, check.stderr).toBe(0);
+  const reopened = new Store(file);
+  try { expect(reopened.sqlite.prepare('SELECT token FROM runtime_owner').pluck().get()).not.toBe(parts.join(':')); }
+  finally { reopened.close(); }
+});
+
 it('anchors default installation paths independently of the invoking working directory', () => {
   const directory = temporary();
   const code = `import {Store} from ${JSON.stringify(pathToFileURL(resolve('src/persistence/store.ts')).href)}; import {createApp} from ${JSON.stringify(pathToFileURL(resolve('src/server/app.ts')).href)}; const {app}=await createApp({database: ${JSON.stringify(join(directory, 'saved.sqlite'))}}); await app.close();`;
@@ -126,6 +154,29 @@ function oldDatabase(path: string) {
   legacy.exec('DROP TABLE data_commands; DROP TABLE dataset_state; PRAGMA user_version=12;');
   return { legacy, snapshot };
 }
+
+it('refuses an occupied port before migrating an existing chat or creating a new database', async () => {
+  const directory = temporary(), saved = join(directory, 'saved.sqlite');
+  oldDatabase(saved).legacy.close();
+  const before = readFileSync(saved);
+  const listener = createServer();
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  try {
+    const address = listener.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener.');
+    for (const database of [saved, join(directory, 'fresh.sqlite')]) {
+      const start = spawnSync(process.execPath, ['--import', pathToFileURL(resolve('node_modules/tsx/dist/loader.mjs')).href, resolve('src/server/main.ts')], {
+        cwd: directory, timeout: 10000, encoding: 'utf8',
+        env: { ...process.env, ROLEPLAY_HOST: '127.0.0.1', ROLEPLAY_PORT: String(address.port), ROLEPLAY_DATABASE: database, ROLEPLAY_TLS_CERT: '', ROLEPLAY_TLS_KEY: '' },
+      });
+      expect(start.status, start.stderr).toBe(1);
+      expect(start.stderr).toContain(`Port ${address.port} is occupied`);
+      expect(readFileSync(saved).equals(before)).toBe(true);
+      expect(readdirSync(directory).filter(name => name.includes('.pre-schema-') || name === 'fresh.sqlite')).toEqual([]);
+    }
+  } finally { await new Promise<void>(done => listener.close(() => done())); }
+});
 
 it('snapshots populated WAL data before upgrade and restores to a new filename', () => {
   const directory = temporary(), path = join(directory, 'chat.sqlite');

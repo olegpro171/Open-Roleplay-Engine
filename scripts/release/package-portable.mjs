@@ -1,5 +1,5 @@
 // Run with the private runtime after building; never archive the installation wholesale.
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -30,6 +30,8 @@ try {
   cpSync(application, join(payload, 'app', id), { recursive: true, verbatimSymlinks: true });
   cpSync(join(home, 'runtime', runtime), join(payload, 'runtime', runtime), { recursive: true, verbatimSymlinks: true });
   for (const file of ['start.command', 'current', 'recover.command']) cpSync(join(home, file), join(payload, file));
+  // Earlier root entries did not require a separate POSIX supervisor.
+  if (!windows && existsSync(join(home, 'source-lease.pl'))) cpSync(join(home, 'source-lease.pl'), join(payload, 'source-lease.pl'));
   if (windows) for (const file of windowsRootTools) cpSync(join(home, file), join(payload, file));
   // Export only the active recovery toolkit, never saved selections/DB paths.
   const toolkitPointer = readFileSync(join(home, 'recovery/current'), 'utf8').trim().split('\n');

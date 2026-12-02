@@ -5,8 +5,12 @@ import { startupPaths, validateInstalledAssets } from './installation.js';
 
 // The launcher's IPC channel can close while imports/startup are still running.
 const launchedByParent = process.env.ORE_PARENT_IPC === '1' || typeof process.send === 'function';
-let parentDisconnected = launchedByParent && !process.connected;
-if (launchedByParent) process.once('disconnect', () => { parentDisconnected = true; });
+const startup = new AbortController();
+if (launchedByParent && !process.connected) startup.abort();
+if (launchedByParent) process.once('disconnect', () => startup.abort());
+function progress(stage: string) {
+  if (process.connected) process.send?.({ type: 'startup-progress', stage }, error => { if (error) startup.abort(); });
+}
 
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (!(major === 24 || (major === 22 && minor >= 14))) throw new Error('Use Node.js 22.14+ or 24 LTS. Start portable installations with their supplied launcher.');
@@ -21,29 +25,24 @@ const key = process.env.ROLEPLAY_TLS_KEY;
 if (Boolean(certificate) !== Boolean(key)) throw new Error('Set both ROLEPLAY_TLS_CERT and ROLEPLAY_TLS_KEY.');
 if (!['127.0.0.1', 'localhost', '::1'].includes(host) && !certificate) throw new Error('Keep ROLEPLAY_HOST on loopback for HTTP. Enable phone access in Application Settings after local owner setup. Legacy non-loopback startup requires ROLEPLAY_TLS_CERT and ROLEPLAY_TLS_KEY.');
 let services: Awaited<ReturnType<typeof createApp>>;
-if (process.connected) process.send?.({ type: 'startup-progress', stage: 'initializing-services' }, error => { if (error) parentDisconnected = true; });
+progress('binding-listener');
 try {
   services = await createApp({
     ...paths,
+    listen: { host, port, signal: startup.signal, onBound: () => progress('initializing-services') },
     ...(certificate && key ? { https: { cert: readFileSync(certificate), key: readFileSync(key) } } : {}),
   });
 } catch (error) {
+  if (startup.signal.aborted) process.exit(0);
   if (error instanceof Error && 'code' in error && error.code === 'ORE_DATABASE_OWNED') process.send?.({ type: 'startup-error', id: 'alreadyRunning' });
-  throw error;
-}
-const { app, lan } = services;
-if (parentDisconnected) { await app.close(); process.exit(0); }
-if (process.connected) process.send?.({ type: 'startup-progress', stage: 'binding-listener' }, error => { if (error) parentDisconnected = true; });
-try { await app.listen({ host, port }); }
-catch (error) {
-  await app.close();
   if (error instanceof Error && 'code' in error && error.code === 'EADDRINUSE') {
     process.send?.({ type: 'startup-error', id: 'portConflict' });
     throw new Error(`Port ${port} is occupied. Stop the other ORE terminal or choose ROLEPLAY_PORT. No process was killed.`);
   }
   throw error;
 }
-if (parentDisconnected) { await app.close(); process.exit(0); }
+const { app, lan } = services;
+if (startup.signal.aborted) { await app.close(); process.exit(0); }
 let stopping = false;
 const protocol = certificate ? 'https' : 'http';
 const localHost = host === '::1' ? '[::1]' : host === '0.0.0.0' || host === '::' ? 'localhost' : host;

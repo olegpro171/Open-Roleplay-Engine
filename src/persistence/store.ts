@@ -146,9 +146,8 @@ export class Store {
     this.ownerToken = databaseOwner.createOwnerToken(filename !== ':memory:');
     this.db = drizzle(this.sqlite, { schema });
     try {
-      // Checking a Windows process instance can require a system call through
-      // PowerShell. Keep it outside the write transaction, then compare the
-      // recorded claim again in case another opener won the race.
+      // Query the OS outside the write transaction, then compare the recorded
+      // claim again in case another opener won the race.
       const ownerQuery = this.sqlite.prepare<[], { process_id: number; token: string }>('SELECT process_id, token FROM runtime_owner WHERE id = 1');
       const observed = ownerQuery.get();
       const occupied = () => Object.assign(new Error('Another server is already using this database. Stop it before starting another.'), { code: 'ORE_DATABASE_OWNED' });

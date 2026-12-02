@@ -1,13 +1,43 @@
 #!/bin/bash
 set -euo pipefail
 unset NODE_OPTIONS NODE_PATH || true
-ore_home=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+ore_checkout=''
+if [ "${1:-}" = --checkout ] && [ "$#" -ge 2 ]; then
+  ore_checkout=$(CDPATH='' cd -- "$2" && pwd -P)
+  ore_home="$ore_checkout/ore-development"
+  ore_action=${3:---list}
+else
+  ore_home=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+  ore_action=${1:---list}
+fi
+if [ "$ore_action" != --list ] && [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  ore_lease="$ore_home/source-lease.pl"
+  if [ -n "$ore_checkout" ]; then
+    ore_lease="$ore_checkout/scripts/release/source-lease.pl"
+  elif [ ! -e "$ore_lease" ]; then
+    # An older exporter copies the active recovery toolkit but knows only the
+    # original root entries. Resolve bootstrap code here; select data/app only
+    # after the supervisor holds ownership.
+    ore_tool=$(sed -n '1p' "$ore_home/recovery/current")
+    case "$ore_tool" in ''|.|..|*[!a-zA-Z0-9._-]*) echo 'Invalid recovery toolkit.' >&2; exit 1;; esac
+    ore_lease="$ore_home/recovery/$ore_tool/source-lease.pl"
+  fi
+  mkdir -p "$ore_home/cache"
+  unset PERL5OPT PERL5LIB PERLLIB
+  exec perl "$ore_lease" recover "$ore_home" /bin/bash -c '
+    entry=$1; shift
+    . "$entry"
+  ' ore-recovery "${BASH_SOURCE[0]}" "$@"
+fi
+if [ -n "$ore_checkout" ]; then shift 2; fi
 ore_tool=$(sed -n '1p' "$ore_home/recovery/current")
 ore_runtime=$(sed -n '2p' "$ore_home/recovery/current")
 case "$ore_tool" in ''|.|..|*[!a-zA-Z0-9._-]*) echo 'Invalid recovery toolkit.' >&2; exit 1;; esac
 case "$ore_runtime" in node-v[0-9]*-darwin-arm64|node-v[0-9]*-darwin-x64|node-v[0-9]*-linux-arm64|node-v[0-9]*-linux-x64) ;; *) echo 'Invalid recovery runtime.' >&2; exit 1;; esac
 case "$ore_runtime" in *[!a-zA-Z0-9._-]*) exit 1;; esac
-. "$ore_home/recovery/$ore_tool/load-env.sh"
+ore_tools="$ore_home/recovery/$ore_tool"
+if [ -n "$ore_checkout" ]; then ore_tools="$ore_checkout/scripts/release"; fi
+. "$ore_tools/load-env.sh"
 ore_load_env "$ore_home/.env"
 unset NODE_OPTIONS NODE_PATH || true
-exec "$ore_home/runtime/$ore_runtime/bin/node" "$ore_home/recovery/$ore_tool/recover.mjs" "$ore_home" "$@"
+exec "$ore_home/runtime/$ore_runtime/bin/node" "$ore_tools/recover.mjs" "$ore_home" "$@"

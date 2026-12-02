@@ -18,7 +18,7 @@ export function inspectDatabase(application, path, maximum, checkOwner = false) 
     const owners = checkOwner && db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='runtime_owner'").get();
     if (owners) {
       for (const row of db.prepare('SELECT process_id, token FROM runtime_owner').all()) {
-        if (databaseOwner.ownerIsAlive(row)) throw new Error('This database still has a live owner. Stop ORE before recovery.');
+        if (databaseOwner.ownerIsAlive(row)) throw Object.assign(new Error('This database still has a live owner. Stop ORE before recovery.'), { code: 'ORE_DATABASE_OWNED' });
       }
     }
     return schema;

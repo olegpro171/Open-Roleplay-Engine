@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -36,6 +36,7 @@ function controlledBuild(f: ReturnType<typeof fixture>, buildStatus = 0) {
   writeFileSync(join(runtime, 'bin/node'), `#!/bin/bash\nif [ "$1" = --version ]; then echo v24.19.0; else exec '${process.execPath.replaceAll("'", "'\\''")}' "$@"; fi\n`, { mode: 0o755 });
   writeFileSync(join(runtime, 'lib/node_modules/npm/bin/npm-cli.js'), `process.exit(process.argv.includes('build') ? ${buildStatus} : 0);`);
   writeFileSync(join(f.source, 'scripts/release/native-smoke.mjs'), '');
+  writeFileSync(join(f.source, 'scripts/release/installed-entries/start.command.in'), 'exec /bin/bash "$2/ore-development/start.command"\n');
   // Only build/activation are synthetic; the builder's EXIT trap and development
   // launcher's decision to start after the build are exercised unchanged.
   writeFileSync(join(f.source, 'scripts/release/stage.mjs'), `
@@ -87,6 +88,47 @@ esac
     expect(readFileSync(join(f.home, 'started'), 'utf8')).toBe('started');
   }, 20_000);
 
+  it('drains an interrupted first build and permits an immediate normal retry', async () => {
+    const f = fixture(true);
+    controlledBuild(f);
+    rmSync(join(f.home, 'current'));
+    const progress = join(f.root, 'active-compiler');
+    const npm = join(f.home, 'runtime', f.runtime, 'lib/node_modules/npm/bin/npm-cli.js');
+    writeFileSync(npm, `
+      const fs = require('node:fs');
+      if (process.argv.includes('build') && !fs.existsSync(process.env.ORE_FIXTURE_RETRY)) {
+        fs.writeFileSync(process.env.ORE_FIXTURE_COMPILER, String(process.pid));
+        setInterval(() => {}, 1000);
+      }
+    `);
+    const entry = join(f.source, 'ORE-source-launcher.sh');
+    const env = { ...process.env, PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
+      ORE_FIXTURE_COMPILER: progress, ORE_FIXTURE_RETRY: join(f.root, 'retry') };
+    const child = spawn(entry, [], { env, stdio: 'ignore' });
+    const finished = new Promise<void>((accept, reject) => {
+      child.once('error', reject); child.once('close', () => accept());
+    });
+    let compiler = 0;
+    try {
+      await expect.poll(() => existsSync(progress), { timeout: 10000 }).toBe(true);
+      compiler = Number(readFileSync(progress, 'utf8'));
+      expect(existsSync(join(f.home, 'current'))).toBe(false);
+      child.kill('SIGKILL');
+      await finished;
+      writeFileSync(env.ORE_FIXTURE_RETRY, '');
+      const retry = spawnSync(entry, [], { env, encoding: 'utf8', timeout: 14000 });
+      expect(retry.status, retry.stderr + retry.stdout).toBe(0);
+      expect(() => process.kill(compiler, 0)).toThrow();
+      expect(readdirSync(join(f.home, 'cache')).filter(name => /^build\.[A-Za-z0-9_]{8}$/u.test(name))).toEqual([]);
+      expect(readFileSync(join(f.home, 'started'), 'utf8')).toBe('started');
+      expect(readFileSync(join(f.home, 'data/sentinel'), 'utf8')).toBe('saved user data');
+      expect(existsSync(join(f.home, 'cache/build.lock'))).toBe(false);
+      expect(existsSync(join(f.home, 'cache/checkout.lock'))).toBe(false);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      if (compiler) { try { process.kill(compiler, 'SIGTERM'); } catch { /* compiler exited */ } }
+    }
+  }, 30000);
   it('starts the activated development app despite persistent temporary cleanup failure and permits another launch', () => {
     const f = fixture(true);
     controlledBuild(f);
@@ -123,6 +165,11 @@ esac
     const tools = join(f.home, 'app/dev-working/scripts/release');
     const bin = join(f.home, 'runtime', f.runtime, 'bin');
     mkdirSync(tools, { recursive: true }); mkdirSync(bin, { recursive: true }); mkdirSync(join(f.home, 'cache'));
+    cpSync(resolve('scripts/release/source-lease.pl'), join(f.home, 'source-lease.pl'));
+    const toolkit = join(f.home, 'recovery/dev-working');
+    mkdirSync(toolkit, { recursive: true });
+    writeFileSync(join(f.home, 'recovery/current'), `dev-working\n${f.runtime}\n`);
+    for (const name of ['load-env.sh', 'source-lease.pl']) cpSync(resolve('scripts/release', name), join(toolkit, name));
     cpSync(resolve('scripts/release/load-env.sh'), join(tools, 'load-env.sh'));
     for (const name of ['application-start.mjs', 'portable-launch.mjs']) writeFileSync(join(tools, name), '');
     writeFileSync(join(f.home, 'current'), `dev-working\n${f.runtime}\n`);
@@ -142,7 +189,7 @@ esac
     failTemporaryCleanup(f, 1);
     const result = f.run();
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(readdirSync(join(f.home, 'cache'))).toEqual([]);
+    expect(readdirSync(join(f.home, 'cache'))).toEqual(['build.lease']);
   });
   it('preserves a build failure and releases its lock even when temporary cleanup also fails', () => {
     const f = fixture();
@@ -157,13 +204,18 @@ esac
   it('does not start the development app when its build lock cannot be released', () => {
     const f = fixture(true);
     controlledBuild(f);
-    writeFileSync(join(f.bin, 'rmdir'), '#!/bin/bash\necho "rmdir: Permission denied" >&2\nexit 1\n', { mode: 0o755 });
+    // A real unrecognized file prevents removal of the compatibility marker.
+    appendFileSync(join(f.source, 'scripts/release/stage.mjs'), `
+      if (process.argv[2] === 'install') writeFileSync(join(process.argv[4], 'cache/build.lock/foreign'), 'keep');
+    `);
     const result = spawnSync('/bin/bash', [join(f.source, 'ORE-source-launcher.sh')], {
       encoding: 'utf8', timeout: 15000,
       env: { ...process.env, PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
     });
     expect(result.status).toBe(75);
-    expect(result.stderr).toContain('Permission denied');
+    expect(result.stderr).toContain('Build failed');
+    const buildLog = readdirSync(join(f.home, 'logs')).find(name => name.startsWith('source-build.'));
+    expect(readFileSync(join(f.home, 'logs', buildLog!), 'utf8')).toContain('Cannot clear');
     expect(existsSync(join(f.home, 'started'))).toBe(false);
     expect(existsSync(join(f.home, 'cache/build.lock'))).toBe(true);
     expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe('new-app\nprivate-runtime\n');

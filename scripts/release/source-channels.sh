@@ -8,23 +8,24 @@ ore_clean_channel_checkout() {
 }
 
 ore_switch_channel() (
-  local target="$1" current before remote url tracking tip local_ref file
+  local target="$1"
   case "$target" in main|develop) ;; *) return 1;; esac
   if [ "${ORE_SKIP_UPDATE:-0}" = 1 ]; then
     ore_say 'Turn off ORE_SKIP_UPDATE to select an update channel.' 'Отключите ORE_SKIP_UPDATE, чтобы выбрать канал обновлений.'
     return 1
   fi
-  # Direct builders and installed recovery also take this lock. Keep them out
-  # until both the branch ref and its working files have finished switching.
-  local build_lock="$ore_home/cache/build.lock"
-  if ! mkdir -- "$build_lock" 2>/dev/null; then
-    ore_say 'Stop the active build or ORE session before switching channels.' 'Перед сменой канала остановите сборку или сеанс ORE.'
-    return 1
-  fi
-  trap 'rmdir -- "$ore_home/cache/build.lock" || exit 75' EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  trap 'exit 129' HUP
+  unset PERL5OPT PERL5LIB PERLLIB
+  exec perl "$source_root/scripts/release/source-lease.pl" build "$ore_home" /bin/bash -c '
+    set -u
+    source_root=$1; ore_home=$2; lock="$ore_home/cache/checkout.lock"
+    . "$source_root/scripts/release/source-launch.sh"
+    . "$source_root/scripts/release/source-channels.sh"
+    ore_switch_channel_locked "$3"
+  ' ore-channel "$source_root" "$ore_home" "$target"
+)
+
+ore_switch_channel_locked() (
+  local target="$1" current before remote url tracking tip local_ref file
   current=$(git symbolic-ref --quiet --short HEAD) || current=''
   case "$current" in main|develop) ;; *) current='';; esac
   if [ -z "$current" ] || ! remote=$(ore_channel_remote "$current") ||
@@ -47,14 +48,10 @@ ore_switch_channel() (
   fi
   tracking="refs/remotes/$remote/$target"
   tip=$(git rev-parse --verify "$tracking^{commit}") || return 1
-  # Both public entry points and this menu must survive the checkout. During
-  # rollout an older stable branch may still predate the source launcher.
-  for file in ORE-source-launcher.sh ORE-source-launcher.command scripts/release/source-channels.sh; do
-    if ! git cat-file -e "$tip:$file"; then
-      ore_say "The $target channel does not yet include this source launcher." "Ветка $target пока не содержит этот лаунчер для запуска из исходников."
-      return 1
-    fi
-  done
+  if ! ore_check_launcher_files "$tip"; then
+    ore_say "The $target channel has an incomplete launcher. Keep the current channel or try again after it is updated." "В ветке $target неполный лаунчер. Останьтесь на текущем канале или повторите попытку после обновления."
+    return 1
+  fi
   if ! ore_clean_channel_checkout || [ "$(git symbolic-ref --quiet --short HEAD)" != "$current" ] ||
      [ "$(git rev-parse HEAD)" != "$before" ] || [ "$(ore_channel_remote "$current")" != "$remote" ] ||
      [ "$(git remote get-url -- "$remote")" != "$url" ]; then

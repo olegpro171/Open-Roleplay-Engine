@@ -95,7 +95,7 @@ On Windows x64, the launcher uses the built-in 64-bit Windows PowerShell 5.1 and
 
 ### Running from a source checkout
 
-On macOS or glibc Linux, install Git, then run:
+The macOS and glibc Linux source launchers require Git and system Perl 5 with its core modules. You can check them with `git --version` and `perl -v`. From a terminal, run:
 
 ```sh
 git clone https://github.com/olegpro171/Open-Roleplay-Engine.git

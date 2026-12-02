@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const roots: string[] = [];
@@ -17,8 +18,15 @@ function fixture(branch = 'main', url = official) {
     '-C', directory, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args,
   ], { encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
   mkdirSync(join(upstream, 'scripts/release'), { recursive:true }); mkdirSync(bin);
-  for (const file of ['ORE-source-launcher.sh', 'ORE-source-launcher.command', 'scripts/release/source-launch.sh', 'scripts/release/source-terminal.sh', 'scripts/release/source-channels.sh', 'scripts/release/source-messages.sh', 'scripts/release/load-env.sh']) {
+  for (const file of ['ORE-source-launcher.sh', 'ORE-source-launcher.command', 'scripts/release/source-launch.sh', 'scripts/release/source-terminal.sh', 'scripts/release/source-channels.sh', 'scripts/release/source-messages.sh', 'scripts/release/source-lease.pl', 'scripts/release/load-env.sh']) {
     cpSync(file, join(upstream, file));
+  }
+  // The fake builder publishes small stand-ins for the installed application.
+  // Route the checkout entry contracts to those controlled start/recovery tools.
+  const entries = join(upstream, 'scripts/release/installed-entries');
+  mkdirSync(entries);
+  for (const name of ['start.command', 'recover.command']) {
+    writeFileSync(join(entries, name+'.in'), `target="$2/ore-development/${name}"; shift 2; exec /bin/bash "$target" "$@"\n`);
   }
   writeFileSync(join(upstream, '.gitignore'), 'ore-development/\n');
   writeFileSync(join(upstream, 'example'), 'initial');
@@ -36,7 +44,7 @@ if [ "$1" = --source-clean ]; then git rev-parse HEAD > "$2/app/$app/source-comm
 printf '%s\\n' "$app" node-v24.0.0-darwin-arm64 > "$2/current"
 cp example "$2/built"
 printf '%s\\n' '#!/bin/bash' 'cat "$(dirname "$0")/built" >> "$(dirname "$0")/starts"' > "$2/start.command"
-`);
+`, { mode:0o755 });
   writeFileSync(join(upstream, 'scripts/release/application-assets.mjs'), `
     import { readFileSync } from 'node:fs';
     export const verifyApplication = path => ({ commit:readFileSync(path+'/source-commit','utf8').trim() });
@@ -74,9 +82,19 @@ exec "$FIXTURE_GIT" "$@"
 }
 
 describe.skipIf(process.platform === 'win32')('source launcher checkout policy', () => {
+  it('explains a missing system Perl module before taking any installation lock', () => {
+    const f = fixture();
+    writeFileSync(join(f.bin, 'perl'), '#!/bin/sh\necho "Cannot locate File/Temp.pm in this Perl installation" >&2\nexit 2\n', { mode: 0o755 });
+    const result = f.run();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('File/Temp.pm');
+    expect(result.stderr).toContain('Perl 5');
+    expect(existsSync(join(f.home, 'cache/checkout.lock'))).toBe(false);
+  });
   it.each(['ORE-source-launcher.sh', 'ORE-source-launcher.command', 'scripts/release/load-env.sh',
     'scripts/release/source-launch.sh', 'scripts/release/source-terminal.sh', 'scripts/release/source-messages.sh',
-    'scripts/release/source-channels.sh'])('requests a relaunch once after updating %s', file => {
+    'scripts/release/source-channels.sh', 'scripts/release/source-lease.pl',
+    'scripts/release/installed-entries/start.command.in', 'scripts/release/installed-entries/recover.command.in'])('requests a relaunch once after updating %s', file => {
     const f = fixture();
     f.launch();
     const selection = readFileSync(join(f.home, 'current'), 'utf8');
@@ -94,6 +112,55 @@ describe.skipIf(process.platform === 'win32')('source launcher checkout policy',
     expect(f.builds()).toEqual(['--source-clean', '--source-clean']);
     expect(readFileSync(join(f.home, 'starts'), 'utf8')).toBe('initialupdated');
   });
+  it.each(['missing', 'invalid shell'])('refuses a %s helper before changing branches or reporting success', problem => {
+    const f = fixture();
+    f.launch();
+    const before = f.git(f.source, 'rev-parse', 'HEAD');
+    const selected = readFileSync(join(f.home, 'current'), 'utf8');
+    const file = 'scripts/release/source-messages.sh';
+    if (problem === 'missing') f.git(f.upstream, 'rm', file);
+    else appendFileSync(join(f.upstream, file), '\nif then\n');
+    f.git(f.upstream, 'commit', '-am', 'Incomplete launcher');
+    const refused = f.run();
+    expect(refused.status).not.toBe(0);
+    expect(f.git(f.source, 'rev-parse', 'HEAD')).toBe(before);
+    expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(selected);
+    expect(refused.stdout + refused.stderr).toContain(file);
+    if (problem === 'missing') rmSync(join(f.source, file));
+    else appendFileSync(join(f.source, file), '\nif then\n');
+    const local = f.run(['--installed']);
+    expect(local.status).not.toBe(0);
+    expect(local.stderr).toContain(file);
+    expect(existsSync(join(f.home, 'cache/checkout.lock'))).toBe(false);
+  });
+
+  it.each(['invalid Perl supervisor', 'missing builder', 'non-executable builder'])('preserves the working checkout on an update with %s', damage => {
+    const f = fixture();
+    f.launch();
+    const before = f.git(f.source, 'rev-parse', 'HEAD');
+    const selected = readFileSync(join(f.home, 'current'), 'utf8');
+    const file = damage === 'invalid Perl supervisor' ? 'scripts/release/source-lease.pl' : 'scripts/release/build-portable.sh';
+    if (damage === 'invalid Perl supervisor') appendFileSync(join(f.upstream, file), '\nmy $broken = ;\n');
+    else if (damage === 'missing builder') f.git(f.upstream, 'rm', file);
+    else chmodSync(join(f.upstream, file), 0o644);
+    f.git(f.upstream, 'commit', '-am', 'Incomplete source release');
+    const result = f.run();
+    expect(result.status).not.toBe(0);
+    expect(f.git(f.source, 'rev-parse', 'HEAD')).toBe(before);
+    expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(selected);
+    expect(result.stderr).toContain(file);
+    expect(f.run(['--installed']).status).toBe(0);
+  });
+
+  it('returns a failure status when an incomplete message pack aborts an unattended session', () => {
+    const f = fixture();
+    appendFileSync(join(f.source, 'scripts/release/source-messages.sh'), '\nunset ore_msg_firstInstall\n');
+    const result = f.run(['--installed']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('ore_msg_firstInstall');
+    expect(existsSync(join(f.home, 'cache/checkout.lock'))).toBe(false);
+  });
+
   it('runs the updated builder immediately when only the builder changes', () => {
     const f = fixture();
     appendFileSync(join(f.upstream, 'scripts/release/build-portable.sh'), '\nprintf builder > "$2/built"\n');
@@ -150,6 +217,31 @@ describe.skipIf(process.platform === 'win32')('source launcher checkout policy',
     expect(f.git(f.source, 'rev-parse', 'HEAD')).toBe(head);
     expect(existsSync(f.fetches)).toBe(false);
   });
+  it('reuses a healthy clean build and rebuilds when an installed dependency disappears', () => {
+    const f = fixture();
+    cpSync('scripts/release/application-assets.mjs', join(f.upstream, 'scripts/release/application-assets.mjs'));
+    f.git(f.upstream, 'commit', '-am', 'Use production verification');
+    f.launch();
+    const id = readFileSync(join(f.home, 'current'), 'utf8').split('\n')[0];
+    const payload = join(f.home, 'app', id);
+    const files = ['dist/server/server/main.js', 'dist/server/server/picture-worker.js', 'dist/client/index.html',
+      'migrations/0014_library_sorting.sql', 'node_modules/fastify/fastify.js'];
+    const manifest = files.map(path => {
+      const file = join(payload, path);
+      mkdirSync(dirname(file), { recursive:true });
+      writeFileSync(file, path);
+      return { path, sha256:createHash('sha256').update(path).digest('hex') };
+    });
+    writeFileSync(join(payload, 'build-info.json'), JSON.stringify({ commit:f.git(f.source, 'rev-parse', 'HEAD'),
+      schema:22, node:process.versions.node, platform:process.platform, arch:process.arch }));
+    writeFileSync(join(payload, 'manifest.json'), JSON.stringify({ files:manifest }));
+    f.launch();
+    expect(f.builds()).toEqual(['--source-clean']);
+    rmSync(join(payload, 'node_modules/fastify/fastify.js'));
+    f.launch();
+    expect(f.builds()).toEqual(['--source-clean', '--source-clean']);
+  }, 15000);
+
   it('rebuilds when the selected snapshot loses its clean build record', () => {
     const f = fixture();
     f.launch();
@@ -197,10 +289,12 @@ describe.skipIf(process.platform === 'win32')('source launcher checkout policy',
 // key only after the corresponding screen appears, as a person using it would.
 async function terminal(f: ReturnType<typeof fixture>, steps: { screen: string; keys?: string; onScreen?: () => void }[], env = {}) {
   // BSD script accepts a pipe but rejects Node's socket-backed stdin.
+  const entry = process.platform === 'darwin' ? './ORE-source-launcher.command' : './ORE-source-launcher.sh';
+  const launch = `tty > "$FIXTURE_TERMINAL_DEVICE"; exec ${entry}`;
   const args = process.platform === 'darwin'
-    ? ['-c', 'exec script -q /dev/null ./ORE-source-launcher.command < <(cat 2>/dev/null)']
-    : ['-c', 'exec script -qec ./ORE-source-launcher.sh /dev/null'];
-  const child = spawn('/bin/bash', args, { cwd: f.source, env: { ...f.env, NO_COLOR:'1', TERM:'xterm', ...env } });
+    ? ['-c', `exec script -q /dev/null /bin/bash -c '${launch}' < <(cat 2>/dev/null)`]
+    : ['-c', `exec script -qec '${launch}' /dev/null`];
+  const child = spawn('/bin/bash', args, { cwd: f.source, env: { ...f.env, NO_COLOR:'1', TERM:'xterm', FIXTURE_TERMINAL_DEVICE:join(f.root, 'tty'), ...env } });
   let output = '';
   child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
   child.stderr.setEncoding('utf8').on('data', chunk => { output += chunk; });
@@ -227,6 +321,43 @@ async function terminal(f: ReturnType<typeof fixture>, steps: { screen: string; 
 
 describe.skipIf(process.platform === 'win32')('source launcher terminal', () => {
   const down = '\x1b[B', up = '\x1b[A', enter = '\r', back = '\x1b';
+  it('changes the highlighted rows without clearing the menu or repainting its header', async () => {
+    const f = fixture();
+    const output = await terminal(f, [
+      {screen:'Start ORE (3 s)', keys:down},
+      {screen:'› Manage versions', keys:down},
+      {screen:'› Launcher settings', keys:back},
+    ]);
+    const changes = output.slice(output.indexOf('Start ORE (3 s)'));
+    expect(changes).not.toContain('Open Roleplay Engine');
+    expect(changes).not.toMatch(/\x1b\[(?:2?J|H)/u);
+  }, 15000);
+
+  it.each([
+    { locale:'en_US.UTF-8', start:'Start ORE', manage:'Manage versions', settings:'Launcher settings',
+      stable:'Stable (main)', early:'Early access (develop)' },
+    { locale:'ru_RU.UTF-8', start:'Запустить ORE', manage:'Управление версиями', settings:'Настройки лаунчера',
+      stable:'Стабильный канал (main)', early:'Ранний доступ (develop)' },
+  ])('reflows an idle menu at 28 columns and keeps the selected item on return in $locale', async text => {
+    const f = fixture();
+    const resize = () => {
+      const tty = readFileSync(join(f.root, 'tty'), 'utf8').trim();
+      execFileSync('stty', [process.platform === 'darwin' ? '-f' : '-F', tty, 'cols', '28', 'rows', '24']);
+    };
+    const output = await terminal(f, [
+      {screen:text.start+' (3', keys:down},
+      {screen:'› '+text.manage, onScreen:resize},
+      {screen:'Open Roleplay Engine'},
+      {screen:'› '+text.manage, keys:enter},
+      {screen:'› '+text.stable, keys:down},
+      {screen:'› '+text.early, keys:back},
+      {screen:'› '+text.start, keys:up},
+      {screen:'› '+text.settings, keys:back},
+    ], { LC_ALL:text.locale });
+    const moved = output.slice(output.lastIndexOf('› '+text.stable), output.lastIndexOf('› '+text.early));
+    expect(moved).not.toContain('Open Roleplay Engine');
+  }, 20000);
+
   it('shows the restart notice after leaving the alternate screen on an automatic update', async () => {
     const f = fixture();
     appendFileSync(join(f.upstream, 'scripts/release/source-messages.sh'), '\n# Updated messages\n');

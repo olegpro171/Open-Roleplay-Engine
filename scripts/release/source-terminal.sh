@@ -1,6 +1,5 @@
 # Terminal presenter for the checkout launcher. Runs on the system Bash (including 3.2).
 ore_terminal_init() {
-  . "$source_root/scripts/release/source-messages.sh"
   ore_label_source=$(ore_say 'Source launcher' 'Запуск из исходников')
   ore_label_stable=$(ore_say 'Stable (main)' 'Стабильный канал (main)')
   ore_label_early=$(ore_say 'Early access (develop)' 'Ранний доступ (develop)')
@@ -59,11 +58,17 @@ ore_mac_header() {
   printf '%s\033(0m%sj\033(B%s\n' "$margin" "$rule" "$ore_reset"
 }
 
-ore_panel() {
-  local title="$1" symbol="$2" color="$3" primary="$4" size
-  size=$(stty size 2>/dev/null </dev/tty) || size='24 80'
+ore_terminal_size() {
+  local size
+  if [ -t 0 ]; then size=$(stty size 2>/dev/null) || size='24 80'
+  else size=$(stty size 2>/dev/null </dev/tty) || size='24 80'; fi
   ore_rows=${size% *}; ore_width=${size##* }
   if (( ore_width < 1 || ore_rows < 1 )); then ore_rows=24 ore_width=80; fi
+}
+
+ore_panel() {
+  local title="$1" symbol="$2" color="$3" primary="$4"
+  ore_terminal_size
   if [ "$ore_vt" = 1 ]; then printf '\033[H\033[J'; fi
   printf '\n'
   local rail='│'
@@ -100,27 +105,76 @@ ore_menu() {
   if [ "$ore_vt" = 1 ]; then printf '\033[?25h'; fi
 }
 
+# Bash dynamically scopes the current menu and the previous paint in
+# ore_read_choice. Keep the saved cursor at the first line below the footer.
+ore_paint_choices() {
+  # Both built-in translations use single-cell characters. Count them even if
+  # the launching shell uses the C locale (Bash otherwise counts UTF-8 bytes).
+  local LC_ALL
+  case "$OSTYPE" in darwin*) LC_ALL=en_US.UTF-8;; *) LC_ALL=C.UTF-8;; esac
+  local labels heights first last i budget span footer_rows offset repaint
+  ore_terminal_size
+  if [ "$ore_vt" = 1 ] && [ "$old_size" = "$ore_rows $ore_width" ] && (( old_focus == focus && old_seconds == seconds )); then return 0; fi
+  repaint=0
+  if [ "$old_size" != "$ore_rows $ore_width" ] || [ "$ore_vt" = 0 ]; then
+    ore_panel "$title" '◇' "$ore_accent" "$primary"
+    if [ -n "$notice" ]; then printf '\n  %s\n' "$notice"; fi
+    printf '\n'
+    old_size="$ore_rows $ore_width"
+    repaint=1
+  fi
+  labels=("${options[@]}")
+  if (( seconds )); then labels[0]=${ore_msg_menuStartCountdown/\{seconds\}/$seconds}; fi
+  footer_rows=$((2 + (2 + ${#ore_msg_menuKeys} + ore_width - 1) / ore_width))
+  budget=$((ore_rows - footer_rows - ore_header_rows - 8)); (( budget > 0 )) || budget=1
+  first=0; span=0
+  for ((i=0; i<count; i++)); do
+    heights[i]=$(((4 + ${#labels[i]} + ore_width - 1) / ore_width))
+    if (( i <= focus )); then span=$((span + heights[i])); fi
+  done
+  while (( first < focus && span > budget )); do span=$((span - heights[first])); first=$((first+1)); done
+  last=$((focus+1))
+  while (( last < count && span + heights[last] <= budget )); do span=$((span + heights[last])); last=$((last+1)); done
+  if (( !repaint && (first != old_first || last != old_last || span != old_span) )); then
+    # The option window scrolled, or cancelling the countdown changed a
+    # wrapped row's height. Keep everything above the options on screen.
+    printf '\0338\033[%dA\r\033[J' "$((footer_rows + old_span))"
+    repaint=1
+  fi
+  offset=$((footer_rows + span))
+  for ((i=first; i<last; i++)); do
+    if (( repaint || (old_focus != focus && (i == old_focus || i == focus)) || (i == 0 && seconds != old_seconds) )); then
+      if (( !repaint )); then printf '\0338\033[%dA\r\033[2K' "$offset"; fi
+      if (( i == focus )); then printf '  %s› %s%s' "$ore_accent" "${labels[i]}" "$ore_reset"
+      else printf '    %s' "${labels[i]}"; fi
+      if (( !repaint && (4 + ${#labels[i]}) % ore_width != 0 )); then printf '\033[K'; fi
+      printf '\n'
+    fi
+    offset=$((offset - heights[i]))
+  done
+  if (( repaint )); then
+    ore_footer "$ore_msg_menuKeys"
+    # Save the cursor *after* possible terminal scrolling from a wrapped
+    # heading, notice, or footer. Each option is a known distance above it.
+    if [ "$ore_vt" = 1 ]; then printf '\0337'; fi
+  elif (( focus != old_focus || seconds != old_seconds )); then printf '\0338'; fi
+  old_first=$first; old_last=$last; old_span=$span; old_focus=$focus; old_seconds=$seconds
+}
+
 ore_read_choice() {
   local title="$1" primary="$2" notice="$3" focus="$4" seconds="$5"
   shift 5
-  local options=("$@") key tail count=$# first limit i label
+  local options=("$@") key tail count=$#
+  local old_size='' old_first=-1 old_last=-1 old_span=0 old_focus=-1 old_seconds=-1
   while :; do
-    ore_panel "$title" '◇' "$ore_accent" "$primary"
-    if [ -n "$notice" ]; then printf '\n  %s\n' "$notice"; fi
-    limit=$((ore_rows - 11 - ore_header_rows)); (( limit >= 1 )) || limit=1
-    first=$((focus - limit + 1)); (( first >= 0 )) || first=0
-    printf '\n'
-    for ((i=first; i<count && i<first+limit; i++)); do
-      label=${options[i]}
-      if (( seconds && i == 0 )); then label=${ore_msg_menuStartCountdown/\{seconds\}/$seconds}; fi
-      if (( i == focus )); then printf '  %s› %s%s\n' "$ore_accent" "$label" "$ore_reset"
-      else printf '    %s\n' "$label"; fi
-    done
-    ore_footer "$ore_msg_menuKeys"
-    if (( seconds )); then
+    ore_paint_choices
+    if (( seconds || ore_vt )); then
       if ! IFS= read -rsn1 -t 1 key; then
-        seconds=$((seconds - 1))
-        if (( seconds == 0 )); then ore_choice=0; return; fi
+        [ -t 0 ] || { ore_choice=-1; return; }
+        if (( seconds )); then
+          seconds=$((seconds - 1))
+          if (( seconds == 0 )); then ore_choice=0; return; fi
+        fi
         continue
       fi
       seconds=0
@@ -236,8 +290,7 @@ ore_settings() {
 }
 
 ore_manage_versions() {
-  . "$source_root/scripts/release/source-channels.sh"
-  local note='' id rest focus=0 recover="$ore_home/recover.command" listing path action
+  local note='' id rest focus=0 recover="$source_root/scripts/release/installed-entries/recover.command.in" listing path action
   local labels ids args
   while [ ! -f "$lock/restart" ]; do
     ore_install_summary
@@ -248,10 +301,10 @@ ore_manage_versions() {
     else
       case "$ore_checked_channel" in main) labels[0]="${labels[0]}  ✓";; develop) labels[1]="${labels[1]}  ✓";; esac
     fi
-    if [ -f "$recover" ]; then
+    if [ -f "$ore_home/recover.command" ]; then
       local working=''
       if [ -f "$ore_home/working" ]; then IFS= read -r working < "$ore_home/working" || working=''; fi
-      if listing=$(/bin/bash "$recover" --list 2>>"$menu_log"); then
+      if listing=$(/bin/bash "$recover" --checkout "$source_root" --list 2>>"$menu_log"); then
         while IFS=' ' read -r id rest; do
           [[ "$id" =~ ^(dev|release)-[a-z0-9-]+$ && "$rest" == schema\ * ]] || continue
           local label
@@ -292,7 +345,7 @@ ore_manage_versions() {
         ore_panel "$ore_msg_menuManage" '◐' "$ore_accent" "$ore_msg_menuVerifying"
         args=(--select "$action") ;;
     esac
-    if /bin/bash "$recover" "${args[@]}" >>"$menu_log" 2>&1; then return 0; fi
+    if /bin/bash "$recover" --checkout "$source_root" "${args[@]}" >>"$menu_log" 2>&1; then return 0; fi
     if [[ "$action" = main || "$action" = develop ]]; then
       note=$(ore_say "On $action. Updates are still paused. Select this channel again to retry. Log: $menu_log" "Текущая ветка — $action. Обновления приостановлены. Выберите этот канал ещё раз. Журнал: $menu_log")
       continue
@@ -366,16 +419,17 @@ ore_present_session() {
 
 ore_run_installed() {
   ore_read_browser
+  local start=(/bin/bash "$source_root/scripts/release/installed-entries/start.command.in" --checkout "$source_root")
   local open_browser=${ORE_OPEN_BROWSER:-1}
   if [ "$ore_browser" != default ]; then open_browser=0; fi
   if [ "$ore_interactive" = 0 ] && { [ "$ore_browser" != shortcut ] || [ "${ORE_OPEN_BROWSER:-}" = 0 ]; }; then
-    ORE_OPEN_BROWSER=$open_browser /bin/bash "$ore_home/start.command"
+    ORE_OPEN_BROWSER=$open_browser "${start[@]}"
   else
     if [ -z "$session_log" ]; then
       session_log=$(mktemp "$ore_home/logs/source-session.XXXXXXXX")
       ore_say "Log: $session_log" "Журнал: $session_log"
     fi
     ORE_LAUNCH_REPORT=$session_log ORE_LAUNCH_EVENTS=1 ORE_OPEN_BROWSER=$open_browser \
-      /bin/bash "$ore_home/start.command" 2>>"$session_log" | ore_present_session
+      "${start[@]}" 2>>"$session_log" | ore_present_session
   fi
 }

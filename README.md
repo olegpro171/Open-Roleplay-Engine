@@ -95,7 +95,7 @@ ORE запустится через три секунды. Нажмите **Ente
 
 ### Запуск из исходного кода
 
-На macOS или Linux с glibc установите Git и выполните:
+Для запуска из исходников на macOS и Linux с glibc нужны Git и системный Perl 5 со стандартными модулями. Проверить их можно командами `git --version` и `perl -v`. В терминале выполните:
 
 ```sh
 git clone https://github.com/olegpro171/Open-Roleplay-Engine.git

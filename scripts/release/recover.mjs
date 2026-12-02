@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, fstatSync, statSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,14 @@ function application(id) {
   if (!Number.isInteger(info.schema) || info.schema < 1 || !/^node-v[0-9.]+-(darwin|linux|win32)-(arm64|x64)$/u.test(manifest.runtime)) throw new Error('Invalid retained application metadata.');
   return { path, info, selection: { id, runtime: manifest.runtime }, node: runtimeExecutable(home, manifest.runtime) };
 }
+function ownsPosixRecoveryLease() {
+  if (process.platform === 'win32' || process.env.ORE_LAUNCH_RECOVERY_PID !== String(process.pid)) return false;
+  // The POSIX supervisor holds both compatibility markers and passes its open
+  // build lease across exec. Never infer ownership from a path or PID alone.
+  const held = fstatSync(9, { bigint: true });
+  const expected = statSync(join(home, 'cache/build.lease'), { bigint: true });
+  return held.isFile() && held.dev === expected.dev && held.ino === expected.ino;
+}
 async function recover() {
   if (action === '--list') {
     if (args.length) throw new Error('--list accepts no arguments.');
@@ -33,7 +41,7 @@ async function recover() {
   const locks = [];
   try {
     mkdirSync(join(home, 'cache'), { recursive: true, mode: 0o700 });
-    for (const name of ownsWindowsPackageLease(home) ? [] : ['update.lock', 'build.lock']) {
+    for (const name of ownsWindowsPackageLease(home) || ownsPosixRecoveryLease() ? [] : ['update.lock', 'build.lock']) {
       const lock = join(home, 'cache', name);
       try { mkdirSync(lock); } catch (error) { if (error.code !== 'EEXIST') throw error; throw new Error(`Recovery cannot run while ${name} exists. Stop active work; remove a stale lock only after confirming its process stopped.`); }
       locks.push(lock);
@@ -71,7 +79,7 @@ async function recover() {
     }
     const targetTools = join(target.path, 'scripts/release');
     const targetLauncher = join(targetTools, 'portable-launch.mjs');
-    const launcher = existsSync(join(targetTools, 'application-start.mjs')) && existsSync(targetLauncher)
+    const launcher = process.platform === 'win32' && existsSync(join(targetTools, 'application-start.mjs')) && existsSync(targetLauncher)
       ? targetLauncher : join(tools, 'portable-launch.mjs');
     await verifyStartup(target.path, target.node, join(home, 'cache'), launcher);
     writeFileSync(join(home, 'updates-paused'), 'Recovery selected an older application. Use recover.command --resume-updates when ready.\n', { mode: 0o600 });

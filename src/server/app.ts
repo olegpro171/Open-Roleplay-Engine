@@ -95,9 +95,9 @@ const characterSaveRequestLimit = characterCardLimits.recordBytes + pictureBase6
 export async function createApp(options: {
   database: string; databaseMustExist?: boolean; staticDirectory?: string; migrationsDirectory?: string; languagesDirectory?: string;
   provider?: Provider; https?: ServerOptions;
+  listen?: { host: string; port: number; signal: AbortSignal; onBound: () => void };
   lan?: { interfaces?: () => LanInterface[]; hostname?: () => Promise<string>; settingsFile?: string };
 }) {
-  const store = new Store(options.database, options.migrationsDirectory, { mustExist: options.databaseMustExist });
   const pictures = new PictureProcessor();
   const cardUploadShutdown = new AbortController();
   let processingCard = false;
@@ -109,7 +109,17 @@ export async function createApp(options: {
   }
   const provider = options.provider ?? new OpenAICompatibleProvider();
   const chatBehavior = new ChatBehaviorSettings(`${options.database}.chat-behavior.json`);
-  const coordinator = new GenerationCoordinator(store, provider, () => chatBehavior.status().settings);
+  function openDatabaseServices() {
+    const store = new Store(options.database, options.migrationsDirectory, { mustExist: options.databaseMustExist });
+    try {
+      return {
+        store, storyReader: new StoryReader(store), auth: new Auth(store),
+        coordinator: new GenerationCoordinator(store, provider, () => chatBehavior.status().settings),
+        backups: new BackupService(store, options.database, options.migrationsDirectory),
+      };
+    } catch (error) { store.close(); throw error; }
+  }
+  let services: ReturnType<typeof openDatabaseServices> | undefined;
   function publicSnapshot(id: string): ChatSnapshot {
     const { loreState: _state, loreResolution: _resolution, ...snapshot } = store.snapshot(id);
     return { ...snapshot, promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings.authorNote, snapshot.turns.some(turn => turn.pinned)), sources: { ...snapshot.sources, lorebook: undefined }, generations: snapshot.generations.map(generation => ({ ...generation,
@@ -125,20 +135,25 @@ export async function createApp(options: {
       ? { ok: true, revision: store.chatHeader(id).revision }
       : publicSnapshot(id);
   }
-  const storyReader = new StoryReader(store);
   const appearance = new AppearanceSettings(`${options.database}.appearance.json`);
   const chatDefaults = new ChatDefaultsSettings(`${options.database}.chat-defaults.json`);
   const languages = new Languages(options.languagesDirectory ?? join(dirname(options.database), 'languages'));
-  const auth = new Auth(store);
   const secure = Boolean(options.https);
   const app = Fastify({ logger: false, bodyLimit: 1_000_000, ...(options.https ? { https: options.https } : {}) });
   const lan = new LanAccess(options.lan?.settingsFile ?? `${options.database}.lan.json`, (request, response) => app.routing(request, response), {
     interfaces: options.lan?.interfaces, hostname: options.lan?.hostname,
     unavailable: secure ? 'HTTP LAN settings are unavailable while legacy HTTPS startup is configured.' : undefined,
   });
-  app.addHook('onReady', async () => { await lan.start(); });
+  // The actual listener stays bound through migration. Early HTTP requests must
+  // never reach a route (including session setup) before its services are ready.
+  let acceptingRequests = false;
+  app.addHook('onRequest', async (_request, reply) => {
+    if (!acceptingRequests) return reply.header('Cache-Control', 'no-store').code(503).send();
+  });
+  // Embedded callers start Fastify after createApp returns. The server entry
+  // starts LAN explicitly after binding the local port and opening the Store.
+  app.addHook('onReady', async () => { if (acceptingRequests) await lan.start(); });
   await app.register(cookie);
-  const backups = new BackupService(store, options.database, options.migrationsDirectory);
   const downloads = new Downloads();
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
   const mutations = new Set<string>();
@@ -1125,7 +1140,23 @@ export async function createApp(options: {
     app.get('/index.html', async (_request, reply) => sendIndex(reply));
     app.setNotFoundHandler((request, reply) => request.url.startsWith('/api/') ? reply.code(404).send({ message: 'Not found.' }) : sendIndex(reply));
   }
-  app.addHook('preClose', async () => { cardUploadShutdown.abort(); await lan.close(); await pictures.close(); await coordinator.shutdown(); });
-  app.addHook('onClose', async () => { try { downloads.close(); await backups.close(); } finally { store.close(); } });
+  app.addHook('preClose', async () => { cardUploadShutdown.abort(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
+  app.addHook('onClose', async () => { try { downloads.close(); await services?.backups.close(); } finally { services?.store.close(); } });
+  try {
+    if (options.listen) {
+      const { host, port, signal, onBound } = options.listen;
+      signal.throwIfAborted();
+      await app.listen({ host, port });
+      signal.throwIfAborted();
+      onBound();
+    }
+    services = openDatabaseServices();
+    if (options.listen) await lan.start();
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+  const { store, storyReader, auth, coordinator, backups } = services;
+  acceptingRequests = true;
   return { app, store, coordinator, lan };
 }

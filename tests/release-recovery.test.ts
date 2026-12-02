@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Store } from '../src/persistence/store.js';
@@ -27,9 +28,16 @@ function resolveLocation(home: string, database?: string, ready = false) {
 }
 function state(home: string) { return JSON.parse(readFileSync(join(home, 'database-location.json'), 'utf8')); }
 function startupReports(home: string) { return readdirSync(join(home, 'logs')).map(name => readFileSync(join(home, 'logs', name), 'utf8')).join('\n'); }
+function replaceRetainedAsset(app: string, server: string, code: string) {
+  writeFileSync(join(app, server), code);
+  const manifestFile = join(app, 'manifest.json'), manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  manifest.files.find((file: { path: string }) => file.path === server).sha256 = createHash('sha256').update(code).digest('hex');
+  writeFileSync(manifestFile, JSON.stringify(manifest));
+}
 function recoveryFixture(standalone = false) {
   const directory = root(), home = join(directory, standalone ? 'ORE-internal' : 'ORE');
   mkdirSync(join(home, 'cache'), { recursive: true }); mkdirSync(join(home, 'data'));
+  if (process.platform !== 'win32') cpSync(resolve('scripts/release/source-lease.pl'), join(home, 'source-lease.pl'));
   const runtime = `node-v${process.versions.node}-${process.platform}-${process.arch}`;
   mkdirSync(join(home, 'runtime', runtime, 'bin'), { recursive: true });
   if (standalone) cpSync(process.execPath, join(home, 'runtime', runtime, 'node.exe'));
@@ -62,6 +70,46 @@ function recoveryFixture(standalone = false) {
   };
   return { home, path, current, previous, run };
 }
+
+describe.skipIf(process.platform === 'win32')('portable launcher output ownership', () => {
+  it.each(['reader exit', 'Ctrl+C', 'server failure during stop'] as const)('drains the running server after %s closes the presentation pipe', mode => {
+    const f = recoveryFixture(), app = join(f.home, 'app/release-current');
+    const controlPid = join(f.home, 'controller.pid'), serverPid = join(f.home, 'server.pid');
+    const report = join(f.home, 'terminal.log'), opened = join(f.home, 'browser-opened');
+    const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
+    writeFileSync(join(f.home, opener), '#!/bin/sh\n: > "$ORE_TEST_OPENED"\n', { mode: 0o700 });
+    const server = mode === 'server failure during stop' ? releaseServer.replace('process.exit(0)', 'process.exit(29)') : releaseServer;
+    replaceRetainedAsset(app, 'dist/server/server/main.js', `
+import {writeFileSync,writeSync} from 'node:fs';
+writeFileSync(${JSON.stringify(serverPid)}, String(process.pid));
+process.on('exit', () => writeSync(1, 'Server finished cleanup\\n'));
+${server}`);
+    // Use an OS pipeline. In the first case its reader exits after "starting",
+    // making the owned ready event the next failed write. In the second it
+    // closes stdin before delivering Ctrl+C, as happens with the TTY presenter.
+    const result = spawnSync('/bin/bash', ['-c', `
+set -o pipefail
+/bin/bash -c 'echo "$$" > "$1"; shift; exec "$@"' controller "$1" "$2" "$3" "$4" "$5" | {
+  if [ "$6" = 'reader exit' ]; then IFS= read -r event && [ "$event" = starting ]; exit; fi
+  while IFS= read -r event; do
+    case "$event" in openUrl\\ *) exec 0<&-; kill -INT "$(cat "$1")"; exit;; esac
+  done
+  exit 3
+}
+`, 'fixture', controlPid, process.execPath, join(app, 'scripts/release/portable-launch.mjs'), f.home, app, mode], {
+      encoding: 'utf8', timeout: 10000, env: { ...process.env, ROLEPLAY_DATABASE: f.path,
+        ROLEPLAY_PORT: '0', ORE_OPEN_BROWSER: mode === 'reader exit' ? '1' : '0', ORE_LAUNCH_REPORT: report,
+        ORE_LAUNCH_EVENTS: '1', PATH: f.home+':'+process.env.PATH, ORE_TEST_OPENED: opened },
+    });
+    const expected = { 'reader exit': 141, 'Ctrl+C': 0, 'server failure during stop': 29 };
+    expect(result.status, result.stderr).toBe(expected[mode]);
+    expect(existsSync(opened)).toBe(false);
+    expect(result.stderr).toBe('');
+    expect(readFileSync(report, 'utf8')).toContain('Server finished cleanup');
+    const pid = Number(readFileSync(serverPid, 'utf8'));
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  });
+});
 
 describe('database location identity and relocation', () => {
   it('keeps an established installation path protected after selecting a different default', () => {
@@ -103,6 +151,35 @@ describe('database location identity and relocation', () => {
     expect(existsSync(repository)).toBe(false); expect(readFileSync(join(moved, 'data/roleplay.sqlite'), 'utf8')).toBe('Synthetic existing story');
     expect(state(join(moved, 'ore-portable')).default).toEqual({ kind: 'repository' });
   });
+  it.skipIf(process.platform === 'win32')('keeps an aliased repository database relative on recovery and protects it after disappearance', () => {
+    const directory = root(), repository = join(directory, 'original'), alias = join(directory, 'shortcut');
+    const home = join(repository, 'ore-development'), path = join(repository, 'data/roleplay.sqlite');
+    mkdirSync(home, { recursive: true }); mkdirSync(join(repository, 'data'));
+    symlinkSync(repository, alias, 'dir');
+    createHistoricalStory(path, 'original');
+    expect(resolveLocation(home, undefined, true).status).toBe(0);
+    const aliasedFile = join(alias, 'data/roleplay.sqlite');
+    pickLocation(home, aliasedFile);
+    expect(state(home).default).toEqual({ kind: 'repository' });
+    const copy = join(directory, 'copy'); cpSync(repository, copy, { recursive: true });
+    const relocated = resolveLocation(join(copy, 'ore-development'));
+    expect(JSON.parse(relocated.stdout).path).toBe(join(copy, 'data/roleplay.sqlite'));
+    renameSync(path, path+'.saved');
+    const before = readFileSync(join(home, 'database-location.json'));
+    expect(resolveLocation(home, aliasedFile).stderr).toContain('Established database is missing');
+    expect(readFileSync(join(home, 'database-location.json'))).toEqual(before);
+    expect(existsSync(path)).toBe(false);
+  });
+  it.skipIf(process.platform === 'win32')('respects the volume’s case sensitivity when an established external file is missing', () => {
+    const home = root(), original = join(home, 'Adventure.sqlite'), other = join(home, 'adventure.sqlite');
+    createHistoricalStory(original, 'saved'); const caseInsensitive = existsSync(other);
+    pickLocation(home, original);
+    renameSync(original, original+'.saved');
+    const result = resolveLocation(home, other);
+    if (caseInsensitive) expect(result.stderr).toContain('Established database is missing');
+    else expect(JSON.parse(result.stdout).mustExist).toBe(false);
+    expect(existsSync(original)).toBe(false);
+  });
   it('blocks a disappeared established external database but permits first-time explicit creation', () => {
     const directory = root(), home = join(directory, 'ORE'), external = join(directory, 'external.sqlite'); mkdirSync(home);
     const first = resolveLocation(home, external); expect(first.status).toBe(0); expect(JSON.parse(first.stdout).mustExist).toBe(false); expect(existsSync(external)).toBe(false);
@@ -131,6 +208,26 @@ describe('database location identity and relocation', () => {
     const path = join(root(), 'missing-parent/saved.sqlite');
     expect(() => new Store(path, undefined, { mustExist: true })).toThrow();
     expect(existsSync(path)).toBe(false); expect(existsSync(join(path, '..'))).toBe(false);
+  });
+  it.skipIf(process.platform === 'win32')('recovers the metadata lease after an abrupt exit without discarding a live writer', () => {
+    const home = root(), path = join(home, 'story.sqlite');
+    createHistoricalStory(path, 'retain this chat'); pickLocation(home, path);
+    const before = readFileSync(join(home, 'database-location.json'));
+    const crash = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { resolveDatabase } from ${locationModule};
+      const home = process.argv[1];
+      resolveDatabase(home, {}, true, () => {
+        try { resolveDatabase(home); } catch (error) {
+          if (error.message.includes('Another launcher owns database-location.lock')) process.kill(process.pid, 'SIGKILL');
+        }
+        process.exit(2);
+      });
+    `, home]);
+    expect(crash.signal).toBe('SIGKILL');
+    const retried = resolveLocation(home);
+    expect(retried.status, retried.stderr).toBe(0);
+    expect(JSON.parse(retried.stdout)).toEqual({ path, mustExist: true });
+    expect(readFileSync(join(home, 'database-location.json'))).toEqual(before);
   });
   it('rejects a concurrent database metadata writer without removing its lock or replacing known locations', () => {
     const home = root(); expect(resolveLocation(home).status).toBe(0);
@@ -334,6 +431,65 @@ function Read-OreDatabaseFile { return $env:ORE_MENU_TEST_DATABASE }
     const recovered = f.run(['--previous'], { ROLEPLAY_DATABASE: restored }); expect(recovered.status, recovered.stderr).toBe(0);
     expect(readFileSync(f.path)).toEqual(before); expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(f.previous);
   });
+  it.skipIf(process.platform === 'win32')('refuses an occupied port before a historical server can migrate a populated file or change its location metadata', async () => {
+    const f = recoveryFixture(), app = join(f.home, 'app/release-previous');
+    const toolkit = join(f.home, 'recovery/release-current');
+    cpSync(resolve('scripts/release'), toolkit, { recursive: true });
+    writeFileSync(join(f.home, 'recovery/current'), f.current);
+    writeFileSync(join(f.home, 'current'), f.previous);
+    const entry = join(f.home, 'start.command');
+    cpSync(resolve('scripts/release/installed-entries/start.command.in'), entry);
+    rmSync(join(app, 'scripts/release/application-start.mjs'));
+    // A pre-bind server would enter its migration code as soon as it starts.
+    const server = 'dist/server/server/main.js';
+    const code = "import Database from 'better-sqlite3'; const db = new Database(process.env.ROLEPLAY_DATABASE); db.pragma('user_version = 13'); db.close(); process.exit(19);";
+    replaceRetainedAsset(app, server, code);
+    const path = join(root(), 'older-story.sqlite'); createHistoricalStory(path, 'survive the occupied port');
+    const before = readFileSync(path); pickLocation(f.home, f.path);
+    const selected = readFileSync(join(f.home, 'database-location.json'));
+    const occupied = createServer();
+    await new Promise<void>((ready, reject) => occupied.once('error', reject).listen(0, '127.0.0.1', ready));
+    try {
+      const address = occupied.address(); if (!address || typeof address === 'string') throw new Error('Missing fixture port');
+      const result = spawnSync('/bin/bash', [entry], { encoding: 'utf8', env: { ...process.env, ROLEPLAY_HOST: '127.0.0.1',
+        ROLEPLAY_PORT: String(address.port), ORE_OPEN_BROWSER: '0', ROLEPLAY_DATABASE: path }, timeout: 10000 });
+      expect(result.status, result.stdout + result.stderr).toBe(1);
+      expect(readFileSync(path)).toEqual(before);
+      expect(readFileSync(join(f.home, 'database-location.json'))).toEqual(selected);
+      expect(startupReports(f.home)).toContain('occupied');
+    } finally { await new Promise<void>(done => occupied.close(() => done())); }
+  });
+  it.skipIf(process.platform === 'win32')('applies the guarded toolkit to a complete historical payload and to caller-relative installed overrides', () => {
+    const f = recoveryFixture(), app = join(f.home, 'app/release-previous');
+    const toolkit = join(f.home, 'recovery/release-current');
+    cpSync(resolve('scripts/release'), toolkit, { recursive: true });
+    writeFileSync(join(f.home, 'recovery/current'), f.current);
+    const entry = join(f.home, 'start.command');
+    cpSync(resolve('scripts/release/installed-entries/start.command.in'), entry);
+    const oldTools = join(app, 'scripts/release');
+    // Older builds had all three startup helpers but accepted arbitrary SQLite.
+    rmSync(join(oldTools, 'database-identity.sql'));
+    writeFileSync(join(oldTools, 'portable-launch.mjs'), 'process.exit(42);');
+    const pinned = f.run(['--previous']); expect(pinned.status, pinned.stderr).toBe(0);
+    const directory = root(), name = 'not my ORE.sqlite', wrong = join(directory, name);
+    const db = new Database(wrong); db.exec('CREATE TABLE notes (story TEXT)'); db.close();
+    pickLocation(f.home, f.path);
+    const before = readFileSync(wrong), selection = readFileSync(join(f.home, 'database-location.json'));
+    const env: NodeJS.ProcessEnv = { ...process.env, ROLEPLAY_PORT: 'invalid', ORE_OPEN_BROWSER: '0' };
+    delete env.ROLEPLAY_DATABASE;
+    for (const configFile of [false, true]) {
+      if (configFile) writeFileSync(join(f.home, '.env'), 'ROLEPLAY_DATABASE='+name+'\n');
+      const logs = join(f.home, 'logs'), previousLogs = new Set(existsSync(logs) ? readdirSync(logs) : []);
+      const result = spawnSync('/bin/bash', [entry], { cwd: directory, encoding: 'utf8',
+        env: configFile ? env : { ...env, ROLEPLAY_DATABASE: name }, timeout: 10000 });
+      expect(result.status, result.stdout + result.stderr).toBe(1);
+      const newLogs = readdirSync(logs).filter(file => !previousLogs.has(file));
+      expect(newLogs.map(file => readFileSync(join(logs, file), 'utf8')).join('\n')).toContain('not a recognized ORE database');
+      expect(readFileSync(wrong)).toEqual(before);
+      expect(readFileSync(join(f.home, 'database-location.json'))).toEqual(selection);
+      expect(existsSync(join(app, name))).toBe(false);
+    }
+  });
   it('keeps current schema guards after selecting an older payload without its own startup boundary', () => {
     const f = recoveryFixture();
     const previousApp = join(f.home, 'app/release-previous');
@@ -349,15 +505,17 @@ function Read-OreDatabaseFile { return $env:ORE_MENU_TEST_DATABASE }
     const recovered = f.run(['--previous']); expect(recovered.status, recovered.stderr).toBe(0);
     const database = new Database(f.path); database.pragma('user_version=14'); database.close();
     const launched = spawnSync(process.platform === 'win32' ? 'powershell.exe' : '/bin/bash', process.platform === 'win32' ? ['-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', join(f.home, 'start-windows.ps1')] : [join(f.home, 'start.command')], { encoding: 'utf8', env: { ...process.env, ORE_SKIP_UPDATE: '1', ORE_OPEN_BROWSER: '0', ROLEPLAY_DATABASE: f.path }, timeout: 20000 });
-    expect(launched.status).toBe(1); expect(startupReports(f.home)).toContain('Database schema 14');
+    expect(launched.status, launched.stdout + launched.stderr).toBe(1); expect(startupReports(f.home)).toContain('Database schema 14');
     expect(launched.stdout).not.toContain('Local:'); expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(f.previous);
   });
-  it('rejects an active database owner and a retained app whose launcher fails without changing selection', () => {
+  it('rejects an active database owner and a retained app whose server fails without changing selection', () => {
     const f = recoveryFixture(), db = new Database(f.path);
     db.prepare('INSERT INTO runtime_owner(id, process_id, token) VALUES (1, ?, ?)').run(process.pid, 'fixture-owner'); db.close();
     const owned = f.run(['--previous']); expect(owned.status).not.toBe(0); expect(owned.stderr).toContain('live owner'); expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(f.current);
     const stopped = new Database(f.path); stopped.exec('DELETE FROM runtime_owner'); stopped.close();
-    writeFileSync(join(f.home, 'app/release-previous/scripts/release/portable-launch.mjs'), 'process.exit(0);');
+    const app = join(f.home, 'app/release-previous');
+    const server = 'dist/server/server/main.js', code = 'process.exit(42);';
+    replaceRetainedAsset(app, server, code);
     const broken = f.run(['--previous']); expect(broken.status).not.toBe(0); expect(broken.stderr).toContain('Application startup check failed'); expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(f.current);
     expect(existsSync(join(f.home, 'cache/update.lock'))).toBe(false); expect(existsSync(join(f.home, 'cache/build.lock'))).toBe(false);
   });

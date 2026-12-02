@@ -183,6 +183,35 @@ it('validates settings and rejects a changed network before committing a prepare
   await expect(phone()).rejects.toThrow();
 });
 
+it('serves a non-cacheable 503 until saved LAN settings finish loading on the bound local listener', async () => {
+  expect((await save()).statusCode).toBe(200);
+  await instance.app.close();
+  const localPort = await unusedPort();
+  let releaseHostname!: (name: string) => void;
+  const pendingHostname = new Promise<string>(resolve => { releaseHostname = resolve; });
+  let resolvingHostname!: () => void;
+  const restoring = new Promise<void>(resolve => { resolvingHostname = resolve; });
+  const started = createApp({
+    database: join(directory, 'chat.sqlite'), databaseMustExist: true,
+    listen: { host: '127.0.0.1', port: localPort, signal: new AbortController().signal, onBound: () => {} },
+    lan: { interfaces: () => available, hostname: () => { resolvingHostname(); return pendingHostname; } },
+  });
+  const session = () => fetch(`http://127.0.0.1:${localPort}/api/session`);
+  try {
+    await Promise.race([restoring, started.then(() => { throw new Error('Expected to wait for LAN startup.'); })]);
+    const early = await session();
+    expect(early.status).toBe(503);
+    expect(early.headers.get('cache-control')).toBe('no-store');
+    expect(await early.text()).toBe('');
+  } finally {
+    releaseHostname('ore-fixture.local');
+    instance = await started;
+  }
+  const ready = await session();
+  expect(ready.status).toBe(200);
+  expect(await ready.json()).toMatchObject({ setupRequired: false });
+});
+
 it('restores enabled settings on restart, fails closed on network change, and allows recovery from local settings', async () => {
   expect((await save()).statusCode).toBe(200);
   if (process.platform !== 'win32') expect(statSync(join(directory, 'chat.sqlite.lan.json')).mode & 0o777).toBe(0o600);
