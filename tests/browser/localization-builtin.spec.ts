@@ -118,7 +118,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await openTool(page, 'Инспектор запросов');
   await expect(page.getByRole('heading', { name: 'Посмотрите, что получает модель.', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  for (const category of ['Чаты', 'Персонажи', 'Лорбуки', 'Промпты', 'Подключения', 'Пресеты контекста', 'Персоны']) {
+  for (const category of ['Чаты', 'Персонажи', 'Лорбуки', 'Промпты', 'Подключения', 'Пресеты памяти', 'Персоны']) {
     await selectLibraryCategory(page, category, 'Разделы библиотеки');
     await expect(page.getByRole('searchbox')).toBeVisible();
     if (category === 'Промпты') await page.screenshot({ path: testInfo.outputPath(`russian-library-prompts-${width}.png`) });

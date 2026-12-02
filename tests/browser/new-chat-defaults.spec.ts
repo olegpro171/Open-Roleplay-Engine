@@ -22,7 +22,7 @@ for (const width of [1440, 390]) {
     const library = await readLibrary(page);
     const builtIns = [
       { category: 'Prompts', preset: library.prompts.find(item => item.id === 'default') },
-      { category: 'Context presets', preset: library.contexts.find(item => item.id === 'default-context') },
+      { category: 'Memory presets', preset: library.contexts.find(item => item.id === 'default-context') },
     ];
     const headers = { Origin: browserApp.url };
     for (const theme of themeSchema.options) {
@@ -48,7 +48,7 @@ for (const width of [1440, 390]) {
     await openNewChatSettings(page);
     for (const { category, preset } of builtIns) {
       if (!preset) throw new Error('Missing factory preset');
-      await expect(page.getByRole('combobox', { name: category === 'Prompts' ? 'Prompt preset' : 'Context preset', exact: true })).toContainText(preset.name);
+      await expect(page.getByRole('combobox', { name: category === 'Prompts' ? 'Prompt preset' : 'Memory preset', exact: true })).toContainText(preset.name);
     }
     const created = (await readLibrary(page)).chats.find(chat => !library.chats.some(old => old.id === chat.id));
     if (!created) throw new Error('Missing created chat');
@@ -73,7 +73,7 @@ for (const width of [1440, 390]) {
     const fixtures: { kind: ChatDefaultKind; category: string; label: string; name: string; data: object; id?: string }[] = [
       { kind: 'prompts', category: 'Prompts', label: 'Prompt preset', name: `Bookmarked prompt ${width}`, data: defaultPrompt },
       { kind: 'connections', category: 'Connections', label: 'Connection', name: `Bookmarked connection ${width}`, data: { endpoint, model: 'mock', contextWindow: 100000, maxOutputTokens: 1000, customParameters: {} } },
-      { kind: 'contexts', category: 'Context presets', label: 'Context preset', name: `Bookmarked context ${width}`, data: defaultContextPreset },
+      { kind: 'contexts', category: 'Memory presets', label: 'Memory preset', name: `Bookmarked context ${width}`, data: defaultContextPreset },
     ];
     try {
       const character = `Bookmarked defaults character ${width}`;

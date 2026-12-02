@@ -103,16 +103,16 @@ test('individual timeline turns have immediate hints and the context shortcut op
   await openChatTool(page, 'Inspect memory');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.getByRole('button', { name: 'Edit context preset', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: 'Edit memory preset', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`context-preset-shortcut-${width}.png`) });
   }
   await page.locator('.turn-tick').first().hover();
   await expect(page.getByRole('tooltip')).toContainText('Turn 1');
   await page.screenshot({ path: test.info().outputPath('memory-tooltip.png') });
   await page.getByLabel('Input target', { exact: true }).fill('21000');
-  await expect(page.getByRole('button', { name: 'Edit context preset', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Edit memory preset', exact: true })).toBeDisabled();
   await page.getByLabel('Input target', { exact: true }).fill(String(snapshot.settings.targetInputTokens));
-  await page.getByRole('button', { name: 'Edit context preset', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit memory preset', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(snapshot.context.preset?.name ?? '');
   await expect(page.getByLabel('Minimum verbatim turns', { exact: true })).toBeVisible();
 });

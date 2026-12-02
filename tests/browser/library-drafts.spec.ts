@@ -443,11 +443,11 @@ test('keeps drafts on failed save and sign-out and clears only the signing-out t
   }
 });
 
-test('recovers one context preset draft and reveals invalid fields across both tabs', async ({ page }) => {
+test('recovers one memory preset draft and reveals invalid fields across both tabs', async ({ page }) => {
   await page.goto('/');
   await authenticate(page);
-  await openCategory(page, 'Context presets');
-  await page.getByRole('button', { name: 'New context preset', exact: true }).click();
+  await openCategory(page, 'Memory presets');
+  await page.getByRole('button', { name: 'New memory preset', exact: true }).click();
   const memory = page.getByRole('tab', { name: 'Memory settings', exact: true });
   const prompts = page.getByRole('tab', { name: 'Prompts', exact: true });
   const tail = page.getByLabel('Minimum verbatim turns', { exact: true });

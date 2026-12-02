@@ -343,7 +343,7 @@ for (const choice of themeCases) test(`${choice.theme} covers story, menus, memo
   if (!connection) throw new Error('Missing Connection');
   await command('/api/library', { revision: (await library()).revision, kind: 'contexts', data: { ...defaultContextPreset, name: 'Theme memory', connectionId: connection.id, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 } });
   const preset = (await library()).contexts.find(item => item.name === 'Theme memory');
-  if (!preset) throw new Error('Missing context preset');
+  if (!preset) throw new Error('Missing memory preset');
   const promptId = await createCompactPrompt(page);
   await command('/api/chats', { title: 'Theme review', targetInputTokens: 800, connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
   const chat = (await library()).chats.find(item => item.title === 'Theme review');

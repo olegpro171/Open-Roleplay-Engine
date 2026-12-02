@@ -22,7 +22,7 @@ test('library action menus stack controls consistently across categories and vie
     { kind: 'lorebooks', category: 'Lorebooks', data: newLorebook() },
     { kind: 'prompts', category: 'Prompts', data: defaultPrompt },
     { kind: 'connections', category: 'Connections', data: { endpoint: 'http://127.0.0.1:9999/v1', model: 'synthetic-model', contextWindow: 10000, maxOutputTokens: 1000, customParameters: {} } },
-    { kind: 'contexts', category: 'Context presets', data: defaultContextPreset },
+    { kind: 'contexts', category: 'Memory presets', data: defaultContextPreset },
   ];
   for (const fixture of fixtures) {
     const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());

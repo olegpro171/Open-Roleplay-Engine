@@ -30,8 +30,8 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const summary = await post('/api/library', { revision: (await libraries()).revision, kind: 'connections', data: { ...connection, name: 'Memory summaries', model: 'synthetic-summary' }, apiKey: 'memory-summary-secret' });
   await page.reload();
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
-  await page.getByRole('button', { name: 'Context presets', exact: true }).click();
-  await page.getByRole('button', { name: 'New context preset', exact: true }).click();
+  await page.getByRole('button', { name: 'Memory presets', exact: true }).click();
+  await page.getByRole('button', { name: 'New memory preset', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Summarization Connection', exact: true })).toContainText('Same as current chat connection');
   await page.getByRole('combobox', { name: 'Summarization Connection', exact: true }).click();
   await expect(page.getByRole('option', { name: 'Select a Connection', exact: true })).toHaveCount(0);

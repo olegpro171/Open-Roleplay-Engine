@@ -4,7 +4,7 @@ import { defaultPrompt, type LibraryKind, type LibrarySnapshot } from '../../src
 import { defaultContextPreset } from '../../src/shared/context';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
 
-const categories = ['Chats', 'Personas', 'Characters', 'Lorebooks', 'Prompts', 'Connections', 'Context presets'];
+const categories = ['Chats', 'Personas', 'Characters', 'Lorebooks', 'Prompts', 'Connections', 'Memory presets'];
 
 async function login(page: Page) {
   const session = await page.request.get('/api/session').then(response => response.json());

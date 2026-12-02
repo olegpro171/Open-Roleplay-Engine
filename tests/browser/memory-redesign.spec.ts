@@ -249,7 +249,7 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   await write('PATCH', `${path}/context/summaries/${summary.id}`, {
     revision: stopped.revision, summaryRevision: summary.revision, text: correction,
   });
-  await page.getByRole('button', { name: 'Edit context preset', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit memory preset', exact: true }).click();
   const batch = page.getByLabel('Turns per batch', { exact: true });
   await batch.fill('3');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -568,7 +568,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
         await page.screenshot({ path: testInfo.outputPath(`memory-overview-${theme}-${width}.png`) });
       }
       await settings.scrollIntoViewIfNeeded();
-      await expectPreparationLayout(settings, { preset: 'Context preset', edit: 'Edit context preset', target: 'Input target', save: 'Save' },
+      await expectPreparationLayout(settings, { preset: 'Memory preset', edit: 'Edit memory preset', target: 'Input target', save: 'Save' },
         width === 1280 ? 'beside' : width === 320 ? 'below' : undefined);
       await expect(inputTarget).toBeInViewport();
       await expect(save).toBeInViewport();
@@ -576,7 +576,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
       if (width === 1280 || width === 390) {
         await inputTarget.fill('201');
         await expect(save).toBeEnabled();
-        await expect(settings.getByRole('button', { name: 'Edit context preset', exact: true })).toBeDisabled();
+        await expect(settings.getByRole('button', { name: 'Edit memory preset', exact: true })).toBeDisabled();
         await settings.screenshot({ path: testInfo.outputPath(`memory-settings-unsaved-${theme}-${width}.png`) });
         await inputTarget.fill('200');
         await expect(save).toBeDisabled();
@@ -636,7 +636,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await page.setViewportSize({ width: 320, height: 844 });
   await expect(save).toBeDisabled();
   await expectPreparationLayout(settings, {
-    preset: 'Пресет контекста', edit: 'Изменить пресет', target: 'Целевой размер входа', save: 'Сохранить',
+    preset: 'Пресет памяти', edit: 'Изменить пресет', target: 'Целевой размер входа', save: 'Сохранить',
   }, 'below');
   await settings.screenshot({ path: testInfo.outputPath('russian-memory-settings-320.png') });
   const summaryPicker = page.getByRole('combobox', { name: 'Просмотр сохранённой сводки', exact: true });

@@ -80,7 +80,7 @@ Maintain English and Russian in the same change whenever interface meaning chang
 | --- | --- | --- |
 | Connection | Подключение | Reusable endpoint, credentials, model and limits |
 | Prompt preset | Шаблон промпта | Ordered text blocks and markers |
-| Context preset | Пресет контекста | Reusable memory configuration |
+| Memory preset | Пресет памяти | Reusable memory configuration |
 | Character / Persona | Персонаж / Персона | Model’s identity / user’s identity |
 | Lorebook / lore | Лорбук / лор | Conditional world information |
 | Turn / message | Ход / сообщение | Whole user/assistant pair / one part |

@@ -18,7 +18,7 @@ test('sizes the same Russian labels after gradual and direct resizes', async ({ 
   const newChat = toolbar.getByRole('button', { name: 'Новый чат', exact: true });
   const importChat = toolbar.getByRole('button', { name: 'Импортировать чат из JSONL', exact: true });
   const picker = page.getByRole('combobox', { name: 'Разделы библиотеки', exact: true });
-  const contextPresets = page.getByRole('option', { name: 'Пресеты контекста', exact: true });
+  const contextPresets = page.getByRole('option', { name: 'Пресеты памяти', exact: true });
   const heights = async () => {
     await picker.click();
     await expect(contextPresets).toBeInViewport();

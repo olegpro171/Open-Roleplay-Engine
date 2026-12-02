@@ -18,7 +18,7 @@ for (const width of [1280, 801]) {
     await login(page);
     let chooserCount = 0;
     page.on('filechooser', () => chooserCount++);
-    for (const category of ['Characters', 'Personas', 'Lorebooks', 'Prompts', 'Context presets', 'Connections']) {
+    for (const category of ['Characters', 'Personas', 'Lorebooks', 'Prompts', 'Memory presets', 'Connections']) {
       await selectLibraryCategory(page, category);
       const trigger = page.getByRole('group', { name: 'Library actions', exact: true }).getByRole('button').nth(1);
       await trigger.click();
@@ -72,7 +72,7 @@ for (const width of [800, 390]) {
   test(`phone Library import opens the picker directly at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await login(page);
-    for (const category of ['Characters', 'Personas', 'Lorebooks', 'Prompts', 'Context presets', 'Connections']) {
+    for (const category of ['Characters', 'Personas', 'Lorebooks', 'Prompts', 'Memory presets', 'Connections']) {
       await selectLibraryCategory(page, category);
       const trigger = page.getByRole('group', { name: 'Library actions', exact: true }).getByRole('button').nth(1);
       const chooser = page.waitForEvent('filechooser', { timeout: 2000 });
@@ -93,7 +93,7 @@ for (const width of [800, 390]) {
   });
 }
 
-test('warns after a portable context preset falls back and keeps valid Connection references', async ({ page }, testInfo) => {
+test('warns after a portable memory preset falls back and keeps valid Connection references', async ({ page }, testInfo) => {
   await login(page);
   const read = async () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const headers = { Origin: new URL(page.url()).origin };
@@ -105,7 +105,7 @@ test('warns after a portable context preset falls back and keeps valid Connectio
   } });
   expect(created.ok(), await created.text()).toBe(true);
   const { id: connectionId } = await created.json();
-  await selectLibraryCategory(page, 'Context presets');
+  await selectLibraryCategory(page, 'Memory presets');
 
   const unavailable = { ...defaultContextPreset, name: 'Portable memory preset', connectionId: 'missing-synthetic-connection', minTail: 11 };
   const normalCreate = await page.request.post('/api/library', { headers, data: { revision: (await read()).revision, kind: 'contexts', data: unavailable } });
@@ -116,7 +116,7 @@ test('warns after a portable context preset falls back and keeps valid Connectio
     });
   }
   const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
-  const trigger = page.getByRole('button', { name: 'Import context preset', exact: true });
+  const trigger = page.getByRole('button', { name: 'Import memory preset', exact: true });
   const readAppearance = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
   const originalTheme = (await readAppearance()).settings.theme;
   async function setTheme(theme: typeof originalTheme) {

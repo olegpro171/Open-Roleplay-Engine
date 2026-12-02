@@ -24,8 +24,8 @@ for (const width of [1440, 390]) {
     const fixtures = [
       { kind: 'prompts', key: 'promptId', category: 'Prompts', label: 'Prompt preset', data: defaultPrompt, sort: 'Name A–Z',
         order: ['Amber Prompt preset', 'Default roleplay', 'Echo Prompt preset'] },
-      { kind: 'contexts', key: 'contextPresetId', category: 'Context presets', label: 'Context preset', data: defaultContextPreset, sort: 'Name Z–A',
-        order: ['Layered narrative memory', 'Echo Context preset', 'Amber Context preset'] },
+      { kind: 'contexts', key: 'contextPresetId', category: 'Memory presets', label: 'Memory preset', data: defaultContextPreset, sort: 'Name Z–A',
+        order: ['Layered narrative memory', 'Echo Memory preset', 'Amber Memory preset'] },
       { kind: 'connections', key: 'connectionId', category: 'Connections', label: 'Connection', sort: 'Name A–Z',
         data: { endpoint, model: 'mock', contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {} }, order: ['Amber Connection', 'Echo Connection'] },
       { kind: 'lorebooks', key: 'lorebookId', category: 'Lorebooks', label: 'Lorebook', data: newLorebook(), sort: 'Added: oldest',
@@ -109,10 +109,10 @@ for (const width of [1440, 390]) {
         await expect(page.getByRole('listbox', { name: label, exact: true }).getByRole('option')).toHaveText(expected);
         await trigger.press('Escape');
       };
-      await checkOptions('Context preset', ['No context preset', ...fixtures[1].order]);
+      await checkOptions('Memory preset', ['No memory preset', ...fixtures[1].order]);
       await libraries.click();
-      await selectLibraryCategory(page, 'Context presets');
-      await page.getByRole('button', { name: 'Amber Context preset', exact: true }).click();
+      await selectLibraryCategory(page, 'Memory presets');
+      await page.getByRole('button', { name: 'Amber Memory preset', exact: true }).click();
       await checkOptions('Summarization Connection', ['Same as current chat connection', 'Amber Connection · mock', 'Echo Connection · mock']);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await selectLibraryCategory(page, 'Characters');
@@ -150,10 +150,10 @@ for (const width of [1440, 390]) {
       await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
       await page.getByRole('button', { name: 'История', exact: true }).click();
       await page.getByRole('button', { name: 'Настройки чата', exact: true }).click();
-      const context = page.getByRole('combobox', { name: 'Пресет контекста', exact: true });
-      await expect(context).toHaveText('Amber Context preset');
+      const context = page.getByRole('combobox', { name: 'Пресет памяти', exact: true });
+      await expect(context).toHaveText('Amber Memory preset');
       await context.click();
-      await expect(page.getByRole('listbox', { name: 'Пресет контекста', exact: true }).getByRole('option')).toHaveText([
+      await expect(page.getByRole('listbox', { name: 'Пресет памяти', exact: true }).getByRole('option')).toHaveText([
         'Не выбрано', ...fixtures[1].order,
       ]);
     }

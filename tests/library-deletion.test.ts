@@ -291,7 +291,7 @@ test('Character and Persona changes reset lore in every affected branch and reta
 
 function saveJob(store: Store, id: string, presetId: string, state: Pick<ContextJob, 'status' | 'mode'>) {
   const preset = store.contextPreset(presetId);
-  if (!preset) throw new Error('Missing test context preset');
+  if (!preset) throw new Error('Missing test memory preset');
   const at = new Date().toISOString();
   const job: ContextJob = { id: randomUUID(), chatId: id, ...state, config: preset,
     generationId: null, sourceRevision: store.chatHeader(id).revision, stepCount: 0, error: null, createdAt: at, updatedAt: at,
@@ -314,7 +314,7 @@ function savedMemory(store: Store, id: string, presetId: string, archived: boole
   return saveJob(store, id, presetId, { status: 'succeeded', mode: 'prepare' });
 }
 
-test('Context deletion uses sibling coverage and existing layout impact, including an explicitly reviewed compatible Default context preset', async () => {
+test('Context deletion uses sibling coverage and existing layout impact, including an explicitly reviewed compatible Default memory preset', async () => {
   const f = await fixture();
   const { store } = f;
   const original = store.saveLibrary(store.libraryRevision(), 'contexts', { ...defaultContextPreset, name: 'Current preset', batchSize: 1 });
