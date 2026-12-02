@@ -4,7 +4,7 @@ import { capturePopupScroll, popupInput, restorePopupFocusAfterEscape, type Popu
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
-type Option = { value: string; label: string; disabled?: boolean; leading?: ReactNode };
+type Option = { value: string; label: string; disabled?: boolean; description?: ReactNode; leading?: ReactNode };
 type DropdownProps = {
   value: string; onChange: (value: string) => void; options: Option[];
   'aria-label'?: string; 'aria-describedby'?: string; disabled?: boolean; editable?: boolean; required?: boolean; minMenuWidth?: number;
@@ -163,12 +163,14 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
     {expanded && createPortal(<div ref={popup} id={id} role="listbox" aria-label={label} className={heading ? 'select-menu heading-select-menu' : 'select-menu'} style={position}
       onMouseDown={event => event.preventDefault()}>
       {visible.map((option, index) => <div role="option" id={`${id}-${index}`} key={option.value} aria-selected={option.value === value}
+        aria-label={option.description ? option.label : undefined} aria-describedby={option.description ? `${id}-detail-${index}` : undefined}
         aria-disabled={option.disabled || undefined} data-active={index === activeIndex}
         onPointerMove={event => {
           // Changing the active option can scroll the list, so leave touch scrolling to the browser.
           if (event.pointerType !== 'touch') setActive(index);
         }} onClick={() => choose(option)}>
-        <OptionLabel label={option.label} leading={option.leading} />{option.value === value && <Icon name="Check" />}
+        {option.description ? <span className="select-option-detail"><OptionLabel label={option.label} leading={option.leading} />
+          <small id={`${id}-detail-${index}`}>{option.description}</small></span> : <OptionLabel label={option.label} leading={option.leading} />}{option.value === value && <Icon name="Check" />}
       </div>)}
     </div>, portalTarget)}
   </Anchor>;

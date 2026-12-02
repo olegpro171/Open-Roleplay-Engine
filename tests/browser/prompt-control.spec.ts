@@ -1,6 +1,8 @@
-import { selectLibraryCategory } from './library-card-helpers';
+import { chooseNewMarker, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool } from './chat-tools';
-import { test, expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
+import { themeSchema } from '../../src/shared/appearance';
+import { test } from './appearance-test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
@@ -24,12 +26,18 @@ test('edits explicit markers, uses recent history, and enables preparation again
   await expect(page.getByRole('combobox', { name: 'Marker source for block 5', exact: true })).toContainText('Summary');
   await expect(page.locator('body')).not.toContainText('future compaction');
   await page.getByRole('checkbox', { name: 'Enable block 5', exact: true }).uncheck();
-  const review = page.getByRole('button', { name: 'Review warnings', exact: true });
+  const review = page.getByRole('button', { name: '1 warning', exact: true });
+  await page.getByRole('tab', { name: 'Action instructions' }).click();
+  await expect(page.getByRole('button', { name: 'Add marker' })).toBeHidden();
   await review.click();
   const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
   await expect(warning).toContainText('Summary marker is absent or disabled. Summaries will not be sent.');
   await page.keyboard.press('Escape');
   await expect(review).not.toBeFocused();
+  await page.getByRole('tab', { name: 'Main prompt' }).click();
+  await page.getByRole('checkbox', { name: 'Enable block 5', exact: true }).check();
+  await expect(review).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Enable block 5', exact: true }).uncheck();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const prompt = (await library()).prompts.find(item => item.name === 'Explicit prompt proof')!;
   const model = await command('/api/library', { revision: (await library()).revision, kind: 'connections', data: { name: 'Prompt proof model', endpoint, model: 'synthetic-roleplay', contextWindow: 100_000, maxOutputTokens: 1_000, customParameters: {} } });
@@ -105,13 +113,242 @@ test('saves a prompt with every block removed and shows generic advisory warning
   const blocks = await page.locator('.prompt-block').count();
   for (let i = 0; i < blocks; i++) await page.getByRole('button', { name: 'Remove block 1', exact: true }).click();
   await expect(page.locator('.prompt-block')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Review warnings', exact: true }).click();
+  await page.getByRole('button', { name: '7 warnings', exact: true }).click();
   const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
-  await expect(warning.getByRole('listitem')).toHaveCount(4);
+  await expect(warning.getByRole('listitem')).toHaveCount(7);
   await warning.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Empty prompt proof');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Empty prompt proof', exact: true })).toBeVisible();
   const library = await page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   expect(library.prompts.find(prompt => prompt.name === 'Empty prompt proof')!.blocks).toEqual([]);
+});
+
+test('keeps prompt tools reachable midway through a long preset and focuses each appended block', async ({ page, setAppearance }, testInfo) => {
+  const session = await page.request.get('/api/session').then(response => response.json());
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+  const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
+  const name = 'Long prompt toolbar';
+  const blocks = Array.from({ length: 98 }, (_, i) => ({
+    id: 'tool-' + i, name: 'Passage ' + (i + 1), kind: 'text', role: 'system', enabled: true, text: 'At the harbor.',
+  }));
+  const saved = await page.request.post('/api/library', { headers: { Origin: 'http://127.0.0.1:4173' },
+    data: { kind: 'prompts', revision: library.revision, data: { name, blocks } } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await selectLibraryCategory(page, 'Prompts');
+  await page.getByRole('button', { name, exact: true }).click();
+
+  const addText = page.getByRole('button', { name: 'Add text block', exact: true });
+  const addMarker = page.getByRole('button', { name: 'Add marker', exact: true });
+  const warnings = page.getByRole('button', { name: '7 warnings', exact: true });
+  const reachesControl = (locator: Locator) => locator.evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  });
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1440, 975, 974, 801, 800, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.getByRole('region', { name: 'Prompt block 49', exact: true }).evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await expect(page.getByLabel('Name', { exact: true })).not.toBeInViewport();
+      for (const control of [addText, addMarker, warnings, page.getByRole('tab', { name: 'Main prompt' }), page.getByRole('tab', { name: 'Action instructions' }), page.getByRole('button', { name: 'Save', exact: true })]) {
+        expect(await reachesControl(control), `${theme} ${width}px: ${await control.textContent()}`).toBe(true);
+      }
+      if ([1440, 390, 320].includes(width)) {
+        await page.screenshot({ path: testInfo.outputPath(`toolbar-${theme}-${width}.png`) });
+      }
+    }
+  }
+  await addText.focus();
+  await addText.press('Enter');
+  const text = page.getByRole('region', { name: 'Prompt block 99', exact: true }).getByLabel('Block text');
+  await expect(text).toBeFocused();
+  expect(await reachesControl(text)).toBe(true);
+  await text.fill('Continue from the harbor.');
+  await addMarker.click();
+  await chooseNewMarker(page, 'Character description');
+  const marker = page.getByRole('combobox', { name: 'Marker source for block 100', exact: true });
+  await expect(marker).toBeFocused();
+  expect(await reachesControl(marker)).toBe(true);
+  await expect(addText).toBeDisabled();
+  await addMarker.click();
+  await expect(page.getByRole('dialog').getByRole('region', { name: 'Summary — saved chat memory' }).getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await page.getByRole('dialog').getByRole('button', { name: 'Go to #100' }).click();
+  await marker.click();
+  await page.getByRole('option', { name: 'Summary — saved chat memory', exact: true }).click();
+  await expect(page.getByRole('button', { name: '6 warnings' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove block 100', exact: true }).click();
+  await expect(addText).toBeEnabled();
+  await expect(addMarker).toBeEnabled();
+  await expect(text).toHaveValue('Continue from the harbor.');
+});
+
+test('finds renamed and repeated sources and repairs missing coverage in the draft', async ({ page, setAppearance }, testInfo) => {
+  const session = await page.request.get('/api/session').then(response => response.json());
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+  const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
+  const name = 'Harbor placements';
+  const marker = (id: string, marker: string, name: string) => ({ id, marker, name, kind: 'marker', enabled: true, role: 'system' });
+  const blocks = [
+    { ...marker('pins', 'pinned_messages', 'Keepsakes'), role: 'assistant', enabled: false },
+    { ...marker('card', 'character', 'Crew dossier'), fields: ['name', 'description', 'examples'] },
+    marker('scene', 'scenario', 'At sea'), marker('desc', 'description', 'Portrait'),
+    marker('persona', 'persona', 'Sailor'), marker('memory', 'summary', 'Logbook'),
+    marker('turns', 'messages', 'Recent dialogue'), marker('system', 'card_system_prompt', 'Opening'),
+    { ...marker('old-desc', 'description', 'Old portrait'), enabled: false },
+  ];
+  const created = await page.request.post('/api/library', { headers: { Origin: 'http://127.0.0.1:4173' },
+    data: { kind: 'prompts', revision: library.revision, data: { name, blocks } } });
+  expect(created.ok(), await created.text()).toBe(true);
+  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await selectLibraryCategory(page, 'Prompts');
+  await page.getByRole('button', { name, exact: true }).click();
+  const add = page.getByRole('button', { name: 'Add marker', exact: true });
+  const picker = page.getByRole('dialog', { name: 'Add marker', exact: true });
+  const pins = 'Pinned messages — excerpts from pinned turns';
+  const desc = picker.getByRole('region', { name: 'Character description', exact: true });
+  const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
+  const editSource = (n: number) => page.getByRole('combobox', { name: `Marker source for block ${n}`, exact: true });
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 820 });
+      await add.click();
+      const pinsRow = picker.getByRole('region', { name: pins });
+      const uncovered = pinsRow.getByText('Disabled at #1 · Keepsakes');
+      await expect(uncovered).toBeVisible();
+      await expect(desc).toContainText('Included via #2 · Crew dossier');
+      const enabledColor = await desc.getByText('Enabled at #4 · Portrait').evaluate(el => getComputedStyle(el).color);
+      await expect(desc.getByText('Disabled at #9 · Old portrait')).toHaveCSS('color', enabledColor);
+      await expect(uncovered).not.toHaveCSS('color', enabledColor);
+      await expect(pinsRow.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+      await expect(desc.getByRole('button', { name: 'Add another', exact: true })).toBeEnabled();
+      await picker.screenshot({ path: testInfo.outputPath(`picker-${theme}-${width}.png`) });
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: '3 warnings' }).click();
+      await expect(warning).toContainText('Character fields omitted from the prompt: Personality.');
+      await expect(warning).toContainText('Pinned turns won’t be included as pinned excerpts.');
+      await warning.screenshot({ path: testInfo.outputPath(`warnings-${theme}-${width}.png`) });
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.prompt-block')).toHaveCount(blocks.length);
+    }
+  }
+  await add.click();
+  await desc.getByRole('button', { name: 'Go to #4' }).click();
+  await expect(editSource(4)).toBeFocused();
+  await editSource(4).click();
+  await expect(page.getByRole('option', { name: 'Character description', exact: true })).toHaveAccessibleDescription(
+    'Included via #2 · Crew dossier · This block · Enabled at #4 · Portrait');
+  await expect(page.getByRole('option', { name: 'Messages — conversation turns' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Action instructions' }).click();
+  await page.getByRole('button', { name: '3 warnings' }).click();
+  await warning.getByRole('region', { name: pins }).getByRole('button', { name: 'Enable', exact: true }).click();
+  await expect(warning.getByRole('listitem')).toHaveCount(2);
+  const addPost = warning.getByRole('region', { name: 'Card post-history instructions — card text or fallback' })
+    .getByRole('button', { name: 'Add', exact: true });
+  await expect(addPost).toBeFocused();
+  await addPost.press('Enter');
+  await expect(warning.getByRole('listitem')).toHaveCount(1);
+  await warning.getByRole('button', { name: 'Add missing fields' }).click();
+  await expect(editSource(11)).toBeFocused();
+  await expect(page.getByRole('button', { name: /\d+ warnings?$/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  const result: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
+  const saved = result.prompts.find(prompt => prompt.name === name)!;
+  expect(saved.blocks[9]).toMatchObject({ kind: 'marker', marker: 'card_post_history_instructions', enabled: true });
+  expect(saved.blocks.slice(0, blocks.length)).toEqual(blocks.map((block, index) => index === 0 ? { ...block, enabled: true } : block));
+  expect(saved.blocks[10]).toMatchObject({ kind: 'marker', marker: 'character', fields: ['personality'], enabled: true });
+});
+
+test('switches active single-instance marker placements only after the user chooses the replacement', async ({ page, setAppearance }, testInfo) => {
+  const session = await page.request.get('/api/session').then(response => response.json());
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await selectLibraryCategory(page, 'Prompts');
+  await page.getByRole('button', { name: 'New prompt', exact: true }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Alternative placements');
+  const enabled = (position: number) => page.getByRole('checkbox', { name: `Enable block ${position}`, exact: true });
+  for (const [original, source] of [[7, 'Messages — conversation turns'], [5, 'Summary — saved chat memory']] as const) {
+    await enabled(original).uncheck();
+    await page.getByRole('button', { name: 'Add marker', exact: true }).click();
+    await chooseNewMarker(page, 'Character description', 'Add another');
+    const alternative = await page.locator('.prompt-block').count();
+    const selector = page.getByRole('combobox', { name: `Marker source for block ${alternative}`, exact: true });
+    await selector.click();
+    await page.getByRole('option', { name: source, exact: true }).click();
+    const markerName = source.split(' — ')[0];
+    const switchPlacement = page.getByRole('dialog', { name: `Use #${original} · ${markerName} for ${markerName}?`, exact: true });
+    await selector.click();
+    await expect(page.getByRole('option', { name: source, exact: true })).toHaveAccessibleDescription(
+      `This block · Enabled at #${alternative} · ${markerName}`);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Add marker', exact: true }).click();
+    const placements = page.getByRole('dialog').getByRole('region', { name: source, exact: true });
+    await expect(placements.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    await expect(placements.getByRole('button', { name: `Go to #${original}`, exact: true })).toBeVisible();
+    await expect(placements.getByRole('button', { name: `Go to #${alternative}`, exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    if (original === 7) {
+      for (const theme of themeSchema.options) {
+        await setAppearance({ theme });
+        await enabled(original).click();
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 820 });
+          await switchPlacement.screenshot({ path: testInfo.outputPath(`switch-${theme}-${width}.png`) });
+        }
+        await page.keyboard.press('Escape');
+      }
+    }
+    await enabled(original).click();
+    await expect(enabled(original)).not.toBeChecked({ timeout: 1500 });
+    await expect(switchPlacement).toHaveAccessibleDescription(`This will disable #${alternative} · ${markerName}.`);
+    await switchPlacement.getByRole('button', { name: 'Cancel' }).click();
+    await expect(enabled(alternative)).toBeChecked();
+    await enabled(original).click();
+    await switchPlacement.getByRole('button', { name: 'Switch placement' }).click();
+    await expect(enabled(original)).toBeChecked();
+    await expect(enabled(alternative)).not.toBeChecked();
+  }
+  // Reopen the invalid shape an earlier editor could leave in this tab's recovery draft.
+  await page.addInitScript(() => {
+    const key = 'ore-library-editor-draft';
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return;
+    const draft = JSON.parse(raw) as import('../../src/web/library-draft').LibraryDraft;
+    if (draft.editor.kind !== 'prompts') return;
+    for (const block of draft.editor.data.blocks) {
+      if (block.kind === 'marker' && block.marker === 'messages') block.enabled = true;
+    }
+    sessionStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await expect(enabled(10)).toBeChecked();
+  const saves: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/library')) saves.push(request.url());
+  });
+  await page.getByRole('tab', { name: 'Action instructions' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(enabled(7)).toBeFocused();
+  expect(await enabled(7).evaluate(el => (el as HTMLInputElement).validationMessage)).toContain('#7, #10');
+  expect(saves).toHaveLength(0);
+  await enabled(10).uncheck();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Alternative placements', exact: true })).toBeVisible();
+  const result: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
+  const preset = result.prompts.find(prompt => prompt.name === 'Alternative placements')!;
+  for (const marker of ['summary', 'messages']) {
+    expect(preset.blocks.filter(block => block.kind === 'marker' && block.marker === marker).map(block => block.enabled)).toEqual([true, false]);
+  }
 });

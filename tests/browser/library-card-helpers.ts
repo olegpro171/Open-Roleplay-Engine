@@ -28,3 +28,8 @@ export async function openLibraryActions(page: Page, card: Locator): Promise<Loc
 export async function confirmLeaveEditor(page: Page) {
   await page.getByRole('dialog', { name: 'Leave editor?', exact: true }).getByRole('button', { name: 'Leave editor', exact: true }).click();
 }
+
+export async function chooseNewMarker(page: Page, source: string, action: 'Add' | 'Add another' = 'Add') {
+  const picker = page.getByRole('dialog', { name: 'Add marker', exact: true });
+  await picker.getByRole('region', { name: source, exact: true }).getByRole('button', { name: action, exact: true }).click();
+}

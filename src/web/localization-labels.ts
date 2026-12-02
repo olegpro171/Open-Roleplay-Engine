@@ -38,6 +38,15 @@ const markerKeys = {
   "card_post_history_instructions": "labels.marker.card_post_history_instructions"
 } as const satisfies Record<string, MessageKey>;
 export function markerLabel(value: keyof typeof markerKeys) { return t(markerKeys[value]); }
+const shortMarkerKeys = {
+  ...markerKeys,
+  character: 'app.character', persona: 'libraries.persona', messages: 'marker_picker.messages', summary: 'marker_picker.summary',
+  pinned_messages: 'marker_picker.pins', card_system_prompt: 'labels.cardInstruction.system_prompt',
+  card_post_history_instructions: 'labels.cardInstruction.post_history_instructions',
+} as const satisfies Record<keyof typeof markerKeys, MessageKey>;
+export function shortMarkerLabel(value: keyof typeof markerKeys) {
+  return t(shortMarkerKeys[value]);
+}
 const placementKeys = {
   "before_char": "labels.placement.before_char",
   "after_char": "labels.placement.after_char",

@@ -1,5 +1,5 @@
 import { enterModel } from './model-picker-helpers';
-import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
+import { chooseNewMarker, confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
 import { expect, devices, type Page } from '@playwright/test';
 import { test as isolatedTest } from './isolated-app';
@@ -218,11 +218,11 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   const textPosition = await page.locator('.prompt-block').count() + 1;
   const markerPosition = textPosition + 1;
   await page.getByRole('button', { name: 'Add text block', exact: true }).click();
-  await page.getByRole('button', { name: `Expand block ${textPosition}`, exact: true }).click();
+  await expect(page.getByLabel('Block text')).toBeFocused();
   await page.getByLabel('Block text').fill('After history: {{char}} answers.');
   await page.getByRole('button', { name: 'Add marker', exact: true }).click();
-  await page.getByRole('button', { name: `Expand block ${markerPosition}`, exact: true }).click();
-  await choose(page, `Marker source for block ${markerPosition}`, 'Character scenario');
+  await chooseNewMarker(page, 'Character scenario', 'Add another');
+  await expect(page.getByRole('combobox', { name: `Marker source for block ${markerPosition}`, exact: true })).toBeFocused();
   await page.getByRole('button', { name: `Move block ${markerPosition} up`, exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await selectLibraryCategory(page, 'Chats');

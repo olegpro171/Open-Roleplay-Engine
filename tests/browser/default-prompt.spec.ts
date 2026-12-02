@@ -112,7 +112,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await expect(nameField).toBeHidden();
       await expect(role).toBeHidden();
       await expect(moveDown).toBeHidden();
-      await expect(messages.getByRole('button', { name: /^Messages Expand block 7$/ })).toHaveAccessibleDescription('Original roles');
+      await expect(messages.getByRole('button', { name: /^Messages Expand block 7$/ })).toHaveAccessibleDescription('Original roles Marker');
       const summary = await expand.boundingBox();
       const enabled = await first.getByRole('checkbox').boundingBox();
       if (!summary || !enabled) throw new Error('Compact block controls are missing');
@@ -204,7 +204,9 @@ test('block layout follows the editor pane and editable names follow the form ty
     else await expect(blockName).toBeVisible();
     if (width === 801) await expect(page.getByRole('listbox', { name: 'Role for block 1' })).toHaveCount(0);
     await expand.click();
-    const fieldSize = await firstBlock.getByRole('textbox', { name: 'Block text', exact: true }).evaluate(field => getComputedStyle(field).fontSize);
+    const field = firstBlock.getByRole('textbox', { name: 'Block text', exact: true });
+    expect((await field.boundingBox())?.x).toBe((await blockName.boundingBox())?.x);
+    const fieldSize = await field.evaluate(field => getComputedStyle(field).fontSize);
     await expect(blockName, `Block name font size at ${width}px`).toHaveCSS('font-size', fieldSize);
     await firstBlock.getByRole('button', { name: /\bCollapse block 1$/ }).click();
     if (width === 800) {

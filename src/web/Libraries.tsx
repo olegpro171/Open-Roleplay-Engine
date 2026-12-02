@@ -5,7 +5,7 @@ import { LibrarySearchField } from './LibrarySearchField';
 import type { MessageText } from './localization';
 import { libraryEditorTitle, newLibraryLabel, searchLibraryLabel, sortLibraryLabel } from './localization-labels';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale, currentPack } from './localization';
-import { libraryLabel, characterFieldLabel, markerLabel as localizedMarkerLabel, stateLabel } from './localization-labels';
+import { libraryLabel, characterFieldLabel, markerLabel as localizedMarkerLabel, shortMarkerLabel, stateLabel } from './localization-labels';
 import { librarySortSchema, readLibrarySort, sortLibraryItems, sortLibraryRecords, sortOptions, type LibrarySort } from './library-sorting';
 import { defaultRegenerationInstructions, defaultContinuationInstruction, defaultImpersonateInstruction, defaultOpeningInstruction } from '../shared/default-prompt';
 import { chatGroupId, preferredBranch } from './chat-selection';
@@ -18,7 +18,7 @@ import { PersonaIcon } from './PersonaIcon';
 import type { ChatDefaultsStatus, ChatDefaultKind } from '../shared/chat-defaults';
 import { useConfirmation } from './Confirmation';
 import { LibraryDeletionDialog, readDeletionRetry, type LibraryDeletionTarget } from './LibraryDeletionDialog';
-import { WarningDialog, WarningMessages } from './WarningDialog';
+import { WarningDialog } from './WarningDialog';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { CharacterAvatar, PictureSquare } from './Pictures';
 import { LibraryCard } from './LibraryCard';
@@ -26,7 +26,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffec
 import { flushSync } from 'react-dom';
 import { connectionSchema, connectionSettings, outputFitsContextWindow, saveSettingsSchema, type Connection, type ConnectionRecord, type ConnectionDiagnostic, type DiscoveredModel } from '../shared/contracts';
 import { validationMessage } from '../shared/localization-validation';
-import { characterLabel, personaLabel, characterFields, defaultPrompt, impersonateBlockIds, singlePromptMarkers, markers, markerLabel, promptWarningMessages, type ChatSummary, type LibraryCharacter, type LibraryPersona, type LibraryKind, type LibrarySnapshot, type PromptBlock, type PromptPreset, type Saved } from '../shared/library';
+import { characterLabel, personaLabel, characterFields, defaultPrompt, impersonateBlockIds, singlePromptMarkers, markers, markerLabel, type ChatSummary, type LibraryCharacter, type LibraryPersona, type LibraryKind, type LibrarySnapshot, type PromptBlock, type PromptPreset, type Saved } from '../shared/library';
 import { upgradePrompt } from '../core/prompt-upgrade';
 import { TranscriptImport } from './TranscriptImport';
 import { CharacterImport } from './CharacterImport';
@@ -39,6 +39,8 @@ import type { LeaveEditor } from './EditorLeaveGuard';
 import { ContextPresetFields } from './ContextPresetFields';
 import { EditorNameField, EstimatedEditorTextarea } from './LibraryEditorFields';
 import { EditorTokenCount, EditorTokenEstimates, useEditorTokenEstimate } from './EditorTokenEstimate';
+import { MarkerOptionDescription, PromptMarkerTools, type MarkerRepair } from './PromptMarkerTools';
+import { markerOccupied, otherActivePlacements, promptMarkerSources, type MarkerSource } from './prompt-marker-coverage';
 import { EditorTabs } from './EditorTabs';
 import { EditorTextarea } from './EditorTextarea';
 import { TagChips, TagFilterMenu } from './Tags';
@@ -128,13 +130,13 @@ const libraryIcons: Record<LibraryCategory, ReactNode> = {
   contexts: <Icon name="FilterOutline" />,
 };
 
-function LibraryHeader({ editing, children }: { editing: boolean; children: ReactNode }) {
+function useStickyLibraryHeader(active: boolean) {
   const header = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const element = header.current;
-    const panel = element?.parentElement;
+    const panel = element?.closest<HTMLElement>('.library-panel');
     const workspace = panel?.parentElement;
-    if (!element || !panel || !workspace) return;
+    if (!active || !element || !panel || !workspace) return;
     // Native keyboard/scroll-into-view navigation must leave focused actions
     // below the sticky controls, including translated or wrapped toolbar text.
     const measure = () => {
@@ -152,7 +154,12 @@ function LibraryHeader({ editing, children }: { editing: boolean; children: Reac
       panel.style.scrollPaddingBlockStart = '';
       workspace.style.scrollPaddingBlockStart = '';
     };
-  }, [editing]);
+  }, [active]);
+  return header;
+}
+
+function LibraryHeader({ editing, children }: { editing: boolean; children: ReactNode }) {
+  const header = useStickyLibraryHeader(!editing);
   return <header ref={header} className={`library-list-header${editing ? ' is-editing' : ''}`}>{children}</header>;
 }
 
@@ -895,17 +902,50 @@ function PromptEditor({ value, change }: { value: PromptPreset; change: (value: 
   useLocale();
   const id = useId();
   const [activeTab, setActiveTab] = useState<PromptEditorTab>('main');
+  const header = useStickyLibraryHeader(true);
+  const [revealId, setRevealId] = useState<string>();
+  const finishReveal = useCallback(() => setRevealId(undefined), []);
+  const sources = useMemo(() => promptMarkerSources(value.blocks), [value.blocks]);
+  const atLimit = value.blocks.length >= 100;
+  function reveal(id: string) {
+    setActiveTab('main');
+    setRevealId(id);
+  }
+  function append(block: PromptBlock) {
+    if (atLimit) return;
+    change({ ...value, blocks: [...value.blocks, block] });
+    return block.id;
+  }
+  function repairMarker(command: MarkerRepair) {
+    if (command.kind === 'enable') {
+      change({ ...value, blocks: value.blocks.map(block => block.id === command.id ? { ...block, enabled: true } : block) });
+      return command.id;
+    }
+    const { marker, fields } = command;
+    return append({ id: newId(), kind: 'marker', name: markerLabel(marker), marker, ...(fields ? { fields } : {}), enabled: true, role: 'system' });
+  }
   return <>
     <EditorNameField value={value.name} change={name => change({ ...value, name })} />
-    <EditorTabs id={id} label={t('libraries.prompt_editor_sections')} tabs={promptEditorTabs}
-      active={activeTab} select={setActiveTab} className="tabs library-editor-tabs" />
-    <WarningMessages messages={promptWarningMessages(value)} />
+    <header className="prompt-editor-header" ref={header}>
+      <EditorTabs id={id} label={t('libraries.prompt_editor_sections')} tabs={promptEditorTabs}
+        active={activeTab} select={setActiveTab} className="tabs library-editor-tabs" />
+      <div className="prompt-editor-tools">
+        {activeTab === 'main' && <button type="button" className="quiet" aria-label={t('libraries.add_text_block')}
+          disabled={atLimit} onClick={() => {
+            const id = append({ id: newId(), name: 'Text', enabled: true, kind: 'text', role: 'system', text: '' });
+            if (id) reveal(id);
+          }}>
+          <Icon name="Plus" />{t('libraries.text_block')}
+        </button>}
+        <PromptMarkerTools main={activeTab === 'main'} sources={sources} repair={repairMarker} goTo={reveal} atLimit={atLimit} />
+      </div>
+    </header>
     <div role="tabpanel" id={`${id}-main-panel`} aria-labelledby={`${id}-main-tab`} hidden={activeTab !== 'main'}
       onInvalid={() => {
         // Reveal invalid block fields before the browser moves focus to the first one.
         if (activeTab !== 'main') flushSync(() => setActiveTab('main'));
       }}>
-      <EditorTokenEstimates><PromptBlocks value={value} change={change} /></EditorTokenEstimates>
+      <EditorTokenEstimates><PromptBlocks value={value} change={change} sources={sources} revealId={revealId} finishReveal={finishReveal} /></EditorTokenEstimates>
     </div>
     <div role="tabpanel" id={`${id}-instructions-panel`}
       aria-labelledby={`${id}-instructions-tab`} hidden={activeTab !== 'instructions'}>
@@ -930,30 +970,58 @@ function PromptEditor({ value, change }: { value: PromptPreset; change: (value: 
   </>;
 }
 
-function PromptBlocks({ value, change }: { value: PromptPreset; change: (value: PromptPreset) => void }) {
+function PromptBlocks({ value, change, sources, revealId, finishReveal }: {
+  value: PromptPreset; change: (value: PromptPreset) => void; sources: MarkerSource[]; revealId?: string; finishReveal: () => void;
+}) {
   useLocale();
   const listId = useId();
   const roleOptions = (['system', 'user', 'assistant'] as const).map(role => ({ value: role, label: stateLabel(role) }));
+  const confirm = useConfirmation();
+  function updateBlock(next: PromptBlock, index: number) {
+    const previous = value.blocks[index];
+    const blocks = value.blocks.map((block, i) => i === index ? next : block);
+    if (next.kind === 'marker' && next.enabled &&
+      (!previous.enabled || previous.kind !== 'marker' || previous.marker !== next.marker)) {
+      const active = otherActivePlacements(sources, next);
+      if (active.length) {
+        confirm({
+          tone: 'warning',
+          title: msg('marker_picker.switch_title', { target: `#${index + 1} · ${next.name}`, source: shortMarkerLabel(next.marker) }),
+          message: msg('marker_picker.switch_detail', { current: active.map(p => `#${p.position} · ${p.block.name}`).join(', ') }),
+          actionLabel: msg('marker_picker.switch_action'),
+          onConfirm: () => change({ ...value, blocks: blocks.map(block => active.some(p => p.block.id === block.id)
+            ? { ...block, enabled: false } : block) }),
+        });
+        return;
+      }
+    }
+    change({ ...value, blocks });
+  }
   function move(from: number, to: number) {
     if (to < 0 || to >= value.blocks.length || from === to) return;
     change({ ...value, blocks: moveListItem(value.blocks, from, to) });
   }
   const reorder = useListReorder(move);
-  return <>
-    <div className="prompt-blocks" {...reorder.list}>{value.blocks.map((block, index) => <PromptBlockEditor key={block.id}
-      block={block} index={index} count={value.blocks.length} listId={listId} roleOptions={roleOptions} reorder={reorder} move={move}
-      update={next => change({ ...value, blocks: value.blocks.map((old, i) => i === index ? next : old) })}
-      remove={() => change({ ...value, blocks: value.blocks.filter((_, i) => i !== index) })} />)}</div>
-    <div className="actions"><button type="button" className="secondary" disabled={value.blocks.length >= 100} onClick={() => change({ ...value, blocks: [...value.blocks, { id: newId(), name: 'Text', enabled: true, kind: 'text', role: 'system', text: '' }] })}>{t("libraries.add_text_block")}</button><button type="button" className="secondary" disabled={value.blocks.length >= 100} onClick={() => change({ ...value, blocks: [...value.blocks, { id: newId(), name: 'Marker', enabled: true, kind: 'marker', role: 'system', marker: 'description' }] })}>{t("libraries.add_marker")}</button></div>
-  </>;
+  return <div className="prompt-blocks" {...reorder.list}>{value.blocks.map((block, index) => <PromptBlockEditor key={block.id}
+    block={block} index={index} count={value.blocks.length} listId={listId} roleOptions={roleOptions} reorder={reorder} move={move}
+    sources={sources} reveal={block.id === revealId} finishReveal={finishReveal}
+    update={next => updateBlock(next, index)}
+    remove={() => change({ ...value, blocks: value.blocks.filter((_, i) => i !== index) })} />)}</div>;
 }
 
-function PromptBlockEditor({ block, index, count, listId, roleOptions, reorder, move, update, remove }: {
-  block: PromptBlock; index: number; count: number; listId: string;
+function PromptBlockEditor({ block, sources, reveal, finishReveal, index, count, listId, roleOptions, reorder, move, update, remove }: {
+  block: PromptBlock; sources: MarkerSource[]; reveal: boolean; finishReveal: () => void; index: number; count: number; listId: string;
   roleOptions: { value: PromptBlock['role']; label: string }[]; reorder: ReturnType<typeof useListReorder>;
   move: (from: number, to: number) => void; update: (block: PromptBlock) => void; remove: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(reveal);
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    if (!expanded) { setExpanded(true); return; }
+    content.current?.querySelector<HTMLElement>('textarea, [role="combobox"]')?.focus();
+    finishReveal();
+  }, [reveal, expanded, finishReveal]);
   const textBlock = block.kind === 'text';
   const { tokens, estimateNode } = useEditorTokenEstimate<HTMLDivElement>(textBlock ? block.text : undefined, { visibleOnly: true });
   const position = index + 1;
@@ -963,6 +1031,12 @@ function PromptBlockEditor({ block, index, count, listId, roleOptions, reorder, 
   const summaryEstimateId = `${blockId}-summary-tokens`;
   const nameEstimateId = `${blockId}-name-tokens`;
   const textEstimateId = `${blockId}-text-tokens`;
+  // Draft recovery accepts incomplete presets, including conflicts made by older editors.
+  const conflicting = block.enabled ? otherActivePlacements(sources, block) : [];
+  const placementError = conflicting.length && block.kind === 'marker' ? t('marker_picker.duplicate', {
+    source: shortMarkerLabel(block.marker), positions: [position, ...conflicting.map(p => p.position)].sort((a, b) => a - b).map(n => `#${n}`).join(', '),
+  }) : '';
+  const collapsedMarker = block.kind === 'marker' && !expanded;
   const collapsedEstimate = textBlock && !expanded;
   const disclosureLabel = t(expanded ? 'libraries.collapse_block_number' : 'libraries.expand_block_number', { number: position });
   const toggle = () => setExpanded(!expanded);
@@ -971,14 +1045,16 @@ function PromptBlockEditor({ block, index, count, listId, roleOptions, reorder, 
       <span {...reorder.handle(index, block.id)} title={t('libraries.drag_to_reorder')} className="drag-handle" aria-label={t('libraries.drag_block', { value: position })}><Icon name="Menu" /></span>
       <label className="block-enabled">
         <input type="checkbox" aria-label={t('libraries.enable_block', { value: position })} checked={block.enabled}
+          ref={field => { field?.setCustomValidity(placementError); }}
           onChange={event => update({ ...block, enabled: event.target.checked })} />
       </label>
       <button type="button" className="quiet block-summary" aria-expanded={expanded} aria-controls={`${blockId}-fields`}
         aria-labelledby={`${blockId}-name ${blockId}-disclosure`}
-        aria-describedby={collapsedEstimate ? `${blockId}-role ${summaryEstimateId}` : `${blockId}-role`} onClick={toggle}>
+        aria-describedby={collapsedEstimate || collapsedMarker ? `${blockId}-role ${summaryEstimateId}` : `${blockId}-role`} onClick={toggle}>
         <span className="block-summary-text">
           <span className="block-summary-title">
             <FadingLabel id={`${blockId}-name`} className="block-summary-name" label={block.name.trim() ? block.name : t('libraries.block_name')} />
+            {collapsedMarker && <small id={summaryEstimateId} className="marker-type-label" title={shortMarkerLabel(block.marker)}>{t('libraries.marker')}</small>}
             {collapsedEstimate && <EditorTokenCount id={summaryEstimateId} tokens={tokens} />}
           </span>
           <span id={`${blockId}-role`} className="small muted">{roleLabel}</span>
@@ -991,18 +1067,19 @@ function PromptBlockEditor({ block, index, count, listId, roleOptions, reorder, 
           <span className="block-name-label" aria-hidden="true">{t('libraries.block_name')}</span>
           <span className="block-name-entry">
             <input required aria-label={t('libraries.block_name')} value={block.name}
-              aria-describedby={collapsedEstimate ? nameEstimateId : undefined}
+              aria-describedby={collapsedEstimate || collapsedMarker ? nameEstimateId : undefined}
               onInvalid={() => {
                 // The collapsed name still participates in native form validation.
                 if (!expanded) flushSync(() => setExpanded(true));
               }}
               onChange={event => update({ ...block, name: event.target.value })} />
+            {collapsedMarker && <small id={nameEstimateId} className="marker-type-label" title={shortMarkerLabel(block.marker)}>{t('libraries.marker')}</small>}
             {collapsedEstimate && <EditorTokenCount id={nameEstimateId} tokens={tokens} />}
           </span>
         </label>
         <button type="button" className="quiet block-toggle" aria-expanded={expanded} aria-controls={`${blockId}-content`}
           title={t(expanded ? 'libraries.collapse_block' : 'libraries.expand_block')}
-          aria-label={disclosureLabel} aria-describedby={collapsedEstimate ? nameEstimateId : undefined} onClick={toggle}>
+          aria-label={disclosureLabel} aria-describedby={collapsedEstimate || collapsedMarker ? nameEstimateId : undefined} onClick={toggle}>
           <Icon name={expanded ? 'ArrowShortTop' : 'ArrowShortBottom'} />
         </button>
         <div className="block-settings">
@@ -1024,7 +1101,7 @@ function PromptBlockEditor({ block, index, count, listId, roleOptions, reorder, 
               onClick={remove}><Icon name="TrashOutline" /></button>
           </div>
         </div>
-        {expanded && <div className="block-content" id={`${blockId}-content`}>
+        {expanded && <div ref={content} className="block-content" id={`${blockId}-content`}>
           {textBlock ? <label>
             <span className="editor-token-label">
               <span>{t('libraries.block_text')}</span><EditorTokenCount id={textEstimateId} tokens={tokens} />
@@ -1037,7 +1114,11 @@ function PromptBlockEditor({ block, index, count, listId, roleOptions, reorder, 
               if (!marker || marker === block.marker) return;
               const { fields: _fields, fallback: _fallback, allowDepthPrompt: _allowDepthPrompt, ...base } = block;
               update({ ...base, name: block.name === 'Marker' || block.name === markerLabel(block.marker) ? markerLabel(marker) : block.name, marker, ...(marker === 'character' ? { fields: [...characterFields] } : {}) });
-            }} options={markers.map(marker => ({ value: marker, label: localizedMarkerLabel(marker) }))} /></label>
+            }} options={sources.map(source => ({
+              value: source.marker, label: localizedMarkerLabel(source.marker),
+              disabled: block.enabled && markerOccupied(source) && source.marker !== block.marker,
+              description: <MarkerOptionDescription source={source} currentBlockId={source.marker === block.marker ? block.id : undefined} />,
+            }))} /></label>
             {(block.marker === 'card_system_prompt' || block.marker === 'card_post_history_instructions') && <label>{t("libraries.fallback_text")}<EditorTextarea aria-label={t("libraries.fallback_text")} maxLength={100_000} value={block.fallback ?? ''} onChange={event => update({ ...block, fallback: event.target.value })} /><small>{t("libraries.used_when_the_card_field_is_empty", { value: '{{original}}' })}</small></label>}
             {block.marker === 'messages' && <label className="checkbox messages-marker-option"><input type="checkbox" checked={block.allowDepthPrompt ?? false} onChange={event => update({ ...block, allowDepthPrompt: event.target.checked })} />{t("libraries.allow_character_depth_prompt_injection")}</label>}
             {block.marker === 'character' && <MarkerFieldSelection label={t("libraries.included_character_fields")} options={characterFields.map(field => ({ value: field, label: characterFieldLabel(field) }))} selected={block.fields ?? [...characterFields]} change={fields => update({ ...block, fields })} />}

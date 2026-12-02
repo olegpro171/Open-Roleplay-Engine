@@ -52,7 +52,7 @@ export function WarningDetails({ label, quiet, triggerRef, ...content }: Warning
   </div>;
 }
 
-export function WarningMessages({ messages, ...details }: Pick<WarningDetailsProps, 'actions' | 'label'> & { messages: MessageText[] }) {
+export function WarningMessages({ messages, ...details }: Pick<WarningDetailsProps, 'actions' | 'label' | 'quiet'> & { messages: MessageText[] }) {
   useLocale();
   if (messages.length === 0) return null;
   if (messages.length === 1) return <WarningDetails {...details} message={messages[0]} />;

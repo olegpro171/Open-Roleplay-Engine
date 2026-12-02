@@ -1,4 +1,4 @@
-import { selectLibraryCategory } from './library-card-helpers';
+import { chooseNewMarker, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool } from './chat-tools';
 import { expect, test, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
@@ -76,13 +76,13 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await expect(page.getByLabel('Allow character depth prompt injection')).not.toBeChecked();
   await page.getByLabel('Allow character depth prompt injection').check();
   await page.getByRole('button', { name: 'Add marker', exact: true }).click();
-  await page.getByRole('button', { name: /\bExpand block 6$/ }).click();
-  await choose(page, 'Marker source for block 6', 'Card system prompt — card text or fallback');
+  await chooseNewMarker(page, 'Card system prompt — card text or fallback');
+  await expect(page.getByRole('combobox', { name: 'Marker source for block 6', exact: true })).toBeFocused();
   await page.getByLabel('Fallback text').fill('Base {{char}}.');
   for (let index = 6; index > 1; index--) await page.getByRole('button', { name: `Move block ${index} up`, exact: true }).click();
   await page.getByRole('button', { name: 'Add marker', exact: true }).click();
-  await page.getByRole('button', { name: /\bExpand block 7$/ }).click();
-  await choose(page, 'Marker source for block 7', 'Card post-history instructions — card text or fallback');
+  await chooseNewMarker(page, 'Card post-history instructions — card text or fallback');
+  await expect(page.getByRole('combobox', { name: 'Marker source for block 7', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Story', exact: true }).click();
   await page.getByRole('button', { name: 'Chat details', exact: true }).click();
