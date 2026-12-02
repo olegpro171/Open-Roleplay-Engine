@@ -13,15 +13,11 @@ import { belowMinimumTail, minimumTailDiagnostic, nextRepair } from '../core/con
 import { generateSummary, RefusedSummaryError } from './summarizer.js';
 import type { Store } from '../persistence/store.js';
 import type { Provider } from '../provider/openai.js';
-import { preparationRunLimit, type ContextJob, type PreparationDeletionPreview, type RepairAction, type SummaryRetry, type SummaryNode, type SummaryPhase, type ContextJobProgress } from '../shared/context.js';
+import type { ContextJob, PreparationDeletionPreview, RepairAction, SummaryRetry, SummaryNode, SummaryPhase, ContextJobProgress } from '../shared/context.js';
 import { hasPromptMarker } from '../shared/library.js';
 import type { LoreRegexPool } from './lore-regex.js';
 import { resolveRequestLore } from './lore-resolution.js';
 import type { LoreResolution } from '../shared/lorebook.js';
-
-function preparationLimitReached() {
-  return new AppError(422, 'preparation_run_limit', message('memory.preparation_run_limit', { limit: preparationRunLimit }));
-}
 
 export class ContextCoordinator {
   private active = new Map<string, { controller: AbortController; task: Promise<void>; generationId: string | null }>();
@@ -239,7 +235,6 @@ export class ContextCoordinator {
         const operation = repairing ? nextRepair(snapshot.turns, snapshot.context, replacements) : plan.next;
         if (!repairing) {
           this.store.contexts.trackPlan(id, plan, replay ? reusedCount : undefined);
-          if (operation && !frame?.saved && job.stepCount >= preparationRunLimit) throw preparationLimitReached();
           const deletion = this.store.contexts.previewPreparationDeletion(job, committed, plan, frame);
           if (deletion) {
             await this.waitForDeletionReview(job, deletion, signal, frame);
@@ -250,7 +245,6 @@ export class ContextCoordinator {
           }
           if (plan.blocked) throw new AppError(422, 'context_blocked', plan.blockedMessage ?? plan.blocked);
         }
-        // Measure first. A fitting request after the last allowed step succeeds.
         if (!operation) {
           this.store.contexts.finish(id, 'succeeded', null, frame ? { frame, reusedCount } : undefined);
           this.changed(chatId);
@@ -293,7 +287,6 @@ export class ContextCoordinator {
             if (signal.aborted || this.stopping || !(error instanceof AppError) || error.status !== 502) throw error;
             this.store.contexts.failAttempt(step, error.localized ?? error.message, repairing && error instanceof RefusedSummaryError ? error.rejectedText : undefined);
             if (retries >= maxRetries) throw error;
-            if (job.stepCount + retries + 1 >= preparationRunLimit) throw preparationLimitReached();
             retries++;
             this.phases.delete(id);
             this.retrying.add(id);

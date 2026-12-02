@@ -15,7 +15,7 @@ import { Store } from '../src/persistence/store.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import type { Provider } from '../src/provider/openai.js';
 import type { RequestPreview } from '../src/shared/contracts.js';
-import { defaultContextPreset, preparationRunLimit, refKey, type ContextJob, type SummaryRetry, type SummaryNode } from '../src/shared/context.js';
+import { defaultContextPreset, refKey, type ContextJob, type SummaryRetry, type SummaryNode } from '../src/shared/context.js';
 import { contextPlan, summaryRequest } from '../src/core/context-plan.js';
 import { repairInputs } from '../src/core/context-repair.js';
 import { repairQueue, selectedContext, sourceOf } from '../src/core/context.js';
@@ -1481,31 +1481,34 @@ describe('targeted repair with review', () => {
 
 
 describe('opt-in summary request retries', () => {
-  it.each([true, false])('checks whether the final allowed paid attempt fits: %s', async fits => {
-    const f = fixture((preparationRunLimit + 2) * 2 + 2);
+  it('finishes over 100 model attempts in one preparation, including a retry on attempt 101', async () => {
+    const batches = 101;
+    const f = fixture((batches + 2) * 2 + 2);
     f.setMode('uniform');
+    f.setNextModes([...Array<'uniform'>(99).fill('uniform'), 'refusal', 'uniform']);
     const before = f.state();
-    const summaries = Array.from({ length: preparationRunLimit }, (_, index): SummaryNode => ({
+    const summaries = Array.from({ length: batches }, (_, index): SummaryNode => ({
       id: randomUUID(), revision: 0, level: 1, approved: true, manual: false, createdAt: '2026-10-20T00:00:00Z',
       text: uniformSummary, turns: before.turns.slice(index * 2, index * 2 + 2).map(sourceOf), children: [], prior: [],
     }));
     const archivedTurnIds = summaries.flatMap(node => node.turns.map(turn => turn.turnId));
     const anticipated = { ...before.context, summaries, archivedTurnIds, selected: summaries };
     const input = assembleRequest(before.connection!, before.settings, before.turns, before.sources, anticipated, { validateLimits: false }).budget.inputTokens;
-    f.store.updateChat(before.revision, f.chatId, { ...before.settings, connectionId: before.settings.connectionId ?? null, promptId: before.settings.promptId ?? 'default', characterId: null, personaId: null, targetInputTokens: input - Number(!fits) });
-    const job = await f.idle(f.start(), 20_000);
-    expect(job).toMatchObject({ status: fits ? 'succeeded' : 'failed', stepCount: preparationRunLimit, reusedCount: 0, generatedCount: preparationRunLimit,
-      working: { inputTokens: input, operation: fits ? null : { level: 1 } } });
-    if (!fits) expect(job.errorMessage).toMatchObject({ key: 'memory.preparation_run_limit', params: { limit: preparationRunLimit } });
+    f.store.updateChat(before.revision, f.chatId, { ...before.settings, connectionId: before.settings.connectionId ?? null, promptId: before.settings.promptId ?? 'default', characterId: null, personaId: null, targetInputTokens: input });
+    const job = await f.idle(f.start('prepare', { maxRetries: 1 }), 20_000);
+    expect(job).toMatchObject({ status: 'succeeded', stepCount: batches + 1, reusedCount: 0, generatedCount: batches,
+      working: { inputTokens: input, operation: null } });
     const steps = f.store.contexts.steps(job.id);
-    expect(steps).toHaveLength(preparationRunLimit);
+    expect(steps).toHaveLength(batches + 1);
+    expect(steps[99].status).toBe('failed');
+    expect(steps[100].operation).toEqual(steps[99].operation);
     expect(steps.at(-1)?.after?.archivedTurnIds).toEqual(archivedTurnIds);
     expect(f.state().context.archivedTurnIds).toEqual(archivedTurnIds);
-    expect(f.state().context.summaries).toHaveLength(preparationRunLimit);
-    expect(f.calls).toHaveLength(preparationRunLimit);
+    expect(f.state().context.summaries).toHaveLength(batches);
+    expect(f.calls).toHaveLength(batches + 1);
   }, 22_000);
 
-  it('replays a long saved history without consuming the paid attempt limit or rewriting an unchanged selection', async () => {
+  it('replays a long saved history without making paid requests or rewriting an unchanged selection', async () => {
     const batches = 500;
     const f = fixture(batches * 2 + 2);
     const before = f.state();

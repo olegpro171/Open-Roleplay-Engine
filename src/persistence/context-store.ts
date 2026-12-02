@@ -71,9 +71,12 @@ export class ContextStore {
     if (row.chat_id !== chatId || row.command !== JSON.stringify({ mode, generationId: null, ...(retry ? { retry } : {}) })) throw new AppError(409, 'request_id_conflict', message("errors.this_request_identity_was_used_for_another_memory"));
     return JSON.parse(row.data) as ContextJob;
   }
-  steps(id: string): ContextStep[] {
+  steps(id: string, status?: ContextStep['status']): ContextStep[] {
     this.job(id);
-    return (this.sqlite.prepare('SELECT data FROM context_steps WHERE job_id = ? ORDER BY rowid').all(id) as JsonRow[]).map(row => JSON.parse(row.data) as ContextStep);
+    const rows = status
+      ? this.sqlite.prepare("SELECT data FROM context_steps WHERE job_id = ? AND json_extract(data, '$.status') = ? ORDER BY rowid").all(id, status)
+      : this.sqlite.prepare('SELECT data FROM context_steps WHERE job_id = ? ORDER BY rowid').all(id);
+    return (rows as JsonRow[]).map(row => JSON.parse(row.data) as ContextStep);
   }
   details(id: string): ContextJobDetails {
     const job = this.job(id), steps = this.steps(id);
@@ -102,8 +105,7 @@ export class ContextStore {
   }
   private discardCandidates(id: string) {
     const job = this.job(id);
-    for (const step of this.steps(id)) {
-      if (step.status !== 'candidate') continue;
+    for (const step of this.steps(id, 'candidate')) {
       if (step.result) this.sqlite.prepare("DELETE FROM summaries WHERE chat_id = ? AND id = ? AND revision = ? AND json_extract(data, '$.approved') = 0").run(job.chatId, step.result.id, step.result.revision);
       this.saveStep({ ...step, status: 'discarded', result: null });
     }
@@ -385,7 +387,7 @@ export class ContextStore {
       if (!row) return;
       const job = JSON.parse(row.data) as ContextJob;
       if (job.status !== 'running') return;
-      for (const step of this.steps(id)) if (step.status === 'running') this.saveStep({ ...step, status: status === 'interrupted' ? 'interrupted' : 'failed', ...outcome });
+      for (const step of this.steps(id, 'running')) this.saveStep({ ...step, status: status === 'interrupted' ? 'interrupted' : 'failed', ...outcome });
       let plan: ContextPlan | null = null;
       if (status === 'succeeded' && job.mode !== 'repair') {
         const snapshot = this.current(job);
@@ -394,7 +396,7 @@ export class ContextStore {
         if (replay) this.publishReplay(job, snapshot, replay.frame);
       }
       if (job.mode === 'repair' && status === 'cancelled') this.discardCandidates(id);
-      const keepCandidate = job.mode === 'repair' && (status === 'failed' || status === 'interrupted') && this.steps(id).some(step => step.status === 'candidate');
+      const keepCandidate = job.mode === 'repair' && (status === 'failed' || status === 'interrupted') && this.steps(id, 'candidate').length > 0;
       this.saveJob(this.bump({ ...job, status: keepCandidate ? 'awaiting_review' : status, ...outcome,
         ...(replay ? { reusedCount: replay.reusedCount } : {}),
         ...(plan ? { outcome: { inputTokens: plan.inputTokens, verbatimTurns: plan.verbatimTurnIds.length } } : {}) }));
@@ -439,7 +441,7 @@ export class ContextStore {
       this.store.checkRevision(revision, job.chatId); this.store.ensureIdle(job.chatId);
       if (job.status !== 'awaiting_review') throw new AppError(409, 'no_repair_candidate', message("errors.this_repair_no_longer_awaits_review"));
       if (accept) {
-        const snapshot = this.current(job, true), step = [...this.steps(id)].reverse().find(step => step.status === 'candidate');
+        const snapshot = this.current(job, true), step = this.steps(id, 'candidate').at(-1);
         if (!step?.result || !step.operation.repair) throw new AppError(409, 'missing_candidate', message("errors.the_repair_candidate_is_missing"));
         const candidate = nodeFor(snapshot.context, step.result);
         if (!candidate) throw new AppError(409, 'missing_candidate', message("errors.the_repair_candidate_is_missing"));

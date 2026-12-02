@@ -1176,7 +1176,7 @@ export const russianMessages = {
   "memory.retry_scope": "Для всех чатов. Изменения сохраняются автоматически.",
   "memory.auto_retry_failed_or_refused_requests": "Автоматически повторять запросы при ошибках и отказах",
   "memory.maximum_retries": "Максимум повторов",
-  "memory.retries_after_the_initial_attempt_per_request": "Введите 0, чтобы использовать значение по умолчанию ({{defaultRetries}} повторов на запрос). За одну подготовку возможно до {{runLimit}} попыток.",
+  "memory.retries_after_the_initial_attempt_per_request": "Введите 0, чтобы использовать значение по умолчанию ({{defaultRetries}} повторов на запрос).",
   "memory.preparation_run_limit": "Подготовка достигла предела в {{limit}} запросов к модели за один запуск. Сохранённые результаты доступны при следующем запуске.",
   "memory.preparation_did_not_finish": "Подготовка памяти не завершилась. Повторите запрос ответа, чтобы продолжить с сохранённого места.",
   "memory.refresh_retired": "Обновление памяти больше недоступно. Чтобы текущий ввод уложился в лимит, нажмите «Подготовить чат».",

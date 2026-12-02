@@ -37,7 +37,6 @@ export type ContextOperation = { level: number; turnIds: string[]; children: Sum
 export type ContextJobStatus = 'running' | 'awaiting_review' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
 export const summaryRetrySchema = z.object({ maxRetries: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) }).strict();
 export type SummaryRetry = z.infer<typeof summaryRetrySchema>;
-export const preparationRunLimit = 100;
 export type ContextWorking = { inputTokens: number; targetInputTokens: number; operation: Pick<ContextOperation, 'level'> | null };
 export type PreparationDeletionPreview = { token: string; revision: number; deletedIds: string[]; restoredTurnIds: string[] };
 export type ContextJob = {

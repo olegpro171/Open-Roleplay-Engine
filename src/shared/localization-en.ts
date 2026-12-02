@@ -1161,7 +1161,7 @@ export const englishMessages = {
   "memory.retry_scope": "Applies to all chats. Changes save automatically.",
   "memory.auto_retry_failed_or_refused_requests": "Auto retry failed or refused requests",
   "memory.maximum_retries": "Maximum retries",
-  "memory.retries_after_the_initial_attempt_per_request": "Enter 0 to use the default ({{defaultRetries}} retries per request). A preparation run allows up to {{runLimit}} attempts.",
+  "memory.retries_after_the_initial_attempt_per_request": "Enter 0 to use the default ({{defaultRetries}} retries per request).",
   "memory.preparation_run_limit": "Preparation reached its run limit of {{limit}} model attempts. Saved progress is available for the next run.",
   "memory.preparation_did_not_finish": "Memory preparation did not finish. Retry the response to resume from the saved work.",
   "memory.refresh_retired": "Memory Refresh has been retired. Use Prepare chat to make the current input fit.",

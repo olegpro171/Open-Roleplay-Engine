@@ -11,7 +11,7 @@ import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../shared/contracts';
 import type { LibrarySnapshot } from '../shared/library';
-import { preparationRunLimit, refKey, type ContextInspection, type ContextJob, type ContextStep, type PreparationDeletionPreview, type SummaryNode } from '../shared/context';
+import { refKey, type ContextInspection, type ContextJob, type ContextStep, type PreparationDeletionPreview, type SummaryNode } from '../shared/context';
 import type { StoryPreparation } from '../shared/transcript';
 import { summaryDeletion } from '../core/context-delete';
 import { staleSummarySources } from '../core/context';
@@ -316,7 +316,7 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
                   onChange={value => { if (Number.isSafeInteger(value) && value >= 0) behavior.update({ memoryMaxRetries: value }); }} />
               </label>
               <small id={retryHelpId} className="muted">{t("memory.retries_after_the_initial_attempt_per_request", {
-                defaultRetries: defaultChatBehavior.memoryMaxRetries, runLimit: preparationRunLimit,
+                defaultRetries: defaultChatBehavior.memoryMaxRetries,
               })}</small>
             </>}
           </div>
