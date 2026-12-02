@@ -594,6 +594,8 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 }
 @media (forced-colors:none) {
   .composer-text:has(> .composer-speech) textarea{color:transparent;caret-color:var(--text)}
+  /* iOS derives its autocorrection underline from the caret hue. */
+  .composer-ios .composer-text textarea{caret-color:var(--accent)}
   .composer-text:has(> .composer-speech) textarea::selection{color:var(--text);background:var(--text-selection)}
 }
 @media (forced-colors:active) { .composer-speech{display:none} }
