@@ -9,7 +9,7 @@ async function fixture(page: Page, title: string) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (path: string, data: unknown) => {
     const response = await page.request.post(`/api${path}`, { headers: { Origin: 'http://127.0.0.1:4173' }, data });
     expect(response.ok(), await response.text()).toBe(true);

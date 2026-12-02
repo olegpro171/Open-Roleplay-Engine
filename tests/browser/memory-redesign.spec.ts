@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -98,7 +99,7 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
   expect(progress.inputTokens).toBeLessThan(initial.inputTokens);
   expect(progress.inputTokens).toBeGreaterThan(progress.targetInputTokens);
 
-  const toggle = page.getByRole('button', { name: 'Chat details', exact: true });
+  const toggle = page.getByRole('button', { name: /Chat details$/ });
   for (const theme of themeSchema.options) {
     const appearance = appearanceStatusSchema.parse(await read<unknown>('/api/application/appearance'));
     await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
@@ -625,11 +626,11 @@ test('keeps the Memory view in place when switching summaries and localizes auth
       await clear.locator('summary').click();
     }
   }
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
-  await page.getByRole('button', { name: 'История', exact: true }).click();
-  await page.getByRole('button', { name: 'О чате', exact: true }).click();
+  await navigateWorkspace(page, 'История');
+  await page.getByRole('button', { name: /О чате$/ }).click();
   await page.getByRole('button', { name: 'Просмотр памяти', exact: true }).click();
   const settings = page.getByRole('group', { name: 'Настройки подготовки', exact: true });
   const save = settings.getByRole('button', { name: 'Сохранить', exact: true });

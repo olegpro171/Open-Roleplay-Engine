@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { test, expect, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -7,7 +8,7 @@ async function login(page: Page) {
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
 }
 async function library(page: Page): Promise<LibrarySnapshot> { return page.request.get('/api/library').then(response => response.json()); }

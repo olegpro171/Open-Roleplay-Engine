@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, devices } from '@playwright/test';
 import { test } from './appearance-test';
@@ -12,7 +13,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await setAppearance({ theme: 'dark' });
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
@@ -27,14 +28,16 @@ test('switches response versions with arrows and a textbox, restores summarized 
   const state = () => page.request.get(`/api/chats/${chat.id}`).then(response => response.json() as Promise<ChatSnapshot>);
   await command(`/api/__test/transcripts/${chat.id}`, { revision: (await state()).revision, turns: [{ user: 'An invitation. ' + 'The rain falls. '.repeat(100), assistant: 'Original A.', complete: true }] }, 'PUT');
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Chats');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Variant proof', exact: true }) }).click();
   await expect(page.getByText('Original A.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Regenerate…', exact: true }).hover();
   await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toHaveCSS('background-color', 'rgb(37, 46, 56)');
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Next response', exact: true }).click();
   await expect.poll(async () => (await state()).turns[0].variants?.length).toBe(2);
+  await page.setViewportSize({ width: 1280, height: 844 });
   const generated = await state(), originalId = generated.turns[0].variants?.[0].id;
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
   const version = turn.getByRole('textbox', { name: 'Response version', exact: true });
@@ -171,7 +174,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
     await phone.goto('/');
     await phone.getByLabel('Owner password').fill('browser-synthetic-password');
     await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await phone.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(phone, 'Libraries');
     await selectLibraryCategory(phone, 'Chats');
     await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Variant proof', exact: true }) }).tap();
     await phone.getByRole('button', { name: 'Regenerate…', exact: true }).tap();

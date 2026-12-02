@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { test, expect, devices, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
@@ -35,7 +36,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
     let chatId: string | undefined;
     try {
       await updateBehavior({ ...defaultChatBehavior, autoRetryMemory: false });
-      await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+      await navigateWorkspace(page, 'Settings');
       await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat behavior', exact: true }).click();
       const region = page.getByRole('region', { name: 'Chat behavior', exact: true });
       await expect(region.getByRole('checkbox', { name: 'Allow input size to overshoot target' })).toBeChecked();
@@ -70,10 +71,10 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       await setTarget(preview.budget.inputTokens - 10);
       // Use the ordinary library selection to open the newly created chat.
       await page.reload();
-      await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+      await navigateWorkspace(page, 'Libraries');
       await selectLibraryCategory(page, 'Chats');
       await page.getByRole('article').filter({ has: page.getByRole('heading', { name: selections.title, exact: true }) }).click();
-      await page.getByRole('button', { name: 'Story', exact: true }).click();
+      await navigateWorkspace(page, 'Story');
       const composer = page.getByRole('textbox', { name: 'Your next turn', exact: true });
       const send = page.getByRole('button', { name: 'Send', exact: true });
       expect((await state()).context.jobs).toEqual([]);

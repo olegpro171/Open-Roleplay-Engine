@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -13,7 +14,7 @@ import type { StorySnapshot } from '../../src/shared/transcript';
 test('forks, remembers the branch in the Chats library, and exports its transcript', async ({ page, browserApp }, testInfo) => {
   async function openBranches() {
     const button = page.getByRole('button', { name: 'Chat branches', exact: true });
-    if (!(await button.isVisible())) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+    if (!(await button.isVisible())) await page.getByRole('button', { name: /Chat details$/ }).click();
     await button.click();
   }
   await page.goto('/');
@@ -65,7 +66,7 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
     targetInputTokens: 32000, characterId: null, personaId: null, connectionId: null } });
   expect(other.ok(), await other.text()).toBe(true);
   async function openChats() {
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
   }
   const chatCard = (title: string) => page.getByRole('article').filter({
@@ -273,7 +274,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account' }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
   const { id: connectionId } = await command('/api/library', {
     revision: (await library()).revision, kind: 'connections',
@@ -321,7 +322,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   const plainTurns = (snapshot: ChatSnapshot) => snapshot.turns.map(turn => ({ user: turn.user.text, assistant: turn.assistant.text, complete: turn.complete }));
   const before = (await providerRequests()).length;
   const openChats = async () => {
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
   };
   await openChats();
@@ -463,7 +464,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   expect(standalone.settings).toMatchObject({ characterId, personaId });
   expect(plainTurns(standalone)).toEqual(plainTurns(source));
   expect(await providerRequests()).toHaveLength(before);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.getByLabel('Your next turn').fill('I open the shutters.');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(async () => (await state(savedChats[0].id)).turns.at(-1)?.complete).toBe(true);

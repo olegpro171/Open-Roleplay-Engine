@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openNewChatSettings, addChatModel, openChatCreation, chooseNewChatCharacter } from './chat-tools';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
@@ -13,7 +14,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
       await page.goto('/');
       await page.getByLabel('Owner password').fill('browser-synthetic-password');
       await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
       const headers = { Origin: browserApp.url };
       const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
       const updated = await page.request.put('/api/application/appearance', { headers, data: {
@@ -35,7 +36,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
         await page.reload();
         await expect(page.locator('html')).toHaveAttribute('lang', locale);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await page.getByRole('button', { name: locale === 'en' ? 'Libraries' : 'Библиотека', exact: true }).click();
+        await navigateWorkspace(page, locale === 'en' ? 'Libraries' : 'Библиотека');
         if (locale === 'en') await selectLibraryCategory(page, 'Chats');
         else await selectLibraryCategory(page, 'Чаты', 'Разделы библиотеки');
         await openChatCreation(page, locale);

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect, type Locator } from '@playwright/test';
 import { test } from './appearance-test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
@@ -21,7 +22,7 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (url: string, data: unknown) => {
     const response = await page.request.post(url, { headers: { Origin: 'http://127.0.0.1:4173' }, data });
     expect(response.ok(), await response.text()).toBe(true);
@@ -82,14 +83,14 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   await page.reload();
   await checkReasoningAvailable();
   await expect(preview).toHaveCount(0);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
   const checkbox = page.getByRole('checkbox', { name: 'Show reasoning during generation', exact: true });
   await expect(checkbox).not.toBeChecked();
   await page.screenshot({ path: `test-results/reasoning-settings-${theme}-${width}.png`, fullPage: true });
   await checkbox.check();
   await expect.poll(async () => (await readAppearance()).settings.showReasoningDuringGeneration).toBe(true);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await expect(preview).toContainText('Reasoning line 80');
   await expect(reply).toHaveText('Reasoning…');
   const previewBox = await preview.boundingBox(), replyBox = await reply.boundingBox();

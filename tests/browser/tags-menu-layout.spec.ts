@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -26,7 +27,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
       } });
       expect(response.ok()).toBe(true);
     }
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await page.getByRole('button', { name: 'Characters', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await expect(page.getByRole('article')).toHaveCount(12);

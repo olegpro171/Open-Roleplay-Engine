@@ -2,6 +2,7 @@ import { t, useLocale } from './localization';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
+import { FadingLabel } from './Controls';
 import { popupInput, restorePopupFocusAfterEscape, type PopupInput } from './popup-input';
 
 export const ChatDetailsTarget = createContext<HTMLDivElement | null>(null);
@@ -23,6 +24,7 @@ export function useEscapeAction(action: (() => void) | undefined) {
 }
 
 type ChatWorkspaceProps = {
+  chatTitle: string;
   sidebar: ReactNode;
   actions: ReactNode;
   dismissDetails?: boolean;
@@ -32,7 +34,7 @@ type ChatWorkspaceProps = {
   | { navigation?: false; returnToChat: (() => void) | undefined }
 );
 
-export function ChatWorkspace({ sidebar, actions, navigation = false, dismissDetails = false, returnToChat, children }: ChatWorkspaceProps) {
+export function ChatWorkspace({ chatTitle, sidebar, actions, navigation = false, dismissDetails = false, returnToChat, children }: ChatWorkspaceProps) {
   useLocale();
   useEscapeAction(returnToChat);
   const [expanded, setExpanded] = useState(false);
@@ -86,7 +88,8 @@ export function ChatWorkspace({ sidebar, actions, navigation = false, dismissDet
         const first = details.current?.querySelector<HTMLElement>('summary, button:not(:disabled)');
         if (first) { event.preventDefault(); first.focus(); }
       }
-    }}>{t("chat_workspace.chat_details")}<Icon name={expanded ? 'ArrowShortTop' : 'ArrowShortBottom'} /></button>, target)}
+    }}><FadingLabel className="chat-title" label={chatTitle} /><span className="sr-only"> — {t('chat_workspace.chat_details')}</span>
+      <Icon name={expanded ? 'ArrowShortTop' : 'ArrowShortBottom'} /></button>, target)}
     {expanded && <div ref={backdrop} className="chat-details-backdrop" aria-hidden="true" onClick={() => {
       setExpanded(false);
       toggle.current?.focus({ preventScroll: true });

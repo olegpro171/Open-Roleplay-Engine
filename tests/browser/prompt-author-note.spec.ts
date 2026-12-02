@@ -38,7 +38,7 @@ async function guidanceStatus(page: Page, id: string) {
 async function note(page: Page, id: string) { return authorNoteStatusSchema.parse(await page.request.get(`/api/chats/${id}/author-note`).then(response => response.json())); }
 async function openNote(page: Page) {
   await expect(page.locator('#turn-input')).toBeVisible();
-  const details = page.getByRole('button', { name: 'Chat details', exact: true });
+  const details = page.getByRole('button', { name: /Chat details$/ });
   if (await details.isVisible() && await details.getAttribute('aria-expanded') === 'false') await details.click();
   await page.getByRole('button', { name: 'Guidance', exact: true }).click();
   return page.getByRole('dialog', { name: 'Guidance', exact: true });
@@ -48,7 +48,7 @@ async function setAutomaticGuidance(page: Page, id: string, enabled: boolean) {
   await dialog.getByRole('checkbox', { name: 'Enable automatic guidance' }).setChecked(enabled);
   await expect.poll(async () => (await note(page, id)).settings.automaticGuidanceEnabled).toBe(enabled);
   await dialog.getByRole('button', { name: 'Close Guidance' }).click();
-  const details = page.getByRole('button', { name: 'Chat details', exact: true });
+  const details = page.getByRole('button', { name: /Chat details$/ });
   if (await details.isVisible() && await details.getAttribute('aria-expanded') === 'true') await details.click();
 }
 
@@ -83,7 +83,7 @@ for (const width of [1280, 390]) test(`autosaves the per-chat note and sends it 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await dialog.getByRole('button', { name: 'Close Guidance' }).click();
   // Phone Chat details can remain open after dismissing its modal.
-  const details = page.getByRole('button', { name: 'Chat details', exact: true });
+  const details = page.getByRole('button', { name: /Chat details$/ });
   if (await details.isVisible() && await details.getAttribute('aria-expanded') === 'true') await details.click();
   await expect(send).toBeEnabled();
   const current = await state(page, id);

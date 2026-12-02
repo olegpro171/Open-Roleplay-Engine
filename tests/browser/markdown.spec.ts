@@ -26,7 +26,7 @@ for (const width of [1440, 390]) test(`renders Markdown and speech without chang
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const command = async (url: string, data: unknown) => {
     const response = await page.request.post(url, { headers: { Origin: 'http://127.0.0.1:4173' }, data });

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, devices, type Page } from '@playwright/test';
 import { test } from './appearance-test';
 import { newLorebook } from '../../src/shared/lorebook';
@@ -50,12 +51,12 @@ async function setup(page: Page, withLorebook = false) {
   return { id, initial };
 }
 async function settings(page: Page) {
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat behavior', exact: true }).click();
   return page.getByRole('region', { name: 'Chat behavior', exact: true });
 }
 async function story(page: Page) {
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
 }
 
 test('editing a turn in the composer keeps the shared draft independent', async ({ page, context }) => {

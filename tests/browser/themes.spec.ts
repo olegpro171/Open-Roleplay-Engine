@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { test } from './isolated-app';
@@ -35,7 +36,7 @@ test('pins the offered app icon across live theme changes and reloads, and resum
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const openAppearance = async () => {
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
     await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
   };
   const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
@@ -132,7 +133,7 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const read = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
   const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
   const preview = settings.getByRole('region', { name: 'Chat text preview' });
@@ -242,7 +243,7 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
     }
     await login.screenshot({ path: testInfo.outputPath(`${choice.theme}-login.png`) });
   } finally { await fresh.close(); }
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   for (const card of [
     { category: 'Characters', create: 'New character', kind: 'characters', color: choice.character },
     { category: 'Personas', create: 'New persona', kind: 'personas', color: choice.persona },
@@ -258,7 +259,7 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
     const saved: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
     expect(saved[card.kind].find(item => item.name === name)?.speechColor).toBe(card.color);
   }
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: /Русский/ }).click();
   await expect(page.getByRole('combobox', { name: 'Тема', exact: true })).toHaveText(choice.russian);
@@ -365,13 +366,13 @@ for (const choice of themeCases) test(`${choice.theme} covers story, menus, memo
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
   await page.getByRole('button', { name: 'Actions for Theme mock', exact: true }).click();
   await expect(page.getByRole('menu')).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${choice.theme}-library-menu.png`) });
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await expect(page.getByLabel('Your next turn')).toHaveValue('Keep this draft while switching themes.');
   const prepare = async () => {
     await command(`/api/chats/${chat.id}/context/prepare`, { revision: (await state()).revision, requestId: crypto.randomUUID(), mode: 'prepare' });

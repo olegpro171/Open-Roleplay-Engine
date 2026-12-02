@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { test } from './appearance-test';
 import { expect, type Page } from '@playwright/test';
@@ -22,7 +23,7 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
   await setAppearance({ theme: 'dark', characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100 });
   const library = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const name = `Speech colors ${width}`;
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   for (const kind of ['character', 'persona'] as const) {
     await selectLibraryCategory(page, kind === 'character' ? 'Characters' : 'Personas');
     await page.getByRole('button', { name: `New ${kind}`, exact: true }).click();
@@ -64,7 +65,7 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
   await expect(assistantSpeech.first()).toHaveCSS('color', 'rgb(238, 170, 136)');
   const before = await state();
 
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
   await page.getByRole('button', { name: `${name}`, exact: true }).click();
   await expect(page.getByRole('button', { name: 'Speech color', exact: true })).toContainText('#EEAA88');
@@ -76,7 +77,7 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
   expect((await library()).characters.find(item => item.id === character.id)?.speechColor).toBe('#eeaa88');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await expect(assistantSpeech.first()).toHaveCSS('color', 'rgb(204, 153, 255)');
   await expect(userSpeech).toHaveCSS('color', 'rgb(136, 204, 153)');
   expect(await state()).toEqual(before);
@@ -98,7 +99,7 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   const baseline = await setAppearance({ theme: 'dark', characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100 });
-  await expect(page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const headers = { Origin: 'http://127.0.0.1:4173' };
   const library = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const appearance = (): Promise<AppearanceStatus> => page.request.get('/api/application/appearance').then(response => response.json());
@@ -136,7 +137,7 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
   const draft = 'Mira watches the lantern while Leon searches for the key. '.repeat(3);
   await composer.fill(draft);
   try {
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
     const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
     await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Chat appearance', exact: true })).toBeFocused();
@@ -204,7 +205,7 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
     await expect(page.getByRole('button', { name: 'Default persona speech color', exact: true })).toContainText('#99BBDD');
     await expect(observer.locator('.part.user .direct-speech')).toHaveCSS('color', 'rgb(153, 187, 221)');
 
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     for (const kind of ['character', 'persona'] as const) {
       await selectLibraryCategory(page, kind === 'character' ? 'Characters' : 'Personas');
       if (kind === 'character') await page.getByRole('button', { name: `${name}`, exact: true }).click();
@@ -226,7 +227,7 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
     expect((await library()).characters.find(item => item.id === character.id)).not.toHaveProperty('speechColor');
     expect((await library()).personas.find(item => item.id === persona.id)).not.toHaveProperty('speechColor');
     expect(await state()).toEqual(before);
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Story', exact: true }).click();
+    await navigateWorkspace(page, 'Story');
     await page.reload();
     await expect(page.locator('.part.assistant .direct-speech')).toHaveCSS('color', 'rgb(238, 170, 136)');
     await expect(page.locator('.part.user .direct-speech')).toHaveCSS('color', 'rgb(153, 187, 221)');
@@ -245,7 +246,7 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await setAppearance({ theme: 'dark', characterSpeechColor: '#c9a8f0', personaSpeechColor: null, chatTextScale: 100 });
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
   await page.getByRole('button', { name: 'New persona', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill(`HSL picker ${width}`);

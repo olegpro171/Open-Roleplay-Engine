@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openChatTool } from './chat-tools';
 import { test, expect, devices, type Page } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -16,7 +17,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/'); await page.getByLabel('Owner password').fill(password);
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const behaviorUrl = '/api/application/chat-behavior';
   const initialBehavior = await page.request.get(behaviorUrl).then(response => response.json());
   await page.request.put(behaviorUrl, { headers: { Origin: 'http://127.0.0.1:4173' }, data: { revision: initialBehavior.revision, settings: { ...initialBehavior.settings, autoRetryMemory: true, memoryMaxRetries: 10 } } });
@@ -29,7 +30,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const roleplay = await post('/api/library', { revision: (await libraries()).revision, kind: 'connections', data: connection, apiKey: 'memory-story-secret' });
   const summary = await post('/api/library', { revision: (await libraries()).revision, kind: 'connections', data: { ...connection, name: 'Memory summaries', model: 'synthetic-summary' }, apiKey: 'memory-summary-secret' });
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('button', { name: 'Memory presets', exact: true }).click();
   await page.getByRole('button', { name: 'New memory preset', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Summarization Connection', exact: true })).toContainText('Same as current chat connection');
@@ -52,7 +53,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const original = await post('/api/chats', { title: 'Imported compaction proof', targetInputTokens: 700, connectionId: roleplay.id, promptId, characterId: null, personaId: null, contextPresetId: contextId });
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Imported compaction proof', exact: true }) }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat branches');
   const messages = Array.from({ length: 48 }, (_, i) => [
     { is_user: true, mes: `Mira offers Leon her brass key. Turn ${i + 1}. ${'The room is quiet. '.repeat(10)}` },
@@ -115,9 +116,9 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const phoneContext = await browser.newContext({ ...devices['iPhone 13'] });
   const phone = await phoneContext.newPage(); await phone.goto('/');
   await phone.getByLabel('Owner password').fill(password); await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await phone.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(phone, 'Libraries');
   await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Imported compaction proof', exact: true }) }).click();
-  await phone.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Chat branches');
   await phone.getByRole('dialog', { name: 'Chat branches' }).getByRole('button', { name: 'synthetic-roleplay', exact: true }).click();
   await expect(phone.getByRole('region', { name: 'Conversation' })).toContainText('Turn 48.');
@@ -162,7 +163,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect((await state()).context.selected).toEqual(saved.context.selected);
   await choose(phone, 'Saved preparation', 'Current committed selection');
   await phone.reload();
-  await phone.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Inspect memory');
   await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -199,7 +200,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await phone.locator('.memory-chart').scrollIntoViewIfNeeded();
   await phone.screenshot({ path: 'test-results/phone-memory-manual.png', fullPage: true });
   await page.reload();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByRole('button', { name: /summary, turns .*active, manually edited/ }).last()).toBeVisible();
   await page.locator('.memory-chart').scrollIntoViewIfNeeded();
@@ -239,7 +240,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect(afterDelete.context.selected).toEqual([]);
   expect(afterDelete.context.jobs).toEqual(beforeDelete.context.jobs);
   await page.reload();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.locator(`[data-summary-id="${deleteTarget.id}"]`)).toHaveCount(0);
   const currentBehavior = await page.request.get(behaviorUrl).then(response => response.json());

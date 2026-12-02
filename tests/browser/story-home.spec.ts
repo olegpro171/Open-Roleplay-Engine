@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -73,7 +74,7 @@ async function signIn(page: Page) {
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await button(page, 'Create owner account').click();
   await expect(home(page)).toBeVisible();
-  await expect(button(page, 'New chat')).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'New chat');
 }
 
 async function setAppTheme(page: Page, origin: string, theme: typeof themeSchema.options[number]) {
@@ -269,7 +270,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await button(page, 'Start chat').dblclick();
   const conversation = page.getByRole('region', { name: 'Conversation' });
   await expect(conversation).toContainText('Welcome, Visitor. The tower is open.');
-  await expect(button(page, 'Story')).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'Story');
   const [chat] = (await library(page)).chats;
   expect((await library(page)).chats).toHaveLength(1);
   expect(chat?.title).toBe('Keeper');
@@ -291,7 +292,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await expect(home(page)).toBeVisible();
   await page.reload();
   await expect(home(page)).toBeVisible();
-  await expect(button(page, 'New chat')).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'New chat');
   await expect(home(page).getByRole('heading', { level: 1 })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(button(page, 'Import chat')).toBeFocused();
@@ -307,7 +308,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await button(page, 'Edit response').first().click();
   const turnEdit = page.getByLabel('Edit assistant text', { exact: true });
   await turnEdit.fill('Unsaved greeting edit.');
-  await button(page, 'Libraries').click();
+  await navigateWorkspace(page, 'Libraries');
   await openChatCreation(page);
   await expect(home(page)).toBeVisible();
   await homeCharacter.click();
@@ -345,7 +346,7 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   expect((await library(page)).characters).toEqual([]);
   await button(page, 'Import').click();
   await expect(characters.getByRole('button', { name: 'Imported guide', exact: true })).toBeVisible();
-  await button(page, 'New chat').click();
+  await navigateWorkspace(page, 'New chat');
   await expect(home(page)).toContainText('Imported guide');
   await expect(button(page, 'Create Connection')).toBeVisible();
   await expect(button(page, 'Start chat')).toBeDisabled();
@@ -367,12 +368,12 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   await page.getByRole('combobox', { name: 'Sort connections', exact: true }).click();
   await page.getByRole('option', { name: 'Name A–Z', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Connections', exact: true }).getByRole('heading', { level: 2 }).first()).toHaveText('A second model');
-  await button(page, 'New chat').click();
+  await navigateWorkspace(page, 'New chat');
   await expect(panel).toContainText('First model');
   await button(page, 'Connections').click();
   await button(page, 'Set A second model as default').click();
   await expect(button(page, 'Clear A second model as default')).toBeVisible();
-  await button(page, 'New chat').click();
+  await navigateWorkspace(page, 'New chat');
   await expect(panel).toContainText('A second model');
 
   const promptPanel = home(page).getByRole('region', { name: 'Prompt', exact: true });
@@ -385,7 +386,7 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   await button(page, 'Prompts').click();
   await button(page, `Set ${promptName} as default`).click();
   await expect(button(page, `Clear ${promptName} as default`)).toBeVisible();
-  await button(page, 'New chat').click();
+  await navigateWorkspace(page, 'New chat');
   await expect(promptPanel.getByRole('combobox', { name: 'Prompt', exact: true })).toContainText(promptName);
   await page.setViewportSize({ width: 801, height: 844 });
   await expectActionAtPanelBottom(panel, 'Connections');
@@ -398,13 +399,13 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   const snapshot: ChatSnapshot = await (await page.request.get(`/api/chats/${chat.id}`)).json();
   expect(snapshot.settings.connectionId).toBe((await added.json()).id);
   expect(snapshot.settings.promptId).toBe((await addedPrompt.json()).id);
-  await button(page, 'Chat details').click();
+  await page.getByRole('button', { name: /Chat details$/ }).click();
   await button(page, 'Close chat').click();
   await expect(home(page)).toBeVisible();
   await button(page, 'Prompts').click();
   await button(page, `Clear ${promptName} as default`).click();
   await expect(button(page, `Set ${promptName} as default`)).toBeVisible();
-  await button(page, 'New chat').click();
+  await navigateWorkspace(page, 'New chat');
   await expect(promptPanel.getByRole('combobox', { name: 'Prompt', exact: true })).toContainText(defaultPrompt.name);
 });
 
@@ -458,7 +459,7 @@ test('edits selected cards from New chat and returns there after saving and reco
     // The pointer can hover the card as it mounts, then leave a background transition running.
     await expect(card).toHaveCSS('background-color', await resolvedPaletteColor(card, '--surface'));
     const libraryStyle = await renderedStyle(card);
-    await button(page, 'New chat').click();
+    await navigateWorkspace(page, 'New chat');
     await page.mouse.move(0, 0);
     // The pictureless New chat Persona preview retains its roomier phone line spacing.
     const { descriptionLineHeight: _, ...participantCardStyle } = libraryStyle;
@@ -684,7 +685,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
     await setTheme(theme);
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      if (width <= 800) await button(page, 'Chat details').click();
+      if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
       await expect(button(page, 'Close chat')).toBeInViewport();
       expect(await page.getByRole('heading', { name: 'Forest guide', level: 1 }).evaluate(element => getComputedStyle(element).fontFamily)).toBe(welcomeFont);
       await button(page, 'Close chat').click();
@@ -770,14 +771,14 @@ test('New chat fits desktop and phone in each theme and updates when switched to
       await expect(page.getByRole('region', { name: 'Conversation' })).toContainText('Welcome to the forest.');
     }
   }
-  await button(page, 'Chat details').click();
+  await page.getByRole('button', { name: /Chat details$/ }).click();
   await button(page, 'Close chat').click();
-  await button(page, 'Settings').click();
+  await navigateWorkspace(page, 'Settings');
   await button(page, 'Language').click();
   await page.getByRole('combobox', { name: 'Interface language' }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
-  await button(page, 'Новый чат').click();
-  await expect(button(page, 'Новый чат')).toHaveAttribute('aria-current', 'page');
+  await navigateWorkspace(page, 'Новый чат');
+  await expectCurrentWorkspace(page, 'Новый чат');
   await expect(page.getByRole('heading', { name: 'Новый чат' })).toBeVisible();
   await expect(button(page, 'Начать чат')).toBeDisabled();
   const russianHome = page.getByRole('main', { name: 'Новый чат', exact: true });
@@ -789,7 +790,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
     const destination = page.getByRole('region', { name: category, exact: true });
     await expect(destination.getByRole('heading', { level: 1, name: category, exact: true })).toBeVisible();
     if (category === 'Персонажи') await expect(destination.getByRole('button', { name: 'Импортировать персонажа', exact: true })).toBeVisible();
-    await button(page, 'Новый чат').click();
+    await navigateWorkspace(page, 'Новый чат');
   }
   for (const [name, editor] of [['Создать персонажа', 'Персонаж: Создать'], ['Создать персону', 'Новая персона']]) {
     await expect(button(page, name)).toContainText('Создать');
@@ -839,5 +840,5 @@ test('New chat fits desktop and phone in each theme and updates when switched to
 
   await button(page, 'Все чаты').click();
   await button(page, 'Forest guide').click();
-  await expect(button(page, 'История')).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'История');
 });

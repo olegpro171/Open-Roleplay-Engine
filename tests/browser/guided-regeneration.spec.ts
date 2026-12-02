@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
 import { defaultRegenerationInstructions as framing } from '../../src/shared/default-prompt';
@@ -9,7 +10,7 @@ import { selectLibraryCategory } from './library-card-helpers';
 test('preserves the composer draft, sends guided regeneration and round-trips the three preset fields', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   const { calls, state, setTheme } = await setupScene(page, 'The ferry arrives.');
-  const story = page.getByRole('button', { name: 'Story', exact: true });
+
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
   const draft = 'I will ask about the ferry.';
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
@@ -19,9 +20,9 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
   const include = dialog.getByRole('checkbox', { name: 'Include previous swipes' });
   const submit = dialog.getByRole('button', { name: 'Regenerate', exact: true });
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
-  const library = page.getByRole('button', { name: 'Libraries', exact: true });
+
   async function editInstructions() {
-    await library.click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Prompts');
     await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
     await page.getByRole('tab', { name: 'Action instructions', exact: true }).click();
@@ -35,7 +36,7 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
   await composer.fill(draft);
   for (const theme of themeSchema.options) {
     await setTheme(theme);
-    await story.click();
+    await navigateWorkspace(page, 'Story');
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await options.press('Enter');
@@ -77,7 +78,7 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
       await assembly.press('Enter');
     }
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await story.click();
+    await navigateWorkspace(page, 'Story');
   }
   await editInstructions();
   await before.fill('Earlier replies:');
@@ -95,7 +96,7 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
   await expect(page.getByRole('button', { name: restoredName, exact: true })).toBeVisible();
   const saved: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
   expect(saved.prompts.find(prompt => prompt.name === restoredName)?.regenerationInstructions).toEqual(custom);
-  await story.click();
+  await navigateWorkspace(page, 'Story');
   await options.click();
   await expect(field).toHaveValue('');
   await field.fill('the bell, {{char}}.');

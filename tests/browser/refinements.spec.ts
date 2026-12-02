@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openChatTool } from './chat-tools';
 import { expect, devices } from '@playwright/test';
 import { test } from './appearance-test';
@@ -16,7 +17,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await page.goto('/');
   await page.getByLabel('Owner password').fill(password);
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await setAppearance({ theme: 'dark' });
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
@@ -31,7 +32,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   const { id: chatId } = await command('/api/chats', { title: 'Refinement proof', targetInputTokens: 35_000, connectionId, promptId, characterId: null, personaId: null, contextPresetId: contextId });
   const state = () => page.request.get(`/api/chats/${chatId}`).then(response => response.json() as Promise<ChatSnapshot>);
   await command(`/api/__test/transcripts/${chatId}`, { revision: (await state()).revision, turns: Array.from({ length: 8 }, (_, i) => ({ user: `Turn ${i + 1}. ${'Mira offers Leon her brass key. '.repeat(7)}`, assistant: 'Leon promises to stay out of the cellar. '.repeat(7), complete: true })) }, 'PUT');
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Refinement proof', exact: true }) }).click();
   const meta = page.locator('.story-meta');
   await expect(meta.locator('dl div').filter({ hasText: 'Total turns' })).toHaveText('Total turns8');
@@ -57,7 +58,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await page.keyboard.press('Escape'); await expect(peek).toHaveCount(0);
   await expect(meta.getByRole('button', { name: 'Prompt peek', exact: true })).not.toBeFocused();
   await page.setViewportSize({ width: 390, height: 844 });
-  const detailsToggle = page.getByRole('button', { name: 'Chat details', exact: true });
+  const detailsToggle = page.getByRole('button', { name: /Chat details$/ });
   await detailsToggle.click();
   await meta.getByRole('button', { name: 'Prompt peek', exact: true }).click();
   await expect(peek).toBeVisible();
@@ -76,7 +77,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   const originalRequest = (await state()).generations[0].request;
   expect(originalRequest?.budget.targetInputTokens).toBe(35_000);
 
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await page.getByLabel('Input target', { exact: true }).fill('700');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -114,19 +115,19 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await command(`/api/library/${connectionId}`, { revision: (await libraries()).revision, kind: 'connections', data: connection }, 'PUT');
   await expect(memoryStatus).toHaveText('Current input fits.');
 
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Target input tokens').fill('45000');
   await page.getByRole('button', { name: 'Save and return', exact: true }).click();
   await expect(meta.locator('dl div').filter({ hasText: 'Active turns' })).toHaveText('Active turns7');
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await expect(page.locator('.budget strong')).toContainText('/ 45,000');
   await page.getByRole('combobox', { name: 'Inspect request', exact: true }).click();
   await page.getByRole('option').filter({ hasText: 'succeeded' }).first().click();
   await expect(page.locator('.budget strong')).toContainText('/ 35,000');
   expect(JSON.parse((await page.getByTestId('request-body').textContent())!)).toEqual(originalRequest!.body);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByTestId('memory-status')).toContainText('Current input fits.');
   await expect(page.locator('.memory-failure')).toHaveCount(0);
@@ -147,9 +148,9 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   const phone = await phoneContext.newPage();
   await phone.goto('http://127.0.0.1:4173/'); await phone.getByLabel('Owner password').fill(password);
   await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await phone.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(phone, 'Libraries');
   await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Refinement proof', exact: true }) }).click();
-  await phone.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Request inspector');
   await phone.getByRole('button', { name: 'Prompt peek', exact: true }).click();
   await expect(phone.getByRole('dialog', { name: 'Prompt peek' })).toBeVisible();
@@ -176,7 +177,7 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   await expect(page).toHaveTitle('ORE');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
     expect(response.ok(), await response.text()).toBe(true); return response.json();
@@ -186,7 +187,7 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   const title = `Resize and timeline proof ${testInfo.testId}`;
   const { id: chatId } = await command('/api/chats', { title, targetInputTokens: 1_000_000, connectionId, promptId: 'default', characterId: null, personaId: null, contextPresetId: null });
   await command(`/api/__test/transcripts/${chatId}`, { revision: 0, turns: Array.from({ length: 220 }, (_, i) => ({ user: `Turn ${i + 1}. ${'Mira holds the brass key and listens for footsteps. '.repeat(12)}`, assistant: 'Leon watches the lantern cast shadows across the cellar door. '.repeat(18), complete: true })) }, 'PUT');
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).click();
   const transcript = page.locator('.transcript');
   await expect(page.getByRole('button', { name: 'Latest turn', exact: false })).toHaveCount(0);
@@ -300,7 +301,7 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
     await route.fulfill({ response, json: snapshot });
   });
   await page.reload();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByRole('heading', { name: 'Summary layers' })).toBeVisible();
   const recent = page.getByRole('button', { name: 'Level 1 summary, turns 200 to 203, active · fresh, revision 0', exact: true });

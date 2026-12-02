@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { chooseNewMarker, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool } from './chat-tools';
 import { expect, type Locator } from '@playwright/test';
@@ -18,7 +19,7 @@ test('edits explicit markers, uses recent history, and enables preparation again
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
     expect(response.ok(), await response.text()).toBe(true); return response.json();
   };
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Explicit prompt proof');
@@ -48,10 +49,10 @@ test('edits explicit markers, uses recent history, and enables preparation again
   const state = () => page.request.get(`/api/chats/${chat.id}`).then(response => response.json() as Promise<ChatSnapshot>);
   await command(`/api/__test/transcripts/${chat.id}`, { revision: (await state()).revision, turns: Array.from({ length: 14 }, (_, i) => ({ user: `USER ${i}. ` + 'A brass key. '.repeat(20), assistant: `ASSISTANT ${i}. ` + 'The cellar is locked. '.repeat(10), complete: true })) }, 'PUT');
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Chats');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Explicit prompt chat', exact: true }) }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByTestId('memory-status')).toContainText('Summaries are disabled');
   await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeDisabled();
@@ -59,7 +60,7 @@ test('edits explicit markers, uses recent history, and enables preparation again
   await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toBeDisabled();
   const requests = () => page.request.get('/__test/requests').then(response => response.json() as Promise<{ body: object }[]>);
   const calls = (await requests()).length;
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.locator('.context-dropdown > summary').click();
   await page.getByRole('button', { name: 'Prompt peek', exact: true }).click();
   const peek = page.getByRole('dialog', { name: 'Prompt peek' });
@@ -87,7 +88,7 @@ test('edits explicit markers, uses recent history, and enables preparation again
   expect((await state()).context.jobs).toEqual([]);
   const enabledBlocks = prompt.blocks.map(block => ({ ...block, enabled: block.enabled || block.kind === 'marker' && block.marker === 'summary' }));
   await command(`/api/library/${prompt.id}`, { revision: (await library()).revision, kind: 'prompts', data: { name: prompt.name, blocks: enabledBlocks } }, 'PUT');
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
@@ -138,7 +139,7 @@ test('keeps prompt tools reachable midway through a long preset and focuses each
   const saved = await page.request.post('/api/library', { headers: { Origin: 'http://127.0.0.1:4173' },
     data: { kind: 'prompts', revision: library.revision, data: { name, blocks } } });
   expect(saved.ok(), await saved.text()).toBe(true);
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name, exact: true }).click();
 
@@ -207,7 +208,7 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
   const created = await page.request.post('/api/library', { headers: { Origin: 'http://127.0.0.1:4173' },
     data: { kind: 'prompts', revision: library.revision, data: { name, blocks } } });
   expect(created.ok(), await created.text()).toBe(true);
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name, exact: true }).click();
   const add = page.getByRole('button', { name: 'Add marker', exact: true });
@@ -274,7 +275,7 @@ test('switches active single-instance marker placements only after the user choo
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Alternative placements');

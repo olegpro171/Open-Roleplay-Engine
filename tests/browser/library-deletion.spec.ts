@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Page } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { defaultContextPreset } from '../../src/shared/context';
@@ -27,7 +28,7 @@ async function fixture(page: Page, origin: string) {
 }
 
 async function enterLibrary(page: Page, category: string) {
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, category);
 }
 
@@ -240,7 +241,7 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   // Open the same dependency review using the built-in Russian catalog.
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.reload();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   await selectLibraryCategory(page, 'Подключения', 'Разделы библиотеки');
   const replacementCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Safe replacement', exact: true }) });
   await replacementCard.getByRole('button', { name: 'Действия: Safe replacement', exact: true }).click();

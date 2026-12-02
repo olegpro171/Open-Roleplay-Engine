@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, test } from '@playwright/test';
 
 for (const width of [390, 1280]) {
@@ -16,7 +17,7 @@ for (const width of [390, 1280]) {
     await page.screenshot({ path: testInfo.outputPath(`short-login-${width}.png`) });
     await submit.click();
     await page.setViewportSize({ width, height: 650 });
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
     const scrollArea = page.locator('.settings-panel');
     const categories = page.getByRole('navigation', { name: 'Settings categories', exact: true });
     const header = page.getByRole('banner');

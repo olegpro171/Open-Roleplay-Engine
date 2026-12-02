@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect, test, type Page } from '@playwright/test';
 import { openChatTool } from './chat-tools';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
@@ -8,7 +9,7 @@ async function setup(page: Page, targetInputTokens = 20_000) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const post = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
     expect(response.ok(), await response.text()).toBe(true);
@@ -43,7 +44,7 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   await expect(warning).toContainText('The estimated input exceeds your target.');
   await page.keyboard.press('Escape');
   await page.route('**/preview', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Preview temporarily unavailable.' }) }));
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.getByLabel('Your next turn').fill('A new unsent turn.');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('combobox', { name: 'Inspect request', exact: true })).toHaveText('Next request');

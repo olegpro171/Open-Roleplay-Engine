@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { chooseNewMarker, selectLibraryCategory } from './library-card-helpers';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
@@ -20,7 +21,7 @@ for (const width of [1280, 390]) {
         });
         expect(saved.ok()).toBe(true);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+        await navigateWorkspace(page, 'Libraries');
         await selectLibraryCategory(page, 'Prompts');
         await page.getByRole('button', { name: 'New prompt', exact: true }).click();
         await page.getByLabel('Name', { exact: true }).fill('Keep this prompt draft');
@@ -84,7 +85,7 @@ for (const width of [1280, 390]) {
         }
         await page.reload();
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+        await navigateWorkspace(page, 'Libraries');
         await selectLibraryCategory(page, 'Characters');
         const sort = page.getByRole('combobox', { name: 'Sort characters', exact: true });
         const sortMenu = page.getByRole('listbox', { name: 'Sort characters', exact: true });

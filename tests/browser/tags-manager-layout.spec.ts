@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -26,7 +27,7 @@ for (const browserName of ['chromium', 'webkit'] as const) {
         for (let index = 0; index < 54; index++) {
           expect((await page.request.post('/api/library/tags', { headers, data: { revision: (await readLibrary()).revision, name: `Sweep tag ${String(index).padStart(2, '0')}` } })).ok()).toBe(true);
         }
-        await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+        await navigateWorkspace(page, 'Libraries');
         await page.getByRole('button', { name: 'Characters', exact: true }).click();
         await page.getByRole('button', { name: /^Tags/ }).click();
         const manage = page.getByRole('button', { name: 'Manage tags', exact: true });
@@ -108,7 +109,7 @@ for (const browserName of ['chromium', 'webkit'] as const) {
       await page.goto('/');
       await page.getByLabel('Owner password').fill('browser-synthetic-password');
       await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-      await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+      await navigateWorkspace(page, 'Libraries');
       await page.getByRole('button', { name: 'Characters', exact: true }).click();
       await page.getByRole('button', { name: /^Tags/ }).click();
       await page.getByRole('button', { name: 'Manage tags', exact: true }).click();

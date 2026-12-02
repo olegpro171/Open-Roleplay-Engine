@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { z } from 'zod';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
@@ -15,7 +16,7 @@ for (const theme of themeSchema.options) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     const saved = await page.request.put('/api/application/appearance', {
       headers, data: { revision: appearance.revision, settings: { ...appearance.settings, theme } },
@@ -47,11 +48,11 @@ for (const theme of themeSchema.options) {
     await expect(turn.getByRole('button', { name: 'Previous response', exact: true })).toBeDisabled();
     await expect(turn.getByRole('button', { name: 'Next response', exact: true })).toBeEnabled();
 
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
     await page.getByRole('button', { name: 'Language', exact: true }).click();
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
-    await page.getByRole('button', { name: 'История', exact: true }).click();
+    await navigateWorkspace(page, 'История');
     const russianRateLimit = /Достигнут лимит провайдера.*HTTP 429.*баланс аккаунта/;
     await expect(diagnostic).toContainText(russianRateLimit);
     const composer = page.getByRole('textbox', { name: 'Ваш следующий ход' });
@@ -98,7 +99,7 @@ for (const theme of themeSchema.options) {
     await expect(composer).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('composer-after-retry.png') });
 
-    await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+    await navigateWorkspace(page, 'Библиотека');
     await selectLibraryCategory(page, 'Подключения', 'Разделы библиотеки');
     await page.getByRole('heading', { name: 'Mock provider', exact: true }).click();
     const sendTest = page.getByRole('button', { name: 'Отправить тестовое сообщение', exact: true });

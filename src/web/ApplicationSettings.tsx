@@ -31,6 +31,7 @@ const settingsCategories = [
   { id: 'chat-appearance-heading', label: 'application_settings.chat_appearance' },
   { id: 'chat-behavior-heading', label: 'chat_behavior.heading' },
   { id: 'lan-heading', label: 'application_settings.phone_lan_access' },
+  { id: 'session-heading', label: 'application_settings.session' },
   { id: 'data-backup-heading', label: 'application_settings.data_backup' },
   { id: 'wipe-data-heading', label: 'application_settings.wipe_application_data' },
   { id: 'about-heading', label: 'about.about_ore' },
@@ -45,8 +46,10 @@ function recoveredCommand(): Command | null {
   try { const saved = localStorage.getItem(commandKey); return saved ? commandSchema.parse(JSON.parse(saved)) : null; }
   catch { return null; }
 }
-export function ApplicationSettings({ openLibraries, appearance, chatBehavior, lan }: {
+export function ApplicationSettings({ openLibraries, appearance, chatBehavior, lan, signOut, signingOutDisabled }: {
   openLibraries: () => void;
+  signOut: () => void;
+  signingOutDisabled: boolean;
   appearance: SettingsAutosave<Appearance, AppearanceStatus>;
   chatBehavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>;
   lan: SettingsAutosave<LanConfiguration, LanStatus>;
@@ -240,6 +243,10 @@ export function ApplicationSettings({ openLibraries, appearance, chatBehavior, l
     <LanguageSettings /><ChatAppearanceSettings autosave={appearance} />
     <ChatBehaviorSettings autosave={chatBehavior} />
     <LanSettings autosave={lan} />
+    <section className="settings-section settings-session" aria-labelledby="session-heading">
+      <h2 id="session-heading" tabIndex={-1}>{t('application_settings.session')}</h2>
+      <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>
+    </section>
     <section className="settings-section" aria-labelledby="data-backup-heading">
     <h2 id="data-backup-heading" tabIndex={-1}>{t("application_settings.data_backup")}</h2>
     {!review && !fileAction && !restoreOpen && feedbackArea === 'backup' && feedback}

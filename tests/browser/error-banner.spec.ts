@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -8,7 +9,7 @@ async function openPersonaDraft(page: Page, name: string) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
   await page.getByRole('button', { name: 'New persona', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
@@ -21,8 +22,6 @@ test('warns about a lost server while retaining a rejected action, then recovers
   const editor = await openPersonaDraft(page, 'Keep rejection while offline');
   const rejection = 'Synthetic save rejection requiring a corrected action.';
   const warning = 'Cannot reach the server. Check that it is running.';
-  const connected = page.getByRole('img', { name: 'Connected', exact: true });
-  await expect(connected).toBeVisible();
   await page.route('**/api/library', route => route.request().method() === 'POST'
     ? route.fulfill({ status: 422, json: { message: rejection } }) : route.continue());
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -35,12 +34,11 @@ test('warns about a lost server while retaining a rejected action, then recovers
   const connectionWarning = page.getByRole('dialog', { name: 'Warning', exact: true });
   await expect(connectionWarning).toContainText(warning);
   await expect(connectionWarning.getByRole('button')).toHaveText(['Dismiss']);
-  await expect(page.getByRole('img', { name: 'Reconnecting', exact: true, includeHidden: true })).toBeVisible();
   await expect(page.locator('[role=alert]').filter({ hasText: rejection })).toBeVisible();
 
   await page.unroute(api);
   await expect(connectionWarning).toHaveCount(0);
-  await expect(connected).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('status')).toHaveCount(0);
   await expect(page.getByRole('alert').filter({ hasText: rejection })).toBeVisible();
   await expect(editor).toHaveValue('Keep this unsaved persona draft.');
 });
@@ -109,8 +107,11 @@ for (const width of [1280, 390]) {
 }
 
 test('reports browser offline immediately while an existing event stream is still open', async ({ page }) => {
-  const editor = await openPersonaDraft(page, 'Keep draft during network loss');
-  await expect(page.getByRole('img', { name: 'Connected', exact: true })).toBeVisible();
+  const [editor] = await Promise.all([
+    openPersonaDraft(page, 'Keep draft during network loss'),
+    page.waitForResponse(response => response.url().endsWith('/api/events') && response.ok()),
+  ]);
+  const outage = page.getByRole('banner').getByRole('status');
   const api = '**/api/**';
   await page.route(api, route => route.abort('internetdisconnected'));
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
@@ -118,10 +119,52 @@ test('reports browser offline immediately while an existing event stream is stil
   await expect(warning).toContainText('Cannot reach the server. Check that it is running.');
   await warning.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(warning).toHaveCount(0);
+  await expect(outage).toHaveText('Server unreachable');
   await expect(editor).toHaveValue('Keep this unsaved persona draft.');
   await page.unroute(api);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(page.getByRole('img', { name: 'Connected', exact: true })).toBeVisible();
+  await expect(outage).toHaveCount(0);
+  await expect(warning).toHaveCount(0);
+});
+
+test('keeps a dismissed outage visible across workspaces and clears it even when live updates are unavailable', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.route('**/api/events', route => route.abort('connectionrefused'));
+  const session = await page.request.get('/api/session').then(response => response.json());
+  await page.goto('/');
+  await page.getByLabel('Пароль владельца').fill('browser-synthetic-password');
+  await Promise.all([
+    page.waitForEvent('requestfailed', request => request.url().endsWith('/api/events')),
+    page.getByRole('button', { name: session.setupRequired ? 'Создать учётную запись владельца' : 'Войти', exact: true }).click(),
+  ]);
+  const header = page.getByRole('banner');
+  const details = header.getByRole('button', { name: /О чате/ });
+  const outage = header.getByRole('status');
+  await expect(details).toBeVisible();
+  await expect(outage).toHaveCount(0);
+
+  const api = '**/api/**';
+  await page.route(api, route => route.abort('connectionrefused'));
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  const warning = page.getByRole('dialog', { name: 'Предупреждение' });
+  await warning.getByRole('button', { name: 'Закрыть' }).click();
+  await expect(outage).toHaveText('Сервер недоступен');
+  for (const width of [320, 599, 600, 650, 651, 800]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(outage).toBeInViewport({ ratio: 1 });
+    await expect(details).toBeInViewport({ ratio: 1 });
+    await details.click({ trial: true });
+    await header.screenshot({ path: testInfo.outputPath(`ru-story-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 320, height: 844 });
+  await navigateWorkspace(page, 'Настройки');
+  await expect(outage).toBeInViewport({ ratio: 1 });
+  await expect(warning).toHaveCount(0);
+  await page.unroute(api);
+  await expect(outage).toHaveCount(0);
+  await navigateWorkspace(page, 'История');
+  await expect(details).toBeVisible();
   await expect(warning).toHaveCount(0);
 });
 
@@ -137,17 +180,18 @@ test('detects a silent LAN outage while idle and replaces the stalled stream', a
       }
     };
   });
-  const editor = await openPersonaDraft(page, 'Sleeping host');
-  const connected = page.getByRole('img', { name: 'Connected', exact: true });
-  await expect(connected).toBeVisible();
+  const streamOpened = () => page.waitForResponse(response => response.url().endsWith('/api/events') && response.ok());
+  const [editor] = await Promise.all([openPersonaDraft(page, 'Sleeping host'), streamOpened()]);
   const api = '**/api/**';
   await page.route(api, route => route.abort('connectionrefused'));
   const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
   await expect(warning).toContainText('Cannot reach the server', { timeout: 32_000 });
   await warning.getByRole('button', { name: 'Dismiss' }).click();
   await expect(editor).toBeEditable();
-  await page.unroute(api);
-  await expect(connected).toBeVisible({ timeout: 10_000 });
+  const outage = page.getByRole('banner').getByRole('status');
+  await expect(outage).toHaveText('Server unreachable');
+  await Promise.all([streamOpened(), page.unroute(api)]);
+  await expect(outage).toHaveCount(0);
   await expect(editor).toHaveValue('Keep this unsaved persona draft.');
 });
 

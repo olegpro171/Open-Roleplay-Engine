@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { enterModel } from './model-picker-helpers';
 import { chooseNewMarker, confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
@@ -29,7 +30,7 @@ async function createOwner(page: Page) {
 
 async function createTowerConnection(page: Page) {
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Connections');
   await page.getByRole('button', { name: 'New Connection', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Tower model');
@@ -52,7 +53,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await page.getByLabel('Name', { exact: true }).fill('Traveller');
   await page.getByLabel('Persona description').fill('The user is a traveller.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Chat title').fill('The Lantern Tower');
   await choose(page, 'Connection', 'Tower model');
@@ -68,14 +69,14 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
 
   await request.post('/__test/mode', { data: { mode: 'hold-first-token' } });
   await page.getByLabel('Your next turn').fill('I enter the tower.');
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('button', { name: 'Prompt peek', exact: true })).toBeEnabled();
   await expect(page.getByTestId('request-body')).toBeHidden();
   await page.getByText('Endpoint and request body', { exact: true }).click();
   await expect(page.getByTestId('request-body')).toContainText('I enter the tower.');
   const preview = JSON.parse((await page.getByTestId('request-body').textContent())!);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const firstTurn = page.getByRole('article', { name: 'Turn 1', exact: true });
   await expect(firstTurn.locator('.part.assistant .prose')).toHaveText('Connecting…');
@@ -100,7 +101,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await expect(phone.getByLabel('Conversation')).toContainText('The lantern flickers.');
   await expect(phone.getByLabel('Your next turn')).toBeEnabled();
 
-  await phone.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Request inspector');
   await expect(phone.getByTestId('request-body')).toBeHidden();
   await phone.getByText('Endpoint and request body', { exact: true }).click();
@@ -124,7 +125,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   }
   await expect(page.getByText('blank', { exact: true })).toHaveCount(2);
   await expect(page.getByLabel('Your next turn')).toBeEnabled();
-  await phone.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(phone, 'Story');
   await expect(phone.getByText('blank', { exact: true })).toHaveCount(2);
 
   await page.getByLabel('Your next turn').fill('I light the lantern.');
@@ -189,7 +190,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await phone.screenshot({ path: 'test-results/phone-chat.png', fullPage: true });
   await page.screenshot({ path: 'test-results/desktop-chat.png', fullPage: true });
 
-  await phone.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(phone, 'Libraries');
   await selectLibraryCategory(phone, 'Connections');
   await phone.getByRole('article').getByRole('heading').getByRole('button').click();
   await expect(phone.getByLabel('API key', { exact: true })).toHaveValue('');
@@ -200,7 +201,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
 test('libraries, name substitution, greetings, prompt restoration and reviewed JSONL chat import', async ({ page }) => {
   await createOwner(page);
   await createTowerConnection(page);
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
   const persona = { personas: { 'visitor.png': 'Visitor' }, persona_descriptions: { 'visitor.png': { description: '{{user}} is visiting {{char}}.' } } };
   await page.getByLabel('Import persona').setInputFiles({ name: 'personas.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(persona)) });
@@ -239,7 +240,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await expect(page.getByLabel('Conversation')).toContainText('Hello, Visitor. I am Moon.');
   await expect(page.locator('.part.user')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit input', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('button', { name: 'Prompt peek', exact: true })).toBeEnabled();
   const preview = JSON.parse((await page.getByTestId('request-body').textContent())!);
@@ -247,8 +248,8 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   expect(preview.messages.at(-2).content).toBe('An observatory');
   expect(preview.messages.at(-1).content).toBe('After history: Moon answers.');
   expect(JSON.stringify(preview)).not.toContain('INACTIVE LORE');
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Chats');
   const entries = [{ user_name: 'Visitor', character_name: 'Moon', chat_metadata: { summary: 'IGNORE OLD SUMMARY' } },
     { is_user: false, mes: 'Imported opening', extra: { advancedMemorySnapshot: 'x'.repeat(1_200_000), hiddenFromAI: true } },
@@ -281,7 +282,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await expect(page.getByRole('combobox', { name: 'Persona', exact: true })).toHaveText('None selected');
   await expect(page.getByRole('combobox', { name: 'Lorebook' })).toContainText('Moon');
   await expect(page.getByLabel('Chat JSONL file')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await expect(page.getByRole('article')).toHaveCount(4);
   await expect(page.getByLabel('Conversation')).toContainText('Imported opening');
   await expect(page.getByLabel('Conversation')).not.toContainText(/Hello, Visitor|Welcome back/);
@@ -291,10 +292,10 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await page.getByRole('article', { name: 'Turn 4', exact: true }).getByRole('button', { name: 'Regenerate', exact: true }).click();
   await expect(page.getByLabel('Conversation')).toContainText('The lantern flickers.');
   await expect(page.getByRole('article')).toHaveCount(4);
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('button', { name: 'The Observatory', exact: true }).click();
   await expect(page.getByLabel('Conversation')).toContainText('Hello, Visitor. I am Moon.');
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   const builtIn = page.getByRole('article').filter({ has: page.getByRole('heading', { name: defaultPrompt.name }) });
   await builtIn.getByRole('heading').getByRole('button').click();
@@ -314,10 +315,10 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/phone-libraries.png', fullPage: true });
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.screenshot({ path: 'test-results/phone-imported-chat.png', fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Chats');
   await page.screenshot({ path: 'test-results/desktop-libraries.png', fullPage: true });
 });
@@ -328,7 +329,7 @@ test('UI controls, prompt collapse and drop position, model completion, and repe
   await createTowerConnection(page);
   await expect(page.getByRole('combobox', { name: 'Current chat', exact: true })).toHaveCount(0);
   await expect(page.locator('.topbar .tabs button')).toHaveText(['Story', 'Libraries', 'Settings']);
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Connections');
   await page.getByRole('article').getByRole('heading').getByRole('button').click();
   for (const name of ['Model context window', 'Reserved output tokens']) {
@@ -418,7 +419,7 @@ test('UI controls, prompt collapse and drop position, model completion, and repe
   expect(tabs!.y).toBe(header!.y);
   await expect(page.locator('.topbar .brand')).toBeHidden();
   await page.screenshot({ path: 'test-results/phone-empty-story.png', fullPage: true });
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   const temporary = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Temporary sweep chat', exact: true }) });
   const confirmDelete = page.getByRole('dialog', { name: 'Delete chat?', exact: true }).getByRole('button', { name: 'Delete chat', exact: true });
   const deleteFromMenu = page.getByRole('menu').getByRole('menuitem', { name: 'Delete chat', exact: true });
@@ -440,7 +441,7 @@ test('UI controls, prompt collapse and drop position, model completion, and repe
   }
   await page.reload();
   await expect(page.getByRole('heading', { name: 'New chat', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await expect(page.getByText('Create a chat to start your next story.')).toBeVisible();
   await openChatCreation(page);
   await expect(page.getByRole('button', { name: 'Start chat', exact: true })).toBeDisabled();

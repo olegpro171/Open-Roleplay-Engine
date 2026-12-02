@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 
@@ -9,10 +10,10 @@ test('sizes the same Russian labels after gradual and direct resizes', async ({ 
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.reload();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
 
   const toolbar = page.getByRole('group', { name: 'Действия библиотеки' });
   const newChat = toolbar.getByRole('button', { name: 'Новый чат', exact: true });

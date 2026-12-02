@@ -8,7 +8,7 @@ async function setup(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
   const connection = await command(page, '/api/library', { revision: library.revision, kind: 'connections', data: {

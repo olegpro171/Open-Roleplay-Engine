@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { defaultRegenerationInstructions as framing } from '../../src/shared/default-prompt';
 import { defaultPrompt } from '../../src/shared/library';
 import { expect } from '@playwright/test';
@@ -13,7 +14,7 @@ const original = 'Mira waits by the dock.';
 
 test('previews an opening, retries provider failures through the response selector and preserves the next draft', async ({ page }) => {
   const { state, calls, setMode, write } = await setup(page);
-  const story = page.getByRole('button', { name: 'Story', exact: true });
+
   const open = page.getByRole('button', { name: 'generate an opening', exact: true });
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
   await expect(open).toBeEnabled();
@@ -25,7 +26,7 @@ test('previews an opening, retries provider failures through the response select
   expect(preview.messages.filter(part => part.role === 'user')).toEqual([{ role: 'user', content: defaultPrompt.openingInstruction }]);
   expect(await calls()).toEqual([]);
 
-  await story.click();
+  await navigateWorkspace(page, 'Story');
   await composer.fill('Keep this as my reply to the opening.');
   await setMode(400);
   await open.focus();
@@ -76,7 +77,7 @@ test('previews an opening, retries provider failures through the response select
 test('edits the opening instruction and regenerates a greeting without losing it', async ({ page }, testInfo) => {
   const { state, calls, setTheme } = await setup(page, original);
   const openPrompt = async () => {
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Prompts');
     await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
     await page.getByRole('tab', { name: 'Action instructions', exact: true }).click();
@@ -104,7 +105,7 @@ test('edits the opening instruction and regenerates a greeting without losing it
   await page.reload();
   await openPrompt();
   await expect(setting).toHaveValue(custom);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
 
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
   await expect(turn.getByText(original, { exact: true })).toBeVisible();

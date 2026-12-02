@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { expect, test, type Locator } from '@playwright/test';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
@@ -15,7 +16,7 @@ test('library action menus stack controls consistently across categories and vie
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const fixtures = [
     { kind: 'personas', category: 'Personas', data: { description: 'Long preview. '.repeat(30) } },
     { kind: 'characters', category: 'Characters', data: { description: 'Long preview. '.repeat(30), personality: '', scenario: '', first_mes: '', mes_example: '' } },
@@ -32,7 +33,7 @@ test('library action menus stack controls consistently across categories and vie
     });
     expect(response.ok(), await response.text()).toBe(true);
   }
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   for (const width of [1280, 1024, 820, 800, 600, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     let creationSlot: { x: number; width: number } | undefined;
@@ -115,7 +116,7 @@ test('creation controls stay reachable while browsing long lists at desktop and 
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   for (let index = 0; index < 10; index++) {
     const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
     const response = await page.request.post('/api/library', {
@@ -124,7 +125,7 @@ test('creation controls stay reachable while browsing long lists at desktop and 
     });
     expect(response.ok(), await response.text()).toBe(true);
   }
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
   const panel = page.getByRole('region', { name: 'Personas', exact: true });
   await panel.getByRole('searchbox').fill('Pinned controls');

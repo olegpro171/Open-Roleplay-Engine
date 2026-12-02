@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { test, expect } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -26,7 +27,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Personas');
     await page.getByRole('button', { name: 'New persona', exact: true }).click();
     const name = `Traveller ${viewport.width} <b>literal</b> ${'long name '.repeat(7)}`.trim();

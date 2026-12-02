@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
 import type { LibrarySnapshot, PromptPreset } from '../../src/shared/library';
@@ -10,7 +11,7 @@ async function login(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 
 async function checkEstimateBesideLabel(textarea: Locator, titleText: string, estimateText: string) {
@@ -51,7 +52,7 @@ test('prompt editor estimates draft blocks and the Library card counts enabled t
     expect(response.ok(), await response.text()).toBe(true);
   }
 
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   const card = (name: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
   const ferry = card(prompt.name);
@@ -161,11 +162,11 @@ test('prompt editor estimates draft blocks and the Library card counts enabled t
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(ferry.getByText('5 blocks, ≈ 4 tok.', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   await expect(ferry.getByText('5 блоков, ≈ 4 ток.', { exact: true })).toBeVisible();
   await ferry.getByRole('button', { name: prompt.name, exact: true }).click();
   const savedBlock = page.getByRole('region', { name: 'Блок промпта 1', exact: true });
@@ -200,7 +201,7 @@ test('Character and Persona cards keep estimates on the title row and update aft
     });
     expect(response.ok(), await response.text()).toBe(true);
   }
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   const card = (name: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
   const characterCard = card(characterLabel);
   const personaCard = card(personaName);
@@ -282,17 +283,17 @@ test('Character and Persona cards keep estimates on the title row and update aft
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(personaCard.getByText('≈ 0 tok.', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   await expect(personaCard.getByText('≈ 0 ток.', { exact: true })).toBeVisible();
 });
 
 test('Character and Persona editors estimate individual draft fields before saving', async ({ page, setAppearance }, testInfo) => {
   await login(page);
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
   await page.getByRole('button', { name: 'New character', exact: true }).click();
   const field = (name: string) => page.getByRole('textbox', { name, exact: true });
@@ -366,7 +367,7 @@ test('lorebook cards keep counts and actions visible beside clipped descriptions
     });
     expect(response.ok(), await response.text()).toBe(true);
   }
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Lorebooks');
   await page.getByRole('searchbox', { name: 'Search lorebooks', exact: true }).fill('Card preview');
   const panel = page.getByRole('region', { name: 'Lorebooks', exact: true });
@@ -395,11 +396,11 @@ test('lorebook cards keep counts and actions visible beside clipped descriptions
       }
     }
   }
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   await expect(page.getByRole('article').filter({ hasText: 'Card preview almanac' })).toContainText('Включено: 1 из 2');
   await expect(page.getByRole('article').filter({ hasText: 'Card preview registry' })).toContainText('1 запись');
   await expect(page.getByRole('article').filter({ hasText: 'Card preview notebook' })).toContainText('0 записей');
@@ -415,7 +416,7 @@ test('card surfaces open editors and floating actions flip, dismiss, and retain 
     });
     expect(response.ok(), await response.text()).toBe(true);
   }
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
   const panel = page.getByRole('region', { name: 'Personas', exact: true });
   const card = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Floating actions 6', exact: true }) });

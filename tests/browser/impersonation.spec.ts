@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
 import { markdownReplyStart, markdownReplyEnd } from '../support/mock-provider';
@@ -353,7 +354,7 @@ test('edits the action instruction and displays the suggestion in every theme an
     await expect(suggestionSend).toBeEnabled();
     await expect(panel.getByRole('status')).toHaveCount(0);
     await f.setMode('normal');
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Prompts');
     await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
     if (theme === themeSchema.options.at(-1)) {
@@ -394,7 +395,7 @@ test('edits the action instruction and displays the suggestion in every theme an
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(instruction).toHaveCount(0);
     }
-    await page.getByRole('button', { name: 'Story', exact: true }).click();
+    await navigateWorkspace(page, 'Story');
   }
   await page.getByRole('textbox', { name: 'Your next turn' }).fill('I stay.');
   await more.click();
@@ -408,7 +409,7 @@ test('edits the action instruction and displays the suggestion in every theme an
   expect(prompt.impersonateInstruction).toBe('Player {{user}}. {{draft}}');
   expect(prompt.blocks.find(block => block.id === 'instructions')).toMatchObject({ enabled: false, impersonate: true });
   await expect(panel.getByRole('button', { name: 'Next suggestion' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
   await page.getByRole('tab', { name: 'Action instructions' }).click();
@@ -419,7 +420,7 @@ test('edits the action instruction and displays the suggestion in every theme an
   await includeInstruction.check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(includeInstruction).toHaveCount(0);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect.poll(async () => (await f.calls()).at(-1)?.body.messages.at(-1)).toEqual({ role: 'system', content: 'Player You. I stay.' });
 });

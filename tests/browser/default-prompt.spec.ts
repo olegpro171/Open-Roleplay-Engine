@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
@@ -13,7 +14,7 @@ test.describe('touch prompt reordering', () => {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Prompts');
     await page.getByRole('button', { name: 'New prompt', exact: true }).click();
     const first = page.getByRole('region', { name: 'Prompt block 1', exact: true });
@@ -85,7 +86,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
     expect(savedTheme.ok(), await savedTheme.text()).toBe(true);
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Prompts');
     await expect(page.getByRole('heading', { name: defaultPrompt.name, exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'New prompt', exact: true }).click();
@@ -190,7 +191,7 @@ test('block layout follows the editor pane and editable names follow the form ty
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
   const firstBlock = page.getByRole('region', { name: 'Prompt block 1', exact: true });
@@ -221,7 +222,7 @@ for (const width of [1440, 320]) test(`keeps edits across prompt tabs and reveal
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
   const main = page.getByRole('tab', { name: 'Main prompt', exact: true });

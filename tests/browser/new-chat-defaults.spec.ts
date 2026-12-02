@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { addChatCharacter, addChatModel, chooseNewChatCharacter, openNewChatSettings, openChatCreation } from './chat-tools';
 import { expect, type Page, type Route } from '@playwright/test';
@@ -17,7 +18,7 @@ for (const width of [1440, 390]) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     expect((await readDefaults(page)).settings).toEqual({ prompts: 'default', connections: null, contexts: 'default-context' });
     const library = await readLibrary(page);
     const builtIns = [
@@ -31,7 +32,7 @@ for (const width of [1440, 390]) {
       expect(saved.ok()).toBe(true);
       await page.reload();
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+      await navigateWorkspace(page, 'Libraries');
       for (const { category, preset } of builtIns) {
         if (!preset) throw new Error('Missing factory preset');
         await selectLibraryCategory(page, category);
@@ -63,7 +64,7 @@ for (const width of [1440, 390]) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     const headers = { Origin: browserApp.url };
     const previous = await readDefaults(page);
     const before = await readLibrary(page);
@@ -83,7 +84,7 @@ for (const width of [1440, 390]) {
         expect(response.ok(), await response.text()).toBe(true);
         fixture.id = (await response.json()).id;
       }
-      await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+      await navigateWorkspace(page, 'Libraries');
       for (const fixture of fixtures) {
         await selectLibraryCategory(page, fixture.category);
         const set = page.getByRole('button', { name: `Set ${fixture.name} as default`, exact: true });
@@ -115,7 +116,7 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole('button', { name: `Set ${prompt.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'false');
       await page.getByRole('button', { name: `Set ${prompt.name} as default`, exact: true }).click();
       await page.reload();
-      await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+      await navigateWorkspace(page, 'Libraries');
       await expect(page.getByRole('button', { name: `Clear ${prompt.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'true');
       await selectLibraryCategory(page, 'Chats');
       await openChatCreation(page);
@@ -132,7 +133,7 @@ for (const width of [1440, 390]) {
       if (oldState) expect(await page.request.get(`/api/chats/${oldState.id}`).then(response => response.json())).toEqual(oldState);
       await page.screenshot({ path: testInfo.outputPath(`default-chat-settings-${width}.png`), fullPage: true });
       // Clear a bookmark without changing the chat that already selected it.
-      await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+      await navigateWorkspace(page, 'Libraries');
       await selectLibraryCategory(page, 'Prompts');
       await page.getByRole('button', { name: `Clear ${prompt.name} as default`, exact: true }).click();
       await expect(page.getByRole('button', { name: `Set ${prompt.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'false');

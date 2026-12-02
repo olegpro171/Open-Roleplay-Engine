@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, test } from '@playwright/test';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
@@ -10,7 +11,7 @@ for (const width of [1280, 801, 800, 390]) test(`saves chat picture visibility w
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const headers = { Origin: 'http://127.0.0.1:4173' };
   const library = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const appearance = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
@@ -35,7 +36,7 @@ for (const width of [1280, 801, 800, 390]) test(`saves chat picture visibility w
   if (!chat) throw new Error('Missing synthetic chat');
   await page.evaluate(id => localStorage.setItem('roleplay-chat', id), chat.id);
   await page.reload();
-  if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+  if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
   const portrait = page.locator('.chat-character-portrait');
   await expect(portrait).toBeVisible();
   const title = page.locator('.chat-details h1');
@@ -61,17 +62,17 @@ for (const width of [1280, 801, 800, 390]) test(`saves chat picture visibility w
       await page.screenshot({ path: testInfo.outputPath(`title-${pictured ? 'pictured' : 'hidden'}-${theme}.png`) });
     }
   };
-  if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+  if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
   const before = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
   const picturesBefore = (await library()).characterPictures;
   const observer = await context.newPage();
   await observer.goto('/');
   await expect(observer.locator('.chat-character-portrait')).toBeVisible();
   try {
-    if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+    if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
     await inspectTitle(true);
-    if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
+    await navigateWorkspace(page, 'Settings');
     await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
     const checkbox = settings.getByRole('checkbox', { name: 'Display character picture in chat.', exact: true });
@@ -86,8 +87,8 @@ for (const width of [1280, 801, 800, 390]) test(`saves chat picture visibility w
     await expect(observer.locator('.chat-character-portrait')).toBeVisible();
     await expect(observer.locator('.chat-details h1')).toHaveCSS('text-align', 'center');
     await page.unroute('**/api/application/appearance');
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Libraries', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
+    await navigateWorkspace(page, 'Settings');
     await expect(checkbox).not.toBeChecked();
     await expect(settings.getByRole('alert')).toContainText('Synthetic appearance save failure.');
     await settings.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -96,23 +97,23 @@ for (const width of [1280, 801, 800, 390]) test(`saves chat picture visibility w
     await checkbox.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('picture-setting.png'), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Story', exact: true }).click();
+    await navigateWorkspace(page, 'Story');
     await page.reload();
     await expect(page.getByLabel('Your next turn')).toBeVisible();
     await expect(portrait).toHaveCount(0);
-    if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+    if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
     await page.getByRole('button', { name: 'Inspect memory', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Return to chat', exact: true })).toBeVisible();
     await expect(portrait).toHaveCount(0);
-    if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+    if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
     await inspectTitle(false);
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
     const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
     await expect(card.locator('.character-avatar img')).toBeVisible();
     await selectLibraryCategory(page, 'Characters');
     await expect(page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) }).locator('.picture-square img')).toBeVisible();
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
     await expect(checkbox).not.toBeChecked();
     await checkbox.check();
     await expect.poll(async () => (await appearance()).settings.displayCharacterPicture).toBe(true);

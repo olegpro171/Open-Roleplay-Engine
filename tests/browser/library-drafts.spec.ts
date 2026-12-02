@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { openNewChatSettings, openBlankChatFixture } from './chat-tools';
 import { expect, type Dialog, type Page } from '@playwright/test';
@@ -21,7 +22,7 @@ async function authenticate(page: Page) {
 }
 
 async function openCategory(page: Page, name: string) {
-  await workspace(page).getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, name);
 }
 
@@ -47,8 +48,6 @@ test('guards category and header navigation and editor cancel across themes and 
   await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
   await openCategory(page, 'Personas');
   const newPersona = page.getByRole('button', { name: 'New persona', exact: true });
-  const settings = workspace(page).getByRole('button', { name: 'Settings', exact: true });
-  const story = workspace(page).getByRole('button', { name: 'Story', exact: true });
 
   for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await setAppearance({ theme });
@@ -70,11 +69,11 @@ test('guards category and header navigation and editor cancel across themes and 
       await leaveDialog(page).getByRole('button', { name: 'Go back', exact: true }).click();
       await expect(trigger).toBeFocused();
       await expect(description(page)).toHaveValue(`Draft at ${width} in ${theme}.`);
-      await settings.click();
+      await navigateWorkspace(page, 'Settings');
       await page.keyboard.press('Escape');
       await expect(leaveDialog(page)).toBeHidden();
       await expect(description(page)).toBeVisible();
-      await story.click();
+      await navigateWorkspace(page, 'Story');
       await expect(leaveDialog(page)).toBeVisible();
       await page.keyboard.press('Escape');
       await editorAction(page, 'Cancel').click();
@@ -92,9 +91,9 @@ test('guards category and header navigation and editor cancel across themes and 
   await selectLibraryCategory(page, 'Personas');
   await newPersona.click();
   await description(page).fill('Discard on Settings navigation');
-  await settings.click();
+  await navigateWorkspace(page, 'Settings');
   await leave(page);
-  await expect(settings).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'Settings');
   await page.reload();
   await openCategory(page, 'Personas');
   await expect(newPersona).toBeVisible();
@@ -400,7 +399,7 @@ test('preserves a copyable draft when a dataset wipe revokes the editing session
   }
 });
 
-test('keeps drafts on failed save and sign-out and clears only the signing-out tab on success', async ({ page, context }) => {
+test('keeps drafts on failed save and cancelled navigation and preserves the sibling draft after sign-out', async ({ page, context }) => {
   await page.goto('/');
   await authenticate(page);
   const sibling = await context.newPage();
@@ -422,15 +421,16 @@ test('keeps drafts on failed save and sign-out and clears only the signing-out t
 
     const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
     await page.route('**/api/logout', route => route.fulfill({ status: 503, json: { message: 'Synthetic sign-out failed' } }), { times: 1 });
-    await signOut.click();
+    await expect(signOut).toHaveCount(0);
+    await navigateWorkspace(page, 'Settings');
     await leaveDialog(page).getByRole('button', { name: 'Go back', exact: true }).click();
     await expect(description(page)).toHaveValue('Keep on failure');
-    await signOut.click();
+    await navigateWorkspace(page, 'Settings');
     await leave(page);
+    await signOut.click();
     await expect(page.getByRole('alert').filter({ hasText: 'Synthetic sign-out failed' })).toBeVisible();
-    await expect(description(page)).toHaveValue('Keep on failure');
+    await expectCurrentWorkspace(page, 'Settings');
     await signOut.click();
-    await leave(page);
     await expect(page.getByLabel('Owner password')).toBeVisible();
     await expect(sibling.getByLabel('Owner password')).toBeVisible();
     await authenticate(sibling);

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -8,7 +9,7 @@ async function login(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 async function fixture(page: Page, name: string) {
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
@@ -21,7 +22,7 @@ async function fixture(page: Page, name: string) {
     },
   });
   expect(result.ok()).toBe(true);
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Connections');
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   return (await result.json()).id as string;

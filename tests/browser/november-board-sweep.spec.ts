@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
@@ -40,6 +41,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     expect(submissions).toBe(1);
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     expect((await page.request.put('/api/application/appearance', { headers: { Origin: browserApp.url }, data: { revision: appearance.revision, settings: { ...appearance.settings, theme } } })).ok()).toBe(true);
+    await navigateWorkspace(page, 'Settings');
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(input).toHaveAttribute('type', 'password');
     await expect(input).toHaveAttribute('autocomplete', 'current-password');
@@ -63,7 +65,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await input.fill(password);
     await input.press('Enter');
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
     await page.getByRole('button', { name: 'Выйти', exact: true }).click();
@@ -150,7 +152,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
         await expect(lastReply).toBeInViewport();
         expect((await lastReply.boundingBox())?.y).toBeGreaterThan(notice.y + notice.height);
         await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}-preparation-notice.png`) });
-        const trigger = page.getByRole('button', { name: 'Chat details', exact: true });
+        const trigger = page.getByRole('button', { name: /Chat details$/ });
         if (await trigger.isVisible() && await trigger.getAttribute('aria-expanded') === 'false') await trigger.click();
         await page.getByRole('button', { name: 'Guidance', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'Guidance', exact: true });
@@ -159,7 +161,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
         await expect(dialog.getByLabel('Depth', { exact: true })).toHaveValue('0');
         await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}-preparing.png`) });
         await dialog.getByRole('button', { name: 'Close Guidance' }).click();
-        const details = page.getByRole('button', { name: 'Chat details', exact: true });
+        const details = page.getByRole('button', { name: /Chat details$/ });
         if (await details.isVisible() && await details.getAttribute('aria-expanded') === 'true') await details.click();
       }
     } finally {
@@ -171,7 +173,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
 
 test('shows the empty example dialogue directly after Scenario on the Character profile', async ({ page, browserApp }, testInfo) => {
   await register(page);
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
   await page.getByRole('button', { name: 'New character', exact: true }).click();
   const profile = page.getByRole('tabpanel', { name: 'Profile', exact: true });
@@ -243,7 +245,7 @@ test('reuses the file drop box and fits the Russian editing controls across them
     data: { name: connectionName, endpoint, model: 'synthetic', contextWindow: 20_000, maxOutputTokens: 512, customParameters: {} },
   } });
   expect(connection.ok(), await connection.text()).toBe(true);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const languageActions = page.getByRole('button', { name: 'Language file actions', exact: true });
   const drop = page.getByRole('button', { name: 'Drop file here or click to browse', exact: true });
   await languageActions.click();
@@ -254,7 +256,7 @@ test('reuses the file drop box and fits the Russian editing controls across them
   await page.getByRole('button', { name: 'Select file...', exact: true }).click();
   await expect(drop).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
   await page.getByRole('button', { name: 'New character', exact: true }).click();
   const choosePicture = page.getByRole('button', { name: 'Choose picture', exact: true });
@@ -266,7 +268,7 @@ test('reuses the file drop box and fits the Russian editing controls across them
   await choosePicture.click();
   await (await picker).setFiles([]);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
 
@@ -277,7 +279,7 @@ test('reuses the file drop box and fits the Russian editing controls across them
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     for (const width of [1280, 801, 800, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+      await navigateWorkspace(page, 'Библиотека');
       await selectLibraryCategory(page, 'Подключения', 'Разделы библиотеки');
       await page.getByRole('button', { name: connectionName, exact: true }).click();
       const key = page.getByLabel('API-ключ', { exact: true });
@@ -299,8 +301,8 @@ test('reuses the file drop box and fits the Russian editing controls across them
       await remove.uncheck();
       await expect(key).toBeEnabled();
       await page.getByRole('button', { name: 'Отмена', exact: true }).click();
-      await page.getByRole('button', { name: 'История', exact: true }).click();
-      if (width <= 800) await page.getByRole('button', { name: 'О чате', exact: true }).click();
+      await navigateWorkspace(page, 'История');
+      if (width <= 800) await page.getByRole('button', { name: /О чате$/ }).click();
       await page.getByRole('button', { name: 'Указания', exact: true }).click();
       const note = page.getByRole('dialog', { name: 'Указания', exact: true });
       const role = note.getByRole('combobox', { name: 'Роль', exact: true });

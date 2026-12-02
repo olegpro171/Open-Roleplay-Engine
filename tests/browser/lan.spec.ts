@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { createServer } from 'node:http';
 import { test as isolatedTest } from './isolated-app';
 import { expect, test } from '@playwright/test';
@@ -19,7 +20,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
   const library = await page.request.get('/api/library').then(response => response.json());
   const connection = await command('/api/library', { revision: library.revision, kind: 'connections', data: { name: 'LAN browser model', endpoint, model: 'synthetic-roleplay', contextWindow: 32000, maxOutputTokens: 1000, customParameters: {} } });
   const chat = await command('/api/chats', { title: 'LAN browser proof', targetInputTokens: 10000, connectionId: connection.id, promptId: 'default', characterId: null, personaId: null });
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const settings = page.getByRole('region', { name: 'Phone / LAN access', exact: true });
   await expect(settings.getByLabel('Enable HTTP access from the local network')).not.toBeChecked();
   await expect(settings.getByLabel('Select network automatically')).toBeChecked();
@@ -91,7 +92,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
   } finally { await numericContext.close(); }
   await page.screenshot({ path: testInfo.outputPath('lan-settings-desktop.png'), fullPage: true });
   await page.reload();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await expect(settings.getByLabel('Enable HTTP access from the local network')).toBeChecked();
 
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -117,7 +118,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     expect(await phone.evaluate(() => typeof crypto.randomUUID)).toBe('undefined');
     await phone.getByLabel('Owner password').fill('browser-synthetic-password');
     await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await phone.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(phone, 'Libraries');
     await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'LAN browser proof', exact: true }) }).click();
     await phone.getByLabel('Your next turn').fill('I open the gate from my phone.');
     await phone.reload();
@@ -127,7 +128,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     await expect.poll(async () => (await state()).turns[0]?.complete).toBe(true);
     await phone.reload();
     await expect(phone.getByRole('article', { name: 'Turn 1', exact: true })).toContainText('The lantern flickers.');
-    await phone.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(phone, 'Settings');
     const phoneSettings = phone.getByRole('region', { name: 'Phone / LAN access', exact: true });
     await expect(phoneSettings.getByLabel('Enable HTTP access from the local network')).toBeDisabled();
     await expect(phoneSettings).toContainText('Change LAN settings from ORE’s local address');
@@ -145,7 +146,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
   await expect.poll(async () => lanStatusSchema.parse(await page.request.get('/api/application/lan').then(response => response.json())).settings)
     .toEqual({ enabled: false, automatic: true, interfaceId: null, port: 3000 });
   await page.reload();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await expect(settings.getByLabel('Select network automatically')).toBeChecked();
   await expect(settings.getByLabel('LAN port', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('lan-settings-automatic.png'), fullPage: true });
@@ -183,7 +184,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) for (const wid
     };
     await save(true);
     try {
-      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await navigateWorkspace(page, 'Settings');
       await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Phone / LAN access', exact: true }).click();
       const settings = page.locator('.lan-settings');
       await expect(settings.getByRole('textbox', { name: 'Hostname address', exact: true })).toHaveValue(`http://ore-${'w'.repeat(59)}.local:${port}`);
@@ -241,7 +242,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) for (const wid
       await page.keyboard.press('Escape');
       await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`);
       await page.reload();
-      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await navigateWorkspace(page, 'Settings');
       await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Phone / LAN access', exact: true }).click();
       await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`);
       await save(false);

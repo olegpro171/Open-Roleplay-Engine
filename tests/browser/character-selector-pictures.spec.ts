@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, type Locator } from '@playwright/test';
 import { test } from './isolated-app';
@@ -23,7 +24,7 @@ test('character selectors show saved portraits and fallbacks while preserving se
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const base64 = (await quadrantPicture()).toString('base64');
   const names = ['Selector portrait', 'Selector unavailable', 'Selector unpictured'];
@@ -59,7 +60,7 @@ test('character selectors show saved portraits and fallbacks while preserving se
 
   for (const width of [1280, 801, 800, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
     await openChatCreation(page);
     const selector = page.getByRole('combobox', { name: 'Character', exact: true });

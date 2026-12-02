@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openChatTool } from './chat-tools';
 import { test, expect } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -15,7 +16,7 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -36,10 +37,10 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await command(`/api/chats/${chat.id}/context/summaries/${firstSummary.id}`, { revision: (await state()).revision, summaryRevision: firstSummary.revision, text: comparisonText }, 'PATCH');
   await command(`/api/chats/${chat.id}/turns/${(await state()).turns[0].id}/user`, { revision: (await state()).revision, text: 'Mira kept the key. Leon never received it.' }, 'PATCH');
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Continuous repair proof', exact: true }) }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await request.post('/__test/mode', { data: { mode: 'hold-first-token' } });
   const repair = page.getByRole('button', { name: 'Repair summaries', exact: true });

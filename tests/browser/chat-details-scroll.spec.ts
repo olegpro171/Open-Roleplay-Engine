@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { devices, expect, type Locator, type Page } from '@playwright/test';
 import { test } from './isolated-app';
@@ -54,7 +55,7 @@ for (const width of [390, 800, 801, 1440]) test(`Chat details keeps native verti
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const created = await page.request.post('/api/chats', {
     headers: { Origin: browserApp.url }, data: {
       title: 'Details scroll fixture', targetInputTokens: 20_000, promptId: 'default',
@@ -63,13 +64,13 @@ for (const width of [390, 800, 801, 1440]) test(`Chat details keeps native verti
   });
   expect(created.ok(), await created.text()).toBe(true);
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Chats');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Details scroll fixture', exact: true }) }).click();
   await expect(page.getByLabel('Your next turn')).toBeVisible();
   const details = page.locator('.chat-details');
   const container = page.locator(width <= 800 ? '.chat-details' : '.story-meta');
-  const toggle = page.getByRole('button', { name: 'Chat details', exact: true });
+  const toggle = page.getByRole('button', { name: /Chat details$/ });
   const expand = async () => {
     if (width <= 800 && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
     await expect(details).toBeVisible();

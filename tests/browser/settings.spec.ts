@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { appearanceStatusSchema, themeSchema, type AppearanceStatus } from '../../src/shared/appearance';
@@ -14,7 +15,7 @@ for (const width of [1440, 390]) test(`settings save feedback stays quiet until 
   const path = '/api/application/appearance';
   const read = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
   const initial = await read();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
   const section = page.getByRole('region', { name: 'Chat appearance', exact: true });
   const checkbox = section.getByRole('checkbox', { name: 'Display character picture in chat.', exact: true });
@@ -95,11 +96,11 @@ for (const width of [1440, 801, 800, 390, 320]) {
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     const navigation = page.getByRole('navigation', { name: 'Workspace' });
-    await navigation.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     const librarySidebar = width > 800 ? await page.locator('.library-sidebar').boundingBox() : null;
     const libraryContent = await page.locator('.library-panel').boundingBox();
-    await navigation.getByRole('button', { name: 'Settings', exact: true }).click();
-    await expect(navigation.getByRole('button', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+    await navigateWorkspace(page, 'Settings');
+    await expectCurrentWorkspace(page, 'Settings');
     await expect(page.getByRole('heading', { name: 'Data backup', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /^(Save (chat|LAN)|Reload )/ })).toHaveCount(0);
     const categories = page.getByRole('navigation', { name: 'Settings categories' });
@@ -273,12 +274,12 @@ for (const width of [1440, 390]) test(`app color choices save while the picker i
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await expect(page.getByRole('region', { name: 'Chats', exact: true }).getByRole('button', { name: 'New chat', exact: true })).toBeVisible();
   const path = '/api/application/appearance';
   const appearance = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
   const initial = await appearance();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const writes: AppearanceStatus[] = [];
   page.on('request', request => {
     if (request.url().endsWith(path) && request.method() === 'PUT') writes.push(appearanceStatusSchema.parse(request.postDataJSON()));

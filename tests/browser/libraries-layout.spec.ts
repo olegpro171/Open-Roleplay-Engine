@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openNewChatSettings, openBlankChatFixture } from './chat-tools';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { expect, test, type Page } from '@playwright/test';
@@ -13,7 +14,7 @@ async function login(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
 }
 
 async function library(page: Page): Promise<LibrarySnapshot> {
@@ -166,16 +167,16 @@ test('Libraries reopens the last category and new Connections reserve 8,196 outp
   await openBlankChatFixture(page);
   await openNewChatSettings(page);
   await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Connections', exact: true }).click();
   await page.getByRole('button', { name: 'New Connection', exact: true }).click();
   await expect(page.getByLabel('Reserved output tokens', { exact: true })).toHaveValue('8196');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
+  await navigateWorkspace(page, 'Libraries');
   await expect(page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await expect(page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -447,7 +448,7 @@ test('keeps vertical library navigation beside a scrolling list and preserves fa
     }
   }
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await categories.getByRole('button', { name: 'Personas', exact: true }).click();
   const panel = await content.boundingBox(), navigation = await categories.boundingBox();
   if (!panel || !navigation) throw new Error('Missing library workspace');
@@ -587,7 +588,7 @@ test('supports keyboard selection, short viewports and category restoration on p
   await expect(page.getByRole('searchbox', { name: 'Search memory presets' })).toBeInViewport();
 
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await expect(picker).toHaveText('Memory presets');
   await picker.click();
   await expect(list).toBeVisible();
@@ -708,7 +709,7 @@ test('keeps both memory preset tabs readable across themes and panel widths', as
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.getByLabel('Пароль владельца').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Создать учётную запись владельца' : 'Войти', exact: true }).click();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   const presetName = 'Эпистемика 1.5-RU · Макет';
   const connectionName = 'Long-form narrative continuity editor';
   const modelName = 'synthetic-summary-with-an-extended-model-identifier';

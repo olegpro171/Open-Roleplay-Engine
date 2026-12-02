@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { test, expect, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot, PromptPreset } from '../../src/shared/library';
@@ -15,7 +16,7 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown) => {
     const response = await page.request.post(url, { headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -32,7 +33,7 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
     { ...newLoreEntry('personality'), name: 'Absent personality lore', constant: true, placement: 'personality', content: 'MUST NOT INSERT' },
     { ...newLoreEntry('history'), name: 'History lore', constant: true, placement: 'history', content: 'The moon is rising.' },
   ] } });
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Selectable fields proof');

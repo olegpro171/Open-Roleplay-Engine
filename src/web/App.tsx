@@ -1,4 +1,5 @@
 import { requestInputLimit, usesMaximumCompression } from '../shared/memory-mode';
+import { WorkspaceNavigation, type WorkspaceDestination } from './WorkspaceNavigation';
 import { ActionMenu } from './ActionMenu';
 import { impersonate, sendSuggestion, SuggestionPanel } from './Impersonation';
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
@@ -32,7 +33,7 @@ import { emptyNewChatSelections, NewChatPage, type NewChatSelections } from './N
 import { useConfirmation } from './Confirmation';
 import { LibraryDraftContext, useLibraryLeaveGuard } from './LibraryDraft';
 import { useEditorLeaveGuard } from './EditorLeaveGuard';
-import { Dropdown } from './Controls';
+import { Dropdown, FadingLabel } from './Controls';
 import { appendContinuation, trimBoundaryNewlines } from '../shared/text';
 import { Memory } from './Memory';
 import { PreparationStatus, TranscriptNotices } from './PreparationStatus';
@@ -1006,8 +1007,20 @@ export function App() {
       </> : <p className="small muted">{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
     </details>
   </>;
-  function signOut(returnFocus: HTMLElement) {
-    leaveEditor(() => void command(async () => {
+  const currentWorkspace = tab === 'library' || tab === 'data' ? tab : 'story';
+  const workspaceLabels = {
+    story: t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story'),
+    library: t('app.libraries'), data: t('app.settings'),
+  };
+  function navigateWorkspace(destination: WorkspaceDestination, returnFocus: HTMLButtonElement) {
+    if (destination === 'library' && tab === 'library') return;
+    leaveEditor(() => {
+      if (destination === 'library') setLibraryTarget(null);
+      setTab(destination);
+    }, { returnFocus });
+  }
+  function signOut() {
+    void command(async () => {
       await api('/logout', 'POST', {});
       libraryLeave.drafts.clear();
       setLibraryTarget(null);
@@ -1015,7 +1028,7 @@ export function App() {
       setTab(current => current === 'library' || current === 'settings' ? 'story' : current);
       setSnapshot(null);
       await refreshSession(true);
-    }), { returnFocus, deferDiscard: true });
+    });
   }
 
   return <ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app"
@@ -1025,17 +1038,13 @@ export function App() {
     } as CSSProperties : undefined}>
     <header className="topbar">
       <div className="brand"><BrandMark /><div><strong>{t("app.ore")}</strong><small>{t("app.your_stories_room_to_continue")}</small></div></div>
-      <nav className="tabs" aria-label={t("app.workspace")}>
-        <button disabled={busy && (tab === 'library' || tab === 'settings')} aria-current={tab !== 'library' && tab !== 'data' ? 'page' : undefined} onClick={event => leaveEditor(() => setTab('story'), { returnFocus: event.currentTarget })}>{t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story')}</button>
-        <button disabled={busy && tab === 'settings'} aria-current={tab === 'library' ? 'page' : undefined} onClick={event => {
-          if (tab === 'library') return;
-          leaveEditor(() => { setLibraryTarget(null); setTab('library'); }, { returnFocus: event.currentTarget });
-        }}>{t("app.libraries")}</button>
-        <button disabled={busy && (tab === 'library' || tab === 'settings')} aria-current={tab === 'data' ? 'page' : undefined} onClick={event => leaveEditor(() => setTab('data'), { returnFocus: event.currentTarget })}>{t("app.settings")}</button>
-      </nav>
+      <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
+        busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
       <div className="chat-details-slot" ref={setChatDetailsTarget} />
-      <div className="connection-status" role="img" aria-label={connected ? t("app.connected") : t("app.reconnecting")}><span className={connected ? 'dot online' : 'dot'} /></div>
-      <button className="quiet signout" disabled={busy} onClick={event => signOut(event.currentTarget)}>{t("app.sign_out")}</button>
+      <FadingLabel className="workspace-title" label={workspaceLabels[currentWorkspace]} />
+      {connectionWarning === 'dismissed' && <div className="server-outage" role="status">
+        <Icon name="ErrorOutline" />{t('app.server_unreachable')}
+      </div>}
     </header>
     {datasetChangeNotice}
     {error && <div className="error-banner" role="alert"><span>{error}</span><div className="actions error-banner-actions">
@@ -1046,7 +1055,7 @@ export function App() {
       ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
       ...(chatBehaviorError ? [msg('chat_behavior.shortcuts_unavailable', { error: chatBehaviorError })] : []),
     ]} actions={() => <button type="button" className="secondary" onClick={() => void refresh()}>{t('app.retry_loading')}</button>} />
-    {tab === 'data' && <ApplicationSettings chatBehavior={behaviorEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
+    {tab === 'data' && <ApplicationSettings signOut={signOut} signingOutDisabled={busy} chatBehavior={behaviorEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
     {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <div className="error-banner" role="alert">{toolError}<button onClick={() => setToolRetry(value => value + 1)}>{t("app.retry_loading")}</button></div>}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
     {view === 'story' && !snapshot && !failure && <main className="document-panel"><p role="status">{t('app.loading_your_story')}</p></main>}
@@ -1055,7 +1064,7 @@ export function App() {
         setHomeSelections(emptyNewChatSelections);
         openChat(id, destination);
       }} selections={homeSelections} chooseSelection={chooseHomeSelection} />}
-    {view === 'story' && snapshot && <ChatWorkspace sidebar={sidebar} navigation dismissDetails={jumpTarget?.chatId === snapshot.id} actions={<>
+    {view === 'story' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} navigation dismissDetails={jumpTarget?.chatId === snapshot.id} actions={<>
         <button className="quiet chat-navigation-action" disabled={busy} onClick={event => closeChat(event.currentTarget)}><Icon name="Close" />{t('story_home.close_chat')}</button>
         <button className="quiet chat-navigation-action" aria-label={t("app.chat_settings")} onClick={() => setTab('settings')}><Icon name="Settings" />{t("app.chat_settings_2", { value: snapshot.promptDiagnostics?.length ? ` (${snapshot.promptDiagnostics.length})` : '' })}</button>
         <button className="quiet chat-navigation-action" onClick={() => setTab('memory')}><Icon name="List" />{t("app.inspect_memory")}</button>
@@ -1206,7 +1215,7 @@ export function App() {
           }}>
           <div className="composer-surface">
             <div className="composer-actions">
-              <ActionMenu aboveTrigger focusMode={keyboardViewport ? 'editing' : 'item'} label={t('impersonate.more')}
+              <ActionMenu placement="composer" focusMode={keyboardViewport ? 'editing' : 'item'} label={t('impersonate.more')}
                 triggerRef={composerNotices.trigger} triggerIcon={hasHiddenNotices ? 'ErrorOutline' : undefined}
                 triggerDescription={hasHiddenNotices ? showComposerNotices : undefined}
                 disabled={!hasHiddenNotices && !composerEdit && !canImpersonate} revision={snapshot.revision}>
@@ -1272,8 +1281,8 @@ export function App() {
       busy={busy} working={working} run={command} sidebar={sidebar} returnToChat={returnToChat} leaveGuard={chatSettingsLeave}
       addConnection={() => openLibrary({ kind: 'connections', action: 'create', returnTo: 'settings' })}
       openLibraryItem={openLibrary} />}
-    {tab === 'memory' && snapshot && toolSnapshot?.id === snapshot.id && <ChatWorkspace sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><Memory behavior={behaviorEditor} key={snapshot.id} snapshot={toolSnapshot} library={library} busy={busy} run={command} openPins={openPins} preparation={preparing} editPreset={id => { setLibraryTarget({ kind: 'contexts', id }); setTab('library'); }} /></ChatWorkspace>}
-    {tab === 'request' && snapshot && <ChatWorkspace sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><section className="document-panel chat-panel" aria-label={t("app.request_inspector")}><p className="eyebrow">{t("app.request_inspector_2")}</p><h1>{t("app.see_what_the_model_receives")}</h1><p className="muted">{t("app.current_input_follows_your_saved_setup_and")}</p><div className="inspector-controls"><label>{t("app.inspect_request")}<Dropdown aria-label={t("app.inspect_request")} value={generationId} disabled={history.loading} onChange={setGenerationId} options={[{ value: '', label: t("app.current_request") }, ...savedRequestOptions]} /></label><button className="secondary" disabled={!currentRequest || !inspectionCurrent} onClick={() => setPeek(true)}>{t("app.prompt_peek")}</button></div>
+    {tab === 'memory' && snapshot && toolSnapshot?.id === snapshot.id && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><Memory behavior={behaviorEditor} key={snapshot.id} snapshot={toolSnapshot} library={library} busy={busy} run={command} openPins={openPins} preparation={preparing} editPreset={id => { setLibraryTarget({ kind: 'contexts', id }); setTab('library'); }} /></ChatWorkspace>}
+    {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><section className="document-panel chat-panel" aria-label={t("app.request_inspector")}><p className="eyebrow">{t("app.request_inspector_2")}</p><h1>{t("app.see_what_the_model_receives")}</h1><p className="muted">{t("app.current_input_follows_your_saved_setup_and")}</p><div className="inspector-controls"><label>{t("app.inspect_request")}<Dropdown aria-label={t("app.inspect_request")} value={generationId} disabled={history.loading} onChange={setGenerationId} options={[{ value: '', label: t("app.current_request") }, ...savedRequestOptions]} /></label><button className="secondary" disabled={!currentRequest || !inspectionCurrent} onClick={() => setPeek(true)}>{t("app.prompt_peek")}</button></div>
       <div className="actions">{history.newer && <button type="button" className="secondary" disabled={history.loading} onClick={() => void history.move('latest').then(moved => { if (moved) setGenerationId(''); })}>{t('app.latest_requests')}</button>}{history.newer && <button type="button" className="secondary" disabled={history.loading} onClick={() => void history.move('newer').then(moved => { if (moved) setGenerationId(''); })}>{t('app.newer_requests')}</button>}{history.older && <button type="button" className="secondary" disabled={history.loading} onClick={() => void history.move('older').then(moved => { if (moved) setGenerationId(''); })}>{t('app.older_requests')}</button>}</div>
       {history.error && <p role="alert">{formatMessage(history.error)} <button type="button" className="secondary" onClick={history.retry}>{t('app.retry_loading')}</button></p>}
       <p className="small muted">{generationId ? t("app.saved_attempt_its_ceiling_is_historical", { value: shownGeneration ? stateLabel(shownGeneration.status) : t("app.usage_unavailable"), value2: formatMessage(shownGeneration?.errorMessage ?? shownGeneration?.error) }) : t("app.live_preview_of_the_current_setup_and")}</p>

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
 import type { RequestEstimate } from '../../src/shared/contracts';
@@ -102,7 +103,7 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   await branchContext.click();
 
   const save = sidebar.getByRole('button', { name: 'Save and return', exact: true });
-  const chatDetails = page.getByRole('button', { name: 'Chat details', exact: true });
+  const chatDetails = page.getByRole('button', { name: /Chat details$/ });
   for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     const response = await page.request.put('/api/application/appearance', { headers, data: { revision: appearance.revision, settings: { ...appearance.settings, theme } } });
@@ -132,11 +133,11 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   expect(after.settings.connectionId).toBe(alternateConnectionId);
   expect(await page.request.get('/__test/requests').then(response => response.json())).toEqual([]);
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
-  await page.getByRole('button', { name: 'История', exact: true }).click();
+  await navigateWorkspace(page, 'История');
   await openNewChatSettings(page, 'ru');
   const russian = page.getByRole('region', { name: 'Настройки чата', exact: true });
   await expect(russian.getByRole('combobox', { name: 'Подключение', exact: true })).toHaveAccessibleDescription('Модель · alternate-model');

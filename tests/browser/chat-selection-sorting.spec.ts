@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect } from '@playwright/test';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
@@ -15,8 +16,8 @@ for (const width of [1440, 390]) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    const libraries = page.getByRole('button', { name: 'Libraries', exact: true });
-    await expect(libraries).toBeVisible();
+
+    await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
 
     const headers = { Origin: browserApp.url };
     const readLibrary = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
@@ -58,7 +59,7 @@ for (const width of [1440, 390]) {
     }
 
     await page.reload();
-    await libraries.click();
+    await navigateWorkspace(page, 'Libraries');
     for (const fixture of fixtures) {
       await selectLibraryCategory(page, fixture.category);
       const sortLabel = `Sort ${fixture.category.toLowerCase()}`;
@@ -110,7 +111,7 @@ for (const width of [1440, 390]) {
         await trigger.press('Escape');
       };
       await checkOptions('Memory preset', ['No memory preset', ...fixtures[1].order]);
-      await libraries.click();
+      await navigateWorkspace(page, 'Libraries');
       await selectLibraryCategory(page, 'Memory presets');
       await page.getByRole('button', { name: 'Amber Memory preset', exact: true }).click();
       await checkOptions('Summarization Connection', ['Same as current chat connection', 'Amber Connection · mock', 'Echo Connection · mock']);
@@ -127,7 +128,7 @@ for (const width of [1440, 390]) {
       expect(Math.max(review.x - manage.x - manage.width, review.y - manage.y - manage.height)).toBeGreaterThanOrEqual(7);
       await page.screenshot({ path: testInfo.outputPath(`${theme}-character-tag-actions.png`), animations: 'disabled' });
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await page.getByRole('button', { name: 'Story', exact: true }).click();
+      await navigateWorkspace(page, 'Story');
       await openChatTool(page, 'Chat settings');
     }
 
@@ -143,12 +144,12 @@ for (const width of [1440, 390]) {
     expect(saved.settings).toMatchObject(selectedSettings);
 
     if (width === 1440) {
-      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await navigateWorkspace(page, 'Settings');
       await page.getByRole('button', { name: 'Language', exact: true }).click();
       await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
       await page.getByRole('option', { name: 'Русский', exact: true }).click();
       await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
-      await page.getByRole('button', { name: 'История', exact: true }).click();
+      await navigateWorkspace(page, 'История');
       await page.getByRole('button', { name: 'Настройки чата', exact: true }).click();
       const context = page.getByRole('combobox', { name: 'Пресет памяти', exact: true });
       await expect(context).toHaveText('Amber Memory preset');

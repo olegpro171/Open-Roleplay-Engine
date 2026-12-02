@@ -58,7 +58,7 @@ for (const width of [1280, 390]) {
     await openChatTool(page, 'Inspect memory');
     await expect(memory).toBeVisible();
     if (width <= 800) {
-      const details = page.getByRole('button', { name: 'Chat details', exact: true });
+      const details = page.getByRole('button', { name: /Chat details$/ });
       await details.press('Enter');
       await expect(details).toHaveAttribute('aria-expanded', 'true');
       await page.keyboard.press('Escape');

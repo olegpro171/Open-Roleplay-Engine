@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openChatTool } from './chat-tools';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
@@ -13,7 +14,7 @@ test('inspects alternate identities and old versions without timeline collisions
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: browserApp.url }, data });
     expect(response.ok(), await response.text()).toBe(true);
@@ -53,10 +54,10 @@ test('inspects alternate identities and old versions without timeline collisions
   const alternative = (await state()).context.summaries.find(node => node.id !== old.id && node.level === old.level && node.turns.map(source => source.turnId).join() === old.turns.map(source => source.turnId).join())!;
   expect(alternative).toBeTruthy();
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Alternate memories', exact: true }) }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   let countRequests = 0;
   page.on('request', request => {
     if (new URL(request.url()).pathname.endsWith('/token-count')) countRequests++;

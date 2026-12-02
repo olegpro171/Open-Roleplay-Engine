@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { defaultPrompt, type LibraryKind, type LibrarySnapshot } from '../../src/shared/library';
@@ -11,7 +12,7 @@ async function login(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
 }
 
 async function library(page: Page): Promise<LibrarySnapshot> {
@@ -47,7 +48,7 @@ test('searches every library, preserves the query through editing, and combines 
     }
   }
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   for (const category of categories) {
     await selectLibraryCategory(page, category);
     const content = page.getByRole('region', { name: category, exact: true });
@@ -193,7 +194,7 @@ test('sorts every library in both directions and remembers independent choices t
   });
   expect(history.ok(), await history.text()).toBe(true);
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   for (const category of categories) {
     await selectLibraryCategory(page, category);
     const content = page.getByRole('region', { name: category, exact: true });
@@ -222,7 +223,7 @@ test('sorts every library in both directions and remembers independent choices t
     }
   }
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   for (const category of categories) {
     await selectLibraryCategory(page, category);
     const content = page.getByRole('region', { name: category, exact: true });

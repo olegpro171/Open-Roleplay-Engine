@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { defaultPrompt } from '../../src/shared/library';
 import { expect, type Locator } from '@playwright/test';
 import { selectLibraryCategory } from './library-card-helpers';
@@ -56,14 +57,14 @@ for (const theme of ['light', 'dark', 'midnight-black'] as const) {
       await page.setViewportSize({ width, height: 1000 });
       const edit = page.getByRole('button', { name: 'Edit response', exact: true });
       await checkHover(edit, `turn-${width}`);
-      const details = page.getByRole('button', { name: 'Chat details', exact: true });
+      const details = page.getByRole('button', { name: /Chat details$/ });
       if (await details.isVisible()) await details.click();
       await checkHover(page.getByRole('button', { name: 'Chat settings', exact: true }), `details-${width}`);
       if (await details.isVisible()) await details.click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
     // Category navigation and Library actions share the same hover treatment.
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     const categories = page.getByRole('navigation', { name: 'Library categories' });
     for (const width of [1440, 801, 800, 390]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -85,7 +86,7 @@ for (const theme of ['light', 'dark', 'midnight-black'] as const) {
     await selectLibraryCategory(page, 'Prompts');
     await page.getByRole('heading', { name: defaultPrompt.name, exact: true }).getByRole('button').click();
     await checkHover(page.getByRole('button', { name: 'Add marker', exact: true }), 'library-secondary');
-    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
     const settingsCategories = page.getByRole('navigation', { name: 'Settings categories' });
     for (const width of [1440, 801, 800, 390]) {
       await page.setViewportSize({ width, height: 1000 });

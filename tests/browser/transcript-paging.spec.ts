@@ -6,7 +6,7 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const created = await page.request.post('/api/chats', {
     headers: { Origin: 'http://127.0.0.1:4173' },
     data: { title: `Long transcript ${width}`, targetInputTokens: 32_000, connectionId: null, promptId: 'default', characterId: null, personaId: null, contextPresetId: null },
@@ -28,6 +28,10 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
   const transcript = page.locator('.transcript');
   await expect(transcript.locator('.turn')).toHaveCount(15);
   await expect(page.getByRole('article', { name: 'Turn 424', exact: true })).toBeAttached();
+  const selectors = transcript.getByRole('group', { name: 'Response versions', exact: true });
+  const latest = page.getByRole('article', { name: 'Turn 438', exact: true });
+  await expect(latest.getByRole('textbox', { name: 'Response version', exact: true })).toHaveValue('1');
+  await expect(selectors).toHaveCount(15);
   await expect(page.getByRole('article', { name: 'Turn 31', exact: true })).toHaveCount(0);
   const bottomGap = () => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
   await expect.poll(bottomGap).toBeLessThan(2);
@@ -67,6 +71,7 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
     await expect(transcript.locator('.turn')).toHaveCount(count);
   }
   await expect(page.getByRole('article', { name: 'Turn 438', exact: true })).toHaveCount(0);
+  await expect(selectors).toHaveCount(120);
   // Starting an editor while a page is in flight also pins its turn.
   olderRequested = false;
   gate = new Promise<void>(resolve => { releasePage = resolve; });

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -11,7 +12,7 @@ async function login(page: Page) {
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button',{ name: session.setupRequired ? 'Create owner account' : 'Sign in',exact: true }).click();
-  await expect(page.getByRole('button',{ name: 'Settings',exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 async function headers(page: Page) {
   const response = await page.request.get('/api/session');
@@ -32,7 +33,7 @@ async function fixture(page: Page,width: number) {
   return id;
 }
 async function openChat(page: Page,title: string) {
-  await page.getByRole('button',{ name: 'Libraries',exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Chats');
   await page.getByRole('article').filter({ has: page.getByRole('heading',{ name: title,exact: true }) }).click();
   await expect(page.getByLabel('Your next turn')).toBeVisible();
@@ -41,7 +42,7 @@ async function openChat(page: Page,title: string) {
 test('backup dialogs cancel without requests and clear transient passwords', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await login(page);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const save = page.getByRole('button', { name: 'Save...', exact: true });
   let requests = 0;
   page.on('request', request => { if (/\/api\/data\/(backup|stages)$/.test(request.url())) requests++; });
@@ -74,7 +75,7 @@ test('backup dialogs cancel without requests and clear transient passwords', asy
 
 test('pending backup saving and opening show progress and prevent dismissal', async ({ page }, testInfo) => {
   await login(page);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const dialog = page.getByRole('dialog');
   async function inspectMeter(view: string, overallName: string, phaseName: string) {
     for (const theme of themeSchema.options) {
@@ -176,7 +177,7 @@ test('pending backup saving and opening show progress and prevent dismissal', as
 for (const width of [1440,390]) test(`password-protected backup, validation and retry at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 700 }); await login(page);
   const chatId = await fixture(page, width);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const password = '  Пароль 🔑 for synthetic backup  ';
   await page.getByRole('button', { name: 'Save...', exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -233,7 +234,7 @@ for (const width of [1440,390]) test(`password-protected backup, validation and 
 
 for (const width of [1440,390]) test(`invalid backup details and recovery at ${width}px`,async ({ page },testInfo) => {
   await page.setViewportSize({ width,height: 950 }); await login(page);
-  await page.getByRole('button',{ name: 'Settings',exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const input = page.getByLabel('Select file...', { exact: true });
   const submit = async () => page.getByRole('dialog').getByRole('button', { name: 'Review backup', exact: true }).click();
   await input.setInputFiles({ name: 'invalid.sqlite',mimeType: 'application/octet-stream',buffer: Buffer.alloc(100) });
@@ -272,7 +273,7 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
   await turn.getByRole('button',{ name: 'Edit response',exact: true }).click(); await other.getByLabel('Edit assistant text').fill('Recoverable stale editor text');
   const saveEdit = other.getByRole('button',{ name: 'Save edit',exact: true });
   await expect(saveEdit).toBeEnabled();
-  await page.getByRole('button',{ name: 'Settings',exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await expect(page.getByText(/Backups include saved stories/)).toBeVisible();
   await page.getByRole('button', { name: 'Save...', exact: true }).click();
   const downloadEvent = page.waitForEvent('download'); await page.getByRole('dialog').getByRole('button',{ name: 'Save',exact: true }).click();
@@ -332,16 +333,16 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
   await expect(other.getByRole('alert').filter({ hasText: 'Application data was imported or wiped in another tab' })).toBeVisible();
   await expect(saveEdit).toBeDisabled();
   await expect(other.getByLabel('Edit assistant text')).toHaveValue('Recoverable stale editor text');
-  await page.reload(); await page.getByRole('button',{ name: 'Settings',exact: true }).click();
+  await page.reload(); await navigateWorkspace(page, 'Settings');
   await page.getByRole('button',{ name: 'Retry data command',exact: true }).click(); await expect(page.getByRole('button',{ name: 'Retry data command',exact: true })).toHaveCount(0);
   const restored = await page.request.get(`/api/chats/${chatId}`).then(response => response.json()); expect(restored.turns[84].assistant.text).toBe('Backup response 85.');
   await other.getByRole('button',{ name: 'Reload current data',exact: true }).click(); await expect(other.getByLabel('Your next turn')).toHaveValue('Recoverable browser draft');
   await expect(other.getByRole('button',{ name: 'Use recovered draft',exact: true })).toBeVisible(); await other.getByRole('button',{ name: 'Use recovered draft',exact: true }).click(); await expect(other.getByRole('button',{ name: 'Use recovered draft',exact: true })).toHaveCount(0); await other.close();
-  await page.getByRole('button',{ name: 'Settings',exact: true }).click(); await page.getByRole('region',{ name: 'Wipe application data',exact: true }).getByRole('button',{ name: 'Wipe application data',exact: true }).click();
+  await navigateWorkspace(page, 'Settings'); await page.getByRole('region',{ name: 'Wipe application data',exact: true }).getByRole('button',{ name: 'Wipe application data',exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('Your local owner login'); await page.getByRole('dialog').getByRole('button',{ name: 'Wipe application data',exact: true }).click();
   await expect.poll(async () => (await page.request.get('/api/library').then(response => response.json())).chats.length).toBe(0);
-  await expect(page.getByRole('button',{ name: 'Libraries',exact: true })).toBeVisible();
-  await page.getByRole('button',{ name: 'Settings',exact: true }).click(); await upload(); await expect(page.getByRole('heading',{ name: 'Import review',exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+  await navigateWorkspace(page, 'Settings'); await upload(); await expect(page.getByRole('heading',{ name: 'Import review',exact: true })).toBeVisible();
   await page.getByRole('button',{ name: 'Import entire backup',exact: true }).click(); await page.getByRole('dialog').getByRole('button',{ name: 'Overwrite and import',exact: true }).click();
   await expect.poll(async () => (await page.request.get(`/api/chats/${chatId}`).then(response => response.json())).turns.length).toBe(85);
   await openChat(page,`Backup story ${width}`); await expect(page.getByRole('article',{ name: 'Turn 85',exact: true })).toContainText('Backup response 85.');
@@ -366,7 +367,7 @@ test('large backup shows transfer progress, then a bounded review across themes'
   expect(response.ok()).toBe(true);
   const buffer = await response.body();
   expect(buffer.length).toBeGreaterThan(10_000_000);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const fileName = 'Long-running campaign archive.orebackup';
   await page.getByLabel('Select file...', { exact: true }).setInputFiles({ name: fileName, mimeType: 'application/octet-stream', buffer });
   const dialog = page.getByRole('dialog');
