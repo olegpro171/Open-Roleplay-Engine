@@ -489,13 +489,14 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   --transcript-end-padding: 30px;
   --composer-start-inset: 30px;
   --composer-end-inset: 30px;
+  --composer-control-height: 44px;
+  --composer-button-inset: 4px;
+  --composer-field-border: 1px;
   --composer-fade-overlap: 0px;
 }
 .conversation:has(> .composer-notices:empty + .composer){--composer-fade-overlap:48px}
 .composer {
-  --button-inset:4px;
-  --composer-control-height:44px;
-  --field-radius:calc(var(--composer-control-height) / 2 + var(--button-inset) + 1px);
+  --field-radius:calc(var(--composer-control-height) / 2 + var(--composer-button-inset) + var(--composer-field-border));
   --available-height:var(--composer-viewport-height,100dvh);
   /* Keep the header and a readable strip of history above even a landscape keyboard. */
   --draft-height-limit:min(calc(.60 * var(--available-height)), calc(var(--available-height) - 11rem));
@@ -527,8 +528,8 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   grid-template-columns:minmax(0,1fr) var(--composer-control-height);
   align-items:center;
   gap:4px;
-  padding:var(--button-inset);
-  border:1px solid var(--control-border);
+  padding:var(--composer-button-inset);
+  border:var(--composer-field-border) solid var(--control-border);
   border-radius:var(--field-radius);
   background:var(--input-bg);
 }
@@ -699,9 +700,12 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   .conversation:has(> .composer-ios){--composer-start-inset:max(26px,env(safe-area-inset-left));--composer-end-inset:max(26px,env(safe-area-inset-right))}
   .composer{padding-block-end:max(14px,env(safe-area-inset-bottom))}
   .composer-ios{padding-block-end:max(28px,env(safe-area-inset-bottom))}
-  .latest-turn{inset-inline-end:18px;width:44px;height:44px;padding:0;border-radius:50%;justify-content:center}
+  .latest-turn{
+    inset-inline-end:calc(var(--composer-end-inset) + var(--composer-field-border) + var(--composer-button-inset));
+    width:var(--composer-control-height);height:var(--composer-control-height);padding:0;border-radius:50%;justify-content:center;
+  }
   .latest-turn>span{display:none}
-  .latest-turn>.ui-icon{width:22px;height:22px}
+  .latest-turn>.ui-icon{width:22px;height:22px;transform:translateY(1px)}
 }
 .conversation:has(> .composer-ios[data-keyboard-visible]){--composer-start-inset:max(16px,env(safe-area-inset-left));--composer-end-inset:max(16px,env(safe-area-inset-right))}
 .composer-ios[data-keyboard-visible]{padding-block-end:8px}

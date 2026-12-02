@@ -127,7 +127,7 @@ The × on a Story composer notice hides that occurrence. Dismissing a finished r
 
 Every Story turn shows its response selector on phone and desktop, including `1 / 1` on older turns with a single response. The footer also provides regeneration or cancellation, editing and pinning when applicable. More contains reasoning, branching and whole-turn deletion. It opens with focus on the menu panel and prefers to open upward when there is too little room below the button and above the composer. At narrow widths the footer wraps to keep actions accessible without horizontal scrolling.
 
-Story, the reasoning dialog and the suggestion panel follow live generation at the bottom. Scrolling up pauses following and preserves the reading position as text arrives. Scrolling back to the bottom resumes following. Story and the reasoning dialog also offer Latest turn and Latest reasoning. The suggestion panel keeps the streamed text visible until the saved suggestion loads.
+Story, the reasoning dialog and the suggestion panel follow live generation at the bottom. Scrolling up pauses following and preserves the reading position as text arrives. Scrolling back to the bottom resumes following. Story and the reasoning dialog also offer Latest turn and Latest reasoning. Latest turn keeps an unsaved edit open even when the edited turn is outside the latest page. It also remains available while recovering text from a removed turn. The suggestion panel keeps the streamed text visible until the saved suggestion loads.
 
 When the current branch has zero turns, Story shows a first-message hint and leaves the composer in place without moving focus to it. If the chat has no Connection, the hint instead offers a shortcut to Chat settings.
 

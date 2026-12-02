@@ -265,7 +265,7 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   await composer.fill('I wait for the lantern.\n'.repeat(20));
   for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
     await setAppearance({ theme });
-    for (const width of [1380, 390]) {
+    for (const width of [1380, 801, 800, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect.poll(async () => (await readingPosition()).turn).toBe(before.turn);
       const field = (await page.locator('.composer-field').boundingBox())!;
@@ -273,12 +273,15 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
       const scroller = (await transcript.boundingBox())!;
       expect(scroller.y + scroller.height).toBeGreaterThan(field.y);
       expect(jump.y + jump.height).toBeLessThan(field.y);
-      if (width === 390) {
-        expect(jump.width).toBe(jump.height);
+      if (width <= 800) {
+        const send = (await page.locator('.composer .send-turn').boundingBox())!;
+        expect(jump.x).toBe(send.x);
+        expect(jump.width).toBe(send.width);
+        expect(jump.height).toBe(send.height);
         expect(jump.width).toBeGreaterThanOrEqual(44);
         const arrow = (await latest.locator('svg').boundingBox())!;
         expect(arrow.x + arrow.width / 2).toBeCloseTo(jump.x + jump.width / 2, 0);
-        expect(arrow.y + arrow.height / 2).toBeCloseTo(jump.y + jump.height / 2, 0);
+        expect(arrow.y + arrow.height / 2 - (jump.y + jump.height / 2)).toBeCloseTo(1, 1);
       } else {
         await expect(latest.getByText('Latest turn')).toBeVisible();
       }

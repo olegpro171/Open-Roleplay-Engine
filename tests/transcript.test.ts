@@ -77,6 +77,21 @@ it('validates cursors, bounds, authentication and stale revisions without return
   expect(fresh.page.turns.at(-1)?.ordinal).toBe(79);
 });
 
+it('distinguishes an off-page edit target from a deleted turn or a turn in another branch', async () => {
+  const f = await fixture(30);
+  const turn = f.store.snapshot().turns[0]!;
+  const query = { editingTurnId: turn.id };
+  const latest = f.read(query);
+  expect(latest.page.turns).toHaveLength(15);
+  expect(latest.page.turns.some(visible => visible.id === turn.id)).toBe(false);
+  expect(latest.existingEditTurnId).toBe(turn.id);
+  const other = f.store.createChat({ title: 'Other story', targetInputTokens: 32_000,
+    connectionId: null, promptId: 'default', characterId: null, personaId: null });
+  expect(new StoryReader(f.store).read(other, transcriptQuerySchema.parse(query)).existingEditTurnId).toBeUndefined();
+  f.store.deleteTurn(latest.revision, turn.id);
+  expect(f.read(query).existingEditTurnId).toBeUndefined();
+});
+
 it('derives archived/stale status from all source revisions even when those turns are outside the page', async () => {
   const f = await fixture(100);
   const full = f.store.snapshot();

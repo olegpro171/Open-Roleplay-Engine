@@ -47,6 +47,9 @@ export class StoryReader {
         .where(eq(schema.turns.chatId, chatId)).orderBy(asc(schema.turns.position)).limit(input.limit).offset(start).all();
       const first = positions[0], last = positions.at(-1);
       const turns = first && last ? this.store.readTurns(chatId, { first: first.position, last: last.position }) : [];
+      // The composer can keep editing a turn outside the displayed window.
+      const editTarget = input.editingTurnId && this.store.db.select({ id: schema.turns.id }).from(schema.turns)
+        .where(and(eq(schema.turns.chatId, chatId), eq(schema.turns.id, input.editingTurnId))).get();
       const latest = this.store.db.select({ id: schema.turns.id, complete: schema.turns.complete, reply: schema.turns.assistantText }).from(schema.turns)
         .where(eq(schema.turns.chatId, chatId)).orderBy(desc(schema.turns.position)).limit(1).get() ?? null;
       const latestGeneration = this.generations(chatId, undefined)[0] ?? null;
@@ -90,6 +93,7 @@ export class StoryReader {
         },
         promptDiagnostics: promptDiagnostics(promptSources, header.settings.authorNote, pinCount > 0),
         totalTurns, pinCount, latestTurn, latestGeneration, guidance: this.store.guidance.outcome(chatId),
+        ...(editTarget && { existingEditTurnId: editTarget.id }),
         // Older databases can retain a pointer to a cancelled session with no saved suggestion.
         ...(suggestion?.sessionId && (suggestion.status !== 'cancelled' || suggestion.completedCount > 0)
           ? { suggestion: { ...suggestion, sessionId: suggestion.sessionId } } : {}),

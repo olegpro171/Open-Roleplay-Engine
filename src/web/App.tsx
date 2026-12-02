@@ -19,7 +19,7 @@ import { Icon } from './Icon';
 import { PersonaIcon } from './PersonaIcon';
 import { ApplicationSettings } from './ApplicationSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MemorySnapshot, RequestPreview } from '../shared/contracts';
 import { api, ApiError, datasetChanged } from './api';
 import { changeSchema } from '../shared/changes';
@@ -66,6 +66,7 @@ import { lanStatusSchema, type LanSettings, type LanStatus } from '../shared/lan
 
 type Session = { setupRequired: boolean; authenticated: boolean };
 type TranscriptJump = { chatId: string; turnId: string; revision: number };
+type PageRequest = { controller: AbortController; latest: boolean };
 type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number; skipGuidance: boolean };
 type AppFailure =
   | { kind: 'loading'; message: MessageText; timedOut?: string[] }
@@ -74,6 +75,11 @@ const serverUnavailable = msg("app.cannot_reach_the_server_check_that_it");
 // iPadOS can advertise a Mac when requesting desktop sites.
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function keepComposerKeyboard(event: MouseEvent) {
+  // Keep the touch target above the keyboard until its click lands.
+  if (isPhoneOrTablet(navigator) && event.button === 0 && event.target instanceof Element
+    && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
+}
 function lastChat() {
   try { return (localStorage.getItem('roleplay-chat') ?? 'main') || null; }
   catch { return 'main'; }
@@ -128,9 +134,13 @@ export function App() {
   const [storySidebarVisible, setStorySidebarVisible] = useBrowserBooleanPreference('ore-story-sidebar-visible', true);
   const [toolRetry, setToolRetry] = useState(0);
   const [toolRefresh, setToolRefresh] = useState(0);
-  const [pageLoading, setPageLoading] = useState(false);
-  const pageBusy = useRef(false);
-  const pageRequest = useRef<AbortController | null>(null);
+  const [loadingPage, setLoadingPage] = useState<PageRequest | null>(null);
+  const pageRequest = useRef<PageRequest | null>(null);
+  const pageLoading = Boolean(loadingPage);
+  function trackPageRequest(request: PageRequest | null) {
+    pageRequest.current = request;
+    setLoadingPage(request);
+  }
   const refreshPending = useRef(false);
   const deferredRefresh = useRef<RefreshRequest | null>(null);
   const forceLatest = useRef(false);
@@ -262,7 +272,7 @@ export function App() {
   }
   refreshReader.current = async request => {
     const { scope: requested, resume } = request;
-    if (pageBusy.current) {
+    if (pageRequest.current) {
       refreshPending.current = true;
       deferredRefresh.current = mergeRefreshRequests(deferredRefresh.current, request);
       return;
@@ -315,6 +325,7 @@ export function App() {
       const current = forceLatest.current ? null : snapshotRef.current;
       const keepWindow = current?.id === selected && (current.page.hasNewer || !followingLatest() || Boolean(editRef.current));
       const parameters = new URLSearchParams({ limit: String(current?.id === selected ? Math.max(transcriptInitialSize, current.page.turns.length) : transcriptInitialSize) });
+      if (editRef.current && selected === requestedChat) parameters.set('editingTurnId', editRef.current.turnId);
       const first = current?.page.turns[0];
       if (keepWindow && first) parameters.set('anchor', first.id);
       const storyPath = selected ? `/chats/${selected}/story` : null;
@@ -325,7 +336,9 @@ export function App() {
       catch (error) {
         if (id !== loadId.current) return;
         if (!(error instanceof ApiError) || error.status !== 409 || !storyPath) throw error;
-        state = await readRequired<StorySnapshot>(storyPath);
+        parameters.delete('anchor');
+        parameters.delete('limit');
+        state = await readRequired<StorySnapshot>(storyPath, `?${parameters}`);
         windowReset = true;
       }
       if (id === loadId.current && requestedChat === selectedChat.current && !datasetChanged()) {
@@ -509,9 +522,9 @@ export function App() {
   }, [tab, snapshot?.id, snapshot?.revision, snapshot?.memory.revision, toolRefresh, toolRetry]);
 
   useEffect(() => {
-    return () => { pageRequest.current?.abort(); };
+    return () => { pageRequest.current?.controller.abort(); };
   }, [chatId, view, session?.authenticated]);
-  useEffect(() => { if (dataChanged) pageRequest.current?.abort(); }, [dataChanged]);
+  useEffect(() => { if (dataChanged) pageRequest.current?.controller.abort(); }, [dataChanged]);
 
   useLayoutEffect(() => {
     if (!jumpTarget) return;
@@ -522,7 +535,15 @@ export function App() {
   async function moveTranscript(direction: 'older' | 'newer' | 'latest' | TranscriptJump, automatic = false) {
     const jump = typeof direction === 'object' ? direction : null;
     const current = snapshotRef.current;
-    if (!current || pageBusy.current || editRef.current || datasetChanged() || (jump && current.id !== jump.chatId)) {
+    const toLatest = direction === 'latest';
+    const editTurnId = editRef.current?.turnId;
+    if (toLatest && current && !current.page.hasNewer) {
+      pageRequest.current?.controller.abort();
+      scrollToLatest();
+      return;
+    }
+    if (!current || datasetChanged() || (jump && current.id !== jump.chatId)
+      || (pageRequest.current && (!toLatest || pageRequest.current.latest)) || (editTurnId && !toLatest)) {
       if (jump) throw new LocalizedError(msg('pins.jump_failed'));
       return;
     }
@@ -532,6 +553,7 @@ export function App() {
     if (automatic && (focusedTurn() || document.querySelector('dialog[open]'))) return;
     if (direction === 'older' && !current.page.hasOlder || direction === 'newer' && !current.page.hasNewer) return;
     const parameters = new URLSearchParams();
+    if (editTurnId) parameters.set('editingTurnId', editTurnId);
     if (jump) {
       parameters.set('anchor', jump.turnId);
       parameters.set('revision', String(jump.revision));
@@ -545,9 +567,8 @@ export function App() {
     }
     const id = ++loadId.current;
     const controller = new AbortController();
-    pageRequest.current = controller;
-    pageBusy.current = true;
-    setPageLoading(true);
+    pageRequest.current?.controller.abort();
+    trackPageRequest({ controller, latest: toLatest });
     setPageError('');
     try {
       let state = await api<StorySnapshot>(`/chats/${current.id}/story?${parameters}`, 'GET', undefined, controller.signal);
@@ -557,7 +578,9 @@ export function App() {
       if (refreshPending.current && direction !== 'latest') {
         state = await api<StorySnapshot>(`/chats/${current.id}/story?${parameters}`, 'GET', undefined, controller.signal);
       }
-      if (id !== loadId.current || controller.signal.aborted || datasetChanged() || editRef.current) {
+      const activeEdit = editRef.current;
+      if (id !== loadId.current || controller.signal.aborted || datasetChanged()
+        || (activeEdit && (!toLatest || activeEdit.turnId !== editTurnId))) {
         if (jump) throw new LocalizedError(msg('pins.jump_failed'));
         return;
       }
@@ -566,7 +589,7 @@ export function App() {
         if (!state.page.turns.some(turn => turn.id === jump.turnId)) throw new LocalizedError(msg('pins.jump_failed'));
         setPinnedChat(null);
         setJumpTarget(jump);
-      } else if (document.querySelector('dialog[open]') || (focusedTurnId && !state.page.turns.some(turn => turn.id === focusedTurnId))) return;
+      } else if (document.querySelector('dialog[open]') || (!toLatest && focusedTurnId && !state.page.turns.some(turn => turn.id === focusedTurnId))) return;
       preservePosition(direction !== 'latest');
       if (direction === 'latest') scrollToLatest();
       snapshotRef.current = state;
@@ -579,9 +602,8 @@ export function App() {
       }
       if (jump) throw new LocalizedError(msg('pins.jump_failed'));
     } finally {
-      if (id === loadId.current) {
-        pageBusy.current = false;
-        setPageLoading(false);
+      if (pageRequest.current?.controller === controller) {
+        trackPageRequest(null);
         if (refreshPending.current) {
           const deferred = takeDeferredRefresh();
           void latestRefresh.current(deferred?.scope, deferred?.resume);
@@ -619,12 +641,10 @@ export function App() {
       setEdit(previous => previous?.revision === savedFrom && selectedChat.current === id && !editSaveInFlight.current
         ? { ...previous, revision: status.revision } : previous);
     }
-    // Retire pagination together with its read identity; its old finally block
-    // can no longer release the loading flag after that identity changes.
+    // Retire pagination before applying the acknowledged settings revision.
     loadId.current++;
-    pageRequest.current?.abort();
-    pageBusy.current = false;
-    setPageLoading(false);
+    pageRequest.current?.controller.abort();
+    trackPageRequest(null);
     const deferred = takeDeferredRefresh();
     const next = { ...current, revision: status.revision, settings: { ...current.settings, authorNote: status.settings } };
     snapshotRef.current = next;
@@ -639,7 +659,8 @@ export function App() {
   const pending = snapshot?.latestTurn?.complete === false;
   const latest = snapshot?.latestGeneration;
   const suggestion = snapshot?.suggestion;
-  const recoveredEdit = edit && snapshot && !snapshot.page.turns.some(turn => turn.id === edit.turnId) ? edit : null;
+  const recoveredEdit = edit && snapshot && snapshot.existingEditTurnId !== edit.turnId
+    && !snapshot.page.turns.some(turn => turn.id === edit.turnId) ? edit : null;
   const composerEdit = recoveredEdit ? null : edit;
   const hasDraft = Boolean(draft.trim());
   const continuationTarget = !hasDraft && snapshot?.latestTurn?.complete ? snapshot.latestTurn : null;
@@ -908,9 +929,8 @@ export function App() {
   if (!session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
   function selectChat(id: string | null, destination: 'story' | 'settings') {
     loadId.current++;
-    pageRequest.current?.abort();
-    pageBusy.current = false;
-    setPageLoading(false);
+    pageRequest.current?.controller.abort();
+    trackPageRequest(null);
     setPageError('');
     selectedChat.current = id;
     const deferred = takeDeferredRefresh();
@@ -1186,9 +1206,9 @@ export function App() {
             {preparing && <PreparationStatus preparation={preparing} disabled={busy || dataChanged} openMemory={() => setTab('memory')}
               stop={() => void command(() => api(preparing.generationId ? `/generations/${preparing.generationId}/cancel` : `/context/jobs/${preparing.id}/cancel`, 'POST', {}))} />}
           </TranscriptNotices>}
-          {!recoveredEdit && (awayFromLatest || snapshot.page.hasNewer) && <button className="latest-turn secondary"
-            aria-label={t("app.latest_turn")} disabled={pageLoading || Boolean(edit)}
-            onClick={() => snapshot.page.hasNewer ? void moveTranscript('latest') : scrollToLatest()}>
+          {(awayFromLatest || snapshot.page.hasNewer) && <button className="latest-turn secondary"
+            aria-label={t("app.latest_turn")} disabled={snapshot.page.hasNewer && (loadingPage?.latest || dataChanged)}
+            onMouseDown={keepComposerKeyboard} onClick={() => void moveTranscript('latest')}>
             <span>{t("app.latest_turn")}</span><Icon name="ArrowShortBottom" />
           </button>}
         </div>
@@ -1217,11 +1237,7 @@ export function App() {
           {composerNotices.visible.map(notice => <ComposerNoticePanel key={notice.id} notice={notice} dismiss={composerNotices.dismiss} />)}
         </div>
         <form ref={composerForm} className={isIOS ? 'composer composer-ios' : 'composer'} data-keyboard-visible={keyboardViewport ? true : undefined}
-          onSubmit={event => { event.preventDefault(); if (composerEdit) void saveEdit(); else void send(); }} onMouseDown={event => {
-            // Keep the touch target above the keyboard until its click lands.
-            if (isPhoneOrTablet(navigator) && event.button === 0 && event.target instanceof Element
-              && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
-          }}>
+          onSubmit={event => { event.preventDefault(); if (composerEdit) void saveEdit(); else void send(); }} onMouseDown={keepComposerKeyboard}>
           <div className="composer-surface">
             <div className="composer-actions">
               <ActionMenu placement="composer" focusMode={keyboardViewport ? 'editing' : 'item'} label={t('impersonate.more')}

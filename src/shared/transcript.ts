@@ -10,6 +10,7 @@ export const transcriptBatchSize = 40;
 export const transcriptWindowLimit = 120;
 export const transcriptQuerySchema = z.object({
   anchor: z.string().min(1).max(100).optional(),
+  editingTurnId: z.string().min(1).max(100).optional(),
   shift: z.coerce.number().int().min(-transcriptBatchSize).max(transcriptBatchSize).default(0),
   limit: z.coerce.number().int().min(1).max(transcriptWindowLimit).default(transcriptInitialSize),
   revision: z.coerce.number().int().nonnegative().optional(),
@@ -48,6 +49,7 @@ export type StorySnapshot = Pick<ChatSnapshot, 'id' | 'revision' | 'settings' | 
   groupId?: string;
   branchName?: string | null;
   totalTurns: number;
+  existingEditTurnId?: string;
   pinCount: number;
   latestTurn: { id: string; complete: boolean; continuationBlocked?: import('./localization.js').LocalizedMessage | null } | null;
   latestGeneration: StoryGeneration | null;

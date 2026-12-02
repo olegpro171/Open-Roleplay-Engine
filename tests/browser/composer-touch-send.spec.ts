@@ -297,6 +297,11 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
       await expect(field).toBeFocused();
       await field.tap();
       await openKeyboard();
+      await page.locator('.transcript').evaluate(node => { node.scrollTop -= 800; });
+      await page.getByRole('button', { name: 'Latest turn', exact: true }).tap();
+      await expect.poll(bottomGap).toBeLessThan(2);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(text);
       const linkBounds = await skip.boundingBox();
       if (!linkBounds) throw new Error('The guidance link must be visible');
       await page.touchscreen.tap(linkBounds.x + linkBounds.width / 2, linkBounds.y + linkBounds.height + 4);
