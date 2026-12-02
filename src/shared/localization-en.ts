@@ -1904,6 +1904,8 @@ export const englishMessages = {
   "counts.summaries_other": "{{count}} summaries",
   "warning.title": "Warning",
   "warning.application": "Application warnings",
+  "counts.warnings_one": "{{count}} warning",
+  "counts.warnings_other": "{{count}} warnings",
   "warning.review": "Review warnings",
   "warnings.noSummary": "Summary marker is absent or disabled. Summaries will not be sent.",
   "warnings.noMessages": "Messages marker is absent or disabled. Conversation turns will not be sent.",

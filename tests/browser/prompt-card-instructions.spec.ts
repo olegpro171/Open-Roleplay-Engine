@@ -43,8 +43,9 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await expect(page.getByRole('button', { name: 'Chat settings', exact: true })).toHaveText('Chat settings (4)');
   await openChatTool(page, 'Chat settings');
   const review = page.getByRole('region', { name: 'Generation', exact: true })
-    .getByRole('button', { name: 'Prompt configuration warnings', exact: true });
+    .getByRole('button', { name: /^\d+ warnings?$/ });
   const warnings = page.getByRole('dialog', { name: 'Prompt configuration warnings', exact: true });
+  await expect(review).toHaveText('4 warnings');
   await review.click();
   await expect(warnings.getByRole('listitem')).toHaveCount(4);
   await expect(warnings).toContainText('Missing personality');
@@ -52,6 +53,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await expect(review).not.toBeFocused();
   // A selection change updates structural diagnostics without saving the chat.
   await choose(page, 'Character', 'None selected');
+  await expect(review).toHaveText('1 warning');
   await review.click();
   await expect(warnings.getByRole('listitem')).toHaveCount(1);
   await warnings.getByRole('button', { name: 'Edit Lorebook', exact: true }).click();
@@ -61,7 +63,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await expect(review).toBeFocused();
   await expect(page.getByRole('combobox', { name: 'Character', exact: true })).toHaveText('None selected');
   await choose(page, 'Character', 'Instruction Mira');
-  await review.click();
+  await review.press('Enter');
   await expect(warnings.getByRole('listitem')).toHaveCount(4);
   await page.screenshot({ path: 'test-results/card-warnings-desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });

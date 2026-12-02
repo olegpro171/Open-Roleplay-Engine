@@ -130,7 +130,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
           <button type="button" className="secondary" onClick={() => setDiagnosticsRetry(value => value + 1)}>{t('libraries.check_again')}</button>
         </>}
       </section>
-    : diagnostics.warnings.length > 0 && <WarningDetails key={diagnosticsKey} triggerRef={warningTrigger} label={diagnosticsLabel} title={diagnosticsLabel}>{close => (
+    : diagnostics.warnings.length > 0 && <WarningDetails key={diagnosticsKey} quiet triggerRef={warningTrigger}
+        label={t('counts.warnings', { count: diagnostics.warnings.length })} title={diagnosticsLabel}>{close => (
         <ul className="warning-messages">{diagnostics.warnings.map(warning => <li key={warning.code}>
           <p>{formatMessage(warning.localized ?? warning.message)}</p>
           <button type="button" className="secondary" disabled={leavingDisabled} onClick={() => {

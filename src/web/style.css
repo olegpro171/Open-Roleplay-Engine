@@ -861,6 +861,7 @@ button.turn-action, .turn-actions > .action-menu-trigger { display: inline-flex;
   .original-picture-viewer>button:hover:enabled,
   .tag-filter-panel button.quiet:hover:enabled,
   .speech-color-default-controls > button.quiet:hover:enabled,
+  .chat-settings-field .warning-details > button.quiet:hover:enabled,
   .model-picker button:is(.quiet, .secondary):hover:enabled,
   .editor-disclosure>summary:hover,
   :is(.library-layout, .story-home) button:is(.quiet, .secondary):hover:enabled,
@@ -1018,6 +1019,11 @@ button.danger{background:var(--danger-button);color:var(--on-danger-button);bord
 .chat-settings-field { display:grid; align-content:start; gap:6px; min-inline-size:0; overflow-wrap:anywhere; }
 .chat-settings-field > button { justify-self:start; min-block-size:44px; text-align:start; }
 .chat-settings-field .warning-details { margin:0; }
+.chat-settings-field .warning-details > button.quiet { gap:5px; padding:0 3px; max-inline-size:100%; text-align:start; vertical-align:top; }
+.chat-settings-field .warning-details .ui-icon { width:16px; height:16px; }
+@media (any-pointer:coarse) {
+  .chat-settings-field .warning-details > button.quiet { min-block-size:44px; }
+}
 .chat-settings-diagnostics { font-size:13px; }
 .chat-settings-diagnostics p { margin:0; }
 .chat-settings-diagnostics button { margin-block-start:6px; min-block-size:44px; }

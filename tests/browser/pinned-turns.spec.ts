@@ -123,7 +123,7 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
 
   const warning = page.getByRole('dialog', { name: 'Prompt configuration warnings' });
   async function checkPinWarning() {
-    await page.getByRole('button', { name: 'Prompt configuration warnings', exact: true }).click();
+    await page.getByRole('button', { name: '1 warning', exact: true }).click();
     await expect(warning).toContainText('This branch has pinned turns, but the selected prompt has no enabled Pinned messages marker.');
     await page.keyboard.press('Escape');
   }

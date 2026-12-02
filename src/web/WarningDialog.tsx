@@ -11,7 +11,7 @@ type WarningContent = {
   children?: ReactNode | ((close: () => void) => ReactNode);
   actions?: (close: () => void) => ReactNode;
 };
-type WarningDetailsProps = WarningContent & { label?: string; triggerRef?: RefObject<HTMLButtonElement | null> };
+type WarningDetailsProps = WarningContent & { label?: string; quiet?: boolean; triggerRef?: RefObject<HTMLButtonElement | null> };
 
 export function WarningDialog({ title, message, children, actions, close, returnFocus }: WarningContent & {
   close: () => void;
@@ -38,13 +38,13 @@ export function WarningDialog({ title, message, children, actions, close, return
 }
 
 /** Keep warnings for ongoing conditions available while the user works. */
-export function WarningDetails({ label, triggerRef, ...content }: WarningDetailsProps) {
+export function WarningDetails({ label, quiet, triggerRef, ...content }: WarningDetailsProps) {
   useLocale();
   const [open, setOpen] = useState(false);
   const localTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? localTrigger;
   return <div className="warning-details">
-    <button type="button" ref={trigger} className="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <button type="button" ref={trigger} className={quiet ? 'quiet' : 'secondary'} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <Icon name="ErrorOutline" />
       {label ?? t('warning.review')}
     </button>
