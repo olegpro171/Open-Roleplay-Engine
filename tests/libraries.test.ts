@@ -10,7 +10,7 @@ import Database from 'better-sqlite3';
 import { Store } from '../src/persistence/store.js';
 import { sourceOf, staleSummaries } from '../src/core/context.js';
 import { assembleRequest, replaceNameMacros } from '../src/core/prompt.js';
-import { importChat } from '../src/core/chat-import.js';
+import { importChat, matchTranscriptParticipant } from '../src/core/chat-import.js';
 import { importCharacter, exportCharacter, importPersonas, exportPersona } from '../src/core/cards.js';
 import { readCardFile } from '../src/server/card-import.js';
 import { characterSchema, defaultPrompt, promptSchema, type Character } from '../src/shared/library.js';
@@ -478,6 +478,26 @@ describe('chat lifecycle and transcript parsing', () => {
     await expect(importChat(chunks('{"is_user":false,"original_avatar":"member.png","mes":"group"}'))).rejects.toThrow('group chat');
     await expect(importChat(chunks('{"is_user":true,"mes":"\\ud800"}'))).rejects.toThrow('invalid Unicode');
     await expect(importChat(chunks('{"chat_metadata":{}}'))).rejects.toThrow('no transcript messages');
+  });
+  it('matches each transcript role independently using all named speakers and the solo header', async () => {
+    const characters = [{ id: 'one', name: 'Étoile' }, { id: 'two', name: 'Star' }];
+    const personas = [{ id: 'visitor', name: 'Star' }, { id: 'other', name: 'Morgan' }];
+    async function matches(entries: object[]) {
+      const preview = await importChat(chunks(entries.map(entry => JSON.stringify(entry)).join('\n')));
+      return [
+        matchTranscriptParticipant(preview.characterName, characters),
+        matchTranscriptParticipant(preview.personaName, personas),
+      ];
+    }
+    const character = { is_user: false, name: ' e\u0301TOILE ', mes: 'Star' };
+    const persona = { is_user: true, name: 'STAR', mes: 'Étoile' };
+    expect(await matches([{ character_name: 'Étoile', user_name: 'unused' }, character, persona])).toEqual(['one', 'visitor']);
+    expect(await matches([character, persona, { ...persona, name: 'Morgan' }, persona])).toEqual(['one', null]);
+    expect(await matches([{ character_name: 'Star', user_name: 'Star' }, character])).toEqual([null, 'visitor']);
+    expect(await matches([{ is_user: true, name: 'Unknown', mes: 'Star' }, { is_user: false, name: ' ', mes: 'Étoile' }])).toEqual([null, null]);
+    expect(await matches([{ character_name: 'unused', user_name: 'Star' }, { is_user: false, mes: 'Étoile' }])).toEqual([null, 'visitor']);
+    characters.push({ id: 'copy', name: 'ÉTOILE' });
+    expect(await matches([character, persona])).toEqual([null, 'visitor']);
   });
   it('migrates version 1 without losing identities, revision state, credentials or generation records', () => {
     const path = join(folder(), 'old.sqlite'); const db = new Database(path);

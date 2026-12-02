@@ -289,7 +289,14 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
     revision: (await library()).revision, kind: 'contexts',
     data: { ...defaultContextPreset, name: 'Import archive', batchSize: 2, minTail: 1, summaryTokens: 100 },
   });
-  const settings = { title: 'Lighthouse archive', targetInputTokens: 32_000, connectionId, promptId, contextPresetId, characterId: null, personaId: null };
+  const { id: characterId } = await command('/api/library', {
+    revision: (await library()).revision, kind: 'characters',
+    data: { name: 'Keeper', description: '', personality: '', scenario: '', first_mes: '', mes_example: '' },
+  });
+  const { id: personaId } = await command('/api/library', {
+    revision: (await library()).revision, kind: 'personas', data: { name: 'Traveler', titleComment: 'At sea', description: '' },
+  });
+  const settings = { title: 'Lighthouse archive', targetInputTokens: 32_000, connectionId, promptId, contextPresetId, characterId, personaId };
   const { id: sourceId } = await command('/api/chats', settings);
   const turns = [
     { user: '', assistant: 'Привет, путешественник 🌙\r\n\r\nEnter the lighthouse.', complete: true },
@@ -364,7 +371,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   const appearanceUrl = '/api/application/appearance';
   async function checkReviewSizes(kind: 'branch' | 'chat') {
     const importButton = importButtonFor(kind);
-    for (const theme of ['dark', 'light', 'midnight-black'] as const) {
+    for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
       const current = appearanceStatusSchema.parse(await page.request.get(appearanceUrl).then(response => response.json()));
       await command(appearanceUrl, { revision: current.revision, settings: { ...current.settings, theme } }, 'PUT');
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -378,6 +385,12 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
           await expect(importButton).toBeFocused();
         }
         const review = await chooseDownload(kind, width === 1280 ? testInfo.outputPath(`picker-${kind}-${theme}.png`) : undefined);
+        if (kind === 'chat') {
+          await expect(review.getByRole('combobox', { name: 'Character' }).getByText('Keeper', { exact: true })).toBeVisible();
+          await expect(review.getByRole('combobox', { name: 'Persona' })).toHaveText('Traveler · At sea');
+        } else {
+          await expect(review.getByRole('combobox')).toHaveCount(0);
+        }
         await expect(review.getByRole('heading')).toBeFocused();
         await expect(review.getByRole('button', { name: 'Import', exact: true })).toBeInViewport();
         expect(await review.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -446,7 +459,9 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   const savedChats = (await library()).chats.filter(branch => branch.title === 'A new lighthouse');
   expect(savedChats).toHaveLength(1);
   expect(savedChats[0]).toMatchObject({ groupId: savedChats[0].id, branchName: null });
-  expect(plainTurns(await state(savedChats[0].id))).toEqual(plainTurns(source));
+  const standalone = await state(savedChats[0].id);
+  expect(standalone.settings).toMatchObject({ characterId, personaId });
+  expect(plainTurns(standalone)).toEqual(plainTurns(source));
   expect(await providerRequests()).toHaveLength(before);
   await page.getByRole('button', { name: 'Story', exact: true }).click();
   await page.getByLabel('Your next turn').fill('I open the shutters.');

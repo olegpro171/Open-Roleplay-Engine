@@ -271,13 +271,14 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await expect(review.getByText('The final user turn will await a response.')).toBeVisible();
   await expect(review.getByText('1 separate turn', { exact: false })).toBeVisible();
   await expect(review.getByLabel('Chat title')).toHaveValue('story');
-  await expect(review.getByRole('combobox', { name: 'Character' })).toContainText('None');
-  await expect(review.getByRole('combobox', { name: 'Persona' })).toContainText('None');
+  await expect(review.getByRole('combobox', { name: 'Character' }).getByText('Moon', { exact: true })).toBeVisible();
+  await expect(review.getByRole('combobox', { name: 'Persona' })).toHaveText('Visitor');
   await review.getByLabel('Chat title').fill('Imported Observatory');
-  await choose(page, 'Character', 'Moon');
-  await choose(page, 'Persona', 'Visitor');
+  await choose(page, 'Persona', 'None selected');
   await review.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.getByLabel('Chat title')).toHaveValue('Imported Observatory');
+  await expect(page.getByRole('combobox', { name: 'Character', exact: true }).getByText('Moon', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Persona', exact: true })).toHaveText('None selected');
   await expect(page.getByRole('combobox', { name: 'Lorebook' })).toContainText('Moon');
   await expect(page.getByLabel('Chat JSONL file')).toHaveCount(0);
   await page.getByRole('button', { name: 'Story', exact: true }).click();

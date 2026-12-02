@@ -1,6 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
+import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { importChat } from '../core/chat-import';
+import { importChat, matchTranscriptParticipant } from '../core/chat-import';
 import { transcriptFileLimit, transcriptImportResultSchema, type ImportBranch, type ImportChat, type LibrarySnapshot } from '../shared/library';
 import { MessageError } from '../shared/localization';
 import { api, ApiError, datasetChanged } from './api';
@@ -80,6 +80,16 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
   const confirmedName = uncertainName ?? name ?? (stem || t(destination.kind === 'chat' ? 'transcript_import.default_chat_title' : 'transcript_import.default_branch_name'));
   const locked = saving || uncertainName !== null;
 
+  const showPreview = useEffectEvent((result: Awaited<ReturnType<typeof importChat>>) => {
+    if (destination.kind === 'chat') {
+      setParticipants({
+        characterId: matchTranscriptParticipant(result.characterName, destination.library.characters),
+        personaId: matchTranscriptParticipant(result.personaName, destination.library.personas),
+      });
+    }
+    setPreview(result);
+  });
+
   useLayoutEffect(() => {
     const controller = new AbortController();
     lifecycle.current = controller;
@@ -88,7 +98,7 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
       try {
         if (file.size > transcriptFileLimit) throw new MessageError(message('importErrors.file_too_large'));
         const result = await importChat(fileChunks(file, controller.signal));
-        if (!controller.signal.aborted) setPreview(result);
+        if (!controller.signal.aborted) showPreview(result);
       } catch (error) {
         if (!controller.signal.aborted) setError(error instanceof MessageError ? error.localized : message('transcript_import.read_failed'));
       }
