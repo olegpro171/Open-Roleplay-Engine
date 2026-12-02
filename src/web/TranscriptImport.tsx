@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { importChat } from '../core/chat-import';
 import { transcriptFileLimit, transcriptImportResultSchema, type ImportBranch, type ImportChat, type LibrarySnapshot } from '../shared/library';
@@ -39,8 +39,9 @@ function importTitle(destination: Destination) {
   return t(destination.kind === 'chat' ? 'transcript_import.chat' : 'transcript_import.branch');
 }
 
-export function TranscriptImport({ destination, disabled, created }: {
+export function TranscriptImport({ destination, disabled, created, renderTrigger }: {
   destination: Destination; disabled: boolean; created: (id: string) => void;
+  renderTrigger?: (open: () => void, ref: Ref<HTMLButtonElement>) => ReactNode;
 }) {
   useLocale();
   const [selection, setSelection] = useState<{ file: File; requestId: string } | null>(null);
@@ -48,7 +49,8 @@ export function TranscriptImport({ destination, disabled, created }: {
   const title = importTitle(destination);
   return <>
     <LibraryImport label={destination.kind === 'branch' ? t('branches.import') : title} dialogTitle={title} description={t('library_import.transcript_description')}
-      inputLabel={t('transcript_import.file')} accept=".jsonl" disabled={disabled} triggerRef={trigger} onChange={event => {
+      inputLabel={t('transcript_import.file')} accept=".jsonl" disabled={disabled} triggerRef={trigger}
+      renderTrigger={renderTrigger && (open => renderTrigger(open, trigger))} onChange={event => {
         const file = event.target.files?.[0];
         event.target.value = '';
         if (file) setSelection({ file, requestId: newId() });

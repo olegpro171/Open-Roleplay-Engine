@@ -1334,8 +1334,8 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .library-toolbar>button{flex:0 0 calc((100% - var(--library-action-gap)) / 2);min-width:0;min-height:44px;justify-content:center;padding:10px 12px;font-size:14px;font-weight:600;line-height:1.4;text-align:center;overflow-wrap:anywhere}
 .story-meta h1,.story-home h1{font-family:Georgia,serif}
 .story-home{min-height:0;overflow-wrap:anywhere;container:library / inline-size}
-.story-home-heading{display:grid;grid-template-columns:minmax(0,1fr) fit-content(50%);align-items:center;gap:8px;margin-block-end:20px}
-.story-home-heading h1{margin:0}
+.story-home-heading{display:flex;align-items:center;gap:8px;margin-block-end:20px}
+.story-home-heading h1{flex:none;max-inline-size:50%;margin:0;margin-inline-end:auto}
 .story-home-heading>.text-link{min-width:44px;padding-inline:5px;text-decoration-line:none}
 .story-home h1:focus{outline:none}
 .story-home-panels,.story-home-defaults{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
@@ -1423,6 +1423,10 @@ button.text-link>.ui-icon{width:14px;height:14px}
   .library-toolbar>button{font-size:13px;padding:2px 8px;gap:6px}
 }
 @container library (max-width:350px){
+  .story-home-heading{gap:4px}
+  .story-home-heading h1{font-size:22px}
+  .story-home-heading>.text-link{padding-inline:2px}
+  .story-home-heading>.text-link>.ui-icon{display:none}
   .library-browse-controls{display:grid;grid-template-columns:minmax(0,1fr)}
   .participant-card-list .library-card-body:has(.library-card-token-estimate)>.picture-square{
     width:clamp(64px,calc(100cqi - 248px),var(--library-card-preview-size));height:auto;align-self:start

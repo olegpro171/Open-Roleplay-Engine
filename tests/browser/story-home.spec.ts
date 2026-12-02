@@ -13,16 +13,22 @@ const home = (page: Page) => page.getByRole('main', { name: 'New chat' });
 const library = async (page: Page): Promise<LibrarySnapshot> => (await page.request.get('/api/library')).json();
 const intro = 'Welcome to ORE. Choose a Character and an optional Persona to start a chat.';
 
-async function expectChatsShortcutBesideHeading(setup: Locator, label: string) {
-  const shortcut = setup.getByRole('button', { name: label, exact: true });
-  await expect(shortcut).toBeInViewport({ ratio: 1 });
-  await expect(shortcut).toHaveCSS('text-decoration-line', 'none');
-  const [heading, action] = await Promise.all([setup.getByRole('heading', { level: 1 }).boundingBox(), shortcut.boundingBox()]);
-  if (!heading || !action) throw new Error('Missing New chat heading or All chats action');
-  expect(action.x).toBeGreaterThan(heading.x + heading.width);
-  expect(action.y + action.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0);
-  expect(action.height).toBeGreaterThanOrEqual(44);
-  expect(action.width).toBeGreaterThanOrEqual(44);
+async function expectHeaderActions(setup: Locator, importLabel: string, chatsLabel: string) {
+  const heading = await setup.getByRole('heading', { level: 1 }).boundingBox();
+  if (!heading) throw new Error('Missing New chat heading');
+  let right = heading.x + heading.width;
+  for (const label of [importLabel, chatsLabel]) {
+    const shortcut = setup.getByRole('button', { name: label, exact: true });
+    await expect(shortcut).toBeInViewport({ ratio: 1 });
+    await expect(shortcut).toHaveCSS('text-decoration-line', 'none');
+    const action = await shortcut.boundingBox();
+    if (!action) throw new Error(`Missing ${label}`);
+    expect(action.x).toBeGreaterThan(right);
+    expect(action.y + action.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0);
+    expect(action.height).toBeGreaterThanOrEqual(44);
+    expect(action.width).toBeGreaterThanOrEqual(44);
+    right = action.x + action.width;
+  }
 }
 
 async function expectActionAtPanelBottom(panel: Locator, label: string) {
@@ -80,6 +86,36 @@ async function addConnection(page: Page) {
   await button(page, 'Submit').click();
   await button(page, 'Save').click();
   await expect(home(page).getByRole('region', { name: 'Connection' })).toContainText('First model');
+}
+
+for (const width of [1440, 390]) {
+  test(`imports the first chat from a file on New chat at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page);
+    await expect(button(page, 'Start chat')).toBeDisabled();
+    const trigger = home(page).getByRole('button', { name: 'Import chat', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Import chat from JSONL', exact: true });
+    async function selectFile() {
+      const chooser = page.waitForEvent('filechooser');
+      await trigger.click();
+      if (width > 800) await dialog.getByRole('button', { name: 'Drop file here or click to browse' }).click();
+      await (await chooser).setFiles({ name: 'Harbor.jsonl', mimeType: 'application/jsonl',
+        buffer: Buffer.from('{"is_user":false,"mes":"The harbor bell rings."}') });
+      await expect(dialog.getByLabel('Chat title')).toHaveValue('Harbor');
+    }
+    await selectFile();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(trigger).toBeFocused();
+    expect((await library(page)).chats).toHaveLength(0);
+    await selectFile();
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(button(page, 'Return without saving')).toBeVisible();
+    await expect(page.getByLabel('Chat title')).toHaveValue('Harbor');
+    expect((await library(page)).chats.map(chat => chat.title)).toEqual(['Harbor']);
+    await page.reload();
+    await expect(page.getByLabel('Conversation')).toContainText('The harbor bell rings.');
+  });
 }
 
 test('first run guides setup, preserves a closed chat and lets an in-flight reply finish', async ({ page, browserApp }) => {
@@ -202,6 +238,8 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await expect(button(page, 'New chat')).toHaveAttribute('aria-current', 'page');
   await expect(home(page).getByRole('heading', { level: 1 })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(button(page, 'Import chat')).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(button(page, 'All chats')).toBeFocused();
   await page.keyboard.press('Enter');
   const chats = page.getByRole('region', { name: 'Chats', exact: true });
@@ -221,6 +259,10 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await button(page, 'Start chat').click();
   const startConfirm = page.getByRole('dialog', { name: 'Start chat', exact: true });
   await startConfirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await button(page, 'Import chat').click();
+  const importConfirm = page.getByRole('dialog', { name: 'Import chat', exact: true });
+  await expect(importConfirm).toContainText('unsaved turn edit');
+  await importConfirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await library(page)).chats.map(item => item.id)).toEqual([chat.id]);
   await button(page, 'All chats').click();
   await button(page, 'Keeper').click();
@@ -554,6 +596,8 @@ test('New chat fits desktop and phone in each theme and updates when switched to
       }
       if (theme === 'dark' && (width === 1440 || width === 390)) {
         await welcome.focus();
+        await page.keyboard.press('Tab');
+        await expect(button(page, 'Import chat')).toBeFocused();
         for (const label of compact ? compactActions : desktopActions) {
           await page.keyboard.press('Tab');
           await expect(button(page, label)).toBeFocused();
@@ -600,7 +644,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
         const compact = actionWidth <= 800;
         await expect(optionalPersona).toHaveCount(compact ? 1 : 0);
         await expect(home(page).getByText(intro, { exact: true })).toHaveCount(0);
-        await expectChatsShortcutBesideHeading(home(page), 'All chats');
+        await expectHeaderActions(home(page), 'Import chat', 'All chats');
         const start = await button(page, 'Start chat').boundingBox();
         const lastPanel = await (compact ? promptPanel : personaPanel).boundingBox();
         if (!start || !lastPanel) throw new Error('Missing Start chat action or final setup panel');
@@ -710,8 +754,9 @@ test('New chat fits desktop and phone in each theme and updates when switched to
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await russianHome.evaluate(panel => { panel.scrollTop = 0; });
+      await expect(russianHome.getByText('По желанию', { exact: true })).toHaveCount(width <= 800 ? 1 : 0);
       await expect(russianHome.getByText('Добро пожаловать в ORE.', { exact: false })).toHaveCount(0);
-      await expectChatsShortcutBesideHeading(russianHome, 'Все чаты');
+      await expectHeaderActions(russianHome, 'Импорт чата', 'Все чаты');
       expect(await russianHome.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
       for (const label of ['Создать персонажа', 'Создать персону', ...categories]) {
         const action = russianHome.getByRole('button', { name: label, exact: true });

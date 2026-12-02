@@ -7,6 +7,7 @@ import { Icon } from './Icon';
 import type { LibraryDestination, SetupLibrary } from './Libraries';
 import { LibraryCard } from './LibraryCard';
 import { PictureSquare } from './Pictures';
+import { TranscriptImport } from './TranscriptImport';
 import { message as msg, t, useLocale } from './localization';
 import { useConfirmation } from './Confirmation';
 import { sortLibraryRecords } from './library-sorting';
@@ -72,19 +73,23 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
     return <HomeLibraryShortcut label={libraryLabel(kind)} onClick={() => browse(kind)} disabled={busy} />;
   }
 
-  function startChat(returnFocus: HTMLElement) {
-    if (busy || !connection || !character) return;
-    const start = () => void createChat(character, {
-      personaId: persona?.id ?? null, connectionId: chosenConnection?.id, promptId: chosenPrompt?.id,
-    });
+  function confirmNewChat(returnFocus: HTMLElement, label: 'new_chat.start' | 'story_home.import_chat', start: () => void) {
+    if (busy) return;
     if (!pendingTurnEdit) { start(); return; }
     confirmStart({
-      title: msg('new_chat.start'),
+      title: msg(label),
       message: msg('new_chat.discard_turn_edit'),
-      actionLabel: msg('new_chat.start'),
+      actionLabel: msg(label),
       returnFocus,
       onConfirm: start,
     });
+  }
+
+  function startChat(returnFocus: HTMLElement) {
+    if (!connection || !character) return;
+    confirmNewChat(returnFocus, 'new_chat.start', () => void createChat(character, {
+      personaId: persona?.id ?? null, connectionId: chosenConnection?.id, promptId: chosenPrompt?.id,
+    }));
   }
 
   function renderParticipantPanel(kind: 'characters' | 'personas') {
@@ -180,6 +185,11 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
   return <main ref={scroller} className={`document-panel story-home${compact ? ' story-home-compact' : ''}`} aria-labelledby="story-home-heading">
     <header className="story-home-heading">
       <h1 ref={heading} id="story-home-heading" tabIndex={-1}>{t('libraries.new_chat')}</h1>
+      <TranscriptImport destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')}
+        renderTrigger={(open, ref) => <button ref={ref} type="button" className="text-link" disabled={busy}
+          title={t('transcript_import.chat')} onClick={event => confirmNewChat(event.currentTarget, 'story_home.import_chat', open)}>
+          <Icon name="Import" /><span>{t('story_home.import_chat')}</span>
+        </button>} />
       {library.chats.length > 0 && <button type="button" className="text-link" disabled={busy} onClick={() => browse('chats')}>
         <span>{t('story_home.open_chats')}</span><Icon name="ArrowShortForward" />
       </button>}
