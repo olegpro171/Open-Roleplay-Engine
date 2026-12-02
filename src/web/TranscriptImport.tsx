@@ -131,7 +131,7 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
     }
   }
 
-  return createPortal(<ModalDialog ref={dialog} className="confirmation-dialog library-import-dialog transcript-import-dialog" aria-labelledby={heading}
+  return createPortal(<ModalDialog ref={dialog} className={`confirmation-dialog library-import-dialog transcript-import-dialog${destination.kind === 'chat' ? ' chat-import-review' : ''}`} aria-labelledby={heading}
     onDismiss={() => { if (!submitting.current) close(); }}>
     <h2 id={heading}>{importTitle(destination)}</h2>
     {destination.kind === 'branch' && <p>{t('transcript_import.branch_destination', { title: destination.title })}</p>}

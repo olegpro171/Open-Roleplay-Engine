@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { connectionSchema, modelDiscoverySchema, type DiscoveredModel } from '../shared/contracts';
 import { api } from './api';
 import { openModal } from './dialog-focus';
-import { FadingSelectLabel } from './Controls';
+import { FadingLabel } from './Controls';
 import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
 import { EditorFieldError } from './LibraryEditorFields';
@@ -26,7 +26,7 @@ export function ModelField({ value, change, reportWindow, disabled, error, ...so
     <button id={id} name="model" type="button" className="select-trigger" disabled={disabled} aria-haspopup="dialog"
       aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined}
       onClick={() => setOpen(true)}>
-      {value ? <FadingSelectLabel label={value} /> : <span className="model-placeholder">{t('model_picker.select')}</span>}
+      <FadingLabel className={value ? 'select-label' : 'model-placeholder'} label={value || t('model_picker.select')} />
       <Icon name="ArrowShortBottom" />
     </button>
     <EditorFieldError id={`${id}-error`} error={error} />

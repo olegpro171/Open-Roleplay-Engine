@@ -78,7 +78,6 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 .library-search{position:relative;flex:1;min-width:0}
 .library-sort{flex:0 0 165px;min-width:0}
 .library-sort .select-trigger{font-size:13px;padding:10px 12px;white-space:nowrap;min-height:44px}
-.library-sort .select-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @container library (max-width:350px){.library-sort{flex-basis:128px}.library-sort .select-trigger{font-size:12px;padding:10px 8px}.library-search input{font-size:13px}}
 .library-search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:1.75;stroke-linecap:round;pointer-events:none}
 .library-search input{padding-left:42px;min-height:44px}
@@ -135,7 +134,7 @@ dialog:focus,dialog h2[tabindex="-1"]:focus,.action-menu[tabindex="-1"]:focus{ou
   .fading-label[data-overflows] { mask-image:none; text-overflow:ellipsis; }
 }
 .select-option-content{display:flex;align-items:center;gap:8px;min-width:0}
-.select-trigger .select-option-content{color:inherit}
+.select-trigger .select-option-content{color:inherit;flex-shrink:1}
 .select-option-content>.select-option-leading{display:flex;flex:none}
 .select-option-content>.select-option-text{min-width:0;flex-shrink:1;color:inherit}
 .select-option-leading .character-avatar{width:24px;height:24px}
@@ -1353,7 +1352,6 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .story-home-panel-heading h2{margin:0}
 .story-home-panel-heading small{display:block}
 .story-home-panel-heading .select-trigger{display:flex;block-size:44px;padding-block:6px}
-.story-home-panel-heading :is(.select-label,.select-option-text){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .story-home-placeholder-title{height:10px;width:min(96px,100%);margin-block:4px;border-radius:5px;background:var(--control-border)}
 .story-home-placeholder-description{margin:0;line-height:1.45}
 .story-home-panel>.actions{flex-wrap:wrap}
@@ -1508,6 +1506,8 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .library-import-drop .ui-icon{width:32px;height:32px;pointer-events:none}
 .library-import-dialog p{margin:16px 0 0}
 .library-import-heading p{margin:8px 0 0}
+.chat-import-review{width:min(720px,calc(100% - 32px))}
+.chat-import-review .select-trigger{padding-block:8px}
 .transcript-import-dialog p{margin:0 0 12px}
 .transcript-import-dialog .form-grid{margin-top:14px}
 .transcript-import-dialog .form-grid>label{min-width:0}

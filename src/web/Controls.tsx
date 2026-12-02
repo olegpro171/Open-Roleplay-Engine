@@ -8,10 +8,10 @@ type Option = { value: string; label: string; disabled?: boolean; leading?: Reac
 type DropdownProps = {
   value: string; onChange: (value: string) => void; options: Option[];
   'aria-label'?: string; 'aria-describedby'?: string; disabled?: boolean; editable?: boolean; required?: boolean; minMenuWidth?: number;
-  presentation?: 'heading'; fadeLabel?: boolean; triggerRef?: RefObject<HTMLButtonElement | null>;
+  presentation?: 'heading'; triggerRef?: RefObject<HTMLButtonElement | null>;
 };
 
-export function Dropdown({ value, onChange, options, disabled, editable, required, minMenuWidth, presentation, fadeLabel, triggerRef, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
+export function Dropdown({ value, onChange, options, disabled, editable, required, minMenuWidth, presentation, triggerRef, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
   useLocale();
   const heading = presentation === 'heading';
   const Anchor = heading ? 'span' : 'div';
@@ -152,8 +152,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
           show();
         }
       }}>
-        {fadeLabel ? <FadingSelectLabel label={selectedLabel} /> :
-          <span className="select-label"><OptionLabel label={selectedLabel} leading={heading ? undefined : selected?.leading} /></span>}
+        <OptionLabel label={selectedLabel} leading={heading ? undefined : selected?.leading} inTrigger />
         <Icon name="ArrowShortBottom" />
       </button>}
     {expanded && heading && createPortal(<div className="heading-select-backdrop" aria-hidden="true"
@@ -175,10 +174,6 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
   </Anchor>;
 }
 
-export function FadingSelectLabel({ label }: { label: string }) {
-  return <FadingLabel label={label} className="select-label" />;
-}
-
 export function FadingLabel({ label, className, id }: { label: string; className: string; id?: string }) {
   const clipped = useRef<HTMLSpanElement>(null);
   const [overflows, setOverflows] = useState(false);
@@ -195,9 +190,14 @@ export function FadingLabel({ label, className, id }: { label: string; className
     title={overflows ? label : undefined}>{label}</span>;
 }
 
-function OptionLabel({ label, leading }: Pick<Option, 'label' | 'leading'>) {
-  if (!leading) return label;
-  return <span className="select-option-content"><span className="select-option-leading" aria-hidden="true">{leading}</span><span className="select-option-text">{label}</span></span>;
+function OptionLabel({ label, leading, inTrigger }: Pick<Option, 'label' | 'leading'> & { inTrigger?: boolean }) {
+  const text = inTrigger ? <FadingLabel className="select-label select-option-text" label={label} />
+    : <span className="select-option-text">{label}</span>;
+  if (!leading) return text;
+  return <span className="select-option-content">
+    <span className="select-option-leading" aria-hidden="true">{leading}</span>
+    {text}
+  </span>;
 }
 
 export const NumberDraftContext = createContext<{

@@ -138,7 +138,7 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
     </p>;
     const isConnection = kind === 'connections';
     return <div className="story-home-picker">
-      <Dropdown fadeLabel aria-label={isConnection ? connectionHeading : t('story_home.prompt')} disabled={busy}
+      <Dropdown aria-label={isConnection ? connectionHeading : t('story_home.prompt')} disabled={busy}
         value={selected.id} options={sortLibraryRecords(records, kind, library.dates).map(item => ({ value: item.id, label: item.name }))}
         onChange={id => chooseSelection(isConnection ? 'connectionId' : 'promptId', id)} />
       <small className="muted" title={detail}>{detail}</small>

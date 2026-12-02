@@ -76,6 +76,62 @@ async function signIn(page: Page) {
   await expect(button(page, 'New chat')).toHaveAttribute('aria-current', 'page');
 }
 
+async function setAppTheme(page: Page, origin: string, theme: typeof themeSchema.options[number]) {
+  const state = appearanceStatusSchema.parse(await (await page.request.get('/api/application/appearance')).json());
+  const response = await page.request.put('/api/application/appearance', { headers: { Origin: origin },
+    data: { revision: state.revision, settings: { ...state.settings, theme } } });
+  expect(response.ok(), await response.text()).toBe(true);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+}
+
+test('chat import fits participant names and fades only overflowing selections', async ({ page, browserApp }, testInfo) => {
+  const name = 'Greta Van Der Meer';
+  const longName = 'Alexandra of the Northern Isles and the Distant Harbor';
+  await signIn(page);
+  await addCharacter(page, browserApp.url, name, '', true);
+  await addCharacter(page, browserApp.url, longName, '', true);
+  await page.reload();
+  const review = page.getByRole('dialog', { name: 'Import chat from JSONL' });
+  const chooser = page.waitForEvent('filechooser');
+  await home(page).getByRole('button', { name: 'Import chat', exact: true }).click();
+  await review.getByRole('button', { name: 'Drop file here or click to browse' }).click();
+  await (await chooser).setFiles({ name: 'Harbor.jsonl', mimeType: 'application/jsonl',
+    buffer: Buffer.from('{"is_user":false,"mes":"Welcome."}') });
+  const character = review.getByRole('combobox', { name: 'Character' });
+  const persona = review.getByRole('combobox', { name: 'Persona' });
+  await character.click();
+  await review.getByRole('option', { name, exact: true }).click();
+  const selected = character.getByText(name, { exact: true });
+  await expect(selected).toBeVisible();
+  expect(await selected.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await character.evaluate(node => node.clientHeight)).toBe(await persona.evaluate(node => node.clientHeight));
+  await character.click();
+  await review.getByRole('option', { name: longName, exact: true }).click();
+  const text = character.getByText(longName, { exact: true });
+  for (const theme of themeSchema.options) {
+    await setAppTheme(page, browserApp.url, theme);
+    for (const width of [1090, 801, 800, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(review).toBeInViewport({ ratio: 1 });
+      await expect(character.locator('img')).toBeInViewport({ ratio: 1 });
+      await expect(text).toHaveCSS('white-space', 'nowrap');
+      if (width === 800) await expect(text).toHaveCSS('mask-image', 'none');
+      else await expect(text).toHaveCSS('mask-image', /linear-gradient/);
+      await expect(persona.getByText('None selected')).toHaveCSS('mask-image', 'none');
+      if (width === 1090 || width === 390) {
+        await review.screenshot({ path: testInfo.outputPath(`chat-import-${theme}-${width}.png`) });
+      }
+    }
+  }
+  await character.press('ArrowDown');
+  const option = review.getByRole('option', { name: longName, exact: true });
+  await expect(option).toHaveAttribute('aria-selected', 'true');
+  const optionText = option.getByText(longName);
+  expect(await optionText.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
+  await character.press('Escape');
+  await expect(character).toBeFocused();
+});
+
 async function addConnection(page: Page) {
   const endpoint = (await (await page.request.get('/__test/endpoint')).json()).endpoint;
   await button(page, 'Create Connection').click();
@@ -495,13 +551,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
   const emptyCharacterLayout = new Map<number, Awaited<ReturnType<typeof characterPreviewLayout>>>();
   const emptyConnectionLayout = new Map<number, { height: number; leftInset: number; topInset: number }>();
   const themes = themeSchema.options;
-  const setTheme = async (theme: typeof themes[number]) => {
-    const state = appearanceStatusSchema.parse(await (await page.request.get('/api/application/appearance')).json());
-    const response = await page.request.put('/api/application/appearance', { headers: { Origin: browserApp.url },
-      data: { revision: state.revision, settings: { ...state.settings, theme } } });
-    expect(response.ok(), await response.text()).toBe(true);
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-  };
+  const setTheme = (theme: typeof themes[number]) => setAppTheme(page, browserApp.url, theme);
   for (const theme of themes) {
     await setTheme(theme);
     await expectPanelBorder(connectionPanel, '--danger-border');

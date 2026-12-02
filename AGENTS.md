@@ -52,7 +52,7 @@ Use the sections relevant to the task:
 
 ### Design conventions for new or revised UI
 
-- **Connection and model dropdowns.** Keep the selected name on one line. Use the shared dropdown’s `fadeLabel` option to fade the trailing edge only when the text overflows. Show the full name in the open menu.
+- **Dropdowns.** Keep the selected label on one line and fade its trailing edge only when the text overflows. Keep portraits and arrows visible. Show the full label in the open menu.
 - **Underlined navigation tabs.** Use the underline to identify the selected tab. Omit the pointer-press outline and preserve a visible keyboard focus indicator.
 - **Short numeric settings.** Align value fields in a compact column close to their labels, including on wide screens. Use the available panel width to determine when the rows need to reflow.
 - **Expandable rows with separators.** Leave space between each clickable heading and the separator lines so its hover fill, pressed outline and keyboard focus indicator stay clear of the lines.

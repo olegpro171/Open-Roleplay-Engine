@@ -38,7 +38,7 @@ export function ContextPresetFields({ value, change, connections }: {
     <div className="library-editor-identity">
       <EditorNameField value={value.name} change={name => change({ ...value, name })} />
       <label>{t('libraries.summarization_connection')}
-        <Dropdown fadeLabel aria-label={t('libraries.summarization_connection')} value={value.connectionId ?? ''}
+        <Dropdown aria-label={t('libraries.summarization_connection')} value={value.connectionId ?? ''}
           onChange={connectionId => change({ ...value, connectionId: connectionId || null })}
           options={[{ value: '', label: t('libraries.same_as_current_chat_connection') },
             ...connections.map(connection => ({ value: connection.id, label: `${connection.name} · ${connection.model}` }))]} />

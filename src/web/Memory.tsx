@@ -280,7 +280,7 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
             <div className="memory-preset-row">
               <label>
                 <span>{t("libraries.context_preset")}</span>
-                <Dropdown fadeLabel aria-label={t("libraries.context_preset")} value={presetId} onChange={setPresetId} options={[
+                <Dropdown aria-label={t("libraries.context_preset")} value={presetId} onChange={setPresetId} options={[
                   { value: '', label: t("memory.no_context_preset") },
                   ...sortLibraryRecords(library.contexts, 'contexts', library.dates).map(item => ({ value: item.id, label: item.name })),
                 ]} />
