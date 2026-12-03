@@ -46,7 +46,7 @@ import { continuationTarget } from '../core/continuation.js';
 import { isOpeningTurn } from '../core/opening.js';
 import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
-import { turnPinSchema, transcriptQuerySchema } from '../shared/transcript.js';
+import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
 import { fetchModels, OpenAICompatibleProvider, type Provider } from '../provider/openai.js';
 import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
@@ -817,8 +817,8 @@ export async function createApp(options: {
     const file = backups.exportTranscript(chatId(request.params), revision);
     return downloads.add(owner(request.cookies.session), file.filename, file.source);
   });
-  app.get('/api/chats/:chatId/story', async request => {
-    const snapshot = storyReader.read(chatId(request.params), transcriptQuerySchema.parse(request.query));
+  function readStory(id: string, query: unknown) {
+    const snapshot = storyReader.read(id, transcriptQuerySchema.parse(query));
     const live = (generation: NonNullable<typeof snapshot.latestGeneration>) => generation.status === 'running'
       ? { ...generation, partialText: coordinator.partialText(generation.id), reasoningText: coordinator.reasoningText(generation.id).slice(-2000), reasoningLength: coordinator.reasoningText(generation.id).length }
       : generation;
@@ -827,7 +827,8 @@ export async function createApp(options: {
       : snapshot.preparation;
     return { ...snapshot, preparation, latestGeneration: snapshot.latestGeneration ? live(snapshot.latestGeneration) : null,
       page: { ...snapshot.page, generations: snapshot.page.generations.map(generation => live(generation)) } };
-  });
+  }
+  app.get('/api/chats/:chatId/story', async request => readStory(chatId(request.params), request.query));
   app.get('/api/chats/:chatId/suggestions/:sessionId', async request => {
     const { sessionId } = z.object({ sessionId: z.string().uuid() }).parse(request.params);
     const { selected, version } = z.object({
@@ -1034,8 +1035,10 @@ export async function createApp(options: {
       } finally { request.raw.removeListener('aborted', disconnect); reply.raw.removeListener('close', disconnect); }
     });
     app.post(prefix + '/turns', async (request, reply) => {
-      const input = submissionSchema.parse(request.body);
-      return reply.code(202).send(coordinator.start(input.revision, input.requestId, input.text, chatId(request.params), input.draft, input.dismissSuggestionId));
+      const input = submissionSchema.extend({ includeStory: z.boolean().optional() }).parse(request.body);
+      const id = chatId(request.params);
+      const accepted = coordinator.start(input.revision, input.requestId, input.text, id, input.draft, input.dismissSuggestionId);
+      return reply.code(202).send(input.includeStory ? { ...accepted, story: readStory(id, {}) } : accepted);
     });
     app.post(prefix + '/impersonate', async (request, reply) => {
       const input = impersonateSchema.parse(request.body);
@@ -1068,8 +1071,18 @@ export async function createApp(options: {
     });
     app.patch(prefix + '/turns/:id/:part', async request => {
       const { id, part } = z.object({ id: z.uuid(), part: editedPartSchema }).parse(request.params);
-      const input = turnEditCommandSchema.partial({ requestId: true }).parse(request.body);
-      coordinator.guidance.editTurn(chatId(request.params), id, part, { ...input, requestId: input.requestId ?? randomUUID() });
+      const { storyWindow, ...input } = turnEditCommandSchema.partial({ requestId: true })
+        .extend({ storyWindow: storyWindowSchema.optional() }).parse(request.body);
+      const branch = chatId(request.params);
+      coordinator.guidance.editTurn(branch, id, part, { ...input, requestId: input.requestId ?? randomUUID() });
+      if (storyWindow) {
+        try { return readStory(branch, storyWindow); }
+        catch (error) {
+          // A replay can succeed after the original window's first turn was removed.
+          if (!(error instanceof AppError) || error.code !== 'transcript_changed') throw error;
+          return readStory(branch, { knownDraftRevision: storyWindow.knownDraftRevision });
+        }
+      }
       return mutationSnapshot(request);
     });
     app.post(prefix + '/turns/:id/deletion-impact', async request => {

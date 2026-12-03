@@ -84,7 +84,9 @@ export class StoryReader {
       const { connection, sources: promptSources, ...storyHeader } = header;
       const { prompt, character, persona } = promptSources;
       const impersonateBlocks = impersonateBlockIds(prompt?.blocks ?? []);
+      const composerDraft = input.knownDraftRevision === undefined ? undefined : this.store.drafts.readIfChanged(chatId, input.knownDraftRevision);
       return {
+        ...(composerDraft && { composerDraft }),
         ...storyHeader, connection: connection && { name: connection.name, model: connection.model },
         sources: {
           prompt: prompt && { blocks: prompt.blocks.flatMap(block => block.kind === 'marker'

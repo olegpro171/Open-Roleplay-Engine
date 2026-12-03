@@ -50,7 +50,7 @@ class ChatDrafts {
   private sequence = 0;
   private enabled = false;
 
-  constructor(private render: () => void) {}
+  constructor(private render: () => void, private refreshWithStory: (id: string, sent: boolean) => boolean) {}
 
   enable(enabled: boolean) {
     this.enabled = enabled;
@@ -96,7 +96,7 @@ class ChatDrafts {
     const epoch = differentDataset(entry.local) ? entry.local.epoch : datasetEpoch();
     const afterSend = Boolean(entry.local.submission || entry.local.editedAfterUnconfirmedSend);
     const savedBase = afterSend ? entry.local.sync?.reference.baseRevision : null;
-    const base = draftRecovery(entry)?.reason === 'send' ? savedBase : entry.remote?.revision ?? savedBase;
+    const base = savedBase ?? entry.remote?.revision;
     const edit = this.edit(text, base ?? null, epoch);
     if (afterSend) edit.editedAfterUnconfirmedSend = true;
     this.keep(id, entry, edit);
@@ -181,6 +181,19 @@ class ChatDrafts {
     }
   }
 
+  acceptStoryDraft(id: string, remote: ComposerDraft) {
+    const entry = this.entry(id);
+    this.observe(id, entry, composerDraftSchema.parse(remote));
+    this.schedule(id, entry);
+  }
+
+  private observeStandalone(id: string, entry: Entry, remote: ComposerDraft) {
+    // Both Send and applying a suggestion can update Story in the same commit.
+    const sent = remote.sentRevision > (entry.remote?.sentRevision ?? 0);
+    if (remote.revision > (entry.remote?.revision ?? -1) && this.refreshWithStory(id, sent)) return;
+    this.observe(id, entry, remote);
+  }
+
   private adopt(id: string, entry: Entry, remote: ComposerDraft) {
     const { local } = entry;
     const sync = remote.edit ? { pending: false, reference: { baseRevision: remote.revision, edit: remote.edit } } : undefined;
@@ -198,7 +211,8 @@ class ChatDrafts {
       while (entry.refreshNeeded && this.active) {
         entry.refreshNeeded = false;
         const remote = composerDraftSchema.parse(await api(path(id), 'GET', undefined, AbortSignal.timeout(10_000)));
-        if (this.active) this.observe(id, entry, remote);
+        if (!this.active) break;
+        this.observeStandalone(id, entry, remote);
       }
       this.schedule(id, entry);
     } catch (error) { this.failed(entry, error); }
@@ -234,7 +248,7 @@ class ChatDrafts {
     entry.writing = true;
     try {
       const remote = composerDraftSchema.parse(await api(path(id), 'PUT', input.data, AbortSignal.timeout(10_000)));
-      if (this.active) this.observe(id, entry, remote);
+      if (this.active) this.observeStandalone(id, entry, remote);
     } catch (error) { this.failed(entry, error); }
     finally {
       entry.writing = false;
@@ -249,9 +263,9 @@ class ChatDrafts {
   }
 }
 
-export function useChatDraft(id: string | null, activeId: string | null, enabled: boolean) {
+export function useChatDraft(id: string | null, activeId: string | null, enabled: boolean, refreshWithStory: (id: string, sent: boolean) => boolean) {
   const [, render] = useState(0);
-  const [drafts] = useState(() => new ChatDrafts(() => render(value => value + 1)));
+  const [drafts] = useState(() => new ChatDrafts(() => render(value => value + 1), refreshWithStory));
   useEffect(() => {
     drafts.enable(enabled);
     return () => drafts.enable(false);
@@ -275,6 +289,8 @@ export function useChatDraft(id: string | null, activeId: string | null, enabled
 
   const current = id === null ? null : drafts.entry(id);
   return {
+    knownRevision: (chat: string) => drafts.entry(chat).remote?.revision ?? -1,
+    acceptStoryDraft: drafts.acceptStoryDraft.bind(drafts),
     localEditId: current?.local.editId,
     savedRevision: current?.remote && !current.local.sync?.pending && current.remote.text === current.local.text ? current.remote.revision : null,
     replace: drafts.replace.bind(drafts),

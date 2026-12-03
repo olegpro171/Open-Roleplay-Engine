@@ -18,6 +18,12 @@ export class ComposerDraftStore {
     return { revision, sentRevision, text, edit };
   }
 
+  readIfChanged(chatId: string, knownRevision: number) {
+    const saved = this.db.select({ revision: composerDrafts.revision }).from(composerDrafts)
+      .where(eq(composerDrafts.chatId, chatId)).get();
+    return (saved?.revision ?? 0) === knownRevision ? undefined : this.read(chatId);
+  }
+
   save(chatId: string, input: ComposerDraftSave) {
     return this.sqlite.transaction(() => {
       const current = this.read(chatId);

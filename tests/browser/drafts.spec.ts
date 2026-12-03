@@ -574,17 +574,23 @@ test('late acknowledgement clears only the submitted chat draft', async ({ page 
   await page.getByLabel('Your next turn').fill('Keep story B draft.');
   await open(page, 'Draft story A');
   await page.getByLabel('Your next turn').fill('Send from story A.');
+  let committed!: () => void;
+  const serverAccepted = new Promise<void>(resolve => { committed = resolve; });
   let release: () => void = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route(`**/api/chats/${chatId}/turns`, async route => {
     const response = await route.fetch();
+    committed();
     await gate;
     await route.fulfill({ response });
   });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('article')).toHaveCount(1);
-  await open(page, 'Draft story B');
-  release();
+  await serverAccepted;
+  try {
+    await expect(page.getByLabel('Your next turn')).toHaveValue('Send from story A.');
+    await expect(page.getByRole('article')).toHaveCount(0);
+    await open(page, 'Draft story B');
+  } finally { release(); }
   await expect(page.getByLabel('Your next turn')).toBeEnabled();
   await expect(page.getByLabel('Your next turn')).toHaveValue('Keep story B draft.');
   await open(page, 'Draft story A');

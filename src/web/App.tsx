@@ -52,7 +52,7 @@ import { TurnControls } from './TurnControls';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { ChatMessage } from './ChatMessage';
 import { ChatMarkdown } from './ChatMarkdown';
-import { ChatTextarea, focusComposerAtEnd } from './ChatTextarea';
+import { ChatTextarea, focusComposerAtEnd, rememberComposerPosition } from './ChatTextarea';
 import { ChatDetailsTarget, ChatWorkspace, useEscapeAction } from './ChatWorkspace';
 import { ChatCharacterPortrait } from './Pictures';
 import { useComposerKeyboard } from './useComposerKeyboard';
@@ -123,11 +123,13 @@ export function App() {
     body: ({ revision, settings }) => ({ revision, ...settings }),
   });
   const sendInFlight = useRef(false);
+  const pendingDraftSend = useRef<string | null>(null);
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
   const libraryCache = useRef<LibrarySnapshot | null>(null);
-  const [snapshot, setSnapshot] = useState<StorySnapshot | null>(null);
-  const snapshotRef = useRef(snapshot);
-  snapshotRef.current = snapshot;
+  const [liveStory, setSnapshot] = useState<StorySnapshot | null>(null);
+  const snapshotRef = useRef(liveStory);
+  snapshotRef.current = liveStory;
+  const [storyBeforeCommand, setStoryBeforeCommand] = useState<StorySnapshot | null>(null);
   const [toolSnapshot, setToolSnapshot] = useState<MemorySnapshot | null>(null);
   const [toolError, setToolError] = useTextState('');
   const swipePreference = usePreviousSwipesPreference();
@@ -165,6 +167,9 @@ export function App() {
   });
   const workspaceView = chatId === null || newChatRequested ? 'new-chat' : 'story';
   const view = tab === 'story' ? workspaceView : tab;
+  // Keep the edit or submitted draft paired with its original transcript until confirmation.
+  const snapshot = view === 'story' && liveStory?.id === chatId && storyBeforeCommand?.id === chatId
+    ? storyBeforeCommand : liveStory;
   const chatSettingsLeave = useEditorLeaveGuard(session?.authenticated && tab === 'settings' ? snapshot?.id ?? null : null);
   const leaveEditor = tab === 'settings' ? chatSettingsLeave.leave : libraryLeave.leave;
   const visibleView = useRef(view);
@@ -174,7 +179,17 @@ export function App() {
   const [libraryTarget, setLibraryTarget] = useState<LibraryDestination | null>(null);
   const [homeSelections, setHomeSelections] = useState(emptyNewChatSelections);
   const reviewMemoryCleanup = useMemoryCleanup(command, `${chatId}:${tab}:${session?.authenticated}`);
-  const drafts = useChatDraft(chatId, view === 'story' && snapshot?.id === chatId ? chatId : null, session?.authenticated === true && !dataChanged);
+  const refreshReader = useRef<(request: RefreshRequest) => Promise<void>>(async () => {});
+  const [refreshQueue] = useState(() => new RefreshQueue(request => refreshReader.current(request)));
+  const refresh = useCallback((scope: RefreshScope = fullRefresh, resume?: ResumeRefresh) => refreshQueue.request(scope, resume), [refreshQueue]);
+  const refreshWithStory = useCallback((id: string, sent: boolean) => {
+    const story = snapshotRef.current;
+    if (visibleView.current !== 'story' || story?.id !== id || (!story.suggestion && !sent)) return false;
+    void refresh({ story: true });
+    return true;
+  }, [refresh]);
+  const drafts = useChatDraft(chatId, view === 'story' && snapshot?.id === chatId ? chatId : null,
+    session?.authenticated === true && !dataChanged, refreshWithStory);
   const [applyingSuggestion, setApplyingSuggestion] = useState<{ chatId: string; attempt: StorySuggestion; draft: string; localEditId: string } | null>(null);
   const [appliedSuggestionId, setAppliedSuggestionId] = useState<string>();
   const savingSuggestion = applyingSuggestion?.chatId === chatId ? applyingSuggestion : null;
@@ -208,6 +223,7 @@ export function App() {
     };
   }, []);
   const editingComposer = useRef<HTMLFormElement | null>(null);
+  const restoreDraftPosition = useRef<(() => void) | null>(null);
   const editSaveInFlight = useRef(false);
   const [peek, setPeek] = useState(false);
   const [pinnedChat, setPinnedChat] = useState<string | null>(null);
@@ -230,19 +246,27 @@ export function App() {
   const transcriptFrame = useRef<HTMLDivElement>(null);
   const { transcript, awayFromLatest, scrollToLatest, preservePosition, followingLatest, jumpToTurn, captureScroll, restoreScroll } =
     useTranscriptScroll(view === 'story' ? snapshot?.id ?? null : null, snapshot);
+  const scrollAfterSend = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (scrollAfterSend.current && view === 'story' && snapshot?.id === scrollAfterSend.current) scrollToLatest();
+    scrollAfterSend.current = null;
+  });
   useLayoutEffect(() => {
     const form = composerForm.current;
     const field = form?.elements.namedItem('turn-input');
     const closingHere = form && form === editingComposer.current;
+    const restore = restoreDraftPosition.current;
+    if (!edit) restoreDraftPosition.current = null;
     editingComposer.current = edit ? form : null;
     if (!(field instanceof HTMLTextAreaElement)) return;
     if (edit) {
-      field.setSelectionRange(field.value.length, field.value.length);
+      focusComposerAtEnd(field);
     } else if (closingHere) {
       if (isPhoneOrTablet(navigator)) field.blur();
       else if (document.activeElement === document.body || form.contains(document.activeElement)) {
         field.focus({ preventScroll: true });
       }
+      restore?.();
     }
   }, [edit?.turnId, edit?.part]);
   const reportServerError = useCallback(() => setConnectionWarning(current => current ?? 'visible'), []);
@@ -275,9 +299,25 @@ export function App() {
   }, [drafts.syncError, refreshSession]);
   const editRef = useRef(edit);
   editRef.current = edit;
-  const refreshReader = useRef<(request: RefreshRequest) => Promise<void>>(async () => {});
-  const [refreshQueue] = useState(() => new RefreshQueue(request => refreshReader.current(request)));
-  const refresh = useCallback((scope: RefreshScope = fullRefresh, resume?: ResumeRefresh) => refreshQueue.request(scope, resume), [refreshQueue]);
+  function publishStory(state: StorySnapshot | null) {
+    if (state?.composerDraft) drafts.acceptStoryDraft(state.id, state.composerDraft);
+    snapshotRef.current = state;
+    setSnapshot(state);
+  }
+  function showConfirmedStory(state: StorySnapshot, latest: boolean) {
+    if (selectedChat.current !== state.id || visibleView.current !== 'story' || datasetChanged()) return;
+    const current = snapshotRef.current;
+    // Keep newer stream output if a notification already reached the displayed window.
+    if (current?.id === state.id && (current.revision > state.revision
+      || (current.revision === state.revision && !(latest && current.page.hasNewer)))) return;
+    preservePosition(!latest && Boolean(current?.page.hasNewer));
+    loadId.current++;
+    pageRequest.current?.controller.abort();
+    trackPageRequest(null);
+    publishStory(state);
+    const deferred = takeDeferredRefresh();
+    if (deferred) void refresh(deferred.scope, deferred.resume);
+  }
   function takeDeferredRefresh() {
     const deferred = deferredRefresh.current;
     deferredRefresh.current = null;
@@ -336,9 +376,11 @@ export function App() {
           selected = preferredBranch(branches, branchSelections.get(groupId))?.id ?? null;
         }
       }
-      const current = forceLatest.current ? null : snapshotRef.current;
+      // Reconcile streamed replies at the destination of a pending Send, even from an older page.
+      const current = forceLatest.current || (selected && pendingDraftSend.current === selected) ? null : snapshotRef.current;
       const keepWindow = current?.id === selected && (current.page.hasNewer || !followingLatest() || Boolean(editRef.current));
       const parameters = new URLSearchParams({ limit: String(current?.id === selected ? Math.max(transcriptInitialSize, current.page.turns.length) : transcriptInitialSize) });
+      if (selected) parameters.set('knownDraftRevision', String(drafts.knownRevision(selected)));
       if (editRef.current && selected === requestedChat) parameters.set('editingTurnId', editRef.current.turnId);
       const first = current?.page.turns[0];
       if (keepWindow && first) parameters.set('anchor', first.id);
@@ -365,8 +407,7 @@ export function App() {
         }
         if (readStory) {
           const selectionChanged = snapshotRef.current?.id !== state?.id;
-          snapshotRef.current = state;
-          setSnapshot(state);
+          publishStory(state);
           if (state && selectionChanged) {
             const groupId = state.groupId ?? state.id;
             if (branchSelections.get(groupId) !== state.id) {
@@ -568,6 +609,7 @@ export function App() {
     if (direction === 'older' && !current.page.hasOlder || direction === 'newer' && !current.page.hasNewer) return;
     const parameters = new URLSearchParams();
     if (editTurnId) parameters.set('editingTurnId', editTurnId);
+    parameters.set('knownDraftRevision', String(drafts.knownRevision(current.id)));
     if (jump) {
       parameters.set('anchor', jump.turnId);
       parameters.set('revision', String(jump.revision));
@@ -606,8 +648,7 @@ export function App() {
       } else if (document.querySelector('dialog[open]') || (!toLatest && focusedTurnId && !state.page.turns.some(turn => turn.id === focusedTurnId))) return;
       preservePosition(direction !== 'latest');
       if (direction === 'latest') scrollToLatest();
-      snapshotRef.current = state;
-      setSnapshot(state);
+      publishStory(state);
     } catch (error) {
       if (id === loadId.current && !controller.signal.aborted) {
         if (error instanceof ApiError && error.status === 409) refreshPending.current = true;
@@ -819,6 +860,10 @@ export function App() {
     if (!snapshot || !(suggested ? canSendSuggestion : canSubmit) || authorNote.editor.getSnapshot().pending || sendInFlight.current) return;
     const id = snapshot.id;
     const sent = suggested || continuationTarget ? null : drafts.stage(id, snapshot.revision, suggestion?.id);
+    if (sent) {
+      pendingDraftSend.current = id;
+      setStoryBeforeCommand(snapshot);
+    }
     sendInFlight.current = true;
     setAwaitingSend({ chatId: id, showNotice: false });
     const noticeTimer = window.setTimeout(() => setAwaitingSend({ chatId: id, showNotice: true }), 1_000);
@@ -829,11 +874,19 @@ export function App() {
       if (suggested) await sendSuggestion(id, snapshot.revision, suggested.attemptId, suggested.text, deadline);
       else if (continuationTarget) await continueResponse(id, continuationTarget.id, snapshot.revision, deadline);
       else if (sent) {
-        const result = await api<{ draft?: unknown }>(`/chats/${id}/turns`, 'POST', sent.submission, deadline);
+        const result = await api<{ draft?: unknown; story: StorySnapshot }>(`/chats/${id}/turns`, 'POST',
+          { ...sent.submission, includeStory: true }, deadline);
+        if (datasetChanged()) return;
+        showConfirmedStory(result.story, true);
         drafts.acknowledge(id, sent, composerDraftSchema.optional().parse(result.draft));
       }
       accepted = true;
-      if (selectedChat.current === id) { setPeek(false); scrollToLatest(); forceLatest.current = true; }
+      if (selectedChat.current === id) {
+        setPeek(false);
+        if (sent) scrollAfterSend.current = id;
+        else scrollToLatest();
+        forceLatest.current = true;
+      }
     } catch (error) {
       // A server rejection is definite; a lost response is ambiguous, so retain its request identity.
       if (sent && error instanceof ApiError && error.status < 500) drafts.reject(id, sent);
@@ -844,8 +897,12 @@ export function App() {
     } finally {
       window.clearTimeout(noticeTimer);
       setAwaitingSend(null);
+      if (sent) {
+        pendingDraftSend.current = null;
+        setStoryBeforeCommand(null);
+      }
       // An uncertain send may be retried with its saved identity even when a read is stalled.
-      if (accepted) await refreshQueue.requestBatch(workspaceRefresh);
+      if (accepted && !sent) await refreshQueue.requestBatch(workspaceRefresh);
       else void latestRefresh.current(workspaceRefresh);
       sendInFlight.current = false;
       setBusy(false);
@@ -868,17 +925,29 @@ export function App() {
     if (!snapshot || !edit || !canSaveEdit || editSaveInFlight.current) return;
     const { skipGuidance } = edit;
     editSaveInFlight.current = true;
+    setStoryBeforeCommand(snapshot);
+    setBusy(true);
+    setFailure(null);
     try {
       // Separate save choices while retaining the existing identities for ordinary saves.
       const action = skipGuidance ? `edit-no-guidance-${edit.part}-${edit.turnId}`
         : (edit.part === 'assistant' ? 'learn-' : 'edit-input-') + edit.turnId;
-      const saved = await branchCommand(snapshot.id, () => stagedCommand(action, snapshot.id, turnEditCommandSchema,
+      const storyWindow = { anchor: snapshot.page.turns[0]?.id, limit: Math.max(transcriptInitialSize, snapshot.page.turns.length),
+        knownDraftRevision: drafts.knownRevision(snapshot.id) };
+      const story = await stagedCommand(action, snapshot.id, turnEditCommandSchema,
         () => ({ requestId: newId(), revision: edit.revision, text: edit.text, ...(skipGuidance && { skipGuidance: true }) }),
-        body => api<{ revision: number }>(`/chats/${snapshot.id}/turns/${edit.turnId}/${edit.part}`, 'PATCH', body, AbortSignal.timeout(15_000)),
-        body => body.revision === edit.revision && body.text === edit.text && Boolean(body.skipGuidance) === skipGuidance));
-      if (saved) setEdit(current => current === edit ? null : current);
+        body => api<StorySnapshot>(`/chats/${snapshot.id}/turns/${edit.turnId}/${edit.part}`, 'PATCH',
+          { ...body, storyWindow }, AbortSignal.timeout(15_000)),
+        body => body.revision === edit.revision && body.text === edit.text && Boolean(body.skipGuidance) === skipGuidance);
+      showConfirmedStory(story, false);
+      if (!datasetChanged()) setEdit(current => current === edit ? null : current);
+    } catch (error) {
+      if (selectedChat.current === snapshot.id) setFailure({ kind: 'action', message: errorText(error, msg('app.the_request_failed')) });
     } finally {
+      setStoryBeforeCommand(null);
       editSaveInFlight.current = false;
+      setBusy(false);
+      void refresh(workspaceRefresh);
     }
   }
 
@@ -974,6 +1043,7 @@ export function App() {
     setChatId(id);
     setNewChatRequested(false);
     setTab(destination);
+    setStoryBeforeCommand(null);
     setEdit(null);
     setPeek(false);
     setBranchDialog(null);
@@ -1212,9 +1282,11 @@ export function App() {
               select={id => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/turns/${turn.id}/variants/${id}/select`, 'POST', { revision: snapshot.revision }))}
               edit={part => {
                 const text = turn[part].text;
+                const field = composerForm.current?.querySelector('textarea');
+                if (field && !edit) restoreDraftPosition.current = rememberComposerPosition(field);
                 setEdit({ turnId: turn.id, part, original: text, text, revision: snapshot.revision, skipGuidance: false });
                 // Mobile WebKit opens the native keyboard when focus is part of the tap.
-                composerForm.current?.querySelector('textarea')?.focus({ preventScroll: true });
+                field?.focus({ preventScroll: true });
               }}
               remove={() => {
                 const path = `/chats/${snapshot.id}/turns/${turn.id}`;

@@ -123,14 +123,28 @@ function measureOverlay(field: HTMLTextAreaElement, layer: HTMLDivElement) {
   } else layer.scrollTop = field.scrollTop;
 }
 
+function scrollComposer(field: HTMLTextAreaElement, top: number | 'end') {
+  const sharedPort = field.closest('.composer-scrollport');
+  const port = sharedPort ?? field;
+  port.scrollTop = top === 'end' ? port.scrollHeight : top;
+  const layer = field.parentElement?.querySelector<HTMLDivElement>('.composer-speech');
+  if (!sharedPort && layer) measureOverlay(field, layer);
+}
+
 export function focusComposerAtEnd(field: HTMLTextAreaElement) {
   field.focus({ preventScroll: true });
   field.setSelectionRange(field.value.length, field.value.length);
-  const sharedPort = field.closest('.composer-scrollport');
-  const port = sharedPort ?? field;
-  port.scrollTop = port.scrollHeight;
-  const layer = field.parentElement?.querySelector<HTMLDivElement>('.composer-speech');
-  if (!sharedPort && layer) measureOverlay(field, layer);
+  scrollComposer(field, 'end');
+}
+
+export function rememberComposerPosition(field: HTMLTextAreaElement) {
+  const { value, selectionStart, selectionEnd, selectionDirection } = field;
+  const top = (field.closest('.composer-scrollport') ?? field).scrollTop;
+  return () => {
+    if (!field.isConnected || field.value !== value) return;
+    field.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    scrollComposer(field, top);
+  };
 }
 
 function ComposerSpeech({ value, textScale, textarea, sharedScroll }: {
