@@ -59,6 +59,7 @@ import { inspectPreparation, replayChangesSelection } from '../core/context-repl
 import { importLorebook, exportLorebook } from '../core/lorebook-formats.js';
 import { resolveRequestLore } from './lore-resolution.js';
 import { LanAccess } from './lan.js';
+import type { PublishLanHostname } from './lan-publication.js';
 import { isLoopback } from './lan-policy.js';
 import type { LanInterface } from '../shared/lan.js';
 import { AppearanceSettings } from './appearance.js';
@@ -96,7 +97,7 @@ export async function createApp(options: {
   database: string; databaseMustExist?: boolean; staticDirectory?: string; migrationsDirectory?: string; languagesDirectory?: string;
   provider?: Provider; https?: ServerOptions;
   listen?: { host: string; port: number; signal: AbortSignal; onBound: () => void };
-  lan?: { interfaces?: () => LanInterface[]; hostname?: () => Promise<string>; settingsFile?: string };
+  lan?: { interfaces?: () => LanInterface[]; hostname?: () => Promise<string>; publishHostname?: PublishLanHostname | null; settingsFile?: string };
 }) {
   const pictures = new PictureProcessor();
   const cardUploadShutdown = new AbortController();
@@ -141,7 +142,7 @@ export async function createApp(options: {
   const secure = Boolean(options.https);
   const app = Fastify({ logger: false, bodyLimit: 1_000_000, ...(options.https ? { https: options.https } : {}) });
   const lan = new LanAccess(options.lan?.settingsFile ?? `${options.database}.lan.json`, (request, response) => app.routing(request, response), {
-    interfaces: options.lan?.interfaces, hostname: options.lan?.hostname,
+    interfaces: options.lan?.interfaces, hostname: options.lan?.hostname, publishHostname: options.lan?.publishHostname,
     unavailable: secure ? 'HTTP LAN settings are unavailable while legacy HTTPS startup is configured.' : undefined,
   });
   // The actual listener stays bound through migration. Early HTTP requests must
