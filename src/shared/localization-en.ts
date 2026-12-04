@@ -317,6 +317,7 @@ export const englishMessages = {
   "app.waiting_for_first_token": "Connecting…",
   "impersonate.action": "Impersonate",
   "impersonate.more": "Composer actions",
+  "impersonate.user_placeholder": "Player message placeholder",
   "impersonate.instruction": "Impersonation instruction",
   "impersonate.blocks": "Included prompt blocks",
   "impersonate.blocks_help": "Include the checked blocks in their Main prompt order.",

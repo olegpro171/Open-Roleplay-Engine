@@ -324,6 +324,7 @@ export const russianMessages = {
   "app.waiting_for_first_token": "Подключение…",
   "impersonate.action": "Написать за меня",
   "impersonate.more": "Действия с черновиком",
+  "impersonate.user_placeholder": "Служебное сообщение за игрока",
   "impersonate.instruction": "Инструкция для ответа за игрока",
   "impersonate.blocks": "Блоки для ответа за игрока",
   "impersonate.blocks_help": "Отмеченные блоки войдут в запрос в том же порядке, что и в основном промпте.",

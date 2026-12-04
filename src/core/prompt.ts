@@ -63,8 +63,13 @@ function historyMessages(turn: Turn): Message[] {
   return messages;
 }
 
-function historyInputTokens(turn: Turn): number {
-  return historyMessages(turn).reduce((sum, part) => sum + countText(part.content) + messageFramingTokens(part.role), 0);
+const impersonatePlaceholder = { role: 'user', content: '.' } as const;
+const placeholderLabel = 'impersonate.user_placeholder';
+const placeholderTokens = messageFramingTokens('user') + countText(impersonatePlaceholder.content);
+const isUserMessage = (part: Message) => part.role === 'user';
+
+function historyInputTokens(parts: Message[]): number {
+  return parts.reduce((sum, part) => sum + countText(part.content) + messageFramingTokens(part.role), 0);
 }
 
 /** Budget components for comparing managed selections without assembling every candidate. */
@@ -73,12 +78,19 @@ export function managedInputCosts(connection: Connection, settings: ChatSettings
   const summaryBlock = preset.blocks.find(block => block.enabled && block.kind === 'marker' && block.marker === 'summary');
   const required = assembleRequest(connection, settings, turns, sources, emptyContextState(),
     { validateLimits: false, lore, measureVerbatim: [], turnInstruction });
-  const tailInput = Array<number>(turns.length + 1).fill(required.budget.inputTokens);
-  if (hasPromptMarker(preset, 'messages')) {
-    for (let i = turns.length - 1; i >= 0; i--) {
-      // Injections move with the tail but retain the same message content and roles.
-      tailInput[i] = tailInput[i + 1] + historyInputTokens(turns[i]);
+  let needsPlaceholder = required.layout?.some(entry => entry.labelMessage?.key === placeholderLabel) ?? false;
+  let input = required.budget.inputTokens - (needsPlaceholder ? placeholderTokens : 0);
+  const tailInput = Array<number>(turns.length + 1);
+  const hasMessages = hasPromptMarker(preset, 'messages');
+  for (let cutoff = turns.length; cutoff >= 0; cutoff--) {
+    if (hasMessages && cutoff < turns.length) {
+      const parts = historyMessages(turns[cutoff]);
+      input += historyInputTokens(parts);
+      if (needsPlaceholder && parts.some(isUserMessage)) needsPlaceholder = false;
     }
+    // A nonzero managed cutoff has a summary covering the archived prefix.
+    const userSummary = cutoff > 0 && summaryBlock?.role === 'user';
+    tailInput[cutoff] = input + (needsPlaceholder && !userSummary ? placeholderTokens : 0);
   }
   return { tailInput, summaryFrame: summaryBlock ? messageFramingTokens(summaryBlock.role) : 0,
     budget: required.budget, hasPins: required.layout?.some(entry => entry.kind === 'pinned') };
@@ -261,6 +273,8 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
       },
     }] : []),
   ].filter(injection => injection.entry.message.content.trim());
+  const impersonating = instruction?.kind === 'impersonate' && nextInput !== null;
+  let placeholderIndex = historyIndex ?? entries.length;
   let verbatim: Turn[] = [];
   if (historyIndex !== null) {
     if (summariesEnabled) verbatim = options.measureVerbatim ?? resolved.verbatim;
@@ -270,13 +284,16 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
       if (nextInput) required.push(nextInput);
       if (regeneration) required.push(regeneration);
       let used = countInput(required.map(entry => entry.message)).inputTokens;
+      let needsPlaceholder = impersonating && !required.some(entry => isUserMessage(entry.message));
       let start = turns.length;
       // Pending input and the continuation target are required. Other turns
       // form a contiguous newest suffix without truncating parts or text.
       for (let index = turns.length - 1; index >= 0; index--) {
         const turn = turns[index];
-        const cost = historyInputTokens(turn);
-        if (turn.complete && turn.id !== continuationTurnId && used + cost > limit) break;
+        const parts = historyMessages(turn);
+        const cost = historyInputTokens(parts);
+        needsPlaceholder = needsPlaceholder && !parts.some(isUserMessage);
+        if (turn.complete && turn.id !== continuationTurnId && used + cost + (needsPlaceholder ? placeholderTokens : 0) > limit) break;
         used += cost; start = index;
       }
       verbatim = turns.slice(start);
@@ -288,10 +305,16 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     // Opening and Continue act as new user messages for history-depth placement.
     if (nextInput && instruction?.kind !== 'impersonate') history.push(nextInput);
     const expanded = injectHistory(history, historyInjections);
+    if (impersonating && history.length) placeholderIndex = historyIndex + expanded.lastIndexOf(history[history.length - 1]) + 1;
     if (regeneration) expanded.push(regeneration);
     entries = entries.slice(0, historyIndex).concat(expanded, entries.slice(historyIndex));
   }
-  if (nextInput && instruction?.kind === 'impersonate') entries.push(nextInput);
+  if (impersonating && nextInput) {
+    if (!entries.some(entry => isUserMessage(entry.message))) {
+      entries.splice(placeholderIndex, 0, { message: { ...impersonatePlaceholder }, kind: 'prompt', ...promptLabel(message(placeholderLabel)) });
+    }
+    entries.push(nextInput);
+  }
   // A resumed operation must resolve lore again if its frozen anchors disappeared.
   if (options.lore?.outcomes.some(outcome => outcome.destination?.controlId !== undefined)
     || (admitted.length && entries.filter(entry => entry.kind === 'lore').length !== admitted.length)) {

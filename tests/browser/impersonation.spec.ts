@@ -28,7 +28,12 @@ test('drafts, retries with edited guidance, replaces the draft and sends exactly
   await expect(composer).toHaveValue('Ask what she wants.');
   await f.write('/__test/finish', {});
   await expect(panel.getByText(reply, { exact: true })).toBeVisible();
-  expect((await f.calls())[0].body.messages.at(-1)).toEqual({
+  const sent = (await f.calls())[0].body.messages;
+  const greeting = sent.findIndex(part => part.role === 'assistant' && part.content === 'Mira waits by the dock.');
+  expect(greeting).toBeGreaterThanOrEqual(0);
+  expect(sent[greeting + 1]).toEqual({ role: 'user', content: '.' });
+  expect(sent.filter(part => part.role === 'user')).toHaveLength(1);
+  expect(sent.at(-1)).toEqual({
     role: 'system', content: defaultPrompt.impersonateInstruction?.replaceAll('{{user}}', 'You').replace('{{draft}}', guidance),
   });
   expect((await f.state()).turns).toHaveLength(1);

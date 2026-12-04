@@ -148,7 +148,25 @@ test('selects disabled Main prompt blocks for Impersonate with their own roles a
   validateContent(f.store.sqlite);
 });
 
-test('sends a single selected block, skips an empty request, and can send the instruction alone', async () => {
+test('places a single user period immediately after a greeting and keeps it outside the story', async () => {
+  const f = fixture();
+  seedTranscript(f.store, f.state().revision, f.chatId, [{ user: '', assistant: 'Welcome.', complete: true }]);
+  f.store.saveAuthorNote(f.chatId, { revision: f.state().revision, settings: { role: 'system', depth: 0, prompt: 'A quiet moment.' } });
+  const before = f.state();
+  const attempt = await f.settle(f.start());
+  const messages = f.calls[0].body.messages;
+  expect(messages.filter(part => part.role === 'user')).toEqual([{ role: 'user', content: '.' }]);
+  const greeting = messages.findIndex(part => part.content === 'Welcome.');
+  expect(messages.slice(greeting + 1)).toEqual([
+    { role: 'user', content: '.' }, { role: 'system', content: 'A quiet moment.' },
+    { role: 'system', content: 'Keep Rowan concise.' }, { role: 'system', content: 'Draft for Rowan, facing Mira. Guidance: ' },
+  ]);
+  expect(attempt?.request?.body.messages).toEqual(messages);
+  expect(f.state().turns).toEqual(before.turns);
+  expect(f.state().loreState).toEqual(before.loreState);
+});
+
+test('respects disabled instructions and supplies a user role when only the instruction is enabled', async () => {
   const f = fixture();
   f.store.saveAuthorNote(f.chatId, { revision: f.state().revision, settings: { role: 'system', depth: 0, prompt: 'The key is warm.' } });
   const preset = { name: 'Player voice', blocks: [
@@ -165,7 +183,7 @@ test('sends a single selected block, skips an empty request, and can send the in
   expect(f.calls).toHaveLength(1);
   f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...preset, blocks: [], includeImpersonateInstruction: true }, f.promptId);
   await f.settle(f.start());
-  expect(f.calls[1].body.messages).toEqual([{ role: 'system',
+  expect(f.calls[1].body.messages).toEqual([{ role: 'user', content: '.' }, { role: 'system',
     content: defaultImpersonateInstruction.replaceAll('{{user}}', 'Rowan').replaceAll('{{draft}}', '') }]);
 });
 
