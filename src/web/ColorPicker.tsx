@@ -44,8 +44,8 @@ export function ColorPicker({ label, value, valueLabel, onChange, speaker, appea
     <button ref={triggerRef} type="button" className="secondary color-picker-trigger" aria-label={label} aria-describedby={description || undefined}
       aria-haspopup="dialog" disabled={disabled} onClick={() => setOpen(true)}>
       <span className="color-picker-swatch" style={{ backgroundColor: value }} aria-hidden="true" />
-      {valueLabel !== undefined ? <span id={valueLabelId}>{valueLabel}</span> : <span dir="ltr">{value.toUpperCase()}</span>}
-      <span className="color-picker-edit">{t('color_picker.edit')}</span>
+      <span className="color-picker-value" id={valueLabel !== undefined ? valueLabelId : undefined}
+        dir={valueLabel === undefined ? 'ltr' : undefined}>{valueLabel ?? value.toUpperCase()}</span>
     </button>
     {open && !disabled && <ColorPickerDialog label={label} value={value} speaker={speaker} appearance={appearance}
       instant={instant} change={onChange} cancel={() => setOpen(false)} apply={color => { onChange(color); setOpen(false); }} />}

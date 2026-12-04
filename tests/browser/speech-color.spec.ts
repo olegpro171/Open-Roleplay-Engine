@@ -29,13 +29,19 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
     await page.getByRole('button', { name: `New ${kind}`, exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);
     const color = page.getByRole('button', { name: 'Speech color', exact: true });
-    await expect(color).toContainText('Default');
+    await expect(color).toHaveText('Default');
     await expect(color).toHaveAccessibleDescription('Default');
     await color.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`${kind}-color-unset-editor.png`), fullPage: true });
-    const unsetWidth = await color.evaluate(node => node.getBoundingClientRect().width);
-    await chooseColor(page, 'Speech color', kind === 'character' ? '#eeaa88' : '#88cc99');
-    expect(await color.evaluate(node => node.getBoundingClientRect().width)).toBe(unsetWidth);
+    const custom = kind === 'character' ? '#eeaa88' : '#88cc99';
+    await chooseColor(page, 'Speech color', custom);
+    await expect(color).toHaveText(custom.toUpperCase());
+    expect(await color.evaluate(node => {
+      const button = node.getBoundingClientRect();
+      const last = node.lastElementChild!.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return Math.abs(button.right - last.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth));
+    })).toBeLessThan(1);
     await color.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`${kind}-color-editor.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

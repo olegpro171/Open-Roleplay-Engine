@@ -158,7 +158,6 @@ export const englishMessages = {
   "chat_behavior.save_edit_ctrl_mac": "Save edit (Ctrl / ⌘ + Enter)",
   "chat_behavior.save_edit_enter": "Save edit (Enter)",
   "color_picker.title": "Choose color",
-  "color_picker.edit": "Edit",
   "color_picker.current": "Current",
   "color_picker.new": "New",
   "color_picker.hue": "Hue",

@@ -165,7 +165,6 @@ export const russianMessages = {
   "chat_behavior.save_edit_ctrl_mac": "Сохранить правки (Ctrl / ⌘ + Enter)",
   "chat_behavior.save_edit_enter": "Сохранить правки (Enter)",
   "color_picker.title": "Выбор цвета",
-  "color_picker.edit": "Изм.",
   "color_picker.current": "Текущий",
   "color_picker.new": "Новый",
   "color_picker.hue": "Тон",

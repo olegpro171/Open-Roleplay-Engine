@@ -965,10 +965,7 @@ button.turn-action, .turn-actions > .action-menu-trigger { display: inline-flex;
 .speech-color-controls { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-block-start:6px; }
 .speech-color-controls button { min-height:44px; }
 .speech-color-controls .color-picker-trigger {
-  display:inline-flex; align-items:center; flex:none; inline-size:max-content; min-inline-size:min(200px,100%); max-inline-size:100%; gap:8px; padding:7px 10px;
-}
-.speech-color-controls .color-picker-trigger > :not(.color-picker-swatch, .color-picker-edit) {
-  white-space:nowrap; min-inline-size:0; overflow:hidden; text-overflow:ellipsis;
+  flex:none; gap:8px; padding:7px 10px;
 }
 .speech-color-controls .color-picker-swatch { width:21px; height:21px; border-radius:50%; }
 .conversation { min-width: 0; }
@@ -1385,10 +1382,9 @@ button:has(> .ui-icon):has(> .sr-only), .block-actions button { min-width:36px; 
 [dir=rtl] .part.assistant{border-left:0;border-right:2px solid var(--accent-line);padding-left:0;padding-right:18px}
 
 /* Shared HSL picker: opaque hex remains the saved color contract. */
-.color-picker-trigger { display:inline-flex; align-items:center; gap:10px; min-height:44px; padding:7px 12px; font-size:13px; font-variant-numeric:tabular-nums; }
+.color-picker-trigger { display:inline-flex; align-items:center; inline-size:max-content; max-inline-size:100%; gap:10px; min-height:44px; padding:7px 12px; font-size:13px; font-variant-numeric:tabular-nums; }
 .color-picker-swatch { display:block; width:26px; height:26px; flex:none; border:1px solid var(--swatch-border); border-radius:6px; box-shadow:inset 0 0 0 1px var(--shadow-soft); }
-.color-picker-trigger > [dir=ltr] { flex:none; }
-.color-picker-edit { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12px; font-weight:400; }
+.color-picker-value { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .color-picker-dialog { width:min(420px,calc(100vw - 24px)); max-width:none; max-height:calc(100dvh - 24px); margin:auto; padding:24px; overflow:hidden; background:var(--surface); color:inherit; border:1px solid var(--control-border); border-radius:16px; box-shadow:0 24px 80px var(--shadow-heavy); }
 .color-picker-dialog[open] { display:flex; flex-direction:column; }
 .color-picker-heading,.color-picker-footer { flex:none; }
