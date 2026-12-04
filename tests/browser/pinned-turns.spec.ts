@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
-import { openChatTool } from './chat-tools';
+import { openChatTool, openSidebarPromptPeek } from './chat-tools';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
 import type { RequestEstimate } from '../../src/shared/contracts';
 import { defaultContextPreset } from '../../src/shared/context';
@@ -243,7 +243,7 @@ test('an over-target managed request with pins prepares on Send without a Story 
   const inspector = page.getByRole('region', { name: 'Request inspector' });
   await expect(inspector.getByRole('meter')).toHaveClass(/overflow/);
   await expect(inspector.getByRole('button', { name: 'Pinned turns', exact: true })).toHaveCount(0);
-  await inspector.getByRole('button', { name: 'Prompt peek', exact: true }).click();
+  await openSidebarPromptPeek(page);
   const peek = page.getByRole('dialog', { name: 'Prompt peek', exact: true });
   await expect(peek.locator('.allocation-legend')).toContainText('Pinned turns');
   await expect(peek.getByText('Pinned turns shows the dedicated block.', { exact: false })).toHaveCount(0);

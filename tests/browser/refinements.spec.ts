@@ -122,10 +122,11 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await expect(meta.locator('dl div').filter({ hasText: 'Active turns' })).toHaveText('Active turns7');
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
-  await expect(page.locator('.budget strong')).toContainText('/ 45,000');
-  await page.getByRole('combobox', { name: 'Inspect request', exact: true }).click();
-  await page.getByRole('option').filter({ hasText: 'succeeded' }).first().click();
-  await expect(page.locator('.budget strong')).toContainText('/ 35,000');
+  await expect(page.getByRole('region', { name: 'Request inspector' }).getByRole('meter')).toHaveAttribute('aria-valuemax', '45000');
+  await page.getByRole('button', { name: 'Inspect request', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /succeeded/ }).first().click();
+  await expect(page.getByRole('region', { name: 'Request inspector' }).getByRole('meter')).toHaveAttribute('aria-valuemax', '35000');
+  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   expect(JSON.parse((await page.getByTestId('request-body').textContent())!)).toEqual(originalRequest!.body);
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');

@@ -1,0 +1,63 @@
+import { useId, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import type { GenerationDescriptor } from '../shared/contracts';
+import { dismissModalFromAction, openModal } from './dialog-focus';
+import { Icon } from './Icon';
+import { formatMessage, locale, t, useLocale } from './localization';
+import { stateLabel } from './localization-labels';
+import { ModalDialog } from './ModalDialog';
+import { PageSelector } from './PageSelector';
+import type { useGenerationHistory } from './useGenerationHistory';
+
+function attemptAction(attempt: GenerationDescriptor) {
+  const keys = { impersonate: 'impersonate.action', continuation: 'continue.action', regeneration: 'turn_controls.regenerate', response: 'inspector.reply' } as const;
+  const kind = t(keys[attempt.kind ?? 'response']);
+  return attempt.turnOrdinal ? t('inspector.turn_action', { turn: attempt.turnOrdinal, kind }) : kind;
+}
+
+export function attemptLabel(attempt: GenerationDescriptor) {
+  return t('inspector.attempt', { kind: attemptAction(attempt), date: new Date(attempt.createdAt).toLocaleString(locale()), status: stateLabel(attempt.status) });
+}
+
+export function RequestHistoryPicker({ history, selectedId, select, close }: {
+  history: ReturnType<typeof useGenerationHistory>; selectedId: string; select: (id: string) => void; close: () => void;
+}) {
+  useLocale();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const title = useId();
+  useLayoutEffect(() => openModal(dialog.current), []);
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [history.page]);
+  useLayoutEffect(() => {
+    const node = list.current;
+    const selected = node?.querySelector('[aria-current=true]');
+    if (node && selected) node.scrollTop = Math.max(0, selected.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom + 4);
+  }, []);
+  const choose = (id: string) => dismissModalFromAction(dialog.current, () => select(id));
+  return createPortal(<ModalDialog ref={dialog} className="catalog-dialog request-picker" aria-labelledby={title} onDismiss={close}>
+    <header className="request-picker-heading">
+      <h2 id={title}>{t('inspector.choose_request')}</h2>
+      <button className="quiet" type="button" aria-label={t('reasoning.close')}
+        onClick={() => dismissModalFromAction(dialog.current, close)}><Icon name="Close" /></button>
+    </header>
+    <button className="quiet request-picker-preview" type="button" aria-current={!selectedId || undefined} onClick={() => choose('')}>
+      <span>{t('app.current_request')}</span>{!selectedId && <Icon name="Check" />}
+    </button>
+    <h3 className="request-picker-subheading">{t('inspector.history')}</h3>
+    {history.error && <div role="alert" className="inspector-notice">{formatMessage(history.error)} <button type="button" className="secondary" onClick={history.retry}>{t('app.retry_loading')}</button></div>}
+    <div ref={list} className="request-picker-list" aria-busy={history.loading}>
+      {history.items.map(item => <button key={item.id} className="quiet request-picker-row" type="button"
+        aria-current={item.id === selectedId || undefined} disabled={history.loading} onClick={() => choose(item.id)}>
+        <span className="request-picker-turn"><strong>{attemptAction(item)}</strong><small>{new Date(item.createdAt).toLocaleString(locale())}</small></span>
+        <span className="request-picker-status">{stateLabel(item.status)}{item.id === selectedId && <Icon name="Check" />}</span>
+      </button>)}
+      {!history.items.length && !history.error && <p className="muted small" role="status">{t(history.loading ? 'app.loading_history' : 'inspector.empty_history')}</p>}
+    </div>
+    {history.totalPages > 1 && <footer className="request-picker-footer">
+      <PageSelector page={history.page} total={history.totalPages} groupLabel={t('inspector.history')} pageLabel={t('inspector.page')}
+        selectionIdentity={selectedId} choose={history.move} />
+    </footer>}
+  </ModalDialog>, document.body);
+}

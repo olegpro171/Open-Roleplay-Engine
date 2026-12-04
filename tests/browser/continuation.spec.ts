@@ -83,7 +83,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     let previewedBody: RequestBody | undefined;
     if (theme === 'dark' && device === 'desktop') {
       await openChatTool(page, 'Request inspector');
-      await page.getByText('Endpoint and request body', { exact: true }).click();
+      await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
       const body = page.getByTestId('request-body');
       await expect(body).toContainText(shippedInstruction);
       previewedBody = JSON.parse(await body.innerText());
@@ -254,7 +254,7 @@ test('a saved prompt controls future continuation previews and requests', async 
   await expect(setting).toHaveValue(custom);
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
-  await page.getByText('Endpoint and request body', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   const body = page.getByTestId('request-body');
   await expect(body).toContainText('Move Character to the doorway. Wait for You.');
   const preview: RequestBody = JSON.parse(await body.innerText());

@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { LocalizedError, useTextState, errorText, t, message as msg, useLocale } from './localization';
 import { LibraryImport } from './LibraryImport';
 import { LanguageSettings } from './LanguageSettings';
@@ -222,7 +223,7 @@ export function ApplicationSettings({ openLibraries, appearance, chatBehavior, l
   }
   const feedback = <>
     {busy && <p role="status">{t("application_settings.working_upload_validation_and_snapshot_work_must")}</p>}
-    {message && <p role="status">{message}</p>}{error && <div role="alert"><p>{error}</p>{errorDetails && <details className="backup-error-details"><summary>{t("application_settings.details")}</summary><pre>{errorDetails}</pre></details>}</div>}
+    {message && <p role="status">{message}</p>}{error && <div role="alert"><p>{error}</p>{errorDetails && <details className="backup-error-details"><DisclosureSummary>{t("application_settings.details")}</DisclosureSummary><pre>{errorDetails}</pre></details>}</div>}
   </>;
   const recoverInReview = review && uncertain?.path === `/data/stages/${review.stageId}/import`;
   const recovery = uncertain && <div className="recovery"><p>{t("application_settings.the_command_may_have_committed_retry_this")}</p><button disabled={busy} onClick={() => {

@@ -136,9 +136,9 @@ for (const width of [1280, 390]) test(`ignores next-draft typing in pending prev
     await page.waitForTimeout(1200);
     expect(previews).toEqual([]);
     await openChatTool(page, 'Request inspector');
-    await expect(page.getByRole('button', { name: 'Prompt peek', exact: true })).toBeEnabled();
+    await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
     expect(previews).toEqual([{ revision: (await f.state()).revision, inspection: true, detail: 'full' }]);
-    await page.getByText('Endpoint and request body', { exact: true }).click();
+    await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
     await expect(page.getByTestId('request-body')).toContainText('A committed input.');
     await expect(page.getByTestId('request-body')).not.toContainText('abcdefgh');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -161,64 +161,87 @@ test('pages saved requests and retains inspection after a failed page across vie
   const bodies: string[] = [];
   page.on('request', request => { if (/\/generations\/[^/]+\/request$/.test(new URL(request.url()).pathname)) bodies.push(request.url()); });
   await openChatTool(page, 'Request inspector');
-  const selector = page.getByRole('combobox', { name: 'Inspect request', exact: true });
+  const selector = page.getByRole('button', { name: 'Inspect request', exact: true });
   await expect(selector).toBeEnabled();
   expect(bodies).toEqual([]);
   await selector.click();
-  await expect(page.getByRole('option')).toHaveCount(21);
+  const picker = page.getByRole('dialog', { name: 'Choose a request' });
+  const attempts = picker.getByRole('button', { name: /succeeded/ });
+  const number = picker.getByRole('textbox', { name: 'History page' });
+  await expect(attempts).toHaveCount(20);
   const selected = first.items.at(-1);
   if (!selected) throw new Error('Missing historical fixture request');
   const selectedPath = `**/api/chats/${f.id}/generations/${selected.id}/request`;
   await page.route(selectedPath, route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic request failure.' }) }));
-  await page.getByRole('option').last().click();
+  await attempts.last().click();
   await expect(page.getByRole('alert')).toContainText('Synthetic request failure.');
   await page.unroute(selectedPath);
   await page.getByRole('button', { name: 'Retry loading', exact: true }).click();
   const expected: RequestPreview = await page.request.get(`/api/chats/${f.id}/generations/${selected.id}/request`).then(response => response.json());
-  await page.getByText('Endpoint and request body', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   await expect.poll(async () => JSON.parse(await page.getByTestId('request-body').textContent() ?? '{}')).toEqual(expected.body);
   // A new attempt pushes the inspected record beyond this page's 20 rows.
   // Keep that one selected descriptor and immutable body available.
   await f.command(`/chats/${f.id}/turns`, { revision: (await f.state()).revision, requestId: crypto.randomUUID(), text: 'Saved input 43.' });
   await expect.poll(async () => (await f.state()).latestGeneration?.status).toBe('succeeded');
   await selector.click();
-  await expect(page.getByRole('option')).toHaveCount(22);
-  await selector.press('Escape');
+  await expect(attempts).toHaveCount(20);
+  await expect(attempts.filter({ hasText: 'Turn 23 ·' })).toHaveCount(0);
+  await expect(selector).toContainText('Turn 23');
+  const failedPage = `**/api/chats/${f.id}/generations?page=3*`;
+  await page.route(failedPage, route => route.fulfill({ status: 503, json: { message: 'Synthetic page failure.' } }));
+  await number.fill('4');
+  await expect(number).toHaveAttribute('aria-invalid', 'true');
+  await number.press('Escape');
+  await expect(number).toHaveValue('1');
+  const pages: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === `/api/chats/${f.id}/generations`) pages.push(url.searchParams.get('page') ?? '');
+  });
+  await number.fill('3');
+  await number.press('Enter');
+  await expect(picker.getByRole('alert')).toContainText('Synthetic page failure.');
+  expect(pages).toEqual(['3']);
   expect(JSON.parse(await page.getByTestId('request-body').textContent() ?? '{}')).toEqual(expected.body);
-  const latestPage: GenerationPage = await page.request.get(`/api/chats/${f.id}/generations`).then(response => response.json());
-  await page.route(`**/api/chats/${f.id}/generations?before=*`, route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic page failure.' }) }));
-  await page.getByRole('button', { name: 'Older requests', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Synthetic page failure.');
-  expect(JSON.parse(await page.getByTestId('request-body').textContent() ?? '{}')).toEqual(expected.body);
-  await page.unroute(`**/api/chats/${f.id}/generations?before=*`);
-  await page.getByRole('button', { name: 'Older requests', exact: true }).click();
-  async function checkPagingLayout(checkpoint: string, buttons: string[]) {
-    for (const width of [1280, 390, 320]) {
-      await page.setViewportSize({ width, height: 844 });
-      for (const name of buttons) await page.getByRole('button', { name, exact: true }).click({ trial: true });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({ path: test.info().outputPath(`requests-${checkpoint}-${width}.png`) });
-    }
+  await page.unroute(failedPage);
+  await picker.getByRole('button', { name: 'Retry loading' }).click();
+  await expect(number).toHaveValue('3');
+  await expect(attempts).toHaveCount(3);
+  await expect(picker.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  await picker.getByRole('button', { name: 'Previous page' }).click();
+  await expect(number).toHaveValue('2');
+  await expect(attempts).toHaveCount(20);
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const name of ['Next page', 'Previous page']) await picker.getByRole('button', { name }).click({ trial: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
-  await checkPagingLayout('middle', ['Latest requests', 'Newer requests', 'Older requests']);
-  const middle: GenerationPage = await page.request.get(`/api/chats/${f.id}/generations?before=${latestPage.nextBefore}`).then(response => response.json());
-  await page.getByRole('button', { name: 'Older requests', exact: true }).click();
+  await picker.getByRole('button', { name: 'Next page' }).click();
+  await expect(number).toHaveValue('3');
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  expect(JSON.parse(await page.getByTestId('request-body').textContent() ?? '{}')).toEqual(expected.body);
   await selector.click();
-  await expect(page.getByRole('option')).toHaveCount(4);
-  await page.getByRole('option').last().click();
+  await expect(number).toHaveValue('3');
+  await attempts.last().click();
   await expect(page.getByTestId('request-body')).toContainText('Saved input 1.');
   await expect(page.getByTestId('request-body')).not.toContainText('Saved input 2.');
   expect(bodies).toHaveLength(3);
-  // Deleting this page's cursor invalidates it. Explicitly returning to the
-  // latest page must recover without losing the inspected body on the failure.
-  const cursor = middle.items.at(-1);
-  if (!cursor) throw new Error('Missing historical cursor');
+  // Removing the final page's former boundary must keep the numbered page usable.
+  const middle: GenerationPage = await page.request.get(`/api/chats/${f.id}/generations?page=2`).then(response => response.json());
+  const cursor = middle.items.at(-1)!;
   const deleted = await page.request.delete(`/api/chats/${f.id}/turns/${cursor.turnId}`, { headers: { Origin: 'http://127.0.0.1:4173' }, data: { revision: (await f.state()).revision } });
   expect(deleted.ok()).toBe(true);
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.getByTestId('request-body')).toContainText('Saved input 1.');
-  await page.getByRole('button', { name: 'Latest requests', exact: true }).click();
+  await selector.click();
+  await expect(attempts).toHaveCount(2);
+  await expect(number).toHaveValue('3');
+  await expect(picker.locator('button[aria-current=true]')).toContainText('Turn 1');
+  expect(bodies).toHaveLength(3);
+  await number.fill('1');
+  await number.press('Enter');
+  await expect(number).toHaveValue('1');
+  await expect(picker.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+  await picker.getByRole('button', { name: 'Next request', exact: true }).click();
   await expect(selector).toHaveText('Next request');
-  await expect(page.getByRole('button', { name: 'Newer requests', exact: true })).toHaveCount(0);
-  await checkPagingLayout('latest', ['Older requests']);
 });

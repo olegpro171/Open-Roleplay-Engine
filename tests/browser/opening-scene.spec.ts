@@ -19,7 +19,7 @@ test('previews an opening, retries provider failures through the response select
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
   await expect(open).toBeEnabled();
   await openChatTool(page, 'Request inspector');
-  await page.getByText('Endpoint and request body', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   const body = page.getByTestId('request-body');
   await expect(body).toBeVisible();
   const preview: RequestBody = JSON.parse(await body.innerText());

@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { dismissModalWithEscape, openModal } from './dialog-focus';
 import { ModalDialog, type ModalDismissReason } from './ModalDialog';
 import { formatMessage } from './localization';
@@ -88,10 +89,10 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
         {Boolean(step?.operation.reconcile?.length) && <p className="small muted">{t("repair_review.this_proposal_reconciles_overlapping_manual_corrections_compare")}</p>}
         {!candidate.turns.length && <p>{t("repair_review.all_source_turns_were_deleted_approval_removes")}</p>}
         <TextComparison key={key} original={previous.text} value={text} onChange={value => setDraft({ key, text: value })} disabled={locked || !candidate.turns.length} />
-        {details?.repair && <details className="repair-sources" open={sourcesOpen} onToggle={e => setSourcesOpen(e.currentTarget.open)}><summary>{t("repair_review.why_this_needs_repair_compare_sources")}</summary><p className="small muted">{t("repair_review.compare_the_sources_used_previously_with_those")}</p>
+        {details?.repair && <details className="repair-sources" open={sourcesOpen} onToggle={e => setSourcesOpen(e.currentTarget.open)}><DisclosureSummary>{t("repair_review.why_this_needs_repair_compare_sources")}</DisclosureSummary><p className="small muted">{t("repair_review.compare_the_sources_used_previously_with_those")}</p>
           {details.repair.previousSources === null && <p>{t("repair_review.previous_source_text_is_unavailable_in_the")}</p>}
           {sourcesOpen && <TextComparison original={details.repair.previousSources ?? ''} value={details.repair.currentSources} originalLabel={t("repair_review.previous_sources")} modifiedLabel={t("repair_review.current_sources")} />}
-          {(details.repair.previousPrior || details.repair.currentPrior) && <details open={priorOpen} onToggle={e => { e.stopPropagation(); setPriorOpen(e.currentTarget.open); }}><summary>{t("repair_review.earlier_memory_used_for_interpretation")}</summary>{sourcesOpen && priorOpen && <TextComparison original={details.repair.previousPrior} value={details.repair.currentPrior} originalLabel={t("repair_review.previous_earlier_memory")} modifiedLabel={t("repair_review.current_earlier_memory")} />}</details>}
+          {(details.repair.previousPrior || details.repair.currentPrior) && <details open={priorOpen} onToggle={e => { e.stopPropagation(); setPriorOpen(e.currentTarget.open); }}><DisclosureSummary>{t("repair_review.earlier_memory_used_for_interpretation")}</DisclosureSummary>{sourcesOpen && priorOpen && <TextComparison original={details.repair.previousPrior} value={details.repair.currentPrior} originalLabel={t("repair_review.previous_earlier_memory")} modifiedLabel={t("repair_review.current_earlier_memory")} />}</details>}
         </details>}
       </>}
       {running && <p role="status" data-testid="repair-phase">{t(`repair_review.phase_${phase}`)}</p>}

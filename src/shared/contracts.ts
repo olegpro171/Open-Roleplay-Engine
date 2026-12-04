@@ -150,16 +150,18 @@ export type MemorySnapshot = Pick<ChatToolsSnapshot, 'id' | 'revision' | 'settin
   summariesEnabled: boolean;
   turnSources: import('./context.js').TurnSource[];
 };
-export type GenerationDescriptor = Omit<Generation, 'request' | 'partialText' | 'reasoningText' | 'reasoningLength'> & { requestAvailable: boolean };
+export type GenerationDescriptor = Omit<Generation, 'request' | 'partialText' | 'reasoningText' | 'reasoningLength'> & { requestAvailable: boolean; turnOrdinal: number | null };
 export type GenerationPage = { items: GenerationDescriptor[]; nextBefore: string | null; selected?: GenerationDescriptor | null };
+export type NumberedGenerationPage = GenerationPage & { page: number; totalPages: number };
 // Portable backups preserve bounded opaque record identities, including older
 // imported identities that are not UUIDs. Read cursors follow that contract.
 export const generationIdentitySchema = z.string().min(1).max(100);
 export const generationPageSchema = z.object({
+  page: z.coerce.number().int().positive().optional(),
   before: generationIdentitySchema.optional(),
   selected: generationIdentitySchema.optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
-}).strict();
+}).strict().refine(input => input.page === undefined || input.before === undefined);
 
 export const revisionSchema = z.number().int().nonnegative();
 export const saveSettingsSchema = z.object({

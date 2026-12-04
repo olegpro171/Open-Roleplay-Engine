@@ -1,9 +1,9 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { useTextState, errorText, t, message as msg, useLocale } from './localization';
 import { cardInstructionLabel, stateLabel } from './localization-labels';
 import { SpeechColorSelector } from './SpeechColorSelector';
 import type { ChatPreviewAppearance } from './ChatTextPreview';
 import { newId } from './uuid';
-import { Icon } from './Icon';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions';
 import { WarningDetails, WarningMessages } from './WarningDialog';
 import type { CharacterSaveCommand } from '../shared/library';
@@ -298,7 +298,7 @@ function CharacterReconciliation({ library, characterId, disabled, reconcile }: 
     {characterId && <>
       <p className="small">{t("character_editor.current_saved_character_tags_review_current_text", { value: character ? characterLabel(character) : t("interface.deleted"), size: selectedTags.size })}</p>
       <PictureSquare url={picture?.thumbnailUrl} />
-      {character && <details><summary>{t("character_editor.current_saved_text_and_tags")}</summary>
+      {character && <details><DisclosureSummary>{t("character_editor.current_saved_text_and_tags")}</DisclosureSummary>
         {(['name', 'titleComment', 'description', 'personality', 'scenario', 'first_mes', 'mes_example'] as const).map((field, index) => <div key={field}><strong>{[t("character_editor.name"), t("character_editor.title_comment"), t("character_editor.description"), t("character_editor.personality"), t("character_editor.scenario"), t("character_editor.greeting"), t("character_editor.example_dialogue")][index]}</strong><p className="prose small">{character[field] || t("character_editor.empty")}</p></div>)}
         <strong>{t("character_editor.speech_color")}</strong><p>{character.speechColor ?? t("character_editor.not_set")}</p>
         <CardInstructions value={character} />
@@ -341,10 +341,9 @@ function CardInstructions({ value, change }: { value: LibraryCharacter; change?:
     if (change && !expanded) numberDraft?.set('characterDepth', undefined);
     setOpen(expanded);
   }}>
-    <summary aria-label={label} aria-describedby={helpId}>
+    <DisclosureSummary aria-label={label} aria-describedby={helpId}>
       <span><span>{label}</span><small className="muted" id={helpId}>{t('character_editor.the_prompt_preset_controls_whether_these_instructions')}</small></span>
-      <Icon name="ArrowShortBottom" />
-    </summary>
+    </DisclosureSummary>
     {open && <div className="form-grid editor-disclosure-content">
       {warnings.length > 0 && <div className="full"><WarningMessages messages={warnings} /></div>}
       {instructions.map(instructionField)}

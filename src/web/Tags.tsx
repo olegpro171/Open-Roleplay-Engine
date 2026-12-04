@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { useTextState, errorText, t, message as msg, useLocale } from './localization';
@@ -249,7 +250,7 @@ export function TagImportOptions({ review, policy, change, disabled }: { review:
   const candidates = [...review.existing.map(tag => ({ ...tag, group: 'Existing', eligible: true })), ...review.newTags.map(tag => ({ ...tag, group: 'New' }))];
   const last = Math.max(0, Math.ceil(candidates.length / tagLimits.page) - 1), shown = Math.min(page, last);
   return <div className="tag-import-options"><p>{t("tags.existing_new_tags", { length: review.existing.length, length2: review.newTags.length })}</p>
-    <details><summary>{t("tags.review_tags")}</summary>
+    <details><DisclosureSummary>{t("tags.review_tags")}</DisclosureSummary>
       <fieldset className="tag-import-policy" disabled={disabled}><legend>{t("tags.import_tags")}</legend>
         <div className="tag-import-modes">{(['all', 'existing', 'none'] as const).map(mode => <label className="radio-option" key={mode}>
           <input type="radio" name={groupName} aria-label={t("tags.import", { mode: mode })} checked={policy === mode} disabled={Boolean(review.modes[mode].blocked)} aria-describedby={review.modes[mode].blocked ? `${groupName}-${mode}-blocked` : undefined} onChange={() => change(mode)} />

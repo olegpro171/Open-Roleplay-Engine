@@ -871,7 +871,11 @@ export async function createApp(options: {
       promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings.authorNote, snapshot.turns.some(turn => turn.pinned)),
       generating: store.generationRunning(snapshot.id) };
   });
-  app.get('/api/chats/:chatId/generations', async request => store.generationPage(chatId(request.params), generationPageSchema.parse(request.query)));
+  app.get('/api/chats/:chatId/generations', async request => {
+    const id = chatId(request.params);
+    const input = generationPageSchema.parse(request.query);
+    return input.page === undefined ? store.generationPage(id, input) : store.numberedGenerationPage(id, { ...input, page: input.page });
+  });
   app.get('/api/chats/:chatId/context/plan', async request => {
     const snapshot = store.engineSnapshot(chatId(request.params));
     const loreResolution = await resolveRequestLore(snapshot, coordinator.loreRegex);

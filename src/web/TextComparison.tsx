@@ -21,6 +21,7 @@ function proseTheme(dark: boolean) { return EditorView.theme({
   '&.cm-merge-b .cm-changedText, .cm-insertedText': { backgroundColor: 'var(--diff-add-bg)', backgroundImage: 'none', textDecoration: 'underline', textDecorationColor: 'var(--diff-add-text)' },
   '&.cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter': { backgroundColor: 'var(--danger)' },
   '&.cm-merge-b .cm-changedLineGutter': { backgroundColor: 'var(--success)' },
+  '&.cm-editor .cm-collapsedLines': { color: 'var(--muted)', background: 'var(--surface-raised)' },
   '.cm-inlineChangedLineGutter': { backgroundColor: 'var(--input-prompt)' },
 }, { dark }); }
 const darkProseTheme = proseTheme(true);
@@ -34,17 +35,18 @@ const proseThemes: Record<Theme, typeof darkProseTheme> = {
 const nonce = () => EditorView.cspNonce.of(document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content ?? '');
 
 /** Plain text only: both panes use the same editor, typography and wrapping. */
-export function TextComparison({ original, value, onChange, disabled = false, originalLabel = t("text_comparison.previous_summary"), modifiedLabel = t("text_comparison.proposed_summary") }: {
-  original: string; value: string; onChange?: (value: string) => void; disabled?: boolean; originalLabel?: string; modifiedLabel?: string;
+export function TextComparison({ original, value, onChange, disabled = false, initiallyCollapsed = false, originalLabel = t("text_comparison.previous_summary"), modifiedLabel = t("text_comparison.proposed_summary") }: {
+  original: string; value: string; onChange?: (value: string) => void; disabled?: boolean; initiallyCollapsed?: boolean; originalLabel?: string; modifiedLabel?: string;
 }) {
   useLocale();
   const theme = useTheme();
+  const unchangedLines = t('text_comparison.unchanged_lines', { lines: '$' });
   const container = useRef<HTMLDivElement>(null);
   const editors = useRef<{ modified: EditorView; merge?: MergeView; editable: Compartment; comparison: Compartment; palette: Compartment } | null>(null);
   const change = useRef(onChange); change.current = onChange;
   const initial = useRef(value); initial.current = value;
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 760px)').matches);
-  const [collapse, setCollapse] = useState(false);
+  const [collapse, setCollapse] = useState(initiallyCollapsed);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 760px)');
     const update = () => setCompact(query.matches);
@@ -53,8 +55,9 @@ export function TextComparison({ original, value, onChange, disabled = false, or
   }, []);
   useEffect(() => {
     const editable = new Compartment(), comparison = new Compartment(), palette = new Compartment();
-    const extensions = [nonce(), palette.of(proseThemes[theme]), EditorView.lineWrapping, history(), keymap.of([...defaultKeymap, ...historyKeymap]),
-      EditorState.transactionFilter.of(transaction => transaction.newDoc.length > 1_000_000 ? [] : transaction),
+    const phrases = EditorState.phrases.of({ '$ unchanged lines': unchangedLines });
+    const extensions = [phrases, nonce(), palette.of(proseThemes[theme]), EditorView.lineWrapping, history(), keymap.of([...defaultKeymap, ...historyKeymap]),
+      EditorState.transactionFilter.of(transaction => change.current && transaction.newDoc.length > 1_000_000 ? [] : transaction),
       editable.of([EditorState.readOnly.of(disabled || !change.current), EditorView.editable.of(!disabled && Boolean(change.current))]),
       EditorView.contentAttributes.of({ 'aria-label': modifiedLabel }),
       EditorView.updateListener.of(update => { if (update.docChanged) change.current?.(update.state.doc.toString()); })];
@@ -66,12 +69,12 @@ export function TextComparison({ original, value, onChange, disabled = false, or
       editors.current = { modified, editable, comparison, palette };
     } else {
       const merge = new MergeView({ parent: container.current!,
-        a: { doc: original, extensions: [nonce(), palette.of(proseThemes[theme]), EditorView.lineWrapping, EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ 'aria-label': originalLabel })] },
+        a: { doc: original, extensions: [phrases, nonce(), palette.of(proseThemes[theme]), EditorView.lineWrapping, EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ 'aria-label': originalLabel })] },
         b: { doc: initial.current, extensions }, highlightChanges: true, gutter: true, diffConfig, collapseUnchanged });
       editors.current = { modified: merge.b, merge, editable, comparison, palette };
     }
     return () => { const view = editors.current; if (view?.merge) view.merge.destroy(); else view?.modified.destroy(); editors.current = null; };
-  }, [original, compact, originalLabel, modifiedLabel]);
+  }, [original, compact, originalLabel, modifiedLabel, unchangedLines]);
   useEffect(() => {
     const view = editors.current;
     if (!view) return;

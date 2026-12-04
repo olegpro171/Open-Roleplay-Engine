@@ -1,62 +1,52 @@
 import { useEffect, useRef, useState } from 'react';
-import type { GenerationPage } from '../shared/contracts';
+import type { NumberedGenerationPage } from '../shared/contracts';
 import { api, datasetChanged } from './api';
 import { errorText, type MessageText } from './localization';
 
-export function useGenerationHistory(chatId: string | null, enabled: boolean, change: string, selectedId: string) {
-  const [navigation, setNavigation] = useState<{ chatId: string | null; cursors: (string | null)[] }>({ chatId: null, cursors: [null] });
-  const [page, setPage] = useState<{ chatId: string; cursor: string | null; key: string; data: GenerationPage } | null>(null);
-  const [error, setError] = useState<MessageText>('');
-  const [retry, setRetry] = useState(0);
+// The inspector is keyed by chat. Commit page navigation only when its page arrives.
+export function useGenerationHistory(chatId: string, change: string, selectedId: string) {
+  const [history, setHistory] = useState<{ key: string; data: NumberedGenerationPage } | null>(null);
+  const [failure, setFailure] = useState<{ error: MessageText; page: number } | null>(null);
   const [loading, setLoading] = useState(false);
-  const cursors = navigation.chatId === chatId ? navigation.cursors : [null];
-  const cursor = cursors.at(-1) ?? null;
-  const identity = JSON.stringify([chatId, enabled, change, retry, selectedId]);
+  const page = history?.data.page ?? 1;
+  const destination = useRef(1);
+  const identity = JSON.stringify([chatId, change, selectedId]);
   const currentIdentity = useRef(identity);
   currentIdentity.current = identity;
   const request = useRef<AbortController | null>(null);
 
-  async function load(next: string | null): Promise<boolean> {
-    if (!chatId || !enabled) return false;
+  async function load(target: number) {
+    destination.current = target;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
-    setError('');
+    setFailure(null);
+    const current = () => !controller.signal.aborted && currentIdentity.current === identity && !datasetChanged();
     try {
-      const parameters = new URLSearchParams();
-      if (next) parameters.set('before', next);
+      const parameters = new URLSearchParams({ page: String(target) });
       if (selectedId) parameters.set('selected', selectedId);
-      const data = await api<GenerationPage>(`/chats/${chatId}/generations${parameters.size ? `?${parameters}` : ''}`, 'GET', undefined, controller.signal);
-      if (controller.signal.aborted || currentIdentity.current !== identity || datasetChanged()) return false;
-      setPage({ chatId, cursor: next, key: identity, data });
-      return true;
+      const data = await api<NumberedGenerationPage>(`/chats/${chatId}/generations?${parameters}`, 'GET', undefined, controller.signal);
+      if (current()) {
+        destination.current = data.page;
+        setHistory({ key: identity, data });
+      }
     } catch (cause) {
-      if (!controller.signal.aborted && currentIdentity.current === identity) setError(errorText(cause));
-      return false;
+      if (current()) setFailure({ error: errorText(cause), page: target });
     } finally {
       if (request.current === controller) {
         request.current = null;
-        if (!controller.signal.aborted && currentIdentity.current === identity) setLoading(false);
+        if (current()) setLoading(false);
       }
     }
   }
   useEffect(() => {
-    if (enabled) void load(cursor);
-    else setLoading(false);
+    void load(destination.current);
     return () => request.current?.abort();
   }, [identity]);
-  const data = page?.chatId === chatId ? page.data : null;
-  const hasPage = page?.chatId === chatId && page.cursor === cursor;
-  const ready = hasPage && page.key === identity;
-  async function move(direction: 'older' | 'newer' | 'latest'): Promise<boolean> {
-    if (!chatId || request.current || !hasPage) return false;
-    const next = direction === 'latest' ? null : direction === 'older' ? data?.nextBefore : cursors.length > 1 ? cursors[cursors.length - 2] : undefined;
-    if (next === undefined || direction === 'older' && next === null) return false;
-    if (!await load(next)) return false;
-    setNavigation({ chatId, cursors: direction === 'latest' ? [null] : direction === 'older' ? [...cursors, next] : cursors.slice(0, -1) });
-    return true;
-  }
-  return { items: data?.items ?? [], selected: data?.selected, missingSelected: ready && data?.selected === null, ready,
-    older: Boolean(data?.nextBefore), newer: cursors.length > 1, loading, error, move, retry: () => setRetry(value => value + 1) };
+
+  const data = history?.data;
+  return { page, totalPages: data?.totalPages ?? 1, items: data?.items ?? [], selected: data?.selected,
+    missingSelected: history?.key === identity && data?.selected === null,
+    loading, error: failure?.error, move: load, retry: () => void load(failure?.page ?? page) };
 }

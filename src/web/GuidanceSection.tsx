@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { z } from 'zod';
 import { guideComparisonSchema, guideVersionSchema, type GuideVersion } from '../shared/guidance';
@@ -74,7 +75,7 @@ export function GuidanceSection({ chat, revision, initialVersion, value, automat
       <p className="small muted">{t('guidance.help')}</p>
       <button className="quiet" type="button" disabled={locked || !value} onClick={() => { session.current = newId(); edit(''); }}>{t('guidance.clear')}</button>
       <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-        <summary>{t('guidance.history')}</summary>
+        <DisclosureSummary>{t('guidance.history')}</DisclosureSummary>
         {open && (failure?.key === key ? <p role="alert">{formatMessage(failure.text)} <button type="button" className="secondary"
           onClick={() => setRetry(value => value + 1)}>{t('app.retry_loading')}</button></p> : !page
           ? <p role="status">{t('app.loading_history')}</p> : <>

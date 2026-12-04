@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type MouseEventHandler } from 'react';
 import { datasetEpoch } from './api';
 import { useConfirmEditorLeave, warnBeforeUnload } from './EditorLeaveGuard';
@@ -95,7 +96,7 @@ export function CopyLibraryDraft({ editor }: { editor: LibraryEditorDraft }) {
   const [open, setOpen] = useState(false);
   // Use selectable text so copying also works on HTTP LAN origins.
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{t('library_draft.copy_fields')}</summary>
+    <DisclosureSummary>{t('library_draft.copy_fields')}</DisclosureSummary>
     {open && <label>{t('library_draft.draft_fields')}<EditorTextarea readOnly value={formatDraftFields(editor)} /></label>}
   </details>;
 }

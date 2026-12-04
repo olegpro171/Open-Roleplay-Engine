@@ -155,8 +155,9 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await page.getByLabel('Your next turn').fill('I approach Silver Hall in the moonlight.');
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
+  await page.getByRole('tab', { name: 'Context', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory · admitted');
-  await page.getByText('Endpoint and request body', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   await expect(page.getByTestId('request-body')).toContainText('silver crescent');
   await expect(page.getByTestId('request-body')).not.toContainText('human-only');
   await navigateWorkspace(page, 'Story');
@@ -191,8 +192,9 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
-  await page.getByRole('combobox', { name: 'Inspect request', exact: true }).click();
-  await page.getByRole('option').filter({ hasText: 'succeeded' }).first().click();
+  await page.getByRole('button', { name: 'Inspect request', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /succeeded/ }).first().click();
+  await page.getByRole('tab', { name: 'Context', exact: true }).click();
   const region = page.getByRole('region', { name: 'Resolved lore' });
   await region.getByText('Moon Gate memory · admitted', { exact: false }).click();
   await expect(region).toContainText('silver crescent');

@@ -71,9 +71,9 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await page.getByLabel('Your next turn').fill('I enter the tower.');
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
-  await expect(page.getByRole('button', { name: 'Prompt peek', exact: true })).toBeEnabled();
+  await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
   await expect(page.getByTestId('request-body')).toBeHidden();
-  await page.getByText('Endpoint and request body', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   await expect(page.getByTestId('request-body')).toContainText('I enter the tower.');
   const preview = JSON.parse((await page.getByTestId('request-body').textContent())!);
   await navigateWorkspace(page, 'Story');
@@ -104,10 +104,10 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Request inspector');
   await expect(phone.getByTestId('request-body')).toBeHidden();
-  await phone.getByText('Endpoint and request body', { exact: true }).click();
+  await phone.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   await expect(phone.getByTestId('request-body')).toContainText('I enter the tower.');
-  await phone.getByRole('combobox', { name: 'Inspect request', exact: true }).click();
-  await phone.getByRole('option').filter({ hasText: 'succeeded' }).first().click();
+  await phone.getByRole('button', { name: 'Inspect request', exact: true }).click();
+  await phone.getByRole('dialog').getByRole('button', { name: /succeeded/ }).first().click();
   const saved = JSON.parse((await phone.getByTestId('request-body').textContent())!);
   await page.getByRole('article').first().locator('.turn-usage').waitFor();
   await expect(page.locator('.turn-usage').first()).toHaveText('321 in · 17 out');
@@ -242,7 +242,8 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await expect(page.getByRole('button', { name: 'Edit input', exact: true })).toHaveCount(0);
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
-  await expect(page.getByRole('button', { name: 'Prompt peek', exact: true })).toBeEnabled();
+  await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   const preview = JSON.parse((await page.getByTestId('request-body').textContent())!);
   expect(preview.messages[0].content).toBe('Play Moon in a story with Visitor.');
   expect(preview.messages.at(-2).content).toBe('An observatory');

@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { moveListItem, useListReorder } from './useListReorder';
 import { LibraryImport } from './LibraryImport';
 import { ActionMenu } from './ActionMenu';
@@ -809,7 +810,7 @@ function ConnectionTools({ connection, parameters, connectionId, apiKey, disable
     <p className="small muted connection-help">{t("libraries.enter_your_provider_s_api_key_above")}</p>
     {testing && <p className="small" role="status">{t("libraries.testing_connection")}</p>}
     {error && <p className="small connection-error" role="alert">{error}</p>}
-    {result && <div className="connection-test-result" role="status"><p className="small connection-success">{formatMessage(result.localized ?? result.message)}</p>{result.request && <><p className="small">{result.usage ? t("libraries.token_usage_input_output", { value: result.usage.inputTokens.toLocaleString(locale()), value2: result.usage.outputTokens.toLocaleString(locale()) }) : t("libraries.token_usage_unavailable")}</p><details><summary>{t("libraries.test_request_and_response")}</summary><pre>{JSON.stringify({ request: result.request, response: result.response, usage: result.usage }, null, 2)}</pre></details></>}</div>}
+    {result && <div className="connection-test-result" role="status"><p className="small connection-success">{formatMessage(result.localized ?? result.message)}</p>{result.request && <><p className="small">{result.usage ? t("libraries.token_usage_input_output", { value: result.usage.inputTokens.toLocaleString(locale()), value2: result.usage.outputTokens.toLocaleString(locale()) }) : t("libraries.token_usage_unavailable")}</p><details><DisclosureSummary>{t("libraries.test_request_and_response")}</DisclosureSummary><pre>{JSON.stringify({ request: result.request, response: result.response, usage: result.usage }, null, 2)}</pre></details></>}</div>}
   </section>;
 }
 function PromptActionSection({ title, custom, children }: { title: string; custom: boolean; children: ReactNode }) {
@@ -817,11 +818,10 @@ function PromptActionSection({ title, custom, children }: { title: string; custo
   const [open, setOpen] = useState(false);
   return <details className="editor-disclosure library-editor-disclosure prompt-action" open={open}
     onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>
+    <DisclosureSummary>
       <span>{title}</span>
       <small className="muted">{t(custom ? 'libraries.prompt_instruction_custom' : 'libraries.prompt_instruction_default')}</small>
-      <Icon name="ArrowShortBottom" />
-    </summary>
+    </DisclosureSummary>
     {open && <div className="prompt-action-fields">{children}</div>}
   </details>;
 }
@@ -851,7 +851,7 @@ function RegenerationFields({ value, change }: { value: PromptPreset; change: (v
       value={instructions?.[key] ?? defaultRegenerationInstructions[key]}
       change={text => change({ ...value, regenerationInstructions: { ...instructions, [key]: text } })} />)}
     <details className="editor-disclosure regeneration-reference">
-      <summary>{t('libraries.how_prompt_is_assembled')}<Icon name="ArrowShortBottom" /></summary>
+      <DisclosureSummary>{t('libraries.how_prompt_is_assembled')}</DisclosureSummary>
       <div className="regeneration-reference-body">
         <p>{t('regenerate.assembly_sources')}</p>
         <dl>
@@ -876,7 +876,7 @@ function ImpersonateBlocks({ value, change }: { value: PromptPreset; change: (va
     change({ ...value, blocks });
   }
   return <details className="editor-disclosure impersonate-blocks" aria-label={t('impersonate.blocks')}>
-    <summary>{t('impersonate.blocks')}<Icon name="ArrowShortBottom" /></summary>
+    <DisclosureSummary>{t('impersonate.blocks')}</DisclosureSummary>
     <div className="editor-disclosure-content">
       <small className="muted">{t('impersonate.blocks_help')}</small>
       {value.blocks.map(block => <label key={block.id} className="checkbox">

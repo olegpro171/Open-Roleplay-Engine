@@ -47,7 +47,7 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   await navigateWorkspace(page, 'Story');
   await page.getByLabel('Your next turn').fill('A new unsent turn.');
   await openChatTool(page, 'Request inspector');
-  await expect(page.getByRole('combobox', { name: 'Inspect request', exact: true })).toHaveText('Next request');
+  await expect(page.getByRole('button', { name: 'Inspect request', exact: true })).toHaveText('Next request');
   await expect(page.getByRole('status').filter({ hasText: 'Preview temporarily unavailable.' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('preview-error.png') });
   await page.unroute('**/preview');
@@ -62,14 +62,14 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   try {
     await page.getByRole('button', { name: 'Retry preview', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Retry preview', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Prompt peek', exact: true })).toBeDisabled();
+    await expect(page.getByRole('status').filter({ hasText: 'Counting current input…' })).toBeVisible();
   } finally { release(); }
   const response = await refreshed;
   const result: RequestPreview = await response.json();
   expect(result.body.messages.filter(message => message.role === 'user').at(-1)?.content).toBe('A new unsent turn.');
   await expect(page.getByRole('button', { name: 'Retry preview', exact: true })).toHaveCount(0);
   await expect(page.getByText('Preview temporarily unavailable.', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Prompt peek', exact: true })).toBeEnabled();
+  await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('next-request.png') });
   await reviewWarnings.click();
   await warning.getByRole('button', { name: 'Inspect memory', exact: true }).click();

@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { errorText, formatMessage, message, t, useLocale, locale, type MessageText } from './localization';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../shared/contracts';
@@ -28,7 +29,7 @@ function SummarySource({ chatId, revision, turnId, ordinal }: {
     return () => controller.abort();
   }, [open, ordinal, path, current]);
   return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{t('summary_inspection.turn_current_source_text', { value: ordinal ?? 'deleted' })}</summary>
+    <DisclosureSummary>{t('summary_inspection.turn_current_source_text', { value: ordinal ?? 'deleted' })}</DisclosureSummary>
     {open && (ordinal === undefined ? <div className="prose">{t('summary_inspection.this_source_turn_has_been_deleted')}</div>
       : !current ? <p role="status">{t('app.loading_history')}</p>
       : 'text' in current ? <div className="prose">{current.text}</div>
@@ -107,7 +108,7 @@ export function SummaryInspection({ snapshot, node, historical, selected, locked
       {edit.revision !== snapshot.revision && <p role="status">{t("summary_inspection.the_chat_changed_cancel_and_reopen_the")}</p>}
     </form> : <><div ref={summaryText} className="prose summary-text" role="region" aria-label={t("summary_inspection.summary_text")} tabIndex={0}>{node.text}</div>{!historical && latest && <button type="button" className="quiet" disabled={locked} onClick={() => setEdit({ summary: summaryKey, text: node.text, revision: snapshot.revision })}>{t("summary_inspection.edit_summary")}</button>}</>}
     {!historical && latest && !edit && <button type="button" className="quiet" disabled={locked} onClick={() => previewDelete(node)}>{t("summary_inspection.delete_summary")}</button>}
-    <details><summary>{t("summary_inspection.source_turns_and_dependencies")}</summary><pre>{JSON.stringify({ id: node.id, turns: node.turns, children: node.children, earlierContext: node.prior, reconciledCorrections: node.corrections ?? [] }, null, 2)}</pre>
+    <details><DisclosureSummary>{t("summary_inspection.source_turns_and_dependencies")}</DisclosureSummary><pre>{JSON.stringify({ id: node.id, turns: node.turns, children: node.children, earlierContext: node.prior, reconciledCorrections: node.corrections ?? [] }, null, 2)}</pre>
       {node.turns.slice(0, 30).map(source => <SummarySource key={source.turnId} chatId={snapshot.id}
         revision={snapshot.revision} turnId={source.turnId} ordinal={positions.get(source.turnId)} />)}
       {node.turns.length > 30 && <p className="small muted">{t("summary_inspection.first_30_source_texts_shown_all_source")}</p>}

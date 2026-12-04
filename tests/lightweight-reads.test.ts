@@ -72,6 +72,12 @@ it('keeps tools and paged descriptors independent of request size and preserves 
     before = page.nextBefore;
   } while (before);
   expect(visited.size).toBe(55);
+  const last = await f.app.inject({ url: '/api/chats/main/generations?page=3', headers: f.headers });
+  expect(last.json()).toMatchObject({ page: 3, totalPages: 3, nextBefore: null });
+  expect(last.json<GenerationPage>().items.map(item => item.id)).toEqual([...visited].slice(40));
+  expect(last.body).not.toContain('historical-request-prose-');
+  const clamped = await f.app.inject({ url: '/api/chats/main/generations?page=99', headers: f.headers });
+  expect(clamped.json()).toEqual(last.json());
   const pinned = await f.app.inject({ url: `/api/chats/main/generations?selected=${f.attempt.id}`, headers: f.headers });
   expect(pinned.json<GenerationPage>().items).toHaveLength(20);
   expect(pinned.json<GenerationPage>().selected).toMatchObject({ id: f.attempt.id, requestAvailable: true });
@@ -82,14 +88,33 @@ it('keeps tools and paged descriptors independent of request size and preserves 
   expect(f.store.sqlite.prepare('SELECT count(*) AS n FROM generations').get()).toEqual({ n: 55 });
 });
 
+it('labels attempts with the current Story turn number within their own branch', async () => {
+  const { store, attempt } = await fixture();
+  const first = store.snapshot().turns[0];
+  const second = store.begin(store.chatHeader('main').revision, randomUUID(), 'Second crossing.');
+  store.finish(second.id, 'succeeded', 'We arrive.');
+  const other = store.createChat({ title: 'Other branch', targetInputTokens: 32_000, connectionId: 'main', promptId: 'default', characterId: null, personaId: null, contextPresetId: null });
+  const unrelated = store.begin(store.chatHeader(other).revision, randomUUID(), 'Another shore.', other);
+  store.finish(unrelated.id, 'succeeded', 'Another arrival.');
+  const firstPage = store.generationPage('main', { limit: 1, selected: attempt.id });
+  expect(firstPage.items[0]).toMatchObject({ id: second.id, turnOrdinal: 2 });
+  expect(firstPage.selected).toMatchObject({ id: attempt.id, turnOrdinal: 1 });
+  store.deleteTurn(store.chatHeader('main').revision, first.id);
+  expect(store.generationPage('main', { limit: 1 }).items[0]).toMatchObject({ id: second.id, turnOrdinal: 1 });
+  store.beginImpersonation(store.chatHeader(other).revision, randomUUID(), other, randomUUID(), '');
+  expect(store.generationPage(other, { limit: 1 }).items[0].turnOrdinal).toBeNull();
+});
+
 it('validates and scopes request pages and individual requests', async () => {
   const f = await fixture();
   expect((await f.app.inject('/api/chats/main/generations')).statusCode).toBe(401);
   expect((await f.app.inject('/api/chats/main/tools')).statusCode).toBe(401);
-  for (const query of ['limit=51', 'limit=0', 'before=', 'extra=1']) {
+  for (const query of ['limit=51', 'limit=0', 'before=', 'extra=1', 'page=0', 'page=1.5', 'page=2&before=foo']) {
     expect((await f.app.inject({ url: `/api/chats/main/generations?${query}`, headers: f.headers })).statusCode).toBe(400);
   }
   const other = f.store.createChat({ title: 'Other', targetInputTokens: 32_000, connectionId: null, promptId: 'default', characterId: null, personaId: null, contextPresetId: null });
+  const empty = await f.app.inject({ url: `/api/chats/${other}/generations?page=9&selected=${f.attempt.id}`, headers: f.headers });
+  expect(empty.json()).toMatchObject({ totalPages: 1, page: 1, items: [], selected: null });
   expect((await f.app.inject({ url: `/api/chats/${other}/generations?before=${f.attempt.id}`, headers: f.headers })).statusCode).toBe(404);
   expect((await f.app.inject({ url: `/api/chats/${other}/generations/${f.attempt.id}/request`, headers: f.headers })).statusCode).toBe(404);
   expect((await f.app.inject({ url: `/api/chats/${other}/generations?selected=${f.attempt.id}`, headers: f.headers })).json<GenerationPage>().selected).toBeNull();

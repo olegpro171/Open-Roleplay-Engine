@@ -21,7 +21,7 @@ import { databaseSchemaVersion } from '../shared/build-info.js';
 import { AppError } from '../core/errors.js';
 import { MessageError, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { replaceNameMacros } from '../core/prompt.js';
-import { connectionRecordSchema, connectionSettings, savedRegenerateCommandSchema, savedImpersonateCommandSchema, type ChatSettings, type ChatSnapshot, type EngineSnapshot, type GenerationPage, type Connection, type ConnectionRecord, type Generation, type GenerationStatus, type RequestPreview, type RegenerationOptions, type ResponseVariant, type TokenUsage, type Turn } from '../shared/contracts.js';
+import { connectionRecordSchema, connectionSettings, savedRegenerateCommandSchema, savedImpersonateCommandSchema, type ChatSettings, type ChatSnapshot, type EngineSnapshot, type GenerationPage, type NumberedGenerationPage, type Connection, type ConnectionRecord, type Generation, type GenerationStatus, type RequestPreview, type RegenerationOptions, type ResponseVariant, type TokenUsage, type Turn } from '../shared/contracts.js';
 import { impersonationView } from '../core/impersonation.js';
 import { regenerationView } from '../core/regeneration.js';
 import { isOpeningTurn, requireOpeningMessages } from '../core/opening.js';
@@ -538,6 +538,18 @@ export class Store {
     }));
     return { ...this.engineSnapshot(chatId), generations };
   }
+  numberedGenerationPage(chatId: string, input: { page: number; selected?: string; limit: number }): NumberedGenerationPage {
+    return this.sqlite.transaction(() => {
+      const byChat = eq(schema.generations.chatId, chatId);
+      const count = this.db.select({ total: sql<number>`count(*)` }).from(schema.generations).where(byChat).get()!.total;
+      const totalPages = Math.max(1, Math.ceil(count / input.limit));
+      const page = Math.min(input.page, totalPages);
+      // Resolve the boundary using the chat index before projecting any descriptors.
+      const before = page === 1 ? undefined : this.db.select({ id: schema.generations.id }).from(schema.generations)
+        .where(byChat).orderBy(desc(sql`rowid`)).limit(1).offset((page - 1) * input.limit - 1).get()!.id;
+      return { ...this.generationPage(chatId, { limit: input.limit, selected: input.selected, before }), page, totalPages };
+    })();
+  }
   generationPage(chatId: string, input: { before?: string; selected?: string; limit: number }): GenerationPage {
     this.chat(chatId);
     let boundary: number | undefined;
@@ -549,6 +561,10 @@ export class Store {
     }
     const descriptors = () => this.db.select({
       id: schema.generations.id, turnId: schema.generations.turnId, status: schema.generations.status,
+      // Story numbers surviving turns in position order. Gaps remain after deletion.
+      turnOrdinal: sql<number | null>`(SELECT nullif(count(*), 0) FROM turns AS prior
+        WHERE prior.chat_id = ${chatId} AND prior.position <=
+          (SELECT target.position FROM turns AS target WHERE target.id = generations.turn_id AND target.chat_id = ${chatId}))`,
       sourceRevision: schema.generations.sourceRevision, kind: schema.generationKind,
       requestAvailable: sql<number>`${schema.generations.request} IS NOT NULL`, usage: schema.generations.usage,
       error: schema.generations.error, errorMessage: schema.generations.errorMessage,

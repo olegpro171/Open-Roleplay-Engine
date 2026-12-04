@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { requestInputLimit, usesMaximumCompression } from '../shared/memory-mode';
 import { WorkspaceNavigation, type WorkspaceDestination } from './WorkspaceNavigation';
 import { useBrowserBooleanPreference } from './useBrowserBooleanPreference';
@@ -20,13 +21,13 @@ import { PersonaIcon } from './PersonaIcon';
 import { ApplicationSettings } from './ApplicationSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
-import type { MemorySnapshot, RequestPreview } from '../shared/contracts';
+import type { MemorySnapshot } from '../shared/contracts';
 import { api, ApiError, datasetChanged } from './api';
 import { changeSchema } from '../shared/changes';
 import { observeServerEvents } from './server-events';
 import { RefreshQueue, fullRefresh, mergeRefreshRequests, scopeForChange, workspaceRefresh, type RefreshRequest, type RefreshScope, type ResumeRefresh } from './refresh-queue';
 import { useRequestPreview } from './useRequestPreview';
-import { useGenerationHistory } from './useGenerationHistory';
+import { RequestInspector, type InspectorView } from './RequestInspector';
 import { hasPromptMarker, type LibrarySnapshot, type UnchangedLibrary } from '../shared/library';
 import { ChatSetup } from './ChatSetup';
 import { Libraries, type LibraryDestination } from './Libraries';
@@ -34,12 +35,12 @@ import { emptyNewChatSelections, NewChatPage, type NewChatSelections } from './N
 import { useConfirmation } from './Confirmation';
 import { LibraryDraftContext, useLibraryLeaveGuard } from './LibraryDraft';
 import { useEditorLeaveGuard } from './EditorLeaveGuard';
-import { Dropdown, FadingLabel } from './Controls';
+import { FadingLabel } from './Controls';
 import { appendContinuation, trimBoundaryNewlines } from '../shared/text';
 import { Memory } from './Memory';
 import { PreparationStatus, TranscriptNotices } from './PreparationStatus';
 import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot, type StorySuggestion } from '../shared/transcript';
-import { BudgetBreakdown, InputMeter, RequestInputGauge, PromptPeek, LoreInspection, requestWarnings } from './PromptPeek';
+import { BudgetBreakdown, InputMeter, PromptPeek } from './PromptPeek';
 import { WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
 import { useTranscriptScroll } from './useTranscriptScroll';
 import { TranscriptScrollBoundary } from './TranscriptScrollBoundary';
@@ -235,6 +236,8 @@ export function App() {
   const [contextExpanded, setContextExpanded] = useState(false);
   const [chatDetailsTarget, setChatDetailsTarget] = useState<HTMLDivElement | null>(null);
   const [generationId, setGenerationId] = useState('');
+  const [inspectorView, setInspectorView] = useState<InspectorView>('messages');
+  useEffect(() => { if (tab !== 'request') setInspectorView('messages'); }, [tab]);
   const returnToChat = useCallback(() => { setTab('story'); setPeek(false); setGenerationId(''); }, []);
   const chatToolsLoading = tab === 'settings' && chatId !== null && !snapshot
     || tab === 'memory' && snapshot && toolSnapshot?.id !== snapshot.id;
@@ -727,45 +730,14 @@ export function App() {
   const interruption = preparation?.status === 'interrupted' && preparation.generationId === latest?.id
     ? preparation.errorMessage ?? preparation.error : null;
   const latestError = interruption ?? latest?.errorMessage ?? latest?.error;
-  const history = useGenerationHistory(snapshot?.id ?? null, tab === 'request', `${toolRefresh}:${snapshot?.latestGeneration?.id}:${snapshot?.latestGeneration?.status}:${snapshot?.latestGeneration?.requestAvailable}`, generationId);
-  useEffect(() => {
-    if (tab === 'request' && history.missingSelected && !history.loading && !history.error && generationId) setGenerationId('');
-  }, [tab, history.missingSelected, history.loading, history.error, generationId]);
-  const shownGeneration = history.items.find(generation => generation.id === generationId)
-    ?? (history.selected?.id === generationId ? history.selected : null);
-  const requestOptions = shownGeneration && !history.items.some(item => item.id === shownGeneration.id)
-    ? [shownGeneration, ...history.items] : history.items;
-  const savedRequestOptions = requestOptions.map(generation => {
-    const date = new Date(generation.createdAt).toLocaleString(locale());
-    const status = stateLabel(generation.status);
-    const action = generation.kind === 'impersonate' ? 'impersonate.attempt_label'
-      : generation.kind === 'continuation' ? 'continue.attempt_label' : null;
-    return { value: generation.id, label: action ? t(action, { date, status }) : `${date} · ${status}` };
-  });
   const preview = useRequestPreview(snapshot, tab === 'settings' || preparing?.mode === 'prepare' || regenerationPreparation ? '' : draft,
-    view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && !generationId || peek,
+    view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && (!generationId || inspectorView === 'compare') || peek,
     tab === 'memory' || tab === 'settings' ? undefined
       : openingPreview ? { kind: 'opening' }
       : continuationPreview ? { kind: 'continuation', turnId: continuationPreview } : undefined);
   const currentRequest = snapshot?.connection && (tab !== 'settings' || preview.estimateCurrent) ? preview.estimate : null;
   const inspectionCurrent = preview.current;
   const inspectionError = formatMessage(preview.error) || (!currentRequest && snapshot?.connection ? t('app.counting_current_input') : '');
-  const [savedInspection, setSavedInspection] = useState<{ chatId: string; generationId: string; request: RequestPreview | null; error: MessageText } | null>(null);
-  const [savedInspectionRetry, setSavedInspectionRetry] = useState(0);
-  const savedRequestPresent = Boolean(shownGeneration?.requestAvailable);
-  useEffect(() => {
-    if (tab !== 'request' || !snapshot || !generationId || !savedRequestPresent) {
-      setSavedInspection(null);
-      return;
-    }
-    const controller = new AbortController();
-    api<RequestPreview | null>(`/chats/${snapshot.id}/generations/${encodeURIComponent(generationId)}/request`, 'GET', undefined, controller.signal).then(request => {
-      if (!controller.signal.aborted) setSavedInspection({ chatId: snapshot.id, generationId, request, error: '' });
-    }).catch(error => { if (!controller.signal.aborted) setSavedInspection({ chatId: snapshot.id, generationId, request: null, error: errorText(error) }); });
-    return () => controller.abort();
-  }, [tab, snapshot?.id, generationId, savedRequestPresent, savedInspectionRetry]);
-  const matchingSavedInspection = savedInspection?.chatId === snapshot?.id && savedInspection?.generationId === generationId ? savedInspection : null;
-  const shownRequest = generationId ? matchingSavedInspection?.request : preview.request;
   const savedConnection = library?.connections.find(item => item.id === roleplayConnectionId(snapshot?.settings.connectionId));
   const sidebarBudget = currentRequest?.budget ?? (snapshot && savedConnection ? {
     memoryMode: usesMaximumCompression(snapshot.settings.memoryMode, summariesEnabled, Boolean(snapshot.settings.contextPresetId)) ? 'maximum' as const : undefined,
@@ -1125,8 +1097,8 @@ export function App() {
         </dd></div>
     </dl>
     <details className="context-dropdown" open={contextExpanded} onToggle={event => setContextExpanded(event.currentTarget.open)}>
-      <summary>{t('app.context')}<span>{!summariesEnabled ? t('app.summaries_are_disabled')
-        : snapshot.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history')}</span></summary>
+      <DisclosureSummary><span>{t('app.context')}<small>{!summariesEnabled ? t('app.summaries_are_disabled')
+        : snapshot.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history')}</small></span></DisclosureSummary>
       {currentRequest && sidebarLimit ? <>
         <InputMeter input={currentRequest.budget.inputTokens} {...sidebarLimit} />
         <BudgetBreakdown request={currentRequest} />
@@ -1411,25 +1383,17 @@ export function App() {
       addConnection={() => openLibrary({ kind: 'connections', action: 'create', returnTo: 'settings' })}
       openLibraryItem={openLibrary} />}
     {tab === 'memory' && snapshot && toolSnapshot?.id === snapshot.id && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><Memory behavior={behaviorEditor} key={snapshot.id} snapshot={toolSnapshot} library={library} busy={busy} run={command} openPins={openPins} preparation={preparing} editPreset={id => { setLibraryTarget({ kind: 'contexts', id }); setTab('library'); }} /></ChatWorkspace>}
-    {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><section className="document-panel chat-panel" aria-label={t("app.request_inspector")}><p className="eyebrow">{t("app.request_inspector_2")}</p><h1>{t("app.see_what_the_model_receives")}</h1><p className="muted">{t("app.current_input_follows_your_saved_setup_and")}</p><div className="inspector-controls"><label>{t("app.inspect_request")}<Dropdown aria-label={t("app.inspect_request")} value={generationId} disabled={history.loading} onChange={setGenerationId} options={[{ value: '', label: t("app.current_request") }, ...savedRequestOptions]} /></label><button className="secondary" disabled={!currentRequest || !inspectionCurrent} onClick={() => setPeek(true)}>{t("app.prompt_peek")}</button></div>
-      <div className="actions">{history.newer && <button type="button" className="secondary" disabled={history.loading} onClick={() => void history.move('latest').then(moved => { if (moved) setGenerationId(''); })}>{t('app.latest_requests')}</button>}{history.newer && <button type="button" className="secondary" disabled={history.loading} onClick={() => void history.move('newer').then(moved => { if (moved) setGenerationId(''); })}>{t('app.newer_requests')}</button>}{history.older && <button type="button" className="secondary" disabled={history.loading} onClick={() => void history.move('older').then(moved => { if (moved) setGenerationId(''); })}>{t('app.older_requests')}</button>}</div>
-      {history.error && <p role="alert">{formatMessage(history.error)} <button type="button" className="secondary" onClick={history.retry}>{t('app.retry_loading')}</button></p>}
-      <p className="small muted">{generationId ? t("app.saved_attempt_its_ceiling_is_historical", { value: shownGeneration ? stateLabel(shownGeneration.status) : t("app.usage_unavailable"), value2: formatMessage(shownGeneration?.errorMessage ?? shownGeneration?.error) }) : t("app.live_preview_of_the_current_setup_and")}</p>
-      <WarningMessages key={generationId} messages={[
-        ...(!generationId && memoryStale ? [msg("app.memory_is_out_of_date_this_inspection")] : []),
-        ...(!generationId && inspectionBudgetWarning ? [msg(inspectionBudgetWarning)] : []),
-        ...requestWarnings(shownRequest),
-      ]} actions={close => !generationId && inspectionBudgetWarning && <>
-        {pinsIncluded && <button type="button" className="secondary" onClick={() => { close(); openPins(); }}>{t('pins.title')}</button>}
-        {summariesEnabled && <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>}
-      </>} />
-      {!generationId && (inspectionError || currentRequest && !inspectionCurrent) && <div role="status">
-        <p>{inspectionError || t("app.counting_current_input")}</p>
-        {preview.error && <button type="button" className="secondary" onClick={preview.retry}>{t("app.retry_preview")}</button>}
-      </div>}{generationId && matchingSavedInspection?.error && <p role="alert">{formatMessage(matchingSavedInspection.error)} <button type="button" className="secondary" onClick={() => setSavedInspectionRetry(value => value + 1)}>{t("app.retry_loading")}</button></p>}
-      {shownGeneration?.usage && <p className="small">{t("app.provider_reported_input_output_tokens", { value: shownGeneration.usage.inputTokens.toLocaleString(locale()), value2: shownGeneration.usage.outputTokens.toLocaleString(locale()) })}</p>}
-      {shownRequest && <><div className="budget"><RequestInputGauge budget={shownRequest.budget} /><span>{t("app.reserved_output_model_window", { value: shownRequest.budget.reservedOutputTokens.toLocaleString(locale()), value2: shownRequest.budget.contextWindow.toLocaleString(locale()) })}</span></div>{shownRequest.layout && <BudgetBreakdown request={shownRequest} />}<LoreInspection request={shownRequest} historical={Boolean(generationId)} /><details className="request-details"><summary>{t("app.endpoint_and_request_body")}</summary><h2>{t("app.endpoint")}</h2><pre>{shownRequest.endpoint}</pre><h2>{t("app.request_body")}</h2><pre data-testid="request-body">{JSON.stringify(shownRequest.body, null, 2)}</pre></details><details><summary>{t("app.turn_identities_and_source_revisions")}</summary><pre>{JSON.stringify(shownRequest.coverage, null, 2)}</pre></details></>}
-    </section></ChatWorkspace>}
+    {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}>
+      <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
+        generationId={generationId} select={id => { setGenerationId(id); if (!id && inspectorView === 'compare') setInspectorView('messages'); }}
+        view={inspectorView} setView={setInspectorView} live={snapshot.connection && inspectionCurrent ? preview.request : null}
+        liveError={preview.error} hasConnection={Boolean(snapshot.connection)} retryLive={preview.retry} openSettings={() => setTab('settings')}
+        liveWarnings={[...(memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []), ...(inspectionBudgetWarning ? [msg(inspectionBudgetWarning)] : [])]}
+        warningActions={close => inspectionBudgetWarning && <>
+          {pinsIncluded && <button type="button" className="secondary" onClick={() => { close(); openPins(); }}>{t('pins.title')}</button>}
+          {summariesEnabled && <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>}
+        </>} />
+    </ChatWorkspace>}
     {branchDialog && activeBranch?.id === chatId && tab === 'story' && <ChatBranches key={activeBranch.id} current={{ ...activeBranch, revision: snapshot?.revision ?? activeBranch.revision }}
       branches={chatBranches} fork={branchDialog.through} locked={authorNote.pending} close={() => setBranchDialog(null)}
       open={id => openChat(id)} refresh={refresh} />}
