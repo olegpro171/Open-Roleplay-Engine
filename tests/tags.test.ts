@@ -123,6 +123,25 @@ describe('catalog, assignments and isolation', () => {
     store.sqlite.exec('DROP TRIGGER reject_link_delete'); store.tags.delete(rev(store), tag);
     expect(store.tags.assigned(id)).toEqual([]); expect(card(store, id)).toEqual(required(before.characters.find(item => item.id === id)));
   });
+  it('deletes a reviewed catalog batch and its links in one revision, or rolls it all back', () => {
+    const path = join(folder(), 'bulk.sqlite'), store = open(path);
+    const ids = Array.from({ length: tagLimits.assignments + 1 }, (_, index) => store.tags.create(rev(store), `Cleanup ${index}`));
+    const keep = store.tags.create(rev(store), 'Keep');
+    const a = addCharacter(store, fields, [ids[0], ids[1], keep]);
+    const b = addCharacter(store, { ...fields, name: 'Second' }, [ids[1]]);
+    const before = store.libraries();
+    expect(() => store.tags.deleteMany(before.revision - 1, ids)).toThrow('changed');
+    expect(() => store.tags.deleteMany(before.revision, [...ids, 'missing'])).toThrow('Tag not found');
+    expect(store.libraries()).toEqual(before);
+    store.tags.deleteMany(before.revision, [...ids, ids[0]]);
+    expect(rev(store)).toBe(before.revision + 1);
+    expect(() => store.tags.deleteMany(before.revision, ids)).toThrow('changed');
+    stores.splice(stores.indexOf(store), 1); store.close();
+    const reopened = open(path);
+    expect(reopened.tags.catalog()).toEqual([expect.objectContaining({ id: keep, usageCount: 1 })]);
+    expect(reopened.tags.assigned(a)).toEqual([keep]); expect(reopened.tags.assigned(b)).toEqual([]);
+    expect(reopened.libraries().characters).toEqual(before.characters);
+  });
   it('enforces SQL uniqueness, references, and character kind independent of UI validation', () => {
     const store = open(), tag = store.tags.create(rev(store), 'fantasy'), id = addCharacter(store, fields, [tag]);
     expect(() => store.sqlite.prepare('INSERT INTO tags (id,name,canonical_key) VALUES (?,?,?)').run('duplicate','FANTASY','fantasy')).toThrow('UNIQUE');
@@ -276,6 +295,13 @@ it('validates authenticated APIs, modes and IDs while keeping previews read-only
     expect((await send(`/api/library/characters/default/tags`,{revision:rev(instance.store),tagIds:[]},'PUT')).statusCode).toBe(404);
     const saved=instance.store.libraries();expect((await send(`/api/library/${id}`,{revision:rev(instance.store),kind:'characters',data:{...editable(instance.store,id),description:'Combined'},tagIds:[]},'PUT')).statusCode).toBe(200);expect(instance.store.tags.assigned(id)).toEqual([]);
     expect((await send(`/api/library/tags/${required(saved.tags[0]).id}`,{revision:saved.revision,name:'stale'},'PUT')).statusCode).toBe(409);
+    const revision = rev(instance.store), path = '/api/library/tags/delete';
+    for (const tagIds of [[], [''], Array(tagLimits.catalog + 1).fill(tag.json().id)]) {
+      expect((await send(path, { revision, tagIds })).statusCode).toBe(400);
+    }
+    const deletion = await send(path, { revision, tagIds: [tag.json().id] });
+    expect(deletion.statusCode).toBe(200);
+    expect(deletion.json()).toEqual({ revision: revision + 1 });
   } finally {await instance.app.close();}
 });
 
@@ -313,6 +339,7 @@ it('keeps real generation requests/history and lore state unchanged, and blocks 
     expect(() => f.store.tags.create(saved.revision, 'blocked')).toThrow('response');
     expect(() => f.store.tags.rename(saved.revision, catalogTag.id, 'blocked')).toThrow('response');
     expect(() => f.store.tags.delete(saved.revision, catalogTag.id)).toThrow('response');
+    expect(() => f.store.tags.deleteMany(saved.revision, saved.tags.map(tag => tag.id))).toThrow('response');
     expect(() => f.store.tags.setAssignments(saved.revision, characterId, [])).toThrow('response');
     expect(() => f.store.tags.applyEmbedded(saved.revision, characterId, 'all')).toThrow('response');
     expect(f.store.tags.embeddedReview(characterId).existing).toHaveLength(2);

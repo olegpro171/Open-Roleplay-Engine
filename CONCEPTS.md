@@ -91,6 +91,8 @@ The Character editor opens on **Profile** for the portrait, speech color, descri
 
 Character import and the editor’s embedded-tag review show all three tag choices immediately. The tag list opens on demand. A summary below the confirmation button updates with the tags the selected option will assign or create.
 
+**Manage tags** opens the shared character tag catalog. Search and usage filters (all, unused, or used by one character) retain selections across filters and pages. Selecting a page and selecting every match are separate actions. One confirmation deletes the selected tags together. It shows the number of distinct affected characters, up to five tag names, and the number of remaining names. A library change requires a fresh review.
+
 Character and Persona Library cards show a reference token estimate on the title row. Character counts the saved Name, Description, Personality, Scenario and Example dialogue fields. Persona counts the saved description. Both measure text before name substitution and message framing. Prompt Peek shows the assembled input for the selected chat.
 
 The Character and Persona editors estimate the current draft beside each model-facing text field, including names, greetings and card instructions. The estimates use the same reference tokenizer and omit display-only Markdown images.

@@ -7,7 +7,9 @@ export const tagLimits = { name: 100, catalog: 2000, assignments: 128, candidate
 export function normalizeTagName(value: string): string { return value.trim().normalize('NFC'); }
 export function canonicalTagName(value: string): string { return normalizeTagName(value).toLowerCase(); }
 export const tagNameSchema = z.string().transform(normalizeTagName).pipe(z.string().min(1, 'Enter a nonempty tag name.').max(tagLimits.name, `Tag names are limited to ${tagLimits.name} characters after normalization.`));
-export const tagIdsSchema = z.array(z.string().min(1).max(100)).max(tagLimits.metadataEntries).transform(ids => [...new Set(ids)]).pipe(z.array(z.string()).max(tagLimits.assignments));
+const tagIdSchema = z.string().min(1).max(100);
+export const tagIdsSchema = z.array(tagIdSchema).max(tagLimits.metadataEntries).transform(ids => [...new Set(ids)]).pipe(z.array(z.string()).max(tagLimits.assignments));
+export const catalogDeletionIdsSchema = z.array(tagIdSchema).min(1).max(tagLimits.catalog).transform(ids => [...new Set(ids)]);
 export const tagPolicySchema = z.enum(['all', 'existing', 'none']);
 export type TagPolicy = z.infer<typeof tagPolicySchema>;
 export type Tag = { id: string; name: string; revision: number; usageCount: number };

@@ -1,11 +1,11 @@
 import { blockedText, message, type LocalizedMessage } from '../shared/localization.js';
 import type Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../core/errors.js';
 import { readEmbeddedTags } from '../core/tags.js';
-import { canonicalTagName, tagIdsSchema, tagLimits, tagNameSchema, tagPolicySchema, type TagCandidates, type TagPolicy, type TagReview } from '../shared/tags.js';
+import { canonicalTagName, catalogDeletionIdsSchema, tagIdsSchema, tagLimits, tagNameSchema, tagPolicySchema, type TagCandidates, type TagPolicy, type TagReview } from '../shared/tags.js';
 import { libraryCharacterSchema } from '../shared/library.js';
 import * as schema from './schema.js';
 
@@ -55,9 +55,14 @@ export class TagStore {
     })();
   }
   delete(expected: number, id: string) {
+    this.deleteMany(expected, [id]);
+  }
+  deleteMany(expected: number, input: string[]) {
+    const ids = catalogDeletionIdsSchema.parse(input);
     this.sqlite.transaction(() => {
       this.check(expected);
-      if (!this.db.delete(schema.tags).where(eq(schema.tags.id, id)).run().changes) throw new AppError(404, 'tag_not_found', message("errors.tag_not_found"));
+      const { changes } = this.db.delete(schema.tags).where(inArray(schema.tags.id, ids)).run();
+      if (changes !== ids.length) throw new AppError(404, 'tag_not_found', message("errors.tag_not_found"));
       this.bump();
     })();
   }

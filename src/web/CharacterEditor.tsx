@@ -20,7 +20,8 @@ import { readCharacterAlternateGreetings, characterLabel, maxAlternateGreetings,
 import type { TagPolicy, TagReview } from '../shared/tags';
 import { ApiError, api } from './api';
 import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from './Controls';
-import { TagChooser, TagImportActions, TagImportOptions, TagManager, type TagCommit } from './Tags';
+import { TagChooser, TagImportActions, TagImportOptions } from './Tags';
+import { TagManager, type TagCommit } from './TagManager';
 import { sortLibraryRecords } from './library-sorting';
 
 const characterTabs = [
@@ -76,16 +77,16 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
   const draft = useMemo<DraftOf<'characters'>>(() => ({ kind: 'characters', id: initial.id, returnTo: initial.returnTo, revision, data, tagIds, pictureOmitted: pictureChanged || processing, numbers: numberDraft.values }),
     [initial.id, initial.returnTo, revision, data, tagIds, pictureChanged, processing, numberDraft.values]);
   const storageError = useLibraryEditorDraft(draft, dirty);
-  const committed: TagCommit = (before, after, snapshot, deletedId) => {
+  const committed: TagCommit = (before, after, snapshot, deletedIds) => {
     if (!alive.current || before !== revision || snapshot.revision !== after) return;
     const character = snapshot.characters.find(character => character.id === initial.id);
     const links = snapshot.characterTags.filter(link => link.characterId === initial.id).map(link => link.tagId);
-    const expected = baseline.filter(id => id !== deletedId);
+    const expected = baseline.filter(id => !deletedIds?.has(id));
     // Advance only our own checked organizational mutation, with the editor's
     // actual character and assignment dependencies still unchanged.
     if (initial.id && (character?.revision !== originalRevision.current || (character?.titleComment ?? '') !== (baselineData.titleComment ?? '') || character?.speechColor !== baselineData.speechColor || (snapshot.characterPictures.find(picture => picture.characterId === initial.id)?.key ?? null) !== (baselinePicture?.key ?? null) || expected.length !== links.length || expected.some(id => !links.includes(id)))) return;
     setRevision(after); setBaseline(links); setEmbedded(null);
-    if (deletedId) setTagIds(ids => ids.filter(id => id !== deletedId));
+    if (deletedIds) setTagIds(ids => ids.filter(id => !deletedIds.has(id)));
   };
   async function applyEmbedded() {
     if (!initial.id || !embedded || busy || pending || stale) return;

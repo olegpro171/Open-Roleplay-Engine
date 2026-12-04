@@ -43,7 +43,7 @@ export function useConfirmation(scope?: string | null) {
   return (request: Confirmation) => control.open({ ...request, owner });
 }
 
-function ConfirmationDialog({ request, cancel, confirm }: { request: Confirmation; cancel: () => void; confirm: () => void }) {
+export function ConfirmationDialog({ request, cancel, confirm }: { request: Omit<Confirmation, 'onConfirm'>; cancel: () => void; confirm: () => void }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);

@@ -1,33 +1,21 @@
 import { DisclosureSummary } from './DisclosureSummary';
-import { openModal } from './dialog-focus';
-import { ModalDialog } from './ModalDialog';
-import { useTextState, errorText, formatMessage, t, message as msg, useLocale } from './localization';
+import { TagManager } from './TagManager';
+import { TagPagination } from './TagPagination';
+import { formatMessage, t, useLocale } from './localization';
 import { Icon } from './Icon';
-import { useConfirmation } from './Confirmation';
 import { WarningDetails } from './WarningDialog';
 import { popupInput, restorePopupFocusAfterEscape, type PopupInput } from './popup-input';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { LibrarySnapshot } from '../shared/library';
 import { canonicalTagName, tagLimits, type Tag, type TagPolicy, type TagReview } from '../shared/tags';
-import { api } from './api';
 
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
-export type TagCommit = (before: number, after: number, snapshot: LibrarySnapshot, deletedId?: string) => void;
 
 export function TagChips({ tags, selected, remove, catalog }: { catalog?: ReadonlyMap<string, Tag>; tags: Tag[]; selected: readonly string[]; remove?: (id: string) => void }) {
   useLocale();
   const byId = useMemo(() => catalog ?? new Map(tags.map(tag => [tag.id, tag])), [tags, catalog]);
   return <div className="tag-chips">{selected.map(id => <span className="tag-chip" key={id}>{byId.get(id)?.name ?? t("tags.unavailable_tag")}{remove && <button type="button" className="quiet" aria-label={t("tags.remove", { value: byId.get(id)?.name ?? t("interface.unavailable_tag") })} onClick={() => remove(id)}><Icon name="Close" /></button>}</span>)}</div>;
-}
-function TagPagination({ shown, last, disabled = false, change }: { shown: number; last: number; disabled?: boolean; change: (page: number) => void }) {
-  useLocale();
-  if (!last) return null;
-  return <div className="tag-pagination">
-    <button type="button" className="quiet" aria-label={t("tags.previous_tags")} title={t("tags.previous_tags")} disabled={disabled || shown === 0} onClick={() => change(shown - 1)}><Icon name="ArrowShortBack" /></button>
-    <span>{shown + 1} / {last + 1}</span>
-    <button type="button" className="quiet" aria-label={t("tags.next_tags")} title={t("tags.next_tags")} disabled={disabled || shown === last} onClick={() => change(shown + 1)}><Icon name="ArrowShortForward" /></button>
-  </div>;
 }
 export function TagChooser({ tags, selected, change, label, disabled = false, showSelected = true, variant = 'assignment', onSearchChange, onPageChange }: { tags: Tag[]; selected: string[]; change: (ids: string[]) => void; label: string; disabled?: boolean; showSelected?: boolean; variant?: 'assignment' | 'filter'; onSearchChange?: (search: string) => void; onPageChange?: () => void }) {
   useLocale();
@@ -195,53 +183,6 @@ export function TagFilterMenu({ library, busy, run, selected, change }: { librar
     </div>, document.body)}
     {manager && <TagManager library={library} busy={busy} run={run} close={() => setManager(false)} />}
   </div>;
-}
-export function TagManager({ library, busy, run, committed, close }: { library: LibrarySnapshot; busy: boolean; run: Run; committed?: TagCommit; close: () => void }) {
-  useLocale();
-  const confirmAction = useConfirmation();
-  const [search, setSearch] = useState(''), [name, setName] = useState(''), [rename, setRename] = useState<{ id: string; name: string; revision: number } | null>(null);
-  const [error, setError] = useTextState(''), [pending, setPending] = useState(false), [page, setPage] = useState(0);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useLayoutEffect(() => openModal(dialog.current), []);
-  const query = canonicalTagName(search);
-  const matches = useMemo(() => library.tags.filter(tag => canonicalTagName(tag.name).includes(query)).sort((a, b) => a.name.localeCompare(b.name)), [library.tags, query]);
-  const last = Math.max(0, Math.ceil(matches.length / tagLimits.page) - 1), shown = Math.min(page, last);
-  async function mutate(method: string, path: string, body: { revision: number; name?: string }, deletedId?: string) {
-    if (pending) return false;
-    setPending(true); setError('');
-    const ok = await run(async () => {
-      try {
-        const result = await api<{ revision: number }>(path, method, body);
-        const snapshot = await api<LibrarySnapshot>('/library');
-        committed?.(body.revision, result.revision, snapshot, deletedId);
-      } catch (error) { setError(errorText(error, msg("tags.could_not_save_tags"))); throw error; }
-    });
-    setPending(false); return ok;
-  }
-  return <ModalDialog ref={dialog} className="catalog-dialog tag-manager" aria-labelledby={titleId} onDismiss={() => { if (!pending) close(); }}>
-    <header className="catalog-dialog-heading"><div><h2 id={titleId}>{t("character_editor.manage_tags")}</h2><p className="small muted">{t("tags.organize_your_characters_changes_save_immediately")}</p></div><button type="button" className="quiet" aria-label={t("tags.close_tag_manager")} disabled={pending} onClick={close}><Icon name="Close" /></button></header>
-    <div className="tag-manager-controls">
-      <form onSubmit={async event => { event.preventDefault(); if (await mutate('POST', '/library/tags', { revision: library.revision, name })) setName(''); }}><label>{t("tags.new_tag_name")}<input required value={name} onChange={event => setName(event.target.value)} /></label><button disabled={busy || pending}>{t("tags.create_tag")}</button></form>
-      <label>{t("tags.search_catalog")}<span className="search-field"><Icon name="Search" /><input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} /></span></label>
-      {error && <p role="alert">{error}</p>}
-    </div>
-    <div className="tag-catalog">{matches.slice(shown * tagLimits.page, (shown + 1) * tagLimits.page).map(tag => <div key={tag.id} className="tag-catalog-row">
-      {rename?.id === tag.id ? <form className="tag-rename" onSubmit={async event => { event.preventDefault(); if (await mutate('PUT', `/library/tags/${rename.id}`, { revision: rename.revision, name: rename.name })) setRename(null); }}>
-        <label>{t("tags.rename_tag")}<input required value={rename.name} onChange={event => setRename({ ...rename, name: event.target.value })} /></label>
-        <div className="actions"><button disabled={busy || pending || rename.revision !== library.revision}>{t("tags.save_tag_name")}</button><button type="button" className="quiet" disabled={pending} onClick={() => setRename(null)}>{t("tags.cancel_rename")}</button></div>
-        {rename.revision !== library.revision && <p role="status">{t("tags.the_catalog_changed_your_draft_remains_here")}</p>}
-      </form> : <><span>{tag.name}<small>{t('tags.character_count', { count: tag.usageCount })}</small></span><div className="actions"><button type="button" className="quiet" aria-label={t("tags.rename", { name: tag.name })} disabled={busy || pending} onClick={() => setRename({ id: tag.id, name: tag.name, revision: library.revision })}>{t("tags.rename_2")}</button><button type="button" className="quiet" aria-label={t("tags.delete", { name: tag.name })} disabled={busy || pending} onClick={() => { confirmAction({ confirmOnEnter: true, title: t("tags.delete_tag"), message: t("tags.delete_characters_will_lose_this_local_assignment", { name: tag.name, usageCount: tag.usageCount }), actionLabel: t("tags.delete_tag_2"), onConfirm: () => { void mutate('DELETE', `/library/tags/${tag.id}`, { revision: library.revision }, tag.id); } }); }}><Icon name="TrashOutline" />{t("libraries.delete_2")}</button></div></>}
-    </div>)}
-    {!matches.length && <p className="muted tag-manager-empty">{library.tags.length ? t("tags.no_tags_match_your_search") : t("tags.no_tags_yet_create_your_first_tag")}</p>}
-    </div>
-    <footer className="tag-manager-footer"><span className="small muted">{t(search ? 'tags.found_count' : 'tags.catalog_count', { count: matches.length })}</span>
-      <TagPagination shown={shown} last={last} disabled={pending} change={next => {
-        setPage(next);
-        dialog.current?.querySelector('.tag-catalog')?.scrollTo({ top: 0 });
-      }} />
-    </footer>
-  </ModalDialog>;
 }
 export function TagImportOptions({ review, policy, change, disabled }: { review: TagReview; policy: TagPolicy; change: (policy: TagPolicy) => void; disabled?: boolean }) {
   useLocale();

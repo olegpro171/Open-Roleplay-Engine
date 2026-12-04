@@ -44,9 +44,10 @@ test('filters with AND, preserves character drafts through catalog edits, and ma
   await page.getByLabel('Character description', { exact: true }).fill('Draft survives catalog operations');
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
   await openManager(page);
-  await manager(page).getByLabel('New tag name', { exact: true }).fill('tag-new, punctuation'); await manager(page).getByRole('button', { name: 'Create tag', exact: true }).click();
-  await expect(manager(page).getByRole('button', { name: 'Rename tag-new, punctuation' })).toBeVisible();
-  await manager(page).getByRole('button', { name: 'Rename tag-adventure', exact: true }).click();
+  await manager(page).getByRole('button', { name: 'New tag', exact: true }).click(); await manager(page).getByLabel('New tag name', { exact: true }).fill('tag-new, punctuation'); await manager(page).getByRole('button', { name: 'Create tag', exact: true }).click();
+  await expect(manager(page).getByRole('checkbox', { name: 'tag-new, punctuation', exact: true })).toBeVisible();
+  await manager(page).getByRole('checkbox', { name: 'tag-adventure', exact: true }).check();
+  await manager(page).getByRole('button', { name: 'Rename', exact: true }).click();
   await expect(manager(page).getByLabel('Rename tag', { exact: true })).toBeVisible();
   await expect(manager(page).getByLabel('Rename tag', { exact: true })).not.toBeFocused();
   await manager(page).getByLabel('Rename tag', { exact: true }).fill('tag-journey'); await manager(page).getByRole('button', { name: 'Save tag name', exact: true }).click();
@@ -76,10 +77,11 @@ test('filters with AND, preserves character drafts through catalog edits, and ma
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click(); await expect(row(page, 'Tag C')).toBeVisible();
   await openManager(page); await page.setViewportSize({ width: 390, height: 844 });
   await manager(page).getByLabel('Search catalog').fill('tag-journey');
-  await manager(page).getByRole('button', { name: 'Delete tag-journey', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Delete tag?' })).toContainText('2 characters');
-  await page.locator('.confirmation-dialog').getByRole('button', { name: 'Delete tag', exact: true }).click();
-  await expect(manager(page).getByRole('button', { name: 'Delete tag-journey', exact: true })).toHaveCount(0);
+  await manager(page).getByRole('checkbox', { name: 'tag-journey', exact: true }).check();
+  await manager(page).getByRole('button', { name: 'Delete 1 tag', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Delete 1 tag?' })).toContainText('2 characters');
+  await page.locator('.confirmation-dialog').getByRole('button', { name: 'Delete 1 tag', exact: true }).click();
+  await expect(manager(page).getByRole('checkbox', { name: 'tag-journey', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/tags-phone.png', fullPage: true });
   await manager(page).getByRole('button', { name: 'Close tag manager', exact: true }).click();
@@ -316,7 +318,7 @@ test('refreshes another tab, prunes deleted filters, retains failed drafts and r
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await confirmLeaveEditor(page);
   await row(page, 'Tag concurrent').getByRole('heading').getByRole('button').click();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
-  await openManager(page); await manager(page).getByLabel('New tag name').fill('CONCURRENT-CHANGE'); await manager(page).getByRole('button', { name: 'Create tag', exact: true }).click();
+  await openManager(page); await manager(page).getByRole('button', { name: 'New tag', exact: true }).click(); await manager(page).getByLabel('New tag name').fill('CONCURRENT-CHANGE'); await manager(page).getByRole('button', { name: 'Create tag', exact: true }).click();
   await expect(manager(page).getByRole('alert')).toContainText('already exists'); await expect(manager(page).getByLabel('New tag name')).toHaveValue('CONCURRENT-CHANGE');
   await page.setViewportSize({ width: 1280, height: 900 }); await page.screenshot({ path: 'test-results/tags-desktop.png', fullPage: true }); await other.close();
 });
@@ -515,4 +517,134 @@ test('keeps tag tools optional, dismisses the picker, and retains visible remova
   await expect(row(page, 'Quiet untagged card')).toBeVisible();
   await expect(filters(page)).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Active tag filters' })).toHaveCount(0);
+});
+
+test('reviews a cross-page tag batch once, counts each character once, and preserves editor drafts', async ({ page }) => {
+  await login(page);
+  const ids: string[] = [];
+  let revision = (await library(page)).revision;
+  for (let index = 0; index < 55; index++) {
+    const created = await command(page, '/library/tags', { revision, name: `Bulk tag ${String(index).padStart(2, '0')}` });
+    ids.push(created.id); revision = created.revision;
+  }
+  const keep = await command(page, '/library/tags', { revision, name: 'Keep in draft' });
+  const character = await command(page, '/library', {
+    revision: keep.revision, kind: 'characters', data: fields('Bulk editor'), tagIds: ids.slice(0, 7),
+  });
+  await row(page, 'Bulk editor').getByRole('heading').getByRole('button').click();
+  await page.getByLabel('Character description').fill('Keep this draft through cleanup.');
+  await page.getByRole('tab', { name: 'Lore & tags' }).click();
+  for (const name of ['Bulk tag 07', 'Keep in draft']) {
+    await chooser(page).getByRole('searchbox').fill(name);
+    await chooser(page).getByRole('checkbox', { name, exact: true }).check();
+  }
+  await openManager(page);
+  const catalog = manager(page), usage = catalog.getByRole('combobox', { name: 'Filter by character usage' });
+  const selectPage = catalog.getByRole('checkbox', { name: 'Select page' });
+  const setUsage = async (label: string) => {
+    await usage.click(); await catalog.getByRole('option', { name: label, exact: true }).click();
+  };
+  await catalog.getByRole('searchbox').fill('Bulk tag');
+  await selectPage.check();
+  await expect(catalog.getByRole('status')).toHaveText('50 selected');
+  await catalog.getByRole('button', { name: 'Select all 55 matches' }).click();
+  await catalog.getByRole('button', { name: 'Next tags' }).click();
+  await expect(catalog.getByRole('status')).toHaveText('55 selected · 50 off this page');
+  await catalog.getByRole('button', { name: 'Clear', exact: true }).click();
+
+  await setUsage('Used once');
+  await expect(catalog.locator('.tag-catalog-row')).toHaveCount(7);
+  await selectPage.check();
+  await setUsage('Unused');
+  await expect(catalog.locator('.tag-catalog-row')).toHaveCount(48);
+  await catalog.getByRole('checkbox', { name: 'Bulk tag 07' }).check();
+  await expect(catalog.getByRole('status')).toHaveText('8 selected · 7 off this page');
+  const start = catalog.getByRole('button', { name: 'Delete 8 tags' });
+  const review = page.getByRole('dialog', { name: 'Delete 8 tags?' });
+  const requests: { revision: number; tagIds: string[] }[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/library/tags/delete' && request.method() === 'POST') requests.push(request.postDataJSON());
+  });
+  await start.click();
+  await expect(review.getByRole('listitem')).toHaveText(['Bulk tag 00', 'Bulk tag 01', 'Bulk tag 02', 'Bulk tag 03', 'Bulk tag 04', 'And 3 more']);
+  await expect(review).toContainText('removed from 1 character.');
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  expect(requests).toHaveLength(0);
+  await start.click();
+  await review.getByRole('button', { name: 'Delete 8 tags' }).click();
+  await expect(catalog.getByText('Deleted 8 tags.', { exact: true })).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].tagIds).toEqual(ids.slice(0, 8));
+  await catalog.getByRole('button', { name: 'Close tag manager' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(row(page, 'Bulk editor')).toContainText('Keep this draft through cleanup.');
+  const saved = await library(page);
+  expect(saved.characterTags.filter(link => link.characterId === character.id).map(link => link.tagId)).toEqual([keep.id]);
+  expect(saved.tags.filter(tag => ids.includes(tag.id))).toHaveLength(47);
+
+  // A concurrent assignment changes the impact of an already-open review.
+  await openManager(page);
+  await catalog.getByRole('searchbox').fill('Bulk tag 08');
+  await selectPage.check();
+  const deleteOne = catalog.getByRole('button', { name: 'Delete 1 tag' });
+  await deleteOne.click();
+  const singleReview = page.getByRole('dialog', { name: 'Delete 1 tag?' });
+  await expect(singleReview).toContainText('No characters use the selected tags.');
+  await command(page, `/library/characters/${character.id}/tags`, { revision: saved.revision, tagIds: [keep.id, ids[8]] }, 'PUT');
+  await expect(singleReview).toHaveCount(0);
+  await expect(catalog.getByText('The library changed. Review your selection again before deleting.')).toBeVisible();
+  await deleteOne.click();
+  await expect(singleReview).toContainText('removed from 1 character.');
+  await expect(singleReview.getByRole('listitem')).toHaveText(['Bulk tag 08']);
+  await singleReview.getByRole('button', { name: 'Cancel' }).click();
+  expect(requests).toHaveLength(1);
+});
+
+test('retains a failed batch and reconciles a lost delete acknowledgement in the Russian character editor', async ({ page }, testInfo) => {
+  await login(page);
+  const ids: string[] = [];
+  let revision = (await library(page)).revision;
+  for (let i = 1; i <= 6; i++) {
+    const tag = await command(page, '/library/tags', { revision, name: `Проверка удаления ${i}` });
+    ids.push(tag.id); revision = tag.revision;
+  }
+  const character = await command(page, '/library', { revision, kind: 'characters', data: fields('Лиса'), tagIds: ids });
+  await command(page, '/library', { revision: (await library(page)).revision, kind: 'characters', data: fields('Сова'), tagIds: ids.slice(0, 2) });
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.reload(); await navigateWorkspace(page, 'Библиотека');
+  await selectLibraryCategory(page, 'Персонажи', 'Разделы библиотеки');
+  await row(page, 'Лиса').getByRole('heading').getByRole('button').click();
+  await page.getByLabel('Описание персонажа', { exact: true }).fill('Сохранённый черновик');
+  await page.getByRole('tab', { name: 'Лор и теги' }).click();
+  await page.getByRole('button', { name: 'Управление тегами', exact: true }).click();
+  const catalog = page.getByRole('dialog', { name: 'Управление тегами' });
+  await catalog.getByRole('searchbox').fill('Проверка удаления');
+  await catalog.getByRole('checkbox', { name: 'Выбрать страницу' }).check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const start = catalog.getByRole('button', { name: 'Удалить 6 тегов' });
+  await start.click();
+  const review = page.getByRole('dialog', { name: 'Удалить 6 тегов?' });
+  await expect(review).toContainText('у 2 персонажей');
+  await expect(review.getByRole('listitem')).toHaveText(['Проверка удаления 1', 'Проверка удаления 2', 'Проверка удаления 3', 'Проверка удаления 4', 'Проверка удаления 5', 'И ещё 1']);
+  await page.screenshot({ path: testInfo.outputPath('russian-phone-confirmation.png') });
+  let attempts = 0;
+  await page.route('**/api/library/tags/delete', async route => {
+    attempts++;
+    if (attempts === 1) return route.fulfill({ status: 503, json: { message: 'Synthetic write failure' } });
+    const saved = await route.fetch(); expect(saved.ok()).toBe(true);
+    await route.abort('failed');
+  });
+  const confirm = review.getByRole('button', { name: 'Удалить 6 тегов' });
+  await confirm.click();
+  await expect(catalog.getByRole('alert')).toHaveText('Synthetic write failure');
+  expect((await library(page)).tags.filter(tag => ids.includes(tag.id))).toHaveLength(6);
+  await start.click(); await confirm.click();
+  await expect(catalog.getByText('Удалено 6 тегов.')).toBeVisible();
+  expect(attempts).toBe(2);
+  await catalog.getByRole('button', { name: 'Закрыть управление тегами' }).click();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(row(page, 'Лиса')).toContainText('Сохранённый черновик');
+  const snapshot = await library(page);
+  expect(snapshot.tags.some(tag => ids.includes(tag.id))).toBe(false);
+  expect(snapshot.characterTags.some(link => link.characterId === character.id)).toBe(false);
 });

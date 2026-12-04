@@ -29,7 +29,7 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { ServerOptions } from 'node:https';
 import { importPersonas, exportCharacter, exportPersona } from '../core/cards.js';
-import { tagIdsSchema, tagNameSchema, tagPolicySchema } from '../shared/tags.js';
+import { catalogDeletionIdsSchema, tagIdsSchema, tagNameSchema, tagPolicySchema } from '../shared/tags.js';
 import { hasPromptMarker, defaultPrompt, libraryCommandSchema, libraryKindSchema, selectionsSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
 import { defaultChatInputTarget } from '../shared/chat-defaults.js';
 import { libraryDeletionCommandSchema, libraryDeletionQuerySchema } from '../shared/library-deletion.js';
@@ -615,6 +615,11 @@ export async function createApp(options: {
     const { id } = z.object({ id: identity }).parse(request.params);
     const input = z.object({ revision: revisionSchema, name: tagNameSchema }).strict().parse(request.body);
     store.tags.rename(input.revision, id, input.name); coordinator.changed({ kind: 'library' }); return { revision: store.libraryRevision() };
+  });
+  app.post('/api/library/tags/delete', async request => {
+    const { revision, tagIds } = z.object({ revision: revisionSchema, tagIds: catalogDeletionIdsSchema }).strict().parse(request.body);
+    store.tags.deleteMany(revision, tagIds); coordinator.changed({ kind: 'library' });
+    return { revision: store.libraryRevision() };
   });
   app.delete('/api/library/tags/:id', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
