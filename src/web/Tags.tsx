@@ -47,7 +47,7 @@ export function TagChooser({ tags, selected, change, label, disabled = false, sh
       setSearch(next); setPage(0);
     }} /></span></label>
     <div className="tag-chooser-results" ref={results} style={{ minHeight: resultsMinHeight }}>
-      <div className="tag-options">{matches.slice(shown * tagLimits.page, (shown + 1) * tagLimits.page).map(tag => <label className="checkbox" key={tag.id}><input type="checkbox" disabled={disabled} checked={chosen.has(tag.id)} onChange={event => change(event.target.checked ? [...selected, tag.id] : selected.filter(id => id !== tag.id))} /><span className="tag-option-name">{tag.name}</span></label>)}</div>
+      <div className="tag-options" key={variant === 'filter' ? shown : undefined}>{matches.slice(shown * tagLimits.page, (shown + 1) * tagLimits.page).map(tag => <label className="checkbox" key={tag.id}><input type="checkbox" disabled={disabled} checked={chosen.has(tag.id)} onChange={event => change(event.target.checked ? [...selected, tag.id] : selected.filter(id => id !== tag.id))} /><span className="tag-option-name">{tag.name}</span></label>)}</div>
       {!matches.length && <p className="small muted">{tags.length ? t("tags.no_tags_match_your_search") : t("tags.no_tags_yet_create_one_in_manage")}</p>}
       <TagPagination shown={shown} last={last} disabled={disabled} change={next => {
         const positions: { element: HTMLElement; top: number }[] = [];
