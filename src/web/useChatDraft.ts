@@ -126,13 +126,14 @@ class ChatDrafts {
     this.schedule(id, entry);
   }
 
-  stage(id: string, revision: number, dismissSuggestionId?: string) {
+  stage(id: string, revision: number, suggestion?: { attemptId: string; text: string }) {
     const entry = this.entry(id);
     const current = entry.local;
     if (draftRecovery(entry)) throw new LocalizedError(msg('use_chat_draft.review_this_recovered_draft_before_sending_it'));
     clearTimeout(entry.timer);
     const submission = current.submission ?? {
-      requestId: newId(), revision, text: trimBoundaryNewlines(current.text), draft: current.sync?.reference, dismissSuggestionId,
+      requestId: newId(), revision, text: trimBoundaryNewlines(suggestion?.text ?? current.text),
+      draft: current.sync?.reference, dismissSuggestionId: suggestion?.attemptId,
     };
     this.keep(id, entry, { ...current, submission });
     return { editId: current.editId, submission };
@@ -295,6 +296,7 @@ export function useChatDraft(id: string | null, activeId: string | null, enabled
     savedRevision: current?.remote && !current.local.sync?.pending && current.remote.text === current.local.text ? current.remote.revision : null,
     replace: drafts.replace.bind(drafts),
     recovery: current && draftRecovery(current),
+    unconfirmedSubmission: current?.local.submission,
     unconfirmedRequestId: current?.local.submission?.requestId,
     ready: Boolean(current?.remote || current?.local.submission),
     text: current?.local.text ?? '', storage: current?.storage ?? 'unchecked', syncError: current?.syncError ?? false,

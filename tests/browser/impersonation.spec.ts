@@ -83,7 +83,8 @@ test('a promptly acknowledged suggestion stays in place until Story shows the se
   const suggestion = 'The lantern flickers. 🕯';
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
-  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+  const mainSend = page.locator('.composer').getByRole('button', { name: 'Send', exact: true });
+  await expect(mainSend).toBeEnabled();
   const send = panel.getByRole('button', { name: 'Send', exact: true });
   await expect(send).toBeEnabled();
   await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
@@ -92,25 +93,15 @@ test('a promptly acknowledged suggestion stays in place until Story shows the se
   const before = await panel.boundingBox();
   let releaseSend!: () => void;
   const sendGate = new Promise<void>(resolve => { releaseSend = resolve; });
-  let releaseStory!: () => void;
-  const storyGate = new Promise<void>(resolve => { releaseStory = resolve; });
   await page.route(`**/api/chats/${f.chatId}/turns`, async route => { await sendGate; await route.continue(); });
-  await page.route(`**/api/chats/${f.chatId}/story*`, async route => { await storyGate; await route.continue(); });
   try {
-    await send.press('Enter');
+    await mainSend.press('Enter');
     await expect(send).toBeDisabled();
     await page.clock.runFor(500);
     await expect(waiting).toHaveCount(0);
     expect(await panel.boundingBox()).toEqual(before);
-    const confirmed = page.waitForResponse(response => response.url().endsWith(`/chats/${f.chatId}/turns`) && response.ok());
-    releaseSend();
-    await (await confirmed).finished();
-    await page.clock.runFor(1_000);
-    await expect(waiting).toHaveCount(0);
-    expect(await panel.boundingBox()).toEqual(before);
   } finally {
     releaseSend();
-    releaseStory();
     await page.clock.resume();
   }
   await expect(panel).toHaveCount(0);
@@ -120,7 +111,7 @@ test('a promptly acknowledged suggestion stays in place until Story shows the se
   await expect(composer).toHaveValue('');
 });
 
-test('sends the selected suggestion and preserves the draft across an uncertain acknowledgement', async ({ page }) => {
+test('both Send buttons submit the selected suggestion and clear guidance only on success', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
   const panel = page.getByRole('region', { name: 'Suggested turn' });
@@ -133,7 +124,6 @@ test('sends the selected suggestion and preserves the draft across an uncertain 
   await page.route('https://example.com/reply.png', route => route.fulfill({ status: 404 }));
   await composer.fill(draft);
   await expect.poll(async () => (await readDraft()).text).toBe(draft);
-  const savedDraft = await readDraft();
   await f.setMode('markdown');
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
@@ -162,7 +152,7 @@ test('sends the selected suggestion and preserves the draft across an uncertain 
   await page.reload();
   await panel.getByRole('button', { name: 'Previous suggestion' }).click();
   await f.setMode('hold');
-  await send.click();
+  await page.locator('.composer').getByRole('button', { name: 'Send', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expect.poll(async () => (await f.calls()).length).toBe(3);
   expect((await f.state()).turns.at(-1)).toMatchObject({ user: { text: suggestion }, complete: false });
@@ -171,15 +161,46 @@ test('sends the selected suggestion and preserves the draft across an uncertain 
   ]);
   expect(submissions).toHaveLength(2);
   expect(submissions[1]).toEqual(submissions[0]);
-  expect(submissions[1]).not.toHaveProperty('draft');
+  expect(submissions[1]).toHaveProperty('draft');
   await f.write('/__test/finish', {});
   await expect.poll(async () => (await f.state()).turns.at(-1)?.complete).toBe(true);
   await page.reload();
   await expect(panel).toHaveCount(0);
-  await expect(composer).toHaveValue(draft);
-  expect(await readDraft()).toEqual(savedDraft);
+  await expect(composer).toHaveValue('');
+  expect(await readDraft()).toMatchObject({ text: '' });
   expect((await f.state()).turns).toHaveLength(2);
   expect(await f.calls()).toHaveLength(3);
+});
+
+test('sending a suggestion leaves a newer draft from another device intact', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const composer = page.getByRole('textbox', { name: 'Your next turn' });
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const guidance = 'Pause and watch the river.';
+  const newerDraft = 'My next move after the suggestion.';
+  const draftPath = '/api/chats/' + f.chatId + '/draft';
+  const saved = () => page.request.get(draftPath).then(response => response.json());
+  await composer.fill(guidance);
+  await expect.poll(async () => (await saved()).text).toBe(guidance);
+  const draft = await saved();
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  const mainSend = page.locator('.composer').getByRole('button', { name: 'Send', exact: true });
+  await expect(mainSend).toBeEnabled();
+  await page.route('**/api/chats/' + f.chatId + '/turns', async route => {
+    await f.write(draftPath, {
+      text: newerDraft, baseRevision: draft.revision,
+      edit: { editorId: '7cbe213e-adce-4278-b905-3c56728efe50', sequence: 1 },
+    }, 'PUT');
+    await route.continue();
+  });
+  await mainSend.click();
+  await expect(panel).toBeHidden();
+  await expect(composer).toHaveValue(newerDraft);
+  expect((await saved()).text).toBe(newerDraft);
+  await expect.poll(async () => (await f.state()).turns.at(-1)).toMatchObject({
+    user: { text: 'The lantern flickers. 🕯' }, complete: true,
+  });
 });
 
 test('renders suggested Markdown and keeps the highlighted composer source editable', async ({ page }, info) => {

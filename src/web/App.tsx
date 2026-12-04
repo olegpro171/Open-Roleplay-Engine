@@ -3,7 +3,7 @@ import { requestInputLimit, usesMaximumCompression } from '../shared/memory-mode
 import { WorkspaceNavigation, type WorkspaceDestination } from './WorkspaceNavigation';
 import { useBrowserBooleanPreference } from './useBrowserBooleanPreference';
 import { ActionMenu } from './ActionMenu';
-import { impersonate, sendSuggestion, SuggestionPanel } from './Impersonation';
+import { impersonate, SuggestionPanel, type SendableSuggestion } from './Impersonation';
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
 import { ChatBranches } from './ChatBranches';
 import { chatGroupId, preferredBranch, readBranchSelections, storeBranchSelection } from './chat-selection';
@@ -192,6 +192,7 @@ export function App() {
   }, [refresh]);
   const drafts = useChatDraft(chatId, view === 'story' && snapshot?.id === chatId ? chatId : null,
     session?.authenticated === true && !dataChanged, refreshWithStory);
+  const [sendableSuggestion, setSendableSuggestion] = useState<SendableSuggestion | null>(null);
   const [applyingSuggestion, setApplyingSuggestion] = useState<{ chatId: string; attempt: StorySuggestion; draft: string; localEditId: string } | null>(null);
   const [appliedSuggestionId, setAppliedSuggestionId] = useState<string>();
   const savingSuggestion = applyingSuggestion?.chatId === chatId ? applyingSuggestion : null;
@@ -722,7 +723,8 @@ export function App() {
     && !snapshot.page.turns.some(turn => turn.id === edit.turnId) ? edit : null;
   const composerEdit = recoveredEdit ? null : edit;
   const hasDraft = Boolean(draft.trim());
-  const continuationTarget = !hasDraft && snapshot?.latestTurn?.complete ? snapshot.latestTurn : null;
+  const hasSuggestionPanel = Boolean(suggestion?.sessionId);
+  const continuationTarget = !hasSuggestionPanel && !drafts.unconfirmedSubmission && !hasDraft && snapshot?.latestTurn?.complete ? snapshot.latestTurn : null;
   const continuationBlocked = continuationTarget?.continuationBlocked;
   const continuationPreview = !continuationBlocked && (!working || active?.kind === 'continuation') && !drafts.recovery
     ? continuationTarget?.id : undefined;
@@ -804,8 +806,14 @@ export function App() {
   const canStartAction = Boolean(snapshot?.connection && !connectionWarning && !busy && !working
     && !authorNote.pending && !dataChanged && drafts.ready && !drafts.recovery && !edit);
   const canSendTurn = canStartAction && !pending && !memoryStale;
-  const canSubmit = canSendTurn && (hasDraft || Boolean(continuationTarget && !continuationBlocked));
-  const canSendSuggestion = canSendTurn && !drafts.unconfirmedRequestId;
+  const chosenSuggestion = hasSuggestionPanel && sendableSuggestion?.chatId === snapshot?.id
+    && sendableSuggestion?.attemptId === suggestion?.id ? sendableSuggestion : null;
+  const unconfirmed = drafts.unconfirmedSubmission;
+  const canSendSuggestion = canSendTurn && Boolean(chosenSuggestion && (!unconfirmed
+    || (unconfirmed.dismissSuggestionId === chosenSuggestion.attemptId
+      && unconfirmed.text === trimBoundaryNewlines(chosenSuggestion.text))));
+  const canSubmit = hasSuggestionPanel ? canSendSuggestion
+    : canSendTurn && (Boolean(unconfirmed) || hasDraft || Boolean(continuationTarget && !continuationBlocked));
   const canGenerateOpening = canStartAction && !memoryStale && snapshot?.totalTurns === 0;
   const canImpersonate = canStartAction && !impersonateMemoryStale && !pending && !drafts.unconfirmedRequestId;
   const automaticGuidanceEnabled = snapshot?.settings.authorNote?.automaticGuidanceEnabled === true;
@@ -829,10 +837,10 @@ export function App() {
     if (!event.repeat && allowed) event.currentTarget.form?.requestSubmit();
   }
 
-  async function send(suggested?: { text: string; attemptId: string }) {
-    if (!snapshot || !(suggested ? canSendSuggestion : canSubmit) || authorNote.editor.getSnapshot().pending || sendInFlight.current) return;
+  async function send() {
+    if (!snapshot || !canSubmit || authorNote.editor.getSnapshot().pending || sendInFlight.current) return;
     const id = snapshot.id;
-    const sent = suggested || continuationTarget ? null : drafts.stage(id, snapshot.revision, suggestion?.id);
+    const sent = continuationTarget ? null : drafts.stage(id, snapshot.revision, chosenSuggestion ?? undefined);
     if (sent) {
       pendingDraftSend.current = id;
       setStoryBeforeCommand(snapshot);
@@ -844,8 +852,7 @@ export function App() {
     let accepted = false;
     const deadline = AbortSignal.timeout(8_000);
     try {
-      if (suggested) await sendSuggestion(id, snapshot.revision, suggested.attemptId, suggested.text, deadline);
-      else if (continuationTarget) await continueResponse(id, continuationTarget.id, snapshot.revision, deadline);
+      if (continuationTarget) await continueResponse(id, continuationTarget.id, snapshot.revision, deadline);
       else if (sent) {
         const result = await api<{ draft?: unknown; story: StorySnapshot }>(`/chats/${id}/turns`, 'POST',
           { ...sent.submission, includeStory: true }, deadline);
@@ -1300,7 +1307,7 @@ export function App() {
             showReasoning={appearance.settings.showReasoningDuringGeneration} draft={draft}
             speechColor={personaSpeechColor} textScale={appearance.settings.chatTextScale}
             canGenerate={canImpersonate}
-            canSend={canSendSuggestion} send={text => void send({ text, attemptId: suggestion.id })}
+            canSend={canSendSuggestion} send={() => void send()} onSendable={setSendableSuggestion}
             canReplace={!composerEdit && drafts.savedRevision !== null && !connectionWarning && !drafts.recovery && !drafts.unconfirmedRequestId}
             replace={editSuggestion} preparing={preparing?.generationId === suggestion.id} actionsBlocked={busy || dataChanged}
             dismiss={() => void command(() => api(`/chats/${snapshot.id}/suggestions/${suggestion.id}/dismiss`, 'POST', {}, AbortSignal.timeout(8000)))}
