@@ -74,11 +74,24 @@ test('pins the offered app icon across live theme changes and reloads, and resum
     await chooseTheme(choice.label);
     await expect(page.locator('html')).toHaveAttribute('data-theme', choice.theme);
     await expectThemeIconLinks(page, choice.theme, undefined, 'light');
-    for (const width of [1440, 390]) {
+    const crest = page.locator('.topbar .brand img');
+    await expect(crest).toHaveAttribute('src', faviconLinks(choice.theme).svg);
+    for (const width of [1440, 1101, 1100, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(follow).toBeInViewport({ ratio: 1 });
       await expect(follow).not.toBeChecked();
-      await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${choice.theme}-pinned-${width}.png`) });
+      if (width > 1100) {
+        await expect(crest).toBeInViewport({ ratio: 1 });
+        await expect(crest).toHaveCSS('width', '60px');
+        await expect(page.locator('.topbar')).toHaveCSS('height', '76px');
+        await crest.evaluate(img => (img as HTMLImageElement).decode());
+        await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect(crest).toBeHidden();
+      }
+      if (width === 1440 || width === 390) {
+        await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${choice.theme}-pinned-${width}.png`) });
+      }
     }
   }
   await expectThemeIconLinks(observer, 'porcelain', undefined, 'light');

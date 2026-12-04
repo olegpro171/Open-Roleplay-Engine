@@ -1,8 +1,9 @@
 # ORE icon artwork
 
 The Bold bird marks live in [public/icons](../public/icons/). ORE uses Dark Bold
-by default, and uses the matching mark for Light, Midnight Black and Porcelain
-in the header and on sign-in and setup screens.
+by default, and uses the matching mark for Light, Midnight Black and Porcelain.
+The workspace header uses the transparent SVG for the active interface theme.
+Sign-in and setup retain the matching framed marks.
 
 Browser tabs use a transparent Bold SVG and 32px PNG for the active theme. Dark
 uses [Peach Bold](../public/icons/favicon-peach-bold.svg) with its

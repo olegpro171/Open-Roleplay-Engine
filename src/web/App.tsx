@@ -8,6 +8,7 @@ import { PinnedTurns, saveTurnPin } from './PinnedTurns';
 import { ChatBranches } from './ChatBranches';
 import { chatGroupId, preferredBranch, readBranchSelections, storeBranchSelection } from './chat-selection';
 import { applyInstallIcon, applyTheme, brandMarkUrl, useTheme } from './theme';
+import { faviconLinks } from '../shared/favicon';
 import { stateLabel } from './localization-labels';
 import type { MessageText } from './localization';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from './localization';
@@ -1430,9 +1431,11 @@ function EmptyTranscript({ connected, canGenerate, generate, openSettings }: {
   </div>;
 }
 
-function BrandMark() {
+function BrandMark({ framed = false }: { framed?: boolean }) {
   const theme = useTheme();
-  return <img className="brand-mark" src={brandMarkUrl[theme]} alt="" width={40} height={40} />;
+  const size = framed ? 40 : 60;
+  return <img className="brand-mark" src={framed ? brandMarkUrl[theme] : faviconLinks(theme).svg}
+    alt="" width={size} height={size} />;
 }
 
 function Login({ session, onLogin }: { session: Session; onLogin: () => Promise<void> }) {
@@ -1443,7 +1446,7 @@ function Login({ session, onLogin }: { session: Session; onLogin: () => Promise<
   useEffect(() => { setPasswordVisible(false); }, [session.setupRequired]);
   const [error, setError] = useTextState('');
   const [busy, setBusy] = useState(false);
-  return <main className="login"><div className="login-card"><BrandMark /><h1>{session.setupRequired ? t("app.your_stories_start_here") : t("app.welcome_back")}</h1>{session.setupRequired && <p>{t("app.create_the_owner_password_on_the_server")}</p>}<form onSubmit={async (event) => {
+  return <main className="login"><div className="login-card"><BrandMark framed /><h1>{session.setupRequired ? t("app.your_stories_start_here") : t("app.welcome_back")}</h1>{session.setupRequired && <p>{t("app.create_the_owner_password_on_the_server")}</p>}<form onSubmit={async (event) => {
     event.preventDefault(); setBusy(true); setError('');
     try { await api(session.setupRequired ? '/setup' : '/login', 'POST', { password }); setPassword(''); setPasswordVisible(false); await onLogin(); }
     catch (error) { setError(errorText(error, msg("app.could_not_sign_in"))); } finally { setBusy(false); }
