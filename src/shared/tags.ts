@@ -1,4 +1,5 @@
 import type { PictureReview } from './pictures.js';
+import type { LocalizedMessage } from './localization.js';
 import { z } from 'zod';
 import { loreDiagnosticSchema, type LoreDiagnostic } from './lorebook.js';
 
@@ -12,12 +13,12 @@ export type TagPolicy = z.infer<typeof tagPolicySchema>;
 export type Tag = { id: string; name: string; revision: number; usageCount: number };
 export type CharacterTag = { characterId: string; tagId: string };
 export type TagCandidate = { name: string; key: string; sourceIndexes: number[]; eligible: boolean };
-export type TagCandidates = { candidates: TagCandidate[]; notices: string[]; omittedNotices: number };
+export type TagCandidates = { candidates: TagCandidate[]; notices: LocalizedMessage[]; omittedNotices: number };
 export type TagReview = {
   existing: { id: string; name: string; sourceIndexes: number[] }[];
   newTags: { name: string; sourceIndexes: number[]; eligible: boolean }[];
-  notices: string[]; omittedNotices: number;
-  modes: Record<TagPolicy, { assign: number; create: number; blocked: string | null }>;
+  notices: string[]; noticeMessages?: LocalizedMessage[]; omittedNotices: number;
+  modes: Record<TagPolicy, { assign: number; create: number; blocked: string | null; blockedMessage?: LocalizedMessage }>;
 };
 export type CharacterImportReview = {
   picture?: PictureReview;

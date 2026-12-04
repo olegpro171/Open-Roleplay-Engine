@@ -1,12 +1,12 @@
 import { DisclosureSummary } from './DisclosureSummary';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
-import { useTextState, errorText, t, message as msg, useLocale } from './localization';
+import { useTextState, errorText, formatMessage, t, message as msg, useLocale } from './localization';
 import { Icon } from './Icon';
 import { useConfirmation } from './Confirmation';
 import { WarningDetails } from './WarningDialog';
 import { popupInput, restorePopupFocusAfterEscape, type PopupInput } from './popup-input';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { LibrarySnapshot } from '../shared/library';
 import { canonicalTagName, tagLimits, type Tag, type TagPolicy, type TagReview } from '../shared/tags';
@@ -247,28 +247,52 @@ export function TagImportOptions({ review, policy, change, disabled }: { review:
   useLocale();
   const [page, setPage] = useState(0);
   const groupName = useId();
-  const candidates = [...review.existing.map(tag => ({ ...tag, group: 'Existing', eligible: true })), ...review.newTags.map(tag => ({ ...tag, group: 'New' }))];
+  const candidates = [
+    ...review.existing.map(tag => ({ ...tag, statusKey: 'tags.status_existing' as const, eligible: true })),
+    ...review.newTags.map(tag => ({ ...tag, statusKey: 'tags.status_new' as const })),
+  ];
   const last = Math.max(0, Math.ceil(candidates.length / tagLimits.page) - 1), shown = Math.min(page, last);
-  return <div className="tag-import-options"><p>{t("tags.existing_new_tags", { length: review.existing.length, length2: review.newTags.length })}</p>
-    <details><DisclosureSummary>{t("tags.review_tags")}</DisclosureSummary>
-      <fieldset className="tag-import-policy" disabled={disabled}><legend>{t("tags.import_tags")}</legend>
-        <div className="tag-import-modes">{(['all', 'existing', 'none'] as const).map(mode => <label className="radio-option" key={mode}>
-          <input type="radio" name={groupName} aria-label={t("tags.import", { mode: mode })} checked={policy === mode} disabled={Boolean(review.modes[mode].blocked)} aria-describedby={review.modes[mode].blocked ? `${groupName}-${mode}-blocked` : undefined} onChange={() => change(mode)} />
-          <span>{t("tags.import", { mode: mode })}</span>
-          {review.modes[mode].blocked && <small id={`${groupName}-${mode}-blocked`}>{review.modes[mode].blocked}</small>}
-        </label>)}</div>
-      </fieldset>
-      {candidates.length > 0 && <table className="tag-review-table" aria-label={t("tags.embedded_tags")}><colgroup><col className="tag-review-name-column" /><col /></colgroup><thead><tr><th scope="col">{t("tags.tag")}</th><th scope="col">{t("tags.status")}</th></tr></thead><tbody>
+  return <div className="tag-import-options">
+    <fieldset className="tag-import-policy" disabled={disabled}><legend>{t("tags.import_tags")}</legend>
+      <div className="tag-import-modes">{(['all', 'existing', 'none'] as const).map(mode => {
+        const label = t(`tags.import_${mode}`);
+        const { blocked, blockedMessage } = review.modes[mode];
+        const reasonId = `${groupName}-${mode}-blocked`;
+        return <label className="radio-option" key={mode}>
+          <input type="radio" name={groupName} aria-label={label} checked={policy === mode} disabled={Boolean(blocked)}
+            aria-describedby={blocked ? reasonId : undefined} onChange={() => change(mode)} />
+          <span>{label}</span>
+          {blocked && <small id={reasonId}>{formatMessage(blockedMessage ?? blocked)}</small>}
+        </label>;
+      })}</div>
+    </fieldset>
+    {candidates.length > 0 && <details className="tag-review-list"><DisclosureSummary>{t("tags.review_tags")}</DisclosureSummary>
+      <table className="tag-review-table" aria-label={t("tags.embedded_tags")}><colgroup><col className="tag-review-name-column" /><col /></colgroup><thead><tr><th scope="col">{t("tags.tag")}</th><th scope="col">{t("tags.status")}</th></tr></thead><tbody>
         {candidates.slice(shown * tagLimits.page, (shown + 1) * tagLimits.page).map(tag => <tr key={tag.sourceIndexes[0]}>
-          <td><span className="tag-review-name" title={tag.name} tabIndex={0}>{tag.name}</span></td><td>{tag.group}{!tag.eligible && <small>{t("tags.exceeds_local_limit")}</small>}</td>
+          <td><span className="tag-review-name" title={tag.name} tabIndex={0}>{tag.name}</span></td><td>{t(tag.statusKey)}{!tag.eligible && <small>{t("tags.exceeds_local_limit")}</small>}</td>
         </tr>)}
-      </tbody></table>}
+      </tbody></table>
       {last > 0 && <div className="actions"><button type="button" disabled={!shown} onClick={() => setPage(shown - 1)}>{t("tags.previous_candidates")}</button><span>{shown + 1} / {last + 1}</span><button type="button" disabled={shown === last} onClick={() => setPage(shown + 1)}>{t("tags.next_candidates")}</button></div>}
-    </details>
+    </details>}
     {review.notices.length > 0 && <WarningDetails label={t("tags.tag_compatibility_notices", { value: review.notices.length + review.omittedNotices })}>
-      <ul className="warning-messages">{review.notices.map((notice, i) => <li key={i}>{notice}</li>)}</ul>
+      <ul className="warning-messages">{review.notices.map((notice, i) => <li key={i}>{formatMessage(review.noticeMessages?.[i] ?? notice)}</li>)}</ul>
       {review.omittedNotices > 0 && <p>{t("tags.additional_notices_omitted", { omittedNotices: review.omittedNotices })}</p>}
     </WarningDetails>}
-    <p className="small">{policy === 'all' ? t("tags.matching_tags_new_tags", { length: review.existing.length, create: review.modes.all.create }) : policy === 'existing' ? t("tags.matching_tags", { length: review.existing.length }) : t("tags.tags_are_not_imported")}</p>
+  </div>;
+}
+
+function tagImportSummary({ assign, create, blocked }: TagReview['modes'][TagPolicy]) {
+  if (blocked) return t('tags.choose_available_option');
+  if (!assign) return t('tags.no_tags_added');
+  if (!create) return t('tags.assign_existing', { count: assign });
+  if (assign === create) return t('tags.create_and_assign', { count: create });
+  return t('tags.assign_and_create', { count: assign - create, create });
+}
+
+export function TagImportActions({ effect, children }: { effect: TagReview['modes'][TagPolicy]; children: ReactNode }) {
+  useLocale();
+  return <div className="tag-import-footer">
+    <div className="actions">{children}</div>
+    <p className="small" role="status">{tagImportSummary(effect)}</p>
   </div>;
 }

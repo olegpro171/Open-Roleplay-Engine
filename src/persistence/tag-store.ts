@@ -1,4 +1,4 @@
-import { message } from '../shared/localization.js';
+import { blockedText, message, type LocalizedMessage } from '../shared/localization.js';
 import type Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
@@ -92,21 +92,22 @@ export class TagStore {
     }
     const unionSize = new Set([...assigned, ...existing.map(tag => tag.id)]).size;
     const existingAssignments = unionSize - assigned.length;
-    const assignmentError = `A character can have at most ${tagLimits.assignments} local tags. Remove assignments first or select Import none.`;
-    let allBlocked: string | null = null;
+    const assignmentError = message('tags.import_assignment_limit', { limit: tagLimits.assignments });
+    let allBlocked: LocalizedMessage | null = null;
     if (newTags.some(tag => !tag.eligible)) {
-      allBlocked = `Import all requires every tag name to fit the ${tagLimits.name}-character local limit. Choose Existing or None.`;
+      allBlocked = message('tags.import_name_limit', { limit: tagLimits.name });
     } else if (catalog.size + newTags.length > tagLimits.catalog) {
-      allBlocked = `Import all would exceed the ${tagLimits.catalog}-tag catalog limit.`;
+      allBlocked = message('tags.import_catalog_limit', { limit: tagLimits.catalog });
     } else if (unionSize + newTags.length > tagLimits.assignments) {
       allBlocked = assignmentError;
     }
     return {
-      existing, newTags, notices: parsed.notices, omittedNotices: parsed.omittedNotices,
+      existing, newTags, notices: parsed.notices.map(notice => notice.fallback),
+      noticeMessages: parsed.notices, omittedNotices: parsed.omittedNotices,
       modes: {
         none: { assign: 0, create: 0, blocked: null },
-        existing: { assign: existingAssignments, create: 0, blocked: unionSize > tagLimits.assignments ? assignmentError : null },
-        all: { assign: existingAssignments + newTags.length, create: newTags.length, blocked: allBlocked },
+        existing: { assign: existingAssignments, create: 0, ...(unionSize > tagLimits.assignments ? blockedText(assignmentError) : { blocked: null }) },
+        all: { assign: existingAssignments + newTags.length, create: newTags.length, ...(allBlocked ? blockedText(allBlocked) : { blocked: null }) },
       },
     };
   }
@@ -115,7 +116,7 @@ export class TagStore {
     if (!this.sqlite.inTransaction) throw new Error('Tag imports require a checked transaction.');
     const policy = tagPolicySchema.parse(policyInput), review = this.review(parsed, assigned);
     const effect = review.modes[policy];
-    if (effect.blocked) throw new AppError(422, 'tag_import_limit', effect.blocked);
+    if (effect.blocked) throw new AppError(422, 'tag_import_limit', effect.blockedMessage ?? effect.blocked);
     const ids = new Set(assigned);
     if (policy !== 'none') for (const tag of review.existing) ids.add(tag.id);
     const catalog = this.byName();

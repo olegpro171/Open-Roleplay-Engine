@@ -92,13 +92,15 @@ test('reviews every import mode before commit, cancels without writes and safely
   const file = (name: string) => ({ name: 'tag-card.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { ...fields(name), tags: ['Import-Fantasy', 'import-adventure', 'IMPORT-FANTASY', null, ' '], character_book: { name: 'Tag embedded book', entries: [], extensions: {} } } })) });
   const before = await library(page);
   await page.getByLabel('Import character', { exact: true }).setInputFiles(file('Tag cancelled import')); await expect(page.getByRole('heading', { name: 'Review Tag cancelled import' })).toBeVisible();
-  expect((await library(page)).characters).toEqual(before.characters); await page.getByText('Review tags', { exact: true }).click(); await expect(page.getByRole('radio', { name: 'Import all', exact: true })).toBeChecked();
+  expect((await library(page)).characters).toEqual(before.characters);
+  await expect(page.getByRole('radio', { name: 'All tags', exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); expect((await library(page)).revision).toBe(before.revision);
-  for (const mode of ['existing', 'none', 'all'] as const) {
+  for (const [mode, label] of [['existing', 'Existing tags only'], ['none', 'Skip tags'], ['all', 'All tags']] as const) {
     await page.getByLabel('Import character', { exact: true }).setInputFiles(file(`Tag import ${mode}`));
-    await page.getByText('Review tags', { exact: true }).click();
-    await page.getByRole('radio', { name: `Import ${mode}`, exact: true }).check();
-    await expect(page.getByText(mode === 'all' ? '1 matching tags · 1 new tags.' : mode === 'existing' ? '1 matching tags.' : 'Tags are not imported.', { exact: true })).toBeVisible();
+    await page.getByRole('radio', { name: label, exact: true }).check();
+    const summary = page.locator('.character-import-review').getByRole('status');
+    await expect(summary).toHaveText(mode === 'all' ? 'Will assign 1 existing tag and create 1 more.' : mode === 'existing' ? 'Will assign 1 existing tag.' : 'No tags will be added.');
+    await expect(page.getByRole('table', { name: 'Embedded tags' })).toBeHidden();
     if (mode === 'all') {
       const commands: { url: string; bytes: Buffer | null }[] = [];
       const importRoute = /\/api\/library\/import\?/;
@@ -122,21 +124,74 @@ test('reviews every import mode before commit, cancels without writes and safely
   }
   await openFilters(page); await filters(page).getByRole('checkbox', { name: /import-adventure/ }).check();
   await page.keyboard.press('Escape');
-  await page.getByLabel('Import character', { exact: true }).setInputFiles(file('Tag hidden import')); await page.getByText('Review tags', { exact: true }).click(); await page.getByRole('radio', { name: 'Import none', exact: true }).check(); await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByLabel('Import character', { exact: true }).setInputFiles(file('Tag hidden import')); await page.getByRole('radio', { name: 'Skip tags', exact: true }).check(); await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.locator('.library-notice')).toHaveCount(0);
   await expect(row(page, 'Tag hidden import')).toHaveCount(0);
   expect((await library(page)).characters.some(card => card.name === 'Tag hidden import')).toBe(true);
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await row(page, 'Tag import none').getByRole('heading').getByRole('button').click(); await page.getByLabel('Character description').fill('Unsaved text during apply');
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
-  await page.getByRole('button', { name: 'Review embedded tags', exact: true }).click(); await page.getByText('Review tags', { exact: true }).click(); await page.getByRole('radio', { name: 'Import all', exact: true }).check(); await page.getByRole('button', { name: 'Apply reviewed tags', exact: true }).click();
+  await page.getByRole('button', { name: 'Review embedded tags', exact: true }).click();
+  await page.getByRole('radio', { name: 'All tags', exact: true }).check();
+  await expect(page.locator('.character-import-review').getByRole('status')).toHaveText('Will assign 2 existing tags.');
+  await page.getByRole('button', { name: 'Apply reviewed tags', exact: true }).click();
   await expect(page.getByLabel('Character description')).toHaveValue('Unsaved text during apply'); await expect(chooser(page).getByRole('checkbox', { name: /import-adventure/ })).toBeChecked();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await confirmLeaveEditor(page);
   await expect(row(page, 'Tag import none')).not.toContainText('import-adventure');
   await row(page, 'Tag import none').getByRole('heading').getByRole('button').click();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
   await expect(chooser(page).getByRole('checkbox', { name: /import-adventure/ })).toBeChecked();
+  await page.getByRole('button', { name: 'Review embedded tags', exact: true }).click();
+  await page.getByRole('radio', { name: 'All tags', exact: true }).check();
+  await expect(page.locator('.character-import-review').getByRole('status')).toHaveText('No tags will be added.');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await expect(row(page, 'Tag import none')).toContainText('Saved character text');
+});
+
+test('reviews and applies tag choices in Russian while preserving card text and tag names', async ({ page }) => {
+  await login(page);
+  const existing = await command(page, '/library/tags', { revision: (await library(page)).revision, name: 'Existing' });
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.reload();
+  await navigateWorkspace(page, 'Библиотека');
+  await selectLibraryCategory(page, 'Персонажи', 'Разделы библиотеки');
+
+  const data = { ...fields('Tag language review'), tags: ['Existing', 'New', 'x'.repeat(101)] };
+  await page.getByLabel('Импортировать персонажа', { exact: true }).setInputFiles({
+    name: 'tag-language.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ spec: 'chara_card_v2', data })),
+  });
+  const review = page.locator('.character-import-review');
+  await expect(review.getByLabel('Предпросмотр описания персонажа')).toHaveText(data.description);
+  const choices = review.getByRole('group', { name: 'Импортировать теги' });
+  const all = choices.getByRole('radio', { name: 'Все теги', exact: true });
+  await expect(all).toBeChecked();
+  await expect(all).toBeDisabled();
+  await expect(all).toHaveAccessibleDescription(/100 символов/);
+  const table = review.getByRole('table', { name: 'Встроенные теги' });
+  const summary = review.getByRole('status');
+  await expect(table).toBeHidden();
+  await expect(summary).toHaveText('Чтобы продолжить, выберите доступный вариант импорта тегов.');
+  await review.getByText('Список тегов', { exact: true }).click();
+  await expect(table.getByRole('row', { name: 'Existing В библиотеке', exact: true })).toBeVisible();
+  await expect(table.getByRole('row', { name: 'New Новый', exact: true })).toBeVisible();
+  await review.getByRole('button', { name: /Замечания о совместимости тегов/ }).click();
+  const warning = page.getByRole('dialog');
+  await expect(warning.getByRole('listitem')).toContainText('Тег №3');
+  await warning.getByRole('button', { name: 'Закрыть' }).click();
+
+  await choices.getByRole('radio', { name: 'Пропустить теги', exact: true }).check();
+  await expect(summary).toHaveText('Теги не будут добавлены.');
+  await review.getByText('Список тегов', { exact: true }).click();
+  await expect(table).toBeHidden();
+  const matches = choices.getByRole('radio', { name: 'Только из библиотеки', exact: true });
+  await matches.check();
+  await expect(summary).toHaveText('Назначим 1 тег из библиотеки.');
+  await review.getByRole('button', { name: 'Импортировать', exact: true }).click();
+  await expect(row(page, data.name)).toBeVisible();
+  const saved = await library(page);
+  const character = saved.characters.find(item => item.name === data.name);
+  expect(character?.description).toBe(data.description);
+  expect(saved.characterTags.filter(link => link.characterId === character?.id).map(link => link.tagId)).toEqual([existing.id]);
+  expect(saved.tags.some(tag => tag.name === 'New')).toBe(false);
 });
 
 test('previews descriptions, paginates bounded tag rows and imports all tags by default', async ({ page }) => {
@@ -150,12 +205,14 @@ test('previews descriptions, paginates bounded tag rows and imports all tags by 
   await page.getByLabel('Import character', { exact: true }).setInputFiles(file);
   const review = page.locator('.character-import-review');
   await expect(review.getByLabel('Character description preview')).toHaveText(description);
-  await expect(review.getByRole('group', { name: 'Import tags', exact: true })).toBeHidden();
-  await expect(review.getByText('0 matching tags · 52 new tags.', { exact: true })).toBeVisible();
-  expect((await library(page)).revision).toBe(before.revision);
-  await review.getByText('Review tags', { exact: true }).click();
-  await expect(review.getByRole('radio', { name: 'Import all', exact: true })).toBeChecked();
+  await expect(review.getByRole('group', { name: 'Import tags', exact: true }).getByRole('radio')).toHaveCount(3);
+  const summary = review.getByRole('status');
+  await expect(summary).toHaveText('Will create and assign 52 new tags.');
   const table = review.getByRole('table', { name: 'Embedded tags' });
+  await expect(table).toBeHidden();
+  expect((await library(page)).revision).toBe(before.revision);
+  await review.getByText('Tag list', { exact: true }).click();
+  await expect(review.getByRole('radio', { name: 'All tags', exact: true })).toBeChecked();
   await expect(table.locator('tbody tr')).toHaveCount(50);
   await expect(table.getByText(htmlTag, { exact: true })).toBeVisible();
   await expect(review.locator('img')).toHaveCount(0);
@@ -173,19 +230,32 @@ test('previews descriptions, paginates bounded tag rows and imports all tags by 
     const longName = table.getByText(longTag, { exact: true });
     await expect(longName).toHaveAttribute('title', longTag);
     expect(await longName.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
-    await review.getByRole('radio', { name: 'Import all', exact: true }).focus();
+    const importButton = review.getByRole('button', { name: 'Import', exact: true });
+    const allTags = review.getByRole('radio', { name: 'All tags', exact: true });
+    await allTags.focus();
+    const confirm = await importButton.boundingBox();
+    await page.keyboard.press('ArrowRight');
+    await expect(review.getByRole('radio', { name: 'Existing tags only', exact: true })).toBeChecked();
+    await expect(summary).toHaveText('No tags will be added.');
+    const after = await importButton.boundingBox();
+    const outcome = await summary.boundingBox();
+    if (!outcome || !confirm || !after) throw new Error('Missing import summary or confirmation');
+    expect(after.x).toBeCloseTo(confirm.x, 0);
+    expect(outcome.x).toBeCloseTo(after.x, 0);
+    expect(outcome.y - after.y - after.height).toBeGreaterThanOrEqual(0);
+    expect(outcome.y - after.y - after.height).toBeLessThanOrEqual(16);
+    await page.keyboard.press('ArrowLeft');
+    await expect(allTags).toBeChecked();
+    await expect(summary).toHaveText('Will create and assign 52 new tags.');
     await page.screenshot({ path: `test-results/character-import-${width}.png`, fullPage: true });
   }
-  // Styling retains the native radio group's keyboard navigation and change events.
-  await page.keyboard.press('ArrowRight');
-  await expect(review.getByRole('radio', { name: 'Import existing', exact: true })).toBeChecked();
-  await expect(review.getByText('0 matching tags.', { exact: true })).toBeVisible();
-  await page.keyboard.press('ArrowLeft');
-  await expect(review.getByRole('radio', { name: 'Import all', exact: true })).toBeChecked();
   await review.getByRole('button', { name: 'Next candidates', exact: true }).click();
   await expect(table.locator('tbody tr')).toHaveCount(2);
   await expect(table.getByText('review-table-49', { exact: true })).toBeVisible();
-  await review.getByText('Review tags', { exact: true }).click();
+  await review.getByText('Tag list', { exact: true }).click();
+  await expect(table).toBeHidden();
+  await expect(review.getByRole('radio', { name: 'All tags', exact: true })).toBeChecked();
+  await expect(summary).toHaveText('Will create and assign 52 new tags.');
   await review.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(row(page, source.data.name)).toBeVisible();
   const saved = await library(page), card = saved.characters.find(card => card.name === source.data.name);
@@ -202,11 +272,11 @@ test('requires a fresh review after library changes and allows existing tags whe
   const file = { name: 'blocked.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(source)) };
   await page.getByLabel('Import character', { exact: true }).setInputFiles(file);
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
-  await page.getByText('Review tags', { exact: true }).click();
-  await expect(page.getByRole('radio', { name: 'Import all', exact: true })).toBeDisabled();
+  await page.getByText('Tag list', { exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'All tags', exact: true })).toBeDisabled();
   await expect(page.getByRole('table', { name: 'Embedded tags' })).toContainText('Exceeds local limit');
   await expect(page.getByRole('table', { name: 'Embedded tags' }).getByText(overlong, { exact: true })).toHaveAttribute('title', overlong);
-  await page.getByRole('radio', { name: 'Import existing', exact: true }).check();
+  await page.getByRole('radio', { name: 'Existing tags only', exact: true }).check();
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
   await command(page, '/library/tags', { revision: (await library(page)).revision, name: 'review-concurrent' });
   await expect(page.getByRole('status').filter({ hasText: 'Cancel and select the card again' })).toBeVisible();
@@ -215,9 +285,8 @@ test('requires a fresh review after library changes and allows existing tags whe
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await library(page)).revision).toBe(changed.revision);
   await page.getByLabel('Import character', { exact: true }).setInputFiles(file);
-  await page.getByText('Review tags', { exact: true }).click();
-  await expect(page.getByRole('radio', { name: 'Import all', exact: true })).toBeChecked();
-  await page.getByRole('radio', { name: 'Import existing', exact: true }).check();
+  await expect(page.getByRole('radio', { name: 'All tags', exact: true })).toBeChecked();
+  await page.getByRole('radio', { name: 'Existing tags only', exact: true }).check();
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(row(page, source.data.name)).toBeVisible();
   const saved = await library(page), card = saved.characters.find(card => card.name === source.data.name);

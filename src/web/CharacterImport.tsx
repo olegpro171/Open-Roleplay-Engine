@@ -8,7 +8,7 @@ import type { LibrarySnapshot } from '../shared/library';
 import type { CharacterImportResult, CharacterImportReview, TagPolicy } from '../shared/tags';
 import { ApiError, api } from './api';
 import { LoreDiagnostics } from './LorebookEditor';
-import { TagImportOptions } from './Tags';
+import { TagImportActions, TagImportOptions } from './Tags';
 
 type FileReview = CharacterImportReview & { digest: string };
 type Pending = { file: File; review: FileReview; requestId: string; policy: TagPolicy; uncertain: boolean };
@@ -77,9 +77,10 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
       <TagImportOptions review={pending.review.tags} policy={pending.policy} change={policy => setPending({ ...pending, policy, requestId: newId() })} disabled={working || pending.uncertain} />
       {pending.review.revision !== revision && !pending.uncertain && <p role="status">{t("character_import.the_library_changed_cancel_and_select_the")}</p>}
       {pending.uncertain && <p className="small">{t("character_import.a_command_has_been_sent_closing_this")}</p>}
-      <div className="actions"><button type="button" disabled={busy || working || (!pending.uncertain && pending.review.revision !== revision) || Boolean(pending.review.tags.modes[pending.policy].blocked) || pending.review.picture?.status === 'error'} onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
+      <TagImportActions effect={pending.review.tags.modes[pending.policy]}>
+        <button type="button" disabled={busy || working || (!pending.uncertain && pending.review.revision !== revision) || Boolean(pending.review.tags.modes[pending.policy].blocked) || pending.review.picture?.status === 'error'} onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
         {!pending.uncertain && <button type="button" className="quiet" disabled={working || busy} onClick={() => { attempt.current++; analysisAbort.current?.abort(); setPending(null); setError(''); }}>{t("character_import.cancel")}</button>}
-      </div>
+      </TagImportActions>
     </div>}{error && <p role="alert">{error}</p>}
   </section>;
 }

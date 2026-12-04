@@ -89,6 +89,8 @@ The memory preset editor opens on **Memory settings**, with separate groups for 
 
 The Character editor opens on **Profile** for the portrait, speech color, description, personality, scenario, example dialogue and optional card instructions. **Greetings** holds the greeting and alternate greetings. **Lore & tags** holds the default lorebook and local tag assignments. All three tabs share the name, title/comment and character draft.
 
+Character import and the editor’s embedded-tag review show all three tag choices immediately. The tag list opens on demand. A summary below the confirmation button updates with the tags the selected option will assign or create.
+
 Character and Persona Library cards show a reference token estimate on the title row. Character counts the saved Name, Description, Personality, Scenario and Example dialogue fields. Persona counts the saved description. Both measure text before name substitution and message framing. Prompt Peek shows the assembled input for the selected chat.
 
 The Character and Persona editors estimate the current draft beside each model-facing text field, including names, greetings and card instructions. The estimates use the same reference tokenizer and omit display-only Markdown images.

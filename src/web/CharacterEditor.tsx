@@ -20,7 +20,7 @@ import { readCharacterAlternateGreetings, characterLabel, maxAlternateGreetings,
 import type { TagPolicy, TagReview } from '../shared/tags';
 import { ApiError, api } from './api';
 import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from './Controls';
-import { TagChooser, TagImportOptions, TagManager, type TagCommit } from './Tags';
+import { TagChooser, TagImportActions, TagImportOptions, TagManager, type TagCommit } from './Tags';
 import { sortLibraryRecords } from './library-sorting';
 
 const characterTabs = [
@@ -266,11 +266,11 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
               <h2>{t('character_editor.review_embedded_tags')}</h2>
               <p className="small">{t('character_editor.this_saves_only_local_tags_preserving_your')}</p>
               <TagImportOptions review={embedded.tags} policy={policy} change={setPolicy} disabled={busy || pending} />
-              <div className="actions">
+              <TagImportActions effect={embedded.tags.modes[policy]}>
                 <button type="button" disabled={stale || embedded.revision !== revision || Boolean(embedded.tags.modes[policy].blocked)}
                   onClick={() => void applyEmbedded()}>{t('character_editor.apply_reviewed_tags')}</button>
                 <button type="button" className="quiet" onClick={() => setEmbedded(null)}>{t('character_editor.cancel_embedded_tags')}</button>
-              </div>
+              </TagImportActions>
             </section>}
           </div>
         </div>

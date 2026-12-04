@@ -44,6 +44,10 @@ test('imports a PNG card with a null lorebook and retains its picture and greeti
   await page.getByLabel('Import character', { exact: true }).setInputFiles({ name: 'null-book.png', mimeType: 'image/png', buffer: cardPng(await quadrantPicture(), source) });
   await expect(page.getByRole('heading', { name: `Review ${source.data.name}` })).toBeVisible();
   await expect(page.locator('.import-picture .cropped-picture')).toBeVisible();
+  const review = page.locator('.character-import-review');
+  await expect(review.getByRole('radio')).toHaveCount(3);
+  await expect(review.getByText('Tag list', { exact: true })).toHaveCount(0);
+  await expect(review.getByRole('status')).toHaveText('No tags will be added.');
   expect((await library(page)).characters).toEqual(before.characters);
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(row(page, source.data.name)).toBeVisible();
@@ -311,7 +315,7 @@ test('reviews PNG artwork, preserves diagnostics, blocks failed art and retains 
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Adjust crop', exact: true })).toBeEnabled();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
-  await page.getByRole('button', { name: 'Review embedded tags', exact: true }).click(); await page.getByText('Review tags', { exact: true }).click(); await page.getByRole('radio', { name: 'Import all', exact: true }).check(); await page.getByRole('button', { name: 'Apply reviewed tags', exact: true }).click();
+  await page.getByRole('button', { name: 'Review embedded tags', exact: true }).click(); await page.getByRole('radio', { name: 'All tags', exact: true }).check(); await page.getByRole('button', { name: 'Apply reviewed tags', exact: true }).click();
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
   const saved = await library(page), card = saved.characters.find(card => card.name === source.data.name); if (!card) throw new Error('Missing imported character');
   await page.route(`**/api/library/${card.id}`, route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic picture conflict' }) }));
