@@ -1066,7 +1066,8 @@ button.danger{background:var(--danger-button);color:var(--on-danger-button);bord
   .compact-navigation { display:block; position:relative; }
   .topbar:has(.workspace-menu) { z-index:60; }
   .compact-navigation > .workspace-menu { position:absolute; inset-inline-start:0; top:calc(100% + 4px); max-height:calc(var(--composer-viewport-height,100dvh) - 60px); }
-  .compact-navigation .action-menu-trigger { width:44px; height:44px; padding:0; justify-content:center; }
+  .compact-navigation .action-menu-trigger { width:50px; height:50px; padding:0; justify-content:center; }
+  .compact-navigation .action-menu-trigger > .ui-icon { width:24px; height:24px; }
   .workspace-title,.chat-details-slot .chat-details-toggle { font-size:17px; font-weight:600; color:var(--text); }
   .workspace-title { display:block; min-width:0; margin-inline-start:6px; }
   .chat-details-slot:not(:empty) { display:block; min-width:0; }
@@ -1213,6 +1214,9 @@ label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-
   .application-settings .library-tabs { flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-inline:contain; padding:4px; margin-inline:-4px; scrollbar-color:var(--scrollbar) transparent; }
   .application-settings .library-tabs > button { flex:none; white-space:nowrap; }
   .application-settings .settings-panel { overflow:auto; scroll-padding-top:16px; }
+}
+@media (width < 600px) {
+  .application-settings .library-sidebar #application-settings-heading { display:none; }
 }
 .backup-entry { border-block:1px solid var(--line); }
 .backup-entry > section { display:flex; align-items:center; justify-content:space-between; gap:12px 24px; flex-wrap:wrap; padding-block:16px; }

@@ -61,6 +61,10 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
       }
       if (width < 600) {
         await expect(menu).toBeInViewport({ ratio: 1 });
+        const menuTarget = (await menu.boundingBox())!;
+        expect(menuTarget.width).toBeGreaterThanOrEqual(50);
+        expect(menuTarget.height).toBeGreaterThanOrEqual(50);
+        expect(menuTarget.x + menuTarget.width).toBeLessThanOrEqual((await details.boundingBox())!.x);
         await menu.press('Enter');
         await expect(details).toHaveAttribute('aria-expanded', 'false');
         await expect(choices.getByRole('menuitem')).toHaveText(['Story', 'Libraries', 'Settings']);
@@ -111,6 +115,12 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
       if ([390, 780, 1280].includes(width)) {
         await page.screenshot({ path: testInfo.outputPath(theme + '-story-' + width + '.png') });
         await navigateWorkspace(page, 'Settings');
+        const settingsEyebrow = page.getByText('APPLICATION SETTINGS', { exact: true });
+        if (width < 600) {
+          await expect(header.getByText('Settings', { exact: true }).filter({ visible: true })).toBeVisible();
+          await expect(settingsEyebrow).toBeHidden();
+          await page.screenshot({ path: testInfo.outputPath(theme + '-mobile-settings.png') });
+        } else await expect(settingsEyebrow).toBeVisible();
         await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Session', exact: true }).click();
         const session = page.getByRole('region', { name: 'Session', exact: true });
         await expect(session.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
@@ -122,7 +132,8 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await menu.click();
+  await menu.click({ position: { x: 47, y: 25 } });
+  await expect(choices).toBeVisible();
   const bounds = await draft.boundingBox();
   if (!bounds) throw new Error('Missing composer');
   await page.mouse.click(bounds.x + 10, bounds.y + 10);
@@ -142,6 +153,11 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
   expect(lastTab.x + lastTab.width).toBeLessThan((await rusTitle.boundingBox())!.x);
   await russianTabs.last().click();
   await expect(russianTabs.last()).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('НАСТРОЙКИ ПРИЛОЖЕНИЯ', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(header.getByText('Настройки', { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('НАСТРОЙКИ ПРИЛОЖЕНИЯ', { exact: true })).toBeHidden();
+  await expect(page.getByRole('navigation', { name: 'Разделы настроек' })).toBeVisible();
 });
 
 test('remembers the desktop Story sidebar while mobile details and chat tools stay accessible', async ({ page }) => {
