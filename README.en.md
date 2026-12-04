@@ -127,7 +127,11 @@ On macOS or Linux, run `./recover.command --list` from the portable installation
 
 ## Phone access
 
-Enable access under **Settings → Phone / LAN access** on the server computer. On a phone connected to the same local network, open the recommended hostname address. If it fails, try the local IPv4 address shown alongside it. This address is available even if ORE can’t find the hostname. Switching addresses may require signing in again. The IPv4 address can change, so check Settings for the current address. The computer must stay on and awake.
+Enable access under **Settings → Phone / LAN access** on the server computer. Connect your phone to the same trusted local network, open the recommended hostname address, and bookmark it. Keep the computer awake and ORE running.
+
+On Windows, ORE publishes its own `.local` name on the selected network. You can keep the bookmark when the router assigns a new IPv4 address or you rename the computer. If you have an older Windows bookmark that opens only intermittently, replace it with the address now shown in Settings. On macOS, keep using the Mac’s Bonjour name.
+
+If the hostname fails, open the local IPv4 address shown alongside it. Switching addresses may require signing in again. If IPv4 works, check whether Wi-Fi, a VPN or Windows Firewall blocks multicast DNS (UDP port 5353) on your trusted private network. If both addresses fail, check that ORE selected the network your phone uses. On Windows, check that the firewall allows incoming connections to ORE’s `node.exe` on that private network. The Windows launcher uses the copy under `ORE-internal/runtime/`. Settings shows the current IPv4 address while LAN access is listening.
 
 ## Data and backups
 

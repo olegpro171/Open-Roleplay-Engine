@@ -8,6 +8,7 @@ import { AppError } from '../src/core/errors.js';
 import { message } from '../src/shared/localization.js';
 import { createApp } from '../src/server/app.js';
 import { allowedLanHost, allowedLanPeer, isPrivateIPv4, lanInterfaces, lanSubnet } from '../src/server/lan-policy.js';
+import type { PublishLanHostname } from '../src/server/lan-publication.js';
 import { lanStatusSchema, type LanInterface, type LanSettings } from '../src/shared/lan.js';
 import { startMockProvider } from './support/mock-provider.js';
 
@@ -28,11 +29,11 @@ async function unusedPort() {
   await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   return address.port;
 }
-async function start({ fresh = false } = {}) {
+async function start({ fresh = false, publishHostname = null }: { fresh?: boolean; publishHostname?: PublishLanHostname | null } = {}) {
   instance = await createApp({
     database: join(directory, 'chat.sqlite'),
     databaseMustExist: !fresh,
-    lan: { interfaces: () => available, hostname: () => hostname() },
+    lan: { interfaces: () => available, hostname: () => hostname(), publishHostname },
   });
   if (fresh) seedStory(instance.store);
   await instance.app.listen({ host: '127.0.0.1', port: 0 });
@@ -111,6 +112,34 @@ it('starts off, requires owner authentication, and applies saved LAN settings wi
   expect(instance.app.server.address()).toEqual(localAddress);
 });
 
+it('admits a published bookmark for same-origin phone login and withdraws it independently of IPv4 and the legacy computer name', async () => {
+  await instance.app.close();
+  let name = '';
+  let update: (name: string | null) => void = () => { throw new Error('Expected publication to start'); };
+  await start({ publishHostname: (_binding, _port, label, notify) => {
+    name = `${label}.local`;
+    update = notify;
+    return { close: async () => {} };
+  } });
+  expect((await save()).statusCode).toBe(200);
+  const host = `${name}:${port}`;
+  expect((await phone('/api/session', { host })).status).toBe(403);
+  update(name);
+  expect((await phone('/api/chat', { host })).status).toBe(401);
+  const login = { host, method: 'POST', origin: `http://${host}`, body: { password: 'synthetic-lan-password' } };
+  expect((await phone('/api/login', { ...login, origin: `http://ore-fixture.local:${port}` })).status).toBe(403);
+  const signedIn = await phone('/api/login', login);
+  expect(signedIn.status).toBe(200);
+  const token = signedIn.headers['set-cookie']?.[0]?.split(';')[0];
+  expect((await phone('/api/chat', { host, token })).status).toBe(200);
+  expect((await phone('/api/application/lan', { host })).status).toBe(401);
+  expect((await phone('/api/session', { host: `${name}.foreign.example:${port}` })).status).toBe(403);
+  update(null);
+  expect((await phone('/api/session', { host })).status).toBe(403);
+  expect((await phone('/api/session', { host: `ore-fixture.local:${port}` })).status).toBe(200);
+  expect((await phone()).status).toBe(200);
+});
+
 it('rejects foreign hosts, origins, peers, forwarded addresses, remote setup and remote configuration', async () => {
   expect((await save()).statusCode).toBe(200);
   for (const host of ['attacker.example', `192.168.1.5:${port}`, `127.0.0.1:${port + 1}`, `localhost:${port}`, `127.0.0.1.attacker.example:${port}`, '127.0.0.1', `ore-fixture.local.attacker.example:${port}`, `ore-fixture.local:${port + 1}`]) expect((await phone('/api/session', { host })).status).toBe(403);
@@ -144,7 +173,7 @@ it('retains the last committed listener and settings on bind/write failure and r
 
   // A directory at the atomic-rename target reliably fails, including as root.
   const blockedFile = join(directory, 'blocked');
-  const other = await createApp({ database: join(directory, 'other.sqlite'), lan: { interfaces: () => available, settingsFile: blockedFile, hostname: async () => 'ore-fixture.local' } });
+  const other = await createApp({ database: join(directory, 'other.sqlite'), lan: { interfaces: () => available, settingsFile: blockedFile, hostname: async () => 'ore-fixture.local', publishHostname: null } });
   await other.app.listen({ host: '127.0.0.1', port: 0 });
   const previousPort = await unusedPort();
   const newPort = await unusedPort();
@@ -194,7 +223,7 @@ it('serves a non-cacheable 503 until saved LAN settings finish loading on the bo
   const started = createApp({
     database: join(directory, 'chat.sqlite'), databaseMustExist: true,
     listen: { host: '127.0.0.1', port: localPort, signal: new AbortController().signal, onBound: () => {} },
-    lan: { interfaces: () => available, hostname: () => { resolvingHostname(); return pendingHostname; } },
+    lan: { interfaces: () => available, hostname: () => { resolvingHostname(); return pendingHostname; }, publishHostname: null },
   });
   const session = () => fetch(`http://127.0.0.1:${localPort}/api/session`);
   try {
