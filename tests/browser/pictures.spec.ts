@@ -205,7 +205,9 @@ test('keeps Russian picture and color controls grouped as the editor narrows', a
   await page.getByRole('button', { name: 'New character', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
   await upload(page, await sharp(await quadrantPicture()).resize(640, 640).png().toBuffer());
-  await page.getByRole('button', { name: 'Set color', exact: true }).click();
+  await page.getByRole('button', { name: 'Speech color', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Choose color', exact: true })
+    .getByRole('button', { name: 'Apply color', exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(row(page, name)).toBeVisible();
   // Layout qualification uses the built-in catalog even after custom-pack workflows.
@@ -227,13 +229,25 @@ test('keeps Russian picture and color controls grouped as the editor narrows', a
         return rect.left >= bounds.left && rect.right <= bounds.right && child.scrollWidth <= child.clientWidth;
       });
     })).toBe(true);
-    const before = await page.getByRole('button', { name: 'Сбросить цвет', exact: true }).boundingBox();
+    const before = await color.boundingBox();
     await page.getByRole('button', { name: 'Сбросить цвет', exact: true }).click();
-    const after = await page.getByRole('button', { name: 'Задать цвет', exact: true }).boundingBox();
-    if (!before || !after) throw new Error('Missing speech color actions');
+    await expect(color).toContainText('По умолчанию');
+    const label = color.getByText('По умолчанию', { exact: true });
+    const edit = color.getByText('Изм.', { exact: true });
+    expect(await label.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return new Set(Array.from(range.getClientRects(), part => part.top)).size;
+    })).toBe(1);
+    for (const text of [label, edit]) expect(await text.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    if (width === 320) await color.screenshot({ path: testInfo.outputPath('russian-default-color-320.png') });
+    const after = await color.boundingBox();
+    if (!before || !after) throw new Error('Missing speech color selector');
     expect(after.x).toBe(before.x);
-    expect(after.y).toBe(before.y);
-    await page.getByRole('button', { name: 'Задать цвет', exact: true }).click();
+    expect(after.width).toBe(before.width);
+    await color.click();
+    await page.getByRole('dialog', { name: 'Выбор цвета', exact: true })
+      .getByRole('button', { name: 'Применить цвет', exact: true }).click();
     await picture.scrollIntoViewIfNeeded();
     const crop = await picture.getByRole('button', { name: 'Обрезать', exact: true }).boundingBox();
     const upload = await picture.getByRole('button', { name: 'Заменить', exact: true }).boundingBox();

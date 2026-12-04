@@ -218,7 +218,6 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   const editorSave = page.getByRole('button', { name: 'Сохранить', exact: true });
   await expect(editorSave).toBeInViewport();
   await expect(editorSave).toHaveAttribute('title', 'Сохранить');
-  await page.getByRole('button', { name: 'Set color', exact: true }).click();
   await page.getByRole('button', { name: 'Speech color', exact: true }).click();
   const colorPicker = page.getByRole('dialog', { name: 'Выбор цвета', exact: true });
   await expect(colorPicker.getByRole('slider', { name: 'Оттенок', exact: true })).toBeVisible();

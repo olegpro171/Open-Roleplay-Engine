@@ -1420,7 +1420,6 @@ export const englishMessages = {
   "response_variants.next_response": "Next response",
   "speech_color_selector.speech_color_selection": "Speech color selection",
   "speech_color_selector.clear_color": "Clear color",
-  "speech_color_selector.set_color": "Set color",
   "summary_inspection.historical_version_editing_uses_the_current_approved": "Historical version. Editing uses the current approved version.",
   "summary_inspection.stale_selected_dependency": "This summary is part of the saved selection. Repair outdated summaries before sending.",
   "summary_inspection.represented_in_the_saved_model_input": "Represented directly in the saved model input.",

@@ -964,11 +964,13 @@ button.turn-action, .turn-actions > .action-menu-trigger { display: inline-flex;
 .speech-color-label { font-size: 14px; font-weight: 550; }
 .speech-color-controls { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-block-start:6px; }
 .speech-color-controls button { min-height:44px; }
-.speech-color-controls .color-picker-trigger, .speech-color-unset {
-  display:inline-flex; align-items:center; flex:none; width:150px; max-width:100%; gap:8px; padding:7px 10px;
+.speech-color-controls .color-picker-trigger {
+  display:inline-flex; align-items:center; flex:none; inline-size:max-content; min-inline-size:min(200px,100%); max-inline-size:100%; gap:8px; padding:7px 10px;
+}
+.speech-color-controls .color-picker-trigger > :not(.color-picker-swatch, .color-picker-edit) {
+  white-space:nowrap; min-inline-size:0; overflow:hidden; text-overflow:ellipsis;
 }
 .speech-color-controls .color-picker-swatch { width:21px; height:21px; border-radius:50%; }
-.speech-color-unset { min-height:44px; border:1px solid var(--line); border-radius:8px; color:var(--muted); font-size:13px; }
 .conversation { min-width: 0; }
 .chat-markdown { white-space: normal; min-width: 0; }
 .chat-markdown > :first-child { margin-top: 0; }
@@ -1798,7 +1800,6 @@ button.text-link>.ui-icon{width:14px;height:14px}
 @container (max-width:360px) {
   .character-appearance { padding:12px; }
   .picture-editor { column-gap:10px; }
-  .character-appearance .speech-color-controls { flex-wrap:nowrap; }
   .character-appearance .speech-color-controls > .quiet { min-inline-size:0; padding-inline:4px; white-space:normal; }
 }
 .context-preset-prompt-body { padding-block:4px 14px; }

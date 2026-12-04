@@ -1437,7 +1437,6 @@ export const russianMessages = {
   "response_variants.next_response": "Следующий ответ",
   "speech_color_selector.speech_color_selection": "Выбор цвета прямой речи",
   "speech_color_selector.clear_color": "Сбросить цвет",
-  "speech_color_selector.set_color": "Задать цвет",
   "summary_inspection.historical_version_editing_uses_the_current_approved": "Историческая версия. Редактируется текущая одобренная версия.",
   "summary_inspection.stale_selected_dependency": "Эта сводка входит в сохранённый выбор. Перед отправкой исправьте устаревшие сводки.",
   "summary_inspection.represented_in_the_saved_model_input": "Входит напрямую в сохранённый вход модели.",

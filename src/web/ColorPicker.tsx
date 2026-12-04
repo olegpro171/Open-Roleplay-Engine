@@ -31,18 +31,20 @@ const presetGroups: { label: MessageKey; colors: { name: MessageKey; hex: string
 
 type PreviewProps = { speaker: 'character' | 'persona'; appearance: ChatPreviewAppearance };
 
-export function ColorPicker({ label, value, onChange, speaker, appearance, disabled = false, instant = false, triggerRef, describedBy }: PreviewProps & {
-  label: string; value: string; onChange: (value: string) => void; disabled?: boolean; instant?: boolean;
+export function ColorPicker({ label, value, valueLabel, onChange, speaker, appearance, disabled = false, instant = false, triggerRef, describedBy }: PreviewProps & {
+  label: string; value: string; valueLabel?: string; onChange: (value: string) => void; disabled?: boolean; instant?: boolean;
   triggerRef?: Ref<HTMLButtonElement>; describedBy?: string;
 }) {
   useLocale();
   const [open, setOpen] = useState(false);
+  const valueLabelId = useId();
+  const description = [describedBy, valueLabel !== undefined ? valueLabelId : undefined].filter(Boolean).join(' ');
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   return <>
-    <button ref={triggerRef} type="button" className="secondary color-picker-trigger" aria-label={label} aria-describedby={describedBy}
+    <button ref={triggerRef} type="button" className="secondary color-picker-trigger" aria-label={label} aria-describedby={description || undefined}
       aria-haspopup="dialog" disabled={disabled} onClick={() => setOpen(true)}>
       <span className="color-picker-swatch" style={{ backgroundColor: value }} aria-hidden="true" />
-      <span dir="ltr">{value.toUpperCase()}</span>
+      {valueLabel !== undefined ? <span id={valueLabelId}>{valueLabel}</span> : <span dir="ltr">{value.toUpperCase()}</span>}
       <span className="color-picker-edit">{t('color_picker.edit')}</span>
     </button>
     {open && !disabled && <ColorPickerDialog label={label} value={value} speaker={speaker} appearance={appearance}

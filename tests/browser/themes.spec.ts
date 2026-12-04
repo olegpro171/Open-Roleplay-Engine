@@ -265,7 +265,9 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
     await selectLibraryCategory(page, card.category);
     await page.getByRole('button', { name: card.create, exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);
-    await page.getByRole('button', { name: 'Set color', exact: true }).click();
+    await page.getByRole('button', { name: 'Speech color', exact: true }).click();
+    await expect(picker.getByRole('textbox', { name: 'Hex color', exact: true })).toHaveValue(card.color);
+    await picker.getByRole('button', { name: 'Apply color', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Speech color', exact: true })).toContainText(card.color.toUpperCase());
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();

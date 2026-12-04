@@ -29,15 +29,13 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
     await page.getByRole('button', { name: `New ${kind}`, exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);
     const color = page.getByRole('button', { name: 'Speech color', exact: true });
-    const unset = page.getByRole('group', { name: 'Speech color selection' }).getByText('Default', { exact: true });
-    await expect(unset).toBeVisible();
-    await unset.scrollIntoViewIfNeeded();
+    await expect(color).toContainText('Default');
+    await expect(color).toHaveAccessibleDescription('Default');
+    await color.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`${kind}-color-unset-editor.png`), fullPage: true });
-    const unsetWidth = await unset.evaluate(node => node.getBoundingClientRect().width);
-    await page.getByRole('button', { name: 'Set color', exact: true }).click();
-    await expect(color).toContainText('#A8C9F0');
-    expect(await color.evaluate(node => node.getBoundingClientRect().width)).toBe(unsetWidth);
+    const unsetWidth = await color.evaluate(node => node.getBoundingClientRect().width);
     await chooseColor(page, 'Speech color', kind === 'character' ? '#eeaa88' : '#88cc99');
+    expect(await color.evaluate(node => node.getBoundingClientRect().width)).toBe(unsetWidth);
     await color.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`${kind}-color-editor.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -210,15 +208,20 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
       await selectLibraryCategory(page, kind === 'character' ? 'Characters' : 'Personas');
       if (kind === 'character') await page.getByRole('button', { name: `${name}`, exact: true }).click();
       else await page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) }).getByRole('heading').getByRole('button').click();
+      const color = page.getByRole('button', { name: 'Speech color', exact: true });
       if (kind === 'persona') {
-        await expect(page.getByRole('group', { name: 'Speech color selection' }).getByText('Default', { exact: true })).toBeVisible();
-        await page.getByRole('button', { name: 'Set color', exact: true }).click();
-        await chooseColor(page, 'Speech color', '#ffffff');
+        await expect(color).toContainText('Default');
+        await color.click();
+        const picker = page.getByRole('dialog', { name: 'Choose color', exact: true });
+        const hex = picker.getByRole('textbox', { name: 'Hex color', exact: true });
+        await expect(hex).toHaveValue('#99bbdd');
+        await hex.fill('#ffffff');
+        await picker.getByRole('button', { name: 'Apply color', exact: true }).click();
       }
-      await page.getByRole('button', { name: 'Clear color', exact: true }).click();
-      const inherited = page.getByRole('group', { name: 'Speech color selection' }).getByText('Default', { exact: true });
-      await expect(inherited).toBeVisible();
-      await expect(inherited.locator('.color-picker-swatch')).toHaveCSS('background-color',
+      await page.getByRole('button', { name: 'Clear color', exact: true }).press('Enter');
+      await expect(color).toBeFocused();
+      await expect(color).toContainText('Default');
+      await expect(color.locator('.color-picker-swatch')).toHaveCSS('background-color',
         kind === 'character' ? 'rgb(238, 170, 136)' : 'rgb(153, 187, 221)');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
@@ -250,7 +253,6 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await selectLibraryCategory(page, 'Personas');
   await page.getByRole('button', { name: 'New persona', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill(`HSL picker ${width}`);
-  await page.getByRole('button', { name: 'Set color', exact: true }).click();
   const trigger = page.getByRole('button', { name: 'Speech color', exact: true });
   await trigger.click();
   const picker = page.getByRole('dialog', { name: 'Choose color', exact: true });
@@ -298,7 +300,7 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await page.mouse.click(2, 2);
   await expect(picker).toHaveCount(0);
   await expect(trigger).toBeFocused();
-  await expect(trigger).toContainText('#A8C9F0');
+  await expect(trigger).toContainText('Default');
 
   await trigger.press('Enter');
   await expect(picker.getByRole('heading', { level: 2 })).toBeFocused();
@@ -334,12 +336,12 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await hue.press('Shift+Tab');
   await expect(apply).toBeFocused();
   await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(trigger).toContainText('#A8C9F0');
+  await expect(trigger).toContainText('Default');
   await trigger.click();
   await hex.fill('#f2b8c6');
   await page.mouse.click(1, 1);
   await expect(picker).toHaveCount(0);
-  await expect(trigger).toContainText('#A8C9F0');
+  await expect(trigger).toContainText('Default');
   await trigger.click();
   if (width === 320) {
     await page.setViewportSize({ width, height: 599 });
