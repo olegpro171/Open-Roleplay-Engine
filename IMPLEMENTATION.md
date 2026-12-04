@@ -25,6 +25,18 @@ No lint script exists. Tests need loopback servers and temporary-file access. Us
 The browser app fixture copies the built client into its temporary directory at startup. The running fixture serves that copy so later builds can replace `dist/client` without removing the assets referenced by its HTML.
 Playwright clears its output directory at startup. Use `--output <directory>` for focused runs when retaining artifacts from an earlier run. Keep the source checkout stable until a browser run ends so its workers load matching test and server modules.
 
+### Requested background full check
+
+From the checkout to test, with supported Node, installed dependencies and the current Codex chat's UUID, start one run:
+
+```sh
+node scripts/check-in-background.mjs --user-requested <current-Codex-session-UUID>
+```
+
+Use the current session ID (for example, `CODEX_THREAD_ID` if provided); never guess or use another chat. The script starts a separate process and prints the future `summary.json` path and the log path. End the turn at that point. On macOS, the CLI bundled with ChatGPT Desktop is detected automatically; `CODEX_BIN` and `CODEX_REMOTE` are optional overrides for a known CLI and app-server endpoint. Approve access to the local Codex state and test loopback if prompted. Delivery was verified with Desktop open; keep it open or use a configured app server. A `--resume` warning does not prove delivery failed or succeeded. If no callback arrives, the user can give the agent the printed summary path; do not begin polling.
+
+The runner does not require a new commit. It records HEAD and fingerprints the actual working tree, including uncommitted changes. Keep that checkout stable until completion; if inputs change, the result is not a pass for the new state. It runs build, Vitest, then Playwright, stopping at the first failure. Runs share a lock on the Mac; do not run a separate browser test concurrently on port 4173. The log, status, and browser artifacts are local and outside the checkout. The callback carries just the stage statuses and paths. Investigate failures with focused tests first, then start the next full run if the original user request calls for getting the suite green. Do not repeat unchanged failures.
+
 ## Module map
 
 | Location | Owns | Preserve |
