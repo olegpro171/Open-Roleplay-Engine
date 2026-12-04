@@ -1181,7 +1181,9 @@ export function App() {
         <button className="quiet chat-navigation-action" onClick={() => setTab('request')}><Icon name="Code" />{t("app.request_inspector")}</button>
       </>}>
       <TranscriptScrollBoundary label={t("app.conversation")} snapshot={snapshot} editing={Boolean(composerEdit)}
-        keyboardViewportHeight={keyboardViewport?.height} captureScroll={captureScroll} restoreScroll={restoreScroll}>
+        regenerationId={active?.kind === 'regeneration' && !snapshot.page.hasNewer ? active.id : null}
+        transcript={transcript} keyboardViewportHeight={keyboardViewport?.height}
+        captureScroll={captureScroll} restoreScroll={restoreScroll}>
         {pageError && <div className="recovery" role="alert">{pageError}<button className="secondary" onClick={() => setPageError('')}>{t("app.dismiss")}</button></div>}
         <div className="transcript-frame" ref={transcriptFrame}><div className="transcript" ref={transcript}>
           {snapshot.page.hasOlder && <div className="history-page-control" data-history-direction="older"><button className="secondary" disabled={pageLoading || Boolean(edit)} onClick={() => void moveTranscript('older')}>{pageLoading ? t("app.loading_history") : t("app.load_older_turns")}</button></div>}

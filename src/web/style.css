@@ -458,6 +458,9 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   overscroll-behavior: contain;
   scrollbar-color: var(--scrollbar) transparent;
 }
+/* Keep the last turn down when its saved reply is replaced by a short
+   regeneration preview. Overflowing transcripts keep their normal scroll range. */
+.transcript[data-align-regeneration] { align-content: safe end; }
 .transcript::after {
   content: "";
   display: block;
