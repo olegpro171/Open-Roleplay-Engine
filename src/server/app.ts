@@ -40,7 +40,7 @@ import { AppError, BackupValidationError } from '../core/errors.js';
 import { assembleRequest, estimatePromptTextTokens, withDraftInput } from '../core/prompt.js';
 import { estimateCharacterTextTokens } from '../core/character-prompt.js';
 import { modelText } from '../core/model-text.js';
-import { countText } from '../core/tokens.js';
+import { countNonblankText, countText } from '../core/tokens.js';
 import type { SummaryTokenCount } from '../shared/context.js';
 import { continuationTarget } from '../core/continuation.js';
 import { isOpeningTurn } from '../core/opening.js';
@@ -123,7 +123,7 @@ export async function createApp(options: {
   let services: ReturnType<typeof openDatabaseServices> | undefined;
   function publicSnapshot(id: string): ChatSnapshot {
     const { loreState: _state, loreResolution: _resolution, ...snapshot } = store.snapshot(id);
-    return { ...snapshot, promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings.authorNote, snapshot.turns.some(turn => turn.pinned)), sources: { ...snapshot.sources, lorebook: undefined }, generations: snapshot.generations.map(generation => ({ ...generation,
+    return { ...snapshot, promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings, snapshot.turns.some(turn => turn.pinned)), sources: { ...snapshot.sources, lorebook: undefined }, generations: snapshot.generations.map(generation => ({ ...generation,
       ...(generation.status === 'running' ? { partialText: coordinator.partialText(generation.id), reasoningText: coordinator.reasoningText(generation.id).slice(-2000), reasoningLength: coordinator.reasoningText(generation.id).length } : {}),
       request: generation.request?.lore ? { ...generation.request, lore: { ...generation.request.lore, detailsAvailable: true, outcomes: [], diagnostics: [], scan: [], stateBefore: {}, stateDelta: {} } } : generation.request,
     })) };
@@ -446,7 +446,7 @@ export async function createApp(options: {
       promptTextTokens: Object.fromEntries(snapshot.prompts.map(preset => [preset.id, estimatePromptTextTokens(preset)])),
       participantTextTokens: Object.fromEntries([
         ...snapshot.characters.map(card => [card.id, estimateCharacterTextTokens(card)] as const),
-        ...snapshot.personas.map(persona => [persona.id, countText(modelText(persona.description))] as const),
+        ...snapshot.personas.map(persona => [persona.id, countNonblankText(modelText(persona.name)) + countNonblankText(modelText(persona.description))] as const),
       ]),
     };
   });
@@ -748,7 +748,7 @@ export async function createApp(options: {
     const input = z.object({ revision: revisionSchema, settings: selectionsSchema }).strict().parse(request.body);
     const id = chatId(request.params);
     store.checkRevision(input.revision, id);
-    return promptDiagnostics(store.promptSources(input.settings), store.authorNote(id).settings, store.pinCount(id) > 0);
+    return promptDiagnostics(store.promptSources(input.settings), { authorNote: store.authorNote(id).settings }, store.pinCount(id) > 0);
   });
   app.post('/api/chats/:chatId/turns/:id/guidance', async (request, reply) => {
     const { id } = z.object({ id: z.uuid() }).parse(request.params);
@@ -874,7 +874,7 @@ export async function createApp(options: {
     }
     const { loreState: _state, loreResolution: _resolution, ...snapshot } = store.engineSnapshot(id);
     return { ...snapshot, sources: { ...snapshot.sources, lorebook: undefined },
-      promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings.authorNote, snapshot.turns.some(turn => turn.pinned)),
+      promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings, snapshot.turns.some(turn => turn.pinned)),
       generating: store.generationRunning(snapshot.id) };
   });
   app.get('/api/chats/:chatId/generations', async request => {

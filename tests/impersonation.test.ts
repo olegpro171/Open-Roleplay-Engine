@@ -91,7 +91,9 @@ test('sends the selected preset blocks in order, the selected reply, and literal
   expect(f.calls).toHaveLength(1);
   const request = f.calls[0];
   expect(request.body.messages).toEqual([
-    ...['Mira', 'Keeper of the keys.', 'Patient', 'A locked door.', '“Wait here.”', 'The door opens inward.', 'Rowan\nA traveler.', expect.stringContaining('[Turn 1]')].map(content => ({ role: 'system', content })),
+    { role: 'system', content: 'Character profile: Mira\nKeeper of the keys.\n\nPersonality:\nPatient\n\nScenario:\nA locked door.\n\nExample dialogue:\n“Wait here.”' },
+    { role: 'system', content: 'The door opens inward.' }, { role: 'system', content: 'Player persona: Rowan\nA traveler.' },
+    { role: 'system', content: expect.stringContaining('[Turn 1]') },
     { role: 'user', content: 'I knock.' }, { role: 'assistant', content: 'Enter now.' },
     { role: 'system', content: 'The key is warm.' },
     { role: 'system', content: 'Keep Rowan concise.' },
@@ -134,7 +136,7 @@ test('selects disabled Main prompt blocks for Impersonate with their own roles a
   await f.settle(f.start());
   expect(f.calls[0].body.messages).toEqual([
     { role: 'system', content: 'Only write NPCs' }, { role: 'assistant', content: 'Quietly.' },
-    { role: 'user', content: 'Mira' }, { role: 'user', content: 'I wave.' },
+    { role: 'user', content: 'Character profile: Mira' }, { role: 'user', content: 'I wave.' },
     { role: 'assistant', content: 'Mira lowers her voice.' }, { role: 'assistant', content: 'Come in.' },
     { role: 'system', content: 'Your move.' },
   ]);
@@ -188,7 +190,7 @@ test('prepares over-budget managed history before drafting and reuses it on retr
   const request = saved?.request;
   expect(f.calls[0].body.messages.map(message => message.content).join('\n')).not.toContain(note.prompt);
   expect(request?.body.messages).toContainEqual({ role: note.role, content: note.prompt });
-  expect(request?.layout?.map(part => part.kind)).toEqual(['character','character','character','character','character','lore','persona','memory','pinned','history','history','prompt','prompt','prompt']);
+  expect(request?.layout?.map(part => part.kind)).toEqual(['character', 'lore', 'persona', 'memory', 'pinned', 'history', 'history', 'prompt', 'prompt', 'prompt']);
   expect(request?.history?.verbatimTurnIds).toEqual([before[1].id]);
   expect(f.state().context.archivedTurnIds).toEqual([before[0].id]);
   expect(f.state().context.jobs).toHaveLength(1);

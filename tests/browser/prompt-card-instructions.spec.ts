@@ -127,7 +127,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   expect(preview.body.messages).toEqual([
     { role: 'system', content: 'Base Instruction Mira. Narrate Instruction Mira.' },
     { role: 'system', content: 'Write the next response in this roleplay. Stay consistent with the established story.' },
-    { role: 'system', content: 'Instruction Mira' }, { role: 'system', content: 'Keeps the key.' },
+    { role: 'system', content: 'Character profile: Instruction Mira\nKeeps the key.' },
     { role: 'user', content: 'Old input' }, { role: 'assistant', content: 'Old response' },
     { role: 'system', content: 'Lore at depth one.' }, { role: 'assistant', content: 'Keep the key secret, Instruction Mira.' },
     { role: 'user', content: 'Continue now.' }, { role: 'system', content: 'End with dialogue.' },

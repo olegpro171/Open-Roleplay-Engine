@@ -2,10 +2,11 @@ import { compareInsertionOrder } from './lore-entry-order.js';
 import { diagnosticMessage } from '../shared/localization.js';
 import { message } from '../shared/localization.js';
 import type { Message, Turn } from '../shared/contracts.js';
-import { defaultPrompt, type PromptSources, type Saved } from '../shared/library.js';
+import type { PromptSources, Saved } from '../shared/library.js';
 import type { Lorebook, LoreDestination, LoreDiagnostic, LoreEntry, LoreEntryState, LoreOutcome, LorePlacement, LoreResolution, LoreScanMessage, LoreState } from '../shared/lorebook.js';
 import { AppError } from './errors.js';
 import { parseLoreDirectives, type LoreDirectives } from './lorebook-directives.js';
+import { inlineSettingsPrompt } from './inline-prompt.js';
 import { characterParts } from './character-prompt.js';
 import { replaceNameMacros } from './names.js';
 import { countInput } from './tokens.js';
@@ -15,6 +16,7 @@ export type LoreInput = {
   book: Saved<Lorebook>;
   turns: Turn[];
   sources: PromptSources;
+  legacyDescription?: string;
   state: LoreState;
   pressure?: boolean;
 };
@@ -82,10 +84,10 @@ function literalMatch(keys: string[], normalizedTexts: string[], caseSensitive: 
 }
 
 type DestinationResolver = (placement: LorePlacement, depth?: number, role?: Message['role'] | null) => LoreDestination | null;
-export function loreDestinationResolver(sources: PromptSources): DestinationResolver {
-  const blocks = (sources.prompt ?? defaultPrompt).blocks.filter(block => block.enabled);
+export function loreDestinationResolver(sources: PromptSources, legacyDescription = ''): DestinationResolver {
+  const blocks = (sources.prompt ?? inlineSettingsPrompt('')).blocks.filter(block => block.enabled);
   const characterBlocks = blocks.flatMap(block => {
-    const parts = characterParts(block, sources.character);
+    const parts = characterParts(block, sources, legacyDescription);
     return parts.length ? [{ block, parts }] : [];
   });
   const messages = blocks.find(block => block.kind === 'marker' && block.marker === 'messages');
@@ -154,7 +156,7 @@ export async function resolveLore(input: LoreInput, matchRegex: RegexMatcher): P
   for (const turn of turns) {
     if (turn.complete && turn.assistant.text.trim() !== '') assistantCount++;
   }
-  const destination = loreDestinationResolver(sources);
+  const destination = loreDestinationResolver(sources, input.legacyDescription);
   const diagnostics: LoreDiagnostic[] = [];
   const resolveNames = (text: string) => replaceNameMacros(text, sources.persona?.name ?? 'You', sources.character?.name ?? 'Character');
   const prepared: PreparedEntry[] = book.entries.map((entry, sourceIndex) => {

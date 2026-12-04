@@ -1,9 +1,9 @@
-/** Depth is measured against original nonblank history, never other injections. */
-export function injectHistory<T>(history: T[], nonblank: (entry: T) => boolean, injections: { depth: number; entry: T }[]): T[] {
-  const eligible = history.flatMap((entry, index) => nonblank(entry) ? [index] : []);
+/** History contains the outgoing nonblank messages. Compute all depths before inserting notes. */
+export function injectHistory<T>(history: T[], injections: { depth: number; entry: T }[]): T[] {
+  if (!injections.length) return history;
   const insertions = new Map<number, T[]>();
   for (const { depth, entry } of injections) {
-    const index = depth === 0 ? (eligible.at(-1) ?? -1) + 1 : eligible[Math.max(0, eligible.length - depth)] ?? 0;
+    const index = Math.max(0, history.length - depth);
     const group = insertions.get(index) ?? [];
     group.push(entry);
     insertions.set(index, group);

@@ -255,7 +255,7 @@ test('Character and Persona cards keep estimates on the title row and update aft
         await characterCard.screenshot({ path: testInfo.outputPath(`character-card-${theme}-${width}.png`) });
       }
       await selectLibraryCategory(page, 'Personas');
-      await checkPlacement(personaCard, '≈ 60 tok.');
+      await checkPlacement(personaCard, '≈ 63 tok.');
       const persona = await measure(personaCard);
       if (width === 1280 || width === 320) {
         await personaCard.screenshot({ path: testInfo.outputPath(`persona-card-${theme}-${width}.png`) });
@@ -281,14 +281,14 @@ test('Character and Persona cards keep estimates on the title row and update aft
   await expect(personaDescription).toHaveValue(description);
   await personaDescription.fill('![Portrait](/portrait.png)');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(personaCard.getByText('≈ 0 tok.', { exact: true })).toBeVisible();
+  await expect(personaCard.getByText('≈ 3 tok.', { exact: true })).toBeVisible();
 
   await navigateWorkspace(page, 'Settings');
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await navigateWorkspace(page, 'Библиотека');
-  await expect(personaCard.getByText('≈ 0 ток.', { exact: true })).toBeVisible();
+  await expect(personaCard.getByText('≈ 3 ток.', { exact: true })).toBeVisible();
 });
 
 test('Character and Persona editors estimate individual draft fields before saving', async ({ page, setAppearance }, testInfo) => {

@@ -11,7 +11,8 @@ import type { Character, ImportedTurn, PromptPreset } from '../src/shared/librar
 import { defaultAuthorNote } from '../src/shared/author-note.js';
 import { newLorebook, newLoreEntry, type LoreEntry } from '../src/shared/lorebook.js';
 import type { ChatSnapshot, RequestPreview } from '../src/shared/contracts.js';
-import { assembleRequest } from '../src/core/prompt.js';
+import { assembleRequest, estimateInputTokens } from '../src/core/prompt.js';
+import { promptDiagnostics } from '../src/core/prompt-diagnostics.js';
 import { contextPlan, summaryRequest } from '../src/core/context-plan.js';
 import { inspectPreparation } from '../src/core/context-replay.js';
 import { refreshContext } from '../src/core/context-refresh.js';
@@ -92,7 +93,9 @@ describe('frozen lore across request and memory representations', () => {
       ['harbor', 'keyword'], ['ferry', 'recursive_keyword'], ['older', 'no_match'], ['oversized', 'cap'],
     ]);
     const messages = suggestion.body.messages;
-    expect(messages.slice(0, 3).map(part => part.content)).toEqual(['Mira', 'A ferry serves the port.', 'Description']);
+    expect(messages.slice(0, 3).map(part => part.content)).toEqual([
+      'Character profile: Mira', 'A ferry serves the port.', 'Character profile:\nDescription\n\nPersonality:\nPersonality\n\nScenario:\nScenario',
+    ]);
     expect(messages.slice(-3)).toEqual([
       { role: 'assistant', content: 'Bells ring.' }, { role: 'assistant', content: 'The ferry sails at dusk.' },
       { role: 'system', content: expect.stringContaining(draft) },
@@ -276,18 +279,17 @@ describe('lore placement in authoritative outgoing messages', () => {
     const f = fixture(entries, prompt, [{ user: 'trigger', assistant: 'reply', complete: true }, { user: 'pending', assistant: '', complete: false }]);
     const snapshot = await f.withLore();
     expect(measure(snapshot).body.messages).toEqual([
-      { role: 'user', content: 'Before' }, { role: 'system', content: 'Mira' },
-      { role: 'assistant', content: 'Field before' }, { role: 'system', content: 'Description' }, { role: 'system', content: 'Field after' },
-      { role: 'system', content: 'Personality' }, { role: 'system', content: 'Personality lore' },
-      { role: 'system', content: 'Scenario' }, { role: 'user', content: 'Scenario lore' },
-      { role: 'system', content: 'Mira' }, { role: 'system', content: 'Description' },
-      { role: 'system', content: 'Personality' }, { role: 'system', content: 'Scenario' }, { role: 'system', content: 'After' },
+      { role: 'user', content: 'Before' }, { role: 'system', content: 'Character profile: Mira' },
+      { role: 'assistant', content: 'Field before' }, { role: 'system', content: 'Character profile:\nDescription' }, { role: 'system', content: 'Field after' },
+      { role: 'system', content: 'Character profile:\nPersonality:\nPersonality' }, { role: 'system', content: 'Personality lore' },
+      { role: 'system', content: 'Character profile:\nScenario:\nScenario' }, { role: 'user', content: 'Scenario lore' },
+      { role: 'system', content: 'Character profile: Mira\nDescription\n\nPersonality:\nPersonality\n\nScenario:\nScenario' }, { role: 'system', content: 'After' },
       { role: 'user', content: 'Oldest lore' }, { role: 'user', content: 'trigger' }, { role: 'assistant', content: 'reply' },
       { role: 'system', content: 'Before pending' }, { role: 'user', content: 'pending' }, { role: 'assistant', content: 'Newest lore' },
     ]);
   });
 
-  it('counts depth using nonblank original messages while preserving untouched blank outgoing parts', async () => {
+  it('omits whitespace-only history from the request and its budget while retaining turn coverage', async () => {
     const prompt = { ...defaultPrompt, blocks: defaultPrompt.blocks.filter(block => block.kind === 'marker' && block.marker === 'messages') };
     const f = fixture([
       loreEntry('old', { constant: true, placement: 'history', depth: 99, content: 'Old lore' }),
@@ -298,13 +300,25 @@ describe('lore placement in authoritative outgoing messages', () => {
     expect(measure(snapshot).body.messages).toEqual([
       { role: 'system', content: 'Old lore' }, { role: 'user', content: 'trigger' },
       { role: 'system', content: 'Before reply' }, { role: 'assistant', content: 'reply' },
-      { role: 'system', content: 'After reply' }, { role: 'user', content: ' ' },
-      { role: 'assistant', content: '\n' }, { role: 'user', content: '\t' },
+      { role: 'system', content: 'After reply' },
     ]);
     const noLore = measure({ ...snapshot, sources: { ...snapshot.sources, lorebook: null }, loreResolution: undefined });
     expect(noLore.body.messages).toEqual([
       { role: 'user', content: 'trigger' }, { role: 'assistant', content: 'reply' },
-      { role: 'user', content: ' ' }, { role: 'assistant', content: '\n' }, { role: 'user', content: '\t' },
+    ]);
+    expect(noLore.coverage.map(source => source.turnId)).toEqual(snapshot.turns.map(turn => turn.id));
+    expect(noLore.budget.inputTokens).toBe(estimateInputTokens(noLore.body.messages));
+  });
+
+  it('anchors lore to a legacy inline character description when no library card is selected', async () => {
+    const f = fixture([loreEntry('field', { constant: true, placement: 'after_desc', content: 'Lore about the keeper.' })], undefined, [{ user: 'Hello.', assistant: '', complete: false }]);
+    const saved = f.snapshot();
+    const snapshot = await f.withLore({ ...saved, settings: { ...saved.settings, instructions: '', character: 'Keeps the gate.' },
+      sources: { ...saved.sources, character: null, prompt: null } });
+    expect(promptDiagnostics(snapshot.sources, snapshot.settings)).toEqual([]);
+    expect(measure(snapshot).body.messages).toEqual([
+      { role: 'system', content: 'Character profile:\nKeeps the gate.' }, { role: 'system', content: 'Lore about the keeper.' },
+      { role: 'user', content: 'Hello.' },
     ]);
   });
 
@@ -313,7 +327,10 @@ describe('lore placement in authoritative outgoing messages', () => {
     const f = fixture([loreEntry('field', { placement: 'after_desc', content: 'Anchored lore.' }), loreEntry('blocked', { placement: 'history', content: 'blocked-child-key' }), loreEntry('child', { keys: ['blocked-child-key'], content: 'Should not activate.' })], prompt);
     const snapshot = await f.withLore();
     const request = measure(snapshot);
-    expect(request.body.messages).toEqual([{ role: 'system', content: 'Mira' }, { role: 'system', content: 'Description' }, { role: 'system', content: 'Anchored lore.' }, { role: 'system', content: 'Personality' }, { role: 'system', content: 'Scenario' }]);
+    expect(request.body.messages).toEqual([
+      { role: 'system', content: 'Character profile: Mira\nDescription' }, { role: 'system', content: 'Anchored lore.' },
+      { role: 'system', content: 'Character profile:\nPersonality:\nPersonality\n\nScenario:\nScenario' },
+    ]);
     expect(snapshot.loreResolution?.outcomes.map(value => value.reason)).toEqual(['keyword', 'unavailable_destination', 'no_match']);
     expect(request.history?.verbatimTurnIds).toEqual([]);
   });

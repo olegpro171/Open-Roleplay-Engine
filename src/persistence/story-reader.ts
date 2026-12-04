@@ -93,7 +93,7 @@ export class StoryReader {
             ? [{ kind: block.kind, enabled: block.enabled, marker: block.marker, impersonate: impersonateBlocks.has(block.id) }] : []) },
           character: character && { name: character.name }, persona: persona && { name: persona.name },
         },
-        promptDiagnostics: promptDiagnostics(promptSources, header.settings.authorNote, pinCount > 0),
+        promptDiagnostics: promptDiagnostics(promptSources, header.settings, pinCount > 0),
         totalTurns, pinCount, latestTurn, latestGeneration, guidance: this.store.guidance.outcome(chatId),
         ...(editTarget && { existingEditTurnId: editTarget.id }),
         // Older databases can retain a pointer to a cancelled session with no saved suggestion.

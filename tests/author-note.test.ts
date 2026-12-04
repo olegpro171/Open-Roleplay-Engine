@@ -59,7 +59,7 @@ describe('Author’s note request composition', () => {
     const turns = [turn(1, '', 'A'), turn(2, '  ', '', false)];
     const lore = await resolveLore({ book, sources: input, turns, state: { epoch: 0, entries: {} } }, async () => ({ matched: false }));
     const result = assembleRequest(connection, { ...settings, authorNote: { ...note, depth: 1000 } }, turns, input, undefined, { lore });
-    expect(result.body.messages.map(part => part.content)).toEqual(['Lore', 'Card note', note.prompt, 'A', '  ', 'After history']);
+    expect(result.body.messages.map(part => part.content)).toEqual(['Lore', 'Card note', note.prompt, 'A', 'After history']);
     const withoutPermission = assembleRequest(connection, { ...settings, authorNote: note }, [], sources());
     expect(withoutPermission.body.messages[0].content).toBe(note.prompt);
   });
@@ -69,7 +69,7 @@ describe('Author’s note request composition', () => {
       const request = assembleRequest(connection, { ...settings, authorNote: note }, [], sources(blocks));
       expect(request.body.messages).toEqual([{ role: 'system', content: 'After history' }]);
       expect(request.warningMessages?.at(-1)?.key).toBe('author_note.messages_missing');
-      expect(promptDiagnostics(sources(blocks), note)).toMatchObject([{ code: 'author_note_messages_missing', target: 'prompts' }]);
+      expect(promptDiagnostics(sources(blocks), { authorNote: note })).toMatchObject([{ code: 'author_note_messages_missing', target: 'prompts' }]);
     }
     expect(assembleRequest(connection, { ...settings, authorNote: { ...note, prompt: ' \n ' } }, [], sources()).body.messages).toEqual([{ role: 'system', content: 'After history' }]);
   });

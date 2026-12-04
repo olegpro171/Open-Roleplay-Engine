@@ -82,7 +82,7 @@ it('keeps legacy inline-settings input independent of factory prose', () => {
   );
   expect(request.body.messages).toEqual([
     { role: 'system', content: 'Owner inline instructions.' },
-    { role: 'system', content: 'A tower keeper.' },
-    { role: 'system', content: 'A visitor.' },
+    { role: 'system', content: 'Character profile:\nA tower keeper.' },
+    { role: 'system', content: 'Player persona:\nA visitor.' },
   ]);
 });

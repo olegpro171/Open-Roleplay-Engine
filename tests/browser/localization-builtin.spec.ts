@@ -99,9 +99,10 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
     /Ход 1 · ответ/, /Ход 2 · ввод/, /Ход 2 · ответ/,
   ]);
   await expect(peek.locator('.prompt-message.draft > summary')).toContainText('Неотправленный текст');
-  await expect(peek.locator('.prompt-message.character > summary')).toHaveText([
-    /Имя/, /Описание/, /Личность/, /Сценарий/, /Пример диалога/,
-  ]);
+  const profile = peek.locator('.prompt-message.character');
+  await expect(profile.locator('summary')).toHaveText([/Персонаж/]);
+  await profile.locator('summary').click();
+  await expect(profile.locator('.prose')).toHaveText('Character profile: Literal character\nLiteral description\n\nPersonality:\nLiteral personality\n\nScenario:\nLiteral scenario\n\nExample dialogue:\nLiteral examples');
   await expect(peek.locator('.prompt-message.prompt > summary').first()).toContainText('Turn 2 · input');
   await peek.locator('.prompt-message.draft > summary').click();
   await expect(peek.locator('.prompt-message.draft .prose')).toHaveText(draft);
@@ -117,7 +118,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Вернуться в чат', exact: true }).click();
   await openTool(page, 'Инспектор запросов');
-  await expect(page.getByRole('heading', { name: 'Посмотрите, что получает модель.', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Инспектор запросов', exact: true, level: 1 })).toBeVisible();
   await navigateWorkspace(page, 'Библиотека');
   for (const category of ['Чаты', 'Персонажи', 'Лорбуки', 'Промпты', 'Подключения', 'Пресеты памяти', 'Персоны']) {
     await selectLibraryCategory(page, category, 'Разделы библиотеки');

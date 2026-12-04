@@ -4,13 +4,13 @@ import { chatCompletionRequest } from './chat-completion.js';
 import { message, promptLabel } from '../shared/localization.js';
 import type { ChatSettings, Connection, Message, PromptEntry, RequestPreview, Turn, TurnInstruction } from '../shared/contracts.js';
 import { AppError } from './errors.js';
-import { hasPromptMarker, promptSchema, promptWarningMessages, type PromptPreset, type PromptSources } from '../shared/library.js';
+import { hasPromptMarker, promptSchema, promptWarningMessages, type PromptBlock, type PromptPreset, type PromptSources } from '../shared/library.js';
 import { emptyContextState, type ContextState, type SummaryNode } from '../shared/context.js';
 import { selectedContext, sourceOf } from './context.js';
 import { countInput, countText, messageFramingTokens } from './tokens.js';
 import { replaceNameMacros } from './names.js';
-import type { LoreResolution } from '../shared/lorebook.js';
-import { characterParts } from './character-prompt.js';
+import type { LoreOutcome, LorePlacement, LoreResolution } from '../shared/lorebook.js';
+import { characterParts, characterProfile, personaProfile } from './character-prompt.js';
 import { readCharacterDepthPrompt } from '../shared/card-instructions.js';
 import { resolveCardInstruction } from './card-instructions.js';
 import { injectHistory } from './history-injections.js';
@@ -54,16 +54,17 @@ export function summaryText(node: SummaryNode, positions: ReadonlyMap<string, nu
 
 export const summarySeparator = '\n\n';
 
-function historyMessages(turn: Turn, instruction?: TurnInstruction): Message[] {
+function historyMessages(turn: Turn): Message[] {
   const user = modelText(turn.user.text);
   const assistant = turn.complete ? modelText(turn.assistant.text) : '';
   const messages: Message[] = [];
-  const opening = instruction?.kind === 'opening' || (instruction?.kind === 'regeneration' && instruction.opening);
-  if (user !== '' && (!opening || user.trim() !== '')) {
-    messages.push({ role: 'user', content: user });
-  }
-  if (assistant !== '') messages.push({ role: 'assistant', content: assistant });
+  if (user.trim()) messages.push({ role: 'user', content: user });
+  if (assistant.trim()) messages.push({ role: 'assistant', content: assistant });
   return messages;
+}
+
+function historyInputTokens(turn: Turn): number {
+  return historyMessages(turn).reduce((sum, part) => sum + countText(part.content) + messageFramingTokens(part.role), 0);
 }
 
 /** Budget components for comparing managed selections without assembling every candidate. */
@@ -76,12 +77,49 @@ export function managedInputCosts(connection: Connection, settings: ChatSettings
   if (hasPromptMarker(preset, 'messages')) {
     for (let i = turns.length - 1; i >= 0; i--) {
       // Injections move with the tail but retain the same message content and roles.
-      const turnInput = historyMessages(turns[i], turnInstruction).reduce((sum, part) => sum + countText(part.content) + messageFramingTokens(part.role), 0);
-      tailInput[i] = tailInput[i + 1] + turnInput;
+      tailInput[i] = tailInput[i + 1] + historyInputTokens(turns[i]);
     }
   }
   return { tailInput, summaryFrame: summaryBlock ? messageFramingTokens(summaryBlock.role) : 0,
     budget: required.budget, hasPins: required.layout?.some(entry => entry.kind === 'pinned') };
+}
+
+type Entry = Omit<PromptEntry, 'messageIndex' | 'tokens'> & { message: Message };
+
+function loreEntry(entry: LoreOutcome, group?: PromptEntry['group']): Entry {
+  return {
+    message: { role: entry.destination?.role ?? 'system', content: modelText(entry.text) },
+    kind: 'lore', ...promptLabel(message('prompt_peek.lore_2', { name: entry.name })), ...(group && { group }),
+  };
+}
+
+function characterEntries(block: PromptBlock, parts: ReturnType<typeof characterParts>, blockLore: LoreOutcome[]): Entry[] {
+  const entries: Entry[] = [];
+  const group = block.kind === 'marker' && block.marker === 'character' ? { id: block.id, label: block.name } : undefined;
+  const segment: typeof parts = [];
+  const flushProfile = () => {
+    if (!segment.length) return;
+    const label = group && segment.length === 1 ? promptLabel(message(`labels.characterField.${segment[0].field}`)) : { label: block.name };
+    entries.push({ message: { role: block.role, content: characterProfile(segment) }, kind: 'character', ...label, ...(group && { group }) });
+    segment.length = 0;
+  };
+  const insertLore = (placement: LorePlacement) => {
+    for (const entry of blockLore) {
+      if (entry.destination?.placement !== placement) continue;
+      flushProfile();
+      entries.push(loreEntry(entry, placement === 'before_char' || placement === 'after_char' ? undefined : group));
+    }
+  };
+  insertLore('before_char');
+  for (const part of parts) {
+    if (part.field === 'description') insertLore('before_desc');
+    segment.push(part);
+    if (part.field === 'description') insertLore('after_desc');
+    if (part.field === 'personality' || part.field === 'scenario') insertLore(part.field);
+  }
+  flushProfile();
+  insertLore('after_char');
+  return entries;
 }
 
 type AssemblyOptions = {
@@ -106,7 +144,6 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const resolved = summariesEnabled && context ? selectedContext(turns, context, options.allowStale) : { summaries: [], verbatim: turns };
   const positions = new Map(turns.map((turn, index) => [turn.id, index + 1]));
   const summary = resolved.summaries.map(node => summaryText(node, positions)).join(summarySeparator);
-  type Entry = Omit<PromptEntry, 'messageIndex' | 'tokens'> & { message: Message };
   let entries: Entry[] = [];
   const warningMessages = promptWarningMessages(preset);
   let historyIndex: number | null = null;
@@ -157,25 +194,9 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     };
   }
   if (sources?.lorebook && !options.lore) throw new AppError(422, 'lore_unresolved', message("errors.resolve_the_selected_lorebook_from_the_original_transcript"));
-  // Saved request inspection reads immutable bodies directly. An unfinished old
-  // operation must explicitly resolve again instead of dropping retired anchors.
-  if (options.lore?.outcomes.some(outcome => outcome.destination?.controlId !== undefined)) {
-    throw new AppError(409, 'lore_layout_changed', message("errors.this_operation_captured_lore_with_an_older_prompt"));
-  }
-  const admitted = options.lore?.outcomes.filter(outcome => outcome.status === 'admitted' && outcome.destination) ?? [];
-  const groups = new Map(preset.blocks.filter(block => block.enabled && block.kind === 'marker' && block.marker === 'character').map(block => [block.id, { id: block.id, label: block.name }]));
-  const loreEntry = (entry: typeof admitted[number]): Entry => {
-    const destination = entry.destination;
-    const fieldRelative = destination && ['before_desc', 'after_desc', 'personality', 'scenario'].includes(destination.placement);
-    const group = fieldRelative && destination.anchorId ? groups.get(destination.anchorId) : undefined;
-    return {
-      message: { role: destination?.role ?? 'system', content: modelText(entry.text) },
-      kind: 'lore', ...promptLabel(message("prompt_peek.lore_2", { name: String(entry.name) })), ...(group ? { group } : {}),
-    };
-  };
+  const admitted = options.lore?.outcomes.filter(outcome => outcome.status === 'admitted') ?? [];
   const historyLore = admitted.filter(entry => entry.destination?.placement === 'history');
-  const anchored = admitted.filter(entry => entry.destination?.anchorId);
-  const emitAnchored = (blockId: string, placement: string) => anchored.filter(entry => entry.destination?.anchorId === blockId && entry.destination.placement === placement).forEach(entry => entries.push(loreEntry(entry)));
+  const anchored = admitted.filter(entry => entry.destination?.placement !== 'history');
   for (const block of preset.blocks) {
     if (!block.enabled) continue;
     if (block.kind === 'marker' && block.marker === 'messages') { historyIndex = entries.length; continue; }
@@ -197,39 +218,20 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
       if (instruction.text.trim()) entries.push({ message: { role: block.role, content: modelText(instruction.text) }, kind: instruction.fallback ? 'prompt' : 'character', ...promptLabel(message("diagnostics.text", { name: String(block.name), field: String(field), value: String(instruction.fallback ? 'fallback' : 'card') })) });
       continue;
     }
-    const parts = characterParts(block, card, settings.character);
+    const parts = characterParts(block, sources, settings.character);
     if (parts.length) {
-      emitAnchored(block.id, 'before_char');
-      for (const part of parts) {
-        if (part.field === 'description') emitAnchored(block.id, 'before_desc');
-        const group = groups.get(block.id);
-        entries.push({
-          message: { role: block.role, content: resolve(part.text) }, kind: 'character',
-          ...(group ? promptLabel(message(`labels.characterField.${part.field}`)) : { label: block.name }),
-          ...(group ? { group } : {}),
-        });
-        const placement = part.field === 'description' ? 'after_desc' : part.field;
-        emitAnchored(block.id, placement);
-      }
-      emitAnchored(block.id, 'after_char');
+      entries.push(...characterEntries(block, parts, anchored.filter(entry => entry.destination?.anchorId === block.id)));
       continue;
     }
-    let content = '';
-    if (block.kind === 'text') content = block.text;
-    else switch (block.marker) {
-      case 'persona': {
-        content = sources?.persona?.description ?? settings.persona;
-        if (instruction?.kind === 'impersonate' && sources?.persona) {
-          entries.push({ message: { role: block.role, content: [modelText(sources.persona.name), resolve(content)].filter(Boolean).join('\n') },
-            kind: 'persona', ...promptLabel(message('libraries.persona')) });
-          continue;
-        }
-        break;
-      }
+    if (block.kind === 'text') {
+      entries.push({ message: { role: block.role, content: resolve(block.text) }, kind: 'prompt', label: block.name });
+    } else if (block.marker === 'persona') {
+      const persona = sources?.persona;
+      const content = personaProfile(persona?.name ?? '', resolve(persona?.description ?? settings.persona));
+      entries.push({ message: { role: block.role, content }, kind: 'persona', label: block.name });
     }
-    if (content !== '') entries.push({ message: { role: block.role, content: resolve(content) }, kind: block.kind === 'text' ? 'prompt' : 'persona', label: block.name });
   }
-  const turnEntries = (turn: Turn): Entry[] => historyMessages(turn, instruction).map(part => ({
+  const turnEntries = (turn: Turn): Entry[] => historyMessages(turn).map(part => ({
     message: part,
     kind: part.role === 'user' && turn.id === 'draft' ? 'draft' : 'history',
     ...promptLabel(part.role === 'assistant'
@@ -239,8 +241,8 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
         : message('diagnostics.turn_input', { value: String(positions.get(turn.id)) })),
   }));
   // Filtering display-only blocks must preserve the marker's insertion boundary.
-  if (historyIndex !== null) historyIndex = entries.slice(0, historyIndex).filter(entry => entry.message.content !== '').length;
-  entries = entries.filter(entry => entry.message.content !== '');
+  if (historyIndex !== null) historyIndex = entries.slice(0, historyIndex).filter(entry => entry.message.content.trim()).length;
+  entries = entries.filter(entry => entry.message.content.trim());
   const historyInjections = [
     ...historyLore.map(entry => ({ depth: entry.destination?.depth ?? 0, entry: loreEntry(entry) })),
     ...(depthNote ? [depthNote] : []),
@@ -258,7 +260,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
         ...promptLabel(message('author_note.inspection', { depth: authorNote.depth })),
       },
     }] : []),
-  ].filter(injection => injection.entry.message.content !== '');
+  ].filter(injection => injection.entry.message.content.trim());
   let verbatim: Turn[] = [];
   if (historyIndex !== null) {
     if (summariesEnabled) verbatim = options.measureVerbatim ?? resolved.verbatim;
@@ -273,7 +275,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
       // form a contiguous newest suffix without truncating parts or text.
       for (let index = turns.length - 1; index >= 0; index--) {
         const turn = turns[index];
-        const cost = countInput(turnEntries(turn).map(entry => entry.message)).inputTokens - countInput([]).inputTokens;
+        const cost = historyInputTokens(turn);
         if (turn.complete && turn.id !== continuationTurnId && used + cost > limit) break;
         used += cost; start = index;
       }
@@ -285,11 +287,16 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     const history = verbatim.flatMap(turnEntries);
     // Opening and Continue act as new user messages for history-depth placement.
     if (nextInput && instruction?.kind !== 'impersonate') history.push(nextInput);
-    const expanded = injectHistory(history, entry => Boolean(entry.message.content.trim()), historyInjections);
+    const expanded = injectHistory(history, historyInjections);
     if (regeneration) expanded.push(regeneration);
     entries = entries.slice(0, historyIndex).concat(expanded, entries.slice(historyIndex));
   }
   if (nextInput && instruction?.kind === 'impersonate') entries.push(nextInput);
+  // A resumed operation must resolve lore again if its frozen anchors disappeared.
+  if (options.lore?.outcomes.some(outcome => outcome.destination?.controlId !== undefined)
+    || (admitted.length && entries.filter(entry => entry.kind === 'lore').length !== admitted.length)) {
+    throw new AppError(409, 'lore_layout_changed', message("errors.this_operation_captured_lore_with_an_older_prompt"));
+  }
   const messages = entries.map(entry => entry.message);
   const layout: PromptEntry[] = entries.map(({ message: _message, ...entry }, messageIndex) => ({ ...entry, messageIndex, tokens: 0 }));
   if (options.validateLimits !== false && !messages.length) throw new AppError(422, 'empty_prompt', message("errors.the_resolved_prompt_is_empty_enable_a_block"));

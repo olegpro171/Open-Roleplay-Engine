@@ -203,9 +203,8 @@ describe('cards, macros and prompt arrangement', () => {
       const snapshot = store.snapshot(id);
       expect(snapshot.turns[0]).toMatchObject({ complete: true, user: { text: '' }, assistant: { text: 'Welcome, Traveller.' } });
       const request = assembleRequest(snapshot.connection!, snapshot.settings, [...snapshot.turns, { ...snapshot.turns[0], complete: false, user: { ...snapshot.turns[0].user, text: 'Literal {{char}}' } }], snapshot.sources);
-      expect(request.body.messages[0]).toEqual({ role: 'user', content: 'Traveller visits Keeper.' });
-      expect(request.body.messages[1].content).toBe('Keeper');
-      expect(request.body.messages[2]).toEqual({ role: 'system', content: 'Keeper greets Traveller.' });
+      expect(request.body.messages[0]).toEqual({ role: 'user', content: 'Player persona: Traveller\nTraveller visits Keeper.' });
+      expect(request.body.messages[1]).toEqual({ role: 'system', content: 'Character profile: Keeper\nKeeper greets Traveller.\n\nPersonality:\nPatient\n\nScenario:\nA tower' });
       expect(request.body.messages.slice(-2)).toEqual([{ role: 'user', content: 'Literal {{char}}' }, { role: 'system', content: 'Keeper replies to Traveller.' }]);
       expect(JSON.stringify(store.libraries())).not.toContain('synthetic-library-api-key-7319');
       store.saveLibrary(store.libraries().revision, 'characters', { ...card, first_mes: 'Different greeting' }, characterId);
@@ -515,7 +514,7 @@ describe('chat lifecycle and transcript parsing', () => {
       expect(store.sqlite.pragma('foreign_key_check')).toEqual([]);
       store.updateChat(4, 'main', { title: 'Old story', targetInputTokens: 32_000, connectionId: 'main', promptId: 'default', characterId: null, personaId: null });
       const cleared = store.snapshot();
-      expect(assembleRequest(cleared.connection!, cleared.settings, cleared.turns, cleared.sources).body.messages).not.toContainEqual({ role: 'system', content: 'Old character' });
+      expect(assembleRequest(cleared.connection!, cleared.settings, cleared.turns, cleared.sources).body.messages.map(part => part.content).join('\n')).not.toContain('Old character');
       expect(cleared.settings.character).toBe(''); expect(cleared.settings.persona).toBe('');
     } finally { store.close(); }
   });
