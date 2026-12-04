@@ -2,7 +2,7 @@ import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot } from '../../src/shared/contracts';
-import { defaultContextPreset, type ContextPlan } from '../../src/shared/context';
+import { defaultContextPreset, type ContextJobDetails, type ContextPlan } from '../../src/shared/context';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import type { StorySnapshot } from '../../src/shared/transcript';
 import { createCompactPrompt } from './compact-prompt';
@@ -193,17 +193,24 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   };
   await expect.poll(popupInset).toBeLessThan(24);
   await expect.poll(async () => (await calls()).length).toBe(1);
-  const first = (await read<StorySnapshot>(`${path}/story`)).preparation?.working;
-  expect(first?.inputTokens).toBeLessThan((await write<{ budget: { inputTokens: number } }>('POST', `${path}/preview`, {
-    revision: (await state()).revision, inspection: true, detail: 'estimate',
-  })).budget.inputTokens);
+  const first = (await read<StorySnapshot>(`${path}/story`)).preparation;
+  if (!first?.working) throw new Error('Missing regeneration preparation estimate');
+  expect(first).toMatchObject({ generationId, status: 'running', completedSteps: 0 });
+  const details = () => read<ContextJobDetails>(`/api/context/jobs/${first.id}`);
+  const { steps: [firstStep] } = await details();
+  expect(first.working.inputTokens).toBe(firstStep.inputBefore);
+  expect(firstStep.inputBefore).toBeGreaterThan(200);
 
   await page.request.post('/__test/finish');
   await expect(progress).toContainText('Generating…');
   await page.request.post('/__test/finish');
   await expect.poll(async () => (await calls()).length).toBe(2);
   const second = (await read<StorySnapshot>(`${path}/story`)).preparation?.working;
-  expect(second?.inputTokens).toBeLessThan(first?.inputTokens ?? 0);
+  const { steps: [savedStep, nextStep] } = await details();
+  expect(savedStep.status).toBe('saved');
+  expect(second?.inputTokens).toBe(savedStep.inputAfter);
+  expect(second?.inputTokens).toBe(nextStep.inputBefore);
+  expect(second?.inputTokens).toBeLessThan(firstStep.inputBefore);
   expect(second?.targetInputTokens).toBe(200);
   await expect(progress).not.toContainText('Estimated input');
   await expect(latestTurn).toHaveCount(0);

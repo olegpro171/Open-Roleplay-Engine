@@ -166,20 +166,24 @@ it('imports 100 MB PNG and 20 MB JSON cards, recrops the PNG and restores both f
 
 it('accepts schema 17 backups and migrates populated picture tables without changing picture identities', async () => {
   const path = join(directory(), 'legacy-pictures.sqlite');
-  const legacy = open(path);
-  restoreLegacyPictureSchema(legacy.sqlite);
-  legacy.sqlite.pragma('user_version = 17');
+  const seed = open(path);
   const prepared = await image();
-  const { ids: [id] } = legacy.importCard(legacy.libraryRevision(), randomUUID(), source, 'all', { mode: 'retain', digest: prepared.digest }, prepared);
-  const before = rows(legacy, ['runtime_owner']);
-  const descriptor = legacy.pictures.get(id);
-  legacy.close();
+  const { ids: [id] } = seed.importCard(seed.libraryRevision(), randomUUID(), source, 'all', { mode: 'retain', digest: prepared.digest }, prepared);
+  const before = rows(seed, ['runtime_owner']);
+  const descriptor = required(seed.pictures.get(id));
+  seed.close();
+  const legacy = new Database(path);
+  try {
+    restoreLegacyPictureSchema(legacy);
+    legacy.pragma('user_version = 17');
+  } finally { legacy.close(); }
   const destination = open(), backup = new BackupService(destination, ':memory:');
   try {
     const review = await backup.inspect(createReadStream(path), 'synthetic-session');
     expect(review.blockers).toEqual([]);
     backup.commit(review.stageId, 'synthetic-session', { requestId: randomUUID(), digest: review.digest, token: review.token, overwrite: true });
     expect(destination.pictures.get(id)).toEqual(descriptor);
+    expect(destination.pictures.resource(id, descriptor.key, 'original').bytes).toEqual(prepared.original);
     const brokenMigrations = directory();
     cpSync(defaultMigrationsDirectory, brokenMigrations, { recursive: true });
     appendFileSync(join(brokenMigrations, '0018_large_card_pictures.sql'), '\nSELECT * FROM forced_migration_failure;\n');
@@ -193,11 +197,7 @@ it('accepts schema 17 backups and migrates populated picture tables without chan
     const upgraded = open(path);
     expect(upgraded.sqlite.pragma('user_version', { simple: true })).toBe(databaseSchemaVersion);
     expect(upgraded.sqlite.pragma('foreign_key_check')).toEqual([]);
-    expect(rows(upgraded, ['runtime_owner'])).toEqual({
-      ...before,
-      composer_drafts: [],
-      composer_suggestion_sessions: [],
-    });
+    expect(rows(upgraded, ['runtime_owner'])).toEqual(before);
   } finally { backup.close(); }
 }, 15000);
 

@@ -85,6 +85,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await chooseNewMarker(page, 'Card post-history instructions — card text or fallback');
   await expect(page.getByRole('combobox', { name: 'Marker source for block 7', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Main prompt', exact: true })).toBeHidden();
   await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: /Chat details$/ }).click();
   await expect(page.getByRole('button', { name: 'Chat settings', exact: true })).toHaveText('Chat settings (1)');

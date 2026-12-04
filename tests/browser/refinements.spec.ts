@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { openChatTool } from './chat-tools';
+import { openChatTool, openSidebarPromptPeek } from './chat-tools';
 import { expect, devices } from '@playwright/test';
 import { test } from './appearance-test';
 import type { ChatSnapshot, MemorySnapshot } from '../../src/shared/contracts';
@@ -153,7 +153,8 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Refinement proof', exact: true }) }).click();
   await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Request inspector');
-  await phone.getByRole('button', { name: 'Prompt peek', exact: true }).click();
+  await expect(phone.getByRole('region', { name: 'Request inspector', exact: true })).toBeVisible();
+  await openSidebarPromptPeek(phone);
   await expect(phone.getByRole('dialog', { name: 'Prompt peek' })).toBeVisible();
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await phone.screenshot({ path: testInfo.outputPath('phone-prompt-peek.png'), fullPage: true });

@@ -332,8 +332,9 @@ test('Character and Persona editors estimate individual draft fields before savi
     }
   }
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const characterCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Hello world!', exact: true }) });
-  await expect(characterCard.getByText('≈ 25 tok.', { exact: true })).toBeVisible();
+  const savedCard = (category: 'Characters' | 'Personas') => page.getByRole('region', { name: category, exact: true })
+    .getByRole('article').filter({ has: page.getByRole('heading', { name: 'Hello world!', exact: true }) });
+  await expect(savedCard('Characters').getByText('≈ 25 tok.', { exact: true })).toBeVisible();
 
   await selectLibraryCategory(page, 'Personas');
   await page.getByRole('button', { name: 'New persona', exact: true }).click();
@@ -348,7 +349,7 @@ test('Character and Persona editors estimate individual draft fields before savi
     }
   }
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(characterCard.getByText('≈ 4 tok.', { exact: true })).toBeVisible();
+  await expect(savedCard('Personas').getByText('≈ 7 tok.', { exact: true })).toBeVisible();
 });
 
 test('lorebook cards keep counts and actions visible beside clipped descriptions', async ({ page, setAppearance }, testInfo) => {

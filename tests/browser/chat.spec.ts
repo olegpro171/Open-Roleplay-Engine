@@ -246,7 +246,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   const preview = JSON.parse((await page.getByTestId('request-body').textContent())!);
   expect(preview.messages[0].content).toBe('Play Moon in a story with Visitor.');
-  expect(preview.messages.at(-2).content).toBe('An observatory');
+  expect(preview.messages.at(-2).content).toBe('Character profile:\nScenario:\nAn observatory');
   expect(preview.messages.at(-1).content).toBe('After history: Moon answers.');
   expect(JSON.stringify(preview)).not.toContain('INACTIVE LORE');
   await navigateWorkspace(page, 'Story');

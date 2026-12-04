@@ -377,14 +377,17 @@ test('keeps mixed library rows bounded and crop controls usable at desktop, phon
       if (!heading || !description) throw new Error('Missing character preview');
       const picture = await characterRow.locator('.picture-square').boundingBox();
       if (!picture) throw new Error('Missing character picture');
-      expect(Math.abs(description.y + description.height - (picture.y + picture.height))).toBeLessThanOrEqual(1);
+      const bounds = await characterRow.locator('.library-card-body').boundingBox();
+      if (!bounds) throw new Error('Missing character row');
+      expect(picture.height).toBeCloseTo(picture.width);
+      expect(picture.y).toBeCloseTo(heading.y);
+      expect(description.x).toBeGreaterThanOrEqual(picture.x + picture.width);
+      expect(description.y + description.height).toBeLessThanOrEqual(bounds.y + bounds.height);
       if (width > 800) {
-        const bounds = await characterRow.locator('.library-card-body').boundingBox();
-        if (!bounds) throw new Error('Missing character row');
+        expect(Math.abs(description.y + description.height - (picture.y + picture.height))).toBeLessThanOrEqual(1);
         const topMargin = picture.y - bounds.y;
         const bottomMargin = bounds.y + bounds.height - (picture.y + picture.height);
         expect(Math.abs(topMargin - bottomMargin)).toBeLessThanOrEqual(1);
-        expect(Math.abs(picture.width - picture.height)).toBeLessThanOrEqual(1);
       }
       const gap = description.y - (heading.y + heading.height);
       expect(gap).toBeGreaterThanOrEqual(0);

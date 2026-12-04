@@ -269,7 +269,12 @@ describe('version 9 migration and pre-tags command history', () => {
     expect(()=>new Store(path)).toThrow('synthetic migration failure');const failed=new Database(path);expect(failed.pragma('user_version',{simple:true})).toBe(8);expect(failed.prepare("SELECT name FROM sqlite_master WHERE name='tags'").get()).toBeUndefined();expect(allRows(failed, true)).toEqual(rows);failed.exec('DROP TRIGGER reject_tag_migration');failed.close();
     const recovered = open(path);
     expect(recovered.sqlite.pragma('user_version', { simple: true })).toBe(databaseSchemaVersion);
-    expect(allRows(recovered.sqlite, true)).toEqual({ ...rows, composer_suggestion_sessions: [] });
+    expect(allRows(recovered.sqlite, true)).toEqual({
+      ...rows,
+      composer_suggestion_sessions: [],
+      guidance_operations: [],
+      guidance_versions: [],
+    });
   });
 });
 

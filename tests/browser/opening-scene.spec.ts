@@ -1,5 +1,4 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { defaultRegenerationInstructions as framing } from '../../src/shared/default-prompt';
 import { defaultPrompt } from '../../src/shared/library';
 import { expect } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
@@ -114,7 +113,6 @@ test('edits the opening instruction and regenerates a greeting without losing it
   const [call] = await calls();
   expect(call.body.messages.filter(part => part.role !== 'system')).toEqual([
     { role: 'user', content: 'Open with Mira addressing You about the delayed ferry.' },
-    { role: 'user', content: [framing.before, '1. ' + original, framing.after].join('\n\n') },
   ]);
   const saved = await state();
   expect(saved.turns[0].variants?.map(variant => variant.text)).toEqual([original, reply]);

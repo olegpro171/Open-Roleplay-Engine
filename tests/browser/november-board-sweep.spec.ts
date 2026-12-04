@@ -182,7 +182,7 @@ test('shows the empty example dialogue directly after Scenario on the Character 
   await expect(example).toBeFocused();
   await expect(example).toHaveValue('');
   await expect(example).toHaveAttribute('placeholder', '<START>\n{{user}}: \n{{char}}:');
-  await expect(example).toHaveAccessibleDescription('Show how the character sounds in a short exchange. Start each new example with <START>.');
+  await expect(example).toHaveAccessibleDescription('Show how the character sounds in a short exchange. Start each new example with <START>. ≈ 0 tok.');
   for (const theme of themeSchema.options) {
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     expect((await page.request.put('/api/application/appearance', { headers: { Origin: browserApp.url }, data: {
