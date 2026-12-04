@@ -2,7 +2,7 @@ import { DisclosureSummary } from './DisclosureSummary';
 import { dismissModalWithEscape, openModal } from './dialog-focus';
 import { ModalDialog, type ModalDismissReason } from './ModalDialog';
 import { formatMessage } from './localization';
-import { useTextState, errorText, t, message as msg, useLocale } from './localization';
+import { useTextState, errorText, t, message as msg, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
 import { Icon } from './Icon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -19,7 +19,11 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
   const retry = useRef<{ key: string; requestId: string } | null>(null);
-  const [details, setDetails] = useState<ContextJobDetails | null>(null);
+  const [readAttempt, setReadAttempt] = useState(0);
+  const readKey = `${job.id}:${job.status}:${job.sourceRevision}:${snapshot.revision}:${readAttempt}`;
+  const [read, setRead] = useState<{ key: string; details?: ContextJobDetails; error?: MessageText }>();
+  const details = read?.key === readKey ? read.details : undefined;
+  const readError = read?.key === readKey ? read.error : undefined;
   const [phase, setPhase] = useState<SummaryPhase>('connecting');
   const [error, setError] = useTextState('');
   const [sourcesOpen, setSourcesOpen] = useState(false), [priorOpen, setPriorOpen] = useState(false);
@@ -28,10 +32,10 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
   useEffect(() => {
     const controller = new AbortController();
     api<ContextJobDetails>(`/context/jobs/${job.id}`, 'GET', undefined, controller.signal)
-      .then(value => { if (!controller.signal.aborted) { setDetails(value); setError(''); } })
-      .catch(error => { if (!controller.signal.aborted) setError(errorText(error)); });
+      .then(details => { if (!controller.signal.aborted) setRead({ key: readKey, details }); })
+      .catch(error => { if (!controller.signal.aborted) setRead({ key: readKey, error: errorText(error) }); });
     return () => controller.abort();
-  }, [job.id, job.status, snapshot.revision]);
+  }, [job.id, readKey]);
   useEffect(() => {
     setPhase('connecting');
     if (job.status !== 'running') return;
@@ -52,7 +56,7 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
   const step = details?.steps.slice().reverse().find(step => step.status === 'candidate');
   const candidate = snapshot.context.summaries.find(node => step?.result && refKey(node) === refKey(step.result));
   const previous = snapshot.context.summaries.find(node => step?.operation.repair && refKey(node) === refKey(step.operation.repair));
-  const key = candidate ? refKey(candidate) : '';
+  const key = step?.id ?? '';
   useEffect(() => { setSourcesOpen(false); setPriorOpen(false); }, [key]);
   const text = draft.key === key ? draft.text : candidate?.text ?? '';
   const running = job.status === 'running', locked = busy || running;
@@ -96,11 +100,13 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
         </details>}
       </>}
       {running && <p role="status" data-testid="repair-phase">{t(`repair_review.phase_${phase}`)}</p>}
-      {!candidate && !running && <p role="status">{t("repair_review.no_candidate_is_ready_regenerate_to_continue")}</p>}
+      {!running && !details && !readError && <p role="status">{t("memory.opening_repair_review")}</p>}
+      {readError && <><p className="repair-error" role="alert">{formatMessage(readError)}</p><button className="secondary" onClick={() => setReadAttempt(value => value + 1)}>{t("app.retry_loading")}</button></>}
+      {current && !candidate && !running && <p role="status">{t("repair_review.no_candidate_is_ready_regenerate_to_continue")}</p>}
       {current && !running && rejected?.status === 'failed' && rejected.rejectedText !== undefined && <RejectedSummary key={rejected.id} text={rejected.rejectedText} />}
       {(error || job.error) && <p className="repair-error" role="alert">{error || formatMessage(job.errorMessage ?? job.error)}</p>}
       {obsolete && !running && <p role="status">{t("repair_review.the_chat_or_settings_changed_regenerate_this")}</p>}
     </div>
-    <div className="repair-footer"><div className="actions"><button disabled={locked || !current || obsolete || !candidate || Boolean(candidate.turns.length && !text.trim())} onClick={() => void act('approve')}>{remaining === 1 ? t("repair_review.approve_finish") : t("repair_review.approve_next")}</button><button className="secondary" disabled={locked} onClick={() => void act('regenerate')}>{t("repair_review.regenerate")}</button><button className="secondary" disabled={busy} title={t("reasoning.close")} onClick={() => close()}><Icon name="Close" /><span className="sr-only">{t("reasoning.close")}</span></button></div><small className="muted">{t("repair_review.close_discards_this_candidate_and_your_unapproved")}</small></div>
+    <div className="repair-footer"><div className="actions"><button disabled={locked || !current || obsolete || !candidate || Boolean(candidate.turns.length && !text.trim())} onClick={() => void act('approve')}>{remaining === 1 ? t("repair_review.approve_finish") : t("repair_review.approve_next")}</button><button className="secondary" disabled={locked || !current} onClick={() => void act('regenerate')}>{t("repair_review.regenerate")}</button><button className="secondary" disabled={busy} title={t("reasoning.close")} onClick={() => close()}><Icon name="Close" /><span className="sr-only">{t("reasoning.close")}</span></button></div><small className="muted">{t("repair_review.close_discards_this_candidate_and_your_unapproved")}</small></div>
   </ModalDialog>;
 }

@@ -2,7 +2,8 @@ import { message, outcomeMessage, type LocalizedMessage } from '../shared/locali
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from './store.js';
 import { AppError } from '../core/errors.js';
-import { contextPlan } from '../core/context-plan.js';
+import { contextPlan, earlierMemoryPrefix } from '../core/context-plan.js';
+import { z } from 'zod';
 import { summariesDeletion, summaryDeletion, summarySuffixDeletion } from '../core/context-delete.js';
 import { supersededMemoryAlternatives, type MemoryLayoutCleanup } from '../core/memory-layout.js';
 import { checkSummaryRefusal, summaryRefusalCheck, unresolvedRefusal, assertRefusalSelection } from '../core/summary-refusals.js';
@@ -12,9 +13,10 @@ import { savedReplacement } from '../core/context-reuse.js';
 import type { ReplayFrame } from '../core/context-replay.js';
 import { belowMinimumTail, hasChronologicalLevels, nextRepair, nodeFor, repairQueue, replaceSelection, selectedContext, sourceOf } from '../core/context.js';
 import { repairInputs } from '../core/context-repair.js';
+import { modelText } from '../core/model-text.js';
 import { assembleRequest } from '../core/prompt.js';
 import { validateSummary } from '../core/summary-validation.js';
-import { emptyContextState, refKey, type SummaryRetry, type ContextJob, type ContextJobDetails, type ContextOperation, type ContextPlan, type ContextSnapshot, type ContextState, type ContextStep, type PreparationDeletionPreview, type SummaryNode, type SummaryRef, type RepairAction, type RepairChange } from '../shared/context.js';
+import { emptyContextState, refKey, type SummaryRetry, type ContextJob, type ContextJobDetails, type ContextOperation, type ContextPlan, type ContextSnapshot, type ContextState, type ContextStep, type PreparationDeletionPreview, type SummaryNode, type SummaryRef, type RepairAction } from '../shared/context.js';
 import type { EngineSnapshot, RequestPreview } from '../shared/contracts.js';
 import { hasPromptMarker } from '../shared/library.js';
 import type { LoreResolution } from '../shared/lorebook.js';
@@ -23,6 +25,13 @@ import type { SummaryFile, SummaryImportPreview } from '../shared/summary-file.j
 
 type JsonRow = { data: string };
 type ReplayRevisions = { sourceRevision: number; selectionRevision: number };
+const summaryInput = z.object({ level: z.number(), text: z.string() });
+const reviewSources = z.array(z.union([summaryInput, z.object({ turn: z.number(), user: z.string(), assistant: z.string() })]));
+const reviewPayload = z.object({
+  sources: reviewSources.optional(), previous_sources: reviewSources.optional(),
+  earlier_memory: z.array(summaryInput).optional(), corrections: z.array(summaryInput).optional(),
+  changes: z.array(z.object({ kind: z.string(), label: z.string(), before: z.string().nullable(), after: z.string().nullable(), beforeRevision: z.number().nullable() })).optional(),
+});
 export class ContextStore {
   constructor(private store: Store) {}
   private get sqlite() { return this.store.sqlite; }
@@ -84,24 +93,27 @@ export class ContextStore {
     const snapshot = this.store.engineSnapshot(job.chatId);
     const step = [...steps].reverse().find(step => step.status === 'candidate') ?? steps.at(-1);
     const previous = step?.operation.repair ? this.sourceRequest(job.chatId, step.operation.repair) : null;
-    const payload = (request: RequestPreview | null | undefined): { sources?: unknown; previous_sources?: unknown; changes?: RepairChange[] } => {
-      try { return JSON.parse(request?.body.messages.at(-1)?.content ?? '{}'); } catch { return {}; }
+    const payload = (request: RequestPreview | null | undefined): z.infer<typeof reviewPayload> => {
+      try { return reviewPayload.parse(JSON.parse(request?.body.messages.at(-1)?.content ?? '{}')); } catch { return {}; }
     };
     const current = payload(step?.request), old = payload(previous);
-    const format = (value: unknown): string | null => {
-      if (!Array.isArray(value)) return null;
-      return value.map((source: { turn?: number; level?: number; user?: string; assistant?: string; text?: string }) =>
-        source.level !== undefined ? `Level ${source.level} summary\n${source.text ?? ''}` : `Turn ${source.turn}\nUser: ${source.user ?? ''}\nAssistant: ${source.assistant ?? ''}`).join('\n\n');
-    };
-    const prior = (request: RequestPreview | null | undefined) => request?.body.messages.slice(1, -1).map(message => message.content).join('\n\n') ?? '';
+    const format = (sources?: z.infer<typeof reviewSources>): string | null => sources?.map(source =>
+      'level' in source ? `Level ${source.level} summary\n${source.text}` : `Turn ${source.turn}\nUser: ${source.user}\nAssistant: ${source.assistant}`).join('\n\n') ?? null;
+    const prior = (request: RequestPreview | null | undefined, inputs: ReturnType<typeof payload>) =>
+      inputs.earlier_memory?.map(source => source.text).join('\n\n') ??
+      request?.body.messages.slice(1, -1).map(({ content }) => content.startsWith(earlierMemoryPrefix) ? content.slice(earlierMemoryPrefix.length) : content).join('\n\n') ?? '';
     if (Array.isArray(current.changes)) {
       const text = (prior: boolean, side: 'before' | 'after') => current.changes!.filter(change => (change.kind === 'prior') === prior).map(change => `${change.label}\n${change[side] ?? (side === 'before' ? change.beforeRevision === null ? '[Not previously incorporated]' : '[Previous input unavailable]' : '[Input removed]')}`).join('\n\n');
       return { job, steps, repair: { remaining: repairQueue(snapshot.turns, snapshot.context).length,
         previousSources: text(false, 'before'), currentSources: text(false, 'after'), previousPrior: text(true, 'before'), currentPrior: text(true, 'after') } };
     }
+    const previousSources = format(current.previous_sources ?? old.sources) ?? previous?.summarySources?.map(source =>
+      `Turn ${source.turnId}\nUser: ${modelText(source.user)}\nAssistant: ${modelText(source.assistant)}`).join('\n\n') ?? null;
+    const withCorrections = (sources: string | null, corrections: typeof current.corrections) => corrections?.length
+      ? [sources, 'Manual corrections', format(corrections)].filter(Boolean).join('\n\n') : sources;
     return { job, steps, repair: { remaining: repairQueue(snapshot.turns, snapshot.context).length,
-      previousSources: format(current.previous_sources ?? old.sources), currentSources: format(current.sources) ?? '',
-      previousPrior: prior(previous), currentPrior: prior(step?.request) } };
+      previousSources: withCorrections(previousSources, old.corrections), currentSources: withCorrections(format(current.sources), current.corrections) ?? '',
+      previousPrior: prior(previous, old), currentPrior: prior(step?.request, current) } };
   }
   private discardCandidates(id: string) {
     const job = this.job(id);

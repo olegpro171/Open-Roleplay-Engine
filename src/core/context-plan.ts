@@ -17,6 +17,8 @@ import { modelText } from './model-text.js';
 import { assertCleanSummaryInput, refusalAffected } from './summary-refusals.js';
 import { requiredVerbatimTail } from './continuation.js';
 
+export const earlierMemoryPrefix = 'Earlier memory for reference only; do not repeat or extend its coverage:\n';
+
 export function contextPlan(snapshot: EngineSnapshot): ContextPlan {
   if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.select_a_roleplay_connection_to_measure_the_complete"));
   const state = snapshot.context;
@@ -106,7 +108,7 @@ export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOpera
       task: 'Apply only the necessary factual corrections from these input changes to the existing summary. Return the complete summary with all unaffected text preserved exactly. If no correction belongs in this memory, return the existing summary exactly. When a previous input is marked unusable_summary, its text is deliberately withheld: incorporate its replacement and correct affected conclusions; do not interpret withheld text as an unchanged input.',
       previous_summary: modelText(inputs.old.text), previously_manually_corrected: inputs.old.manual,
       coverage_unchanged: inputs.structureUnchanged, previous_inputs_available: inputs.known,
-      changes: inputs.changes.map(change => ({ ...change, before: change.before === null ? null : modelText(change.before), after: change.after === null ? null : modelText(change.after) })),
+      changes: inputs.changes,
     };
     const messages: Message[] = [{ role: 'system', content: instructions }, { role: 'user', content: JSON.stringify(payload) }];
     const physicalInput = connection.contextWindow - connection.maxOutputTokens;
@@ -144,7 +146,7 @@ export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOpera
   for (const node of [...priorNodes].reverse()) {
     if (!node) continue;
     assertCleanSummaryInput(node);
-    const candidate: Message = { role: 'system', content: `Earlier memory for reference only; do not repeat or extend its coverage:\n${modelText(node.text)}` };
+    const candidate: Message = { role: 'system', content: earlierMemoryPrefix + modelText(node.text) };
     const insert = 1;
     const proposed = [...messages.slice(0, insert), candidate, ...messages.slice(insert)];
     if (estimateInputTokens(proposed) <= physicalInput) { messages.splice(insert, 0, candidate); prior.unshift({ id: node.id, revision: node.revision }); }

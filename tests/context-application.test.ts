@@ -1469,11 +1469,58 @@ describe('targeted repair with review', () => {
     expect(() => f.store.contexts.editSummary(f.chatId, f.state().revision, child, 'Overwriting an old revision.')).toThrow('current approved');
   });
 
+  it('shows the earlier memory supplied when reconstructing a refused summary', async () => {
+    const f = fixture(24); await f.idle(f.start());
+    const node = legacyRefusal(f, f.state().context.summaries.find(node => node.level === 1 && node.prior.length > 0)!);
+    f.store.contexts.resolveRefusals(f.chatId, f.state().revision, summaryRefusalFilterVersion, [node], 'regenerate');
+    const id = f.start('repair'); await f.idle(id);
+    const details = f.store.contexts.details(id);
+    const input = JSON.parse(details.steps[0].request!.body.messages.at(-1)!.content);
+    expect(input.earlier_memory.length).toBeGreaterThan(0);
+    for (const prior of input.earlier_memory) expect(details.repair?.currentPrior).toContain(prior.text);
+    expect(details.repair?.previousPrior).toBe(details.repair?.currentPrior);
+  });
+
+  it('revalidates a display-image edit locally but sends a later prose edit to the model', async () => {
+    const f = fixture(8);
+    const turn = f.state().turns[0];
+    const edit = (text: string) => f.store.editPart(f.state().revision, turn.id, 'user', text, f.chatId);
+    edit(turn.user.text + '\n\n![scene](one.png)');
+    await f.idle(f.start('step'));
+    const calls = f.calls.length;
+    edit(turn.user.text + '\n\n![scene](two.png)');
+    expect(await f.idle(f.start('repair'))).toMatchObject({ status: 'succeeded', revalidatedCount: 1 });
+    expect(f.calls).toHaveLength(calls);
+    edit('Mira keeps the key.\n\n![scene](three.png)');
+    const id = f.start('repair'); await f.idle(id);
+    const changes = JSON.parse(f.store.contexts.steps(id)[0].request!.body.messages.at(-1)!.content).changes;
+    expect(changes).toEqual([expect.objectContaining({ before: turn.user.text, after: 'Mira keeps the key.' })]);
+    expect(f.calls).toHaveLength(calls + 1);
+  });
+
+  it('revalidates child and earlier-memory consumers locally after adding a display image to a summary', async () => {
+    const f = fixture(24); await f.idle(f.start());
+    const source = f.state().context.summaries.find(node => node.level === 1)!;
+    f.store.contexts.editSummary(f.chatId, f.state().revision, source, source.text + '\n\n![scene](tower.png)');
+    const queued = repairQueue(f.state().turns, f.state().context);
+    expect(queued.some(operation => operation.level === 1)).toBe(true);
+    expect(queued.some(operation => operation.level > 1)).toBe(true);
+    const calls = f.calls.length;
+    expect(await f.idle(f.start('repair'))).toMatchObject({ status: 'succeeded', revalidatedCount: queued.length });
+    expect(f.calls).toHaveLength(calls);
+    expect(repairQueue(f.state().turns, f.state().context)).toEqual([]);
+  });
+
   it('reviews deleted source coverage without calling the model for an empty batch', async () => {
     const f = fixture(8); await f.idle(f.start('step'));
+    const replacement = 'Mira hides the key behind the painting.';
+    f.store.editPart(f.state().revision, f.state().turns[0].id, 'user', replacement, f.chatId);
+    const first = f.start('repair'); await f.idle(first);
+    f.store.contexts.review(first, f.state().revision, true);
     for (const id of [...f.state().context.archivedTurnIds]) f.store.deleteTurn(f.state().revision, id, f.chatId);
     const calls = f.calls.length, id = f.start('repair'); await f.idle(id);
     expect(f.calls).toHaveLength(calls);
+    expect(f.store.contexts.details(id).repair?.previousSources).toContain(replacement);
     f.store.contexts.review(id, f.state().revision, true);
     expect(f.state().context.selected).toEqual([]); expect(f.state().context.archivedTurnIds).toEqual([]);
   });

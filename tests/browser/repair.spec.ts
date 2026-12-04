@@ -6,6 +6,7 @@ import type { ContextJobDetails } from '../../src/shared/context';
 import { defaultContextPreset } from '../../src/shared/context';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { createCompactPrompt } from './compact-prompt';
+import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 
 test('reviews a repair queue with source diffs, regeneration and dismissal on desktop and phone layouts', async ({ page, request }, testInfo) => {
   test.setTimeout(60_000);
@@ -95,12 +96,51 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await expect(dialog.getByLabel('Current sources', { exact: true })).toContainText('Mira kept the key');
   await expect(dialog.getByLabel('Previous sources', { exact: true })).toContainText('Mira gives Leon');
   await dialog.screenshot({ path: testInfo.outputPath('repair-desktop.png') });
+  // A concurrent edit can make Regenerate replace a discarded candidate at the same summary revision.
+  await command(`/api/chats/${chat.id}/turns/${(await state()).turns[0].id}/user`, { revision: (await state()).revision, text: 'Mira kept the key in her coat.' }, 'PATCH');
+  await expect(dialog.getByRole('button', { name: 'Approve & Next' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Approve & Next' })).toBeEnabled();
+  const regenerated = (await state()).context.summaries.find(node => !node.approved)!;
+  await proposal().press('ControlOrMeta+End');
+  await expect(proposal()).toContainText(regenerated.text.split('\n').at(-1)!);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(repair).not.toBeFocused();
   expect((await state()).context.summaries.filter(node => !node.approved)).toEqual([]);
   const calls = (await requests()).length;
+  const jobDetails = /\/api\/context\/jobs\/[^/?]+$/;
+  await page.route(jobDetails, route => route.abort());
   await page.getByRole('button', { name: 'Repair summaries', exact: true }).click();
+  const retryRead = dialog.getByRole('button', { name: 'Retry loading' });
+  await expect(retryRead).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Regenerate', exact: true })).toBeDisabled();
+  await expect.poll(async () => (await state()).context.jobs[0].status).toBe('awaiting_review');
+  const savedCandidate = (await state()).context.summaries.find(node => !node.approved)!;
+  const appearance = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
+  const initialTheme = (await appearance()).settings.theme;
+  const initialSize = page.viewportSize()!;
+  try {
+    for (const theme of themeSchema.options) {
+      const { revision, settings } = await appearance();
+      await command('/api/application/appearance', { revision, settings: { ...settings, theme } }, 'PUT');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await retryRead.click({ trial: true });
+        expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await dialog.screenshot({ path: testInfo.outputPath(`retry-read-${theme}-${width}.png`) });
+      }
+    }
+  } finally {
+    const { revision, settings } = await appearance();
+    await command('/api/application/appearance', { revision, settings: { ...settings, theme: initialTheme } }, 'PUT');
+    await page.setViewportSize(initialSize);
+  }
+  await page.unroute(jobDetails);
+  await retryRead.click();
+  await proposal().press('ControlOrMeta+End');
+  await expect(proposal()).toContainText(savedCandidate.text.split('\n').at(-1)!);
   await expect(proposal()).toHaveAttribute('contenteditable', 'true');
   await expect(proposal()).not.toContainText('This draft must be discarded');
   expect((await requests()).length).toBe(calls + 1);
