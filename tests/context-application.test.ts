@@ -926,7 +926,7 @@ describe('durable imported-session preparation', () => {
     expect(f.calls).toHaveLength(3);
   });
 
-  it('restores verbatim turns after a raised minimum and retains an earlier correction', async () => {
+  it.each([{ minTail: 6 }, { minTailTokens: 6_000 }])('restores verbatim turns after raising the minimum to %j and retains an earlier correction', async minimum => {
     const f = fixture(24);
     await f.idle(f.start());
     const child = f.state().context.summaries.find(node => node.level === 1 && node.turns[0].turnId === f.state().turns[4].id)!;
@@ -935,7 +935,7 @@ describe('durable imported-session preparation', () => {
     expect((await f.idle(f.start('repair'))).status).toBe('succeeded');
     expect(contextPlan(f.state()).stale).toEqual([]);
     const { id: presetId, revision: _, ...preset } = f.state().context.preset!;
-    f.store.saveLibrary(f.store.libraries().revision, 'contexts', { ...preset, minTail: 6, connectionId: null }, presetId);
+    f.store.saveLibrary(f.store.libraries().revision, 'contexts', { ...preset, ...minimum, connectionId: null }, presetId);
     const current = f.state();
     f.store.updateChat(current.revision, f.chatId, { title: current.settings.title, targetInputTokens: 50_000, connectionId: current.settings.connectionId!, promptId: 'default', characterId: null, personaId: null, contextPresetId: f.contextId });
     const before = f.state(), calls = f.calls.length;

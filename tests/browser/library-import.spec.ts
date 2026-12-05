@@ -108,7 +108,7 @@ test('warns after a portable memory preset falls back and keeps valid Connection
   const { id: connectionId } = await created.json();
   await selectLibraryCategory(page, 'Memory presets');
 
-  const unavailable = { ...defaultContextPreset, name: 'Portable memory preset', connectionId: 'missing-synthetic-connection', minTail: 11 };
+  const unavailable = { ...defaultContextPreset, name: 'Portable memory preset', connectionId: 'missing-synthetic-connection', minTail: 11, minTailTokens: 1234 };
   const normalCreate = await page.request.post('/api/library', { headers, data: { revision: (await read()).revision, kind: 'contexts', data: unavailable } });
   expect(normalCreate.ok()).toBe(false);
   async function importPreset(data: ContextPreset) {
@@ -156,8 +156,12 @@ test('warns after a portable memory preset falls back and keeps valid Connection
   } finally {
     await setTheme(originalTheme);
   }
-  await importPreset({ ...unavailable, name: 'Local memory preset', connectionId });
+  const { summaryPercent: _percent, minTailTokens: _tokens, ...legacy } = unavailable;
+  await importPreset({ ...legacy, name: 'Local memory preset', connectionId });
   await expect(page.getByRole('heading', { name: 'Local memory preset', exact: true })).toBeVisible();
   await expect(warning).toHaveCount(0);
-  expect((await read()).contexts.find(preset => preset.name === 'Local memory preset')?.connectionId).toBe(connectionId);
+  const saved = (await read()).contexts.find(preset => preset.name === 'Local memory preset');
+  expect(saved).toMatchObject({ connectionId, summaryTokens: legacy.summaryTokens, minTail: legacy.minTail });
+  expect(saved?.summaryPercent).toBeUndefined();
+  expect(saved?.minTailTokens).toBeUndefined();
 });

@@ -35,7 +35,9 @@ it('seeds the supplied prompt exactly and uses it in request assembly', () => {
 });
 
 it('seeds the supplied memory preset with the chat Connection', () => {
-  expect(createHash('sha256').update(JSON.stringify(defaultContextPreset)).digest('hex'))
+  const { summaryPercent, ...originalPreset } = defaultContextPreset;
+  expect(summaryPercent).toEqual({ extraction: 30, promotion: 50 });
+  expect(createHash('sha256').update(JSON.stringify(originalPreset)).digest('hex'))
     .toBe('d41c077237ee21cf7cb72e4187d03d6816cf133324a90699b002fb3d0dbb666b');
   expect(contextPresetSchema.parse(defaultContextPreset)).toEqual(defaultContextPreset);
   const store = new Store(database());

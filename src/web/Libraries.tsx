@@ -89,7 +89,7 @@ function libraryCardDetails(item: LibraryRecord, promptTextTokens: number | unde
       ? t('libraries.block_count', { count })
       : t('libraries.prompt_card_count', { count, tokens: promptTextTokens.toLocaleString(locale()) });
   }
-  if ('minTail' in item) return t('libraries.minimum_tail_batch', { minTail: item.minTail, batchSize: item.batchSize });
+  if ('minTail' in item) return t(item.minTailTokens === undefined ? 'libraries.minimum_tail_batch' : 'libraries.minimum_token_tail_batch', { minTail: item.minTailTokens ?? item.minTail, batchSize: item.batchSize });
 }
 
 type LibraryCategory = LibraryKind | 'chats';

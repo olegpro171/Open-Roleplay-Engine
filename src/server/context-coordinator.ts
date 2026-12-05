@@ -1,3 +1,4 @@
+import { minimumVerbatimTurns } from '../core/memory-tail.js';
 import { roleplayConnectionId } from '../shared/chat-defaults.js';
 import { randomUUID } from 'node:crypto';
 import { message, type LocalizedMessage } from '../shared/localization.js';
@@ -141,7 +142,7 @@ export class ContextCoordinator {
     if (request.budget.memoryMode === 'maximum') {
       if (!await this.needsMaximumPreparation(snapshot, generationId, signal) || signal.aborted || this.stopping) return;
     } else if (fitsInputTarget(request.budget.inputTokens, snapshot.settings.targetInputTokens, behavior)) {
-      if (hasPromptMarker(snapshot.sources.prompt, 'messages') && belowMinimumTail(snapshot.turns, snapshot.context, snapshot.context.preset.minTail)) {
+      if (hasPromptMarker(snapshot.sources.prompt, 'messages') && belowMinimumTail(snapshot.turns, snapshot.context, minimumVerbatimTurns(snapshot.context.preset, snapshot.turns, snapshot.turnInstruction))) {
         throw new AppError(422, 'context_blocked', minimumTailDiagnostic);
       }
       return;

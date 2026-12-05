@@ -57,6 +57,7 @@ import { contextAtFork } from '../core/branch-context.js';
 import { copyBranchContent } from './branch-copy.js';
 import type { CopyBranch } from '../shared/branches.js';
 import type { ContextState } from '../shared/context.js';
+import { tokenTailTurns } from '../core/memory-tail.js';
 import { changedMemoryShape, resizedMemoryLayout, shortenedMemoryLayout } from '../core/memory-layout.js';
 import { assertMemoryImpact, memoryCleanupImpact, type MemoryLayoutReview } from './memory-layout-review.js';
 
@@ -1758,7 +1759,7 @@ export class Store {
     })();
   }
   private turnDeletionMemoryReview(turnId: string, chatId: string) {
-    const turn = this.db.select({ id: schema.turns.id }).from(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).get();
+    const turn = this.db.select({ id: schema.turns.id, position: schema.turns.position }).from(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).get();
     if (!turn) throw new AppError(404, 'turn_not_found', message('errors.turn_not_found'));
     const latest = this.db.select({ id: schema.turns.id }).from(schema.turns).where(eq(schema.turns.chatId, chatId)).orderBy(desc(schema.turns.position)).get();
     const branches: MemoryLayoutReview[] = [];
@@ -1768,7 +1769,11 @@ export class Store {
       if (before.summaries.length || before.archivedTurnIds.length) {
         const chat = this.chat(chatId);
         const turns = this.memoryTurnMembership(chatId);
-        const minTail = this.contextPreset(chat.settings.contextPresetId)?.minTail ?? 0;
+        const preset = this.contextPreset(chat.settings.contextPresetId);
+        const minTail = preset?.minTailTokens === undefined ? preset?.minTail ?? 0 : tokenTailTurns(
+          this.sqlite.prepare<[string, number], { user: string; assistant: string }>(
+            'SELECT user_text AS user, assistant_text AS assistant FROM turns WHERE chat_id = ? AND complete = 1 AND position < ? ORDER BY position DESC',
+          ).iterate(chatId, turn.position), preset.minTailTokens);
         branches.push(this.layoutReview(chat, before, shortenedMemoryLayout(before, turns, minTail)));
       }
     }

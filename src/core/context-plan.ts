@@ -1,12 +1,12 @@
-import { requestInputLimit } from '../shared/memory-mode.js';
+import { requestInputLimit, type InputLimit as MemoryInputBudget } from '../shared/memory-mode.js';
 import { PreparationReplay } from './context-replay.js';
 import { chatCompletionRequest } from './chat-completion.js';
 import { blockedText, type LocalizedMessage } from '../shared/localization.js';
 import { message } from '../shared/localization.js';
-import { requestEstimate, type EngineSnapshot, type Message, type RequestPreview } from '../shared/contracts.js';
-import { emptyContextState, refKey, type ContextOperation, type ContextPlan, type SummaryRef } from '../shared/context.js';
+import { requestEstimate, type EngineSnapshot, type Message, type Turn, type RequestPreview } from '../shared/contracts.js';
+import { emptyContextState, refKey, type ContextOperation, type ContextPlan, type ContextPreset, type ContextState, type SummaryRef } from '../shared/context.js';
 import { AppError } from './errors.js';
-import { memoryBudgetWarning, nextCompaction, nodeFor, rankedPromotions, repairQueue, sourceOf, staleSummaries } from './context.js';
+import { belowMinimumTail, memoryBudgetWarning, minimumTailDiagnostic, selectedContext, nodeFor, rankedPromotions, repairQueue, sourceOf, staleSummaries } from './context.js';
 import { hasPromptMarker } from '../shared/library.js';
 import { assembleRequest, estimateInputTokens, summarySeparator, summaryText } from './prompt.js';
 import { countInput, countText } from './tokens.js';
@@ -15,9 +15,27 @@ import { latestApproved } from './context-corrections.js';
 import { repairInputs } from './context-repair.js';
 import { modelText } from './model-text.js';
 import { assertCleanSummaryInput, refusalAffected } from './summary-refusals.js';
-import { requiredVerbatimTail } from './continuation.js';
+import { minimumVerbatimTurns } from './memory-tail.js';
 
 export const earlierMemoryPrefix = 'Earlier memory for reference only; do not repeat or extend its coverage:\n';
+
+/** Budget-driven state transition; callers measure and commit the actual replacement. */
+export function nextCompaction(turns: Turn[], state: ContextState, config: ContextPreset, input: number, budget: MemoryInputBudget, required: number, summarySizes: Map<string, number>, pinnedFloor?: number, minimum = minimumVerbatimTurns(config, turns)): { next: ContextOperation | null; blocked: string | null; blockedMessage?: LocalizedMessage } {
+  const { limit } = budget;
+  const { summaries, verbatim } = selectedContext(turns, state);
+  const completed = verbatim.filter(turn => turn.complete);
+  if (belowMinimumTail(turns, state, minimum)) return { next: null, ...blockedText(minimumTailDiagnostic) };
+  if (input <= limit) return { next: null, blocked: null };
+  if (pinnedFloor !== undefined && pinnedFloor >= limit) return { next: null, ...blockedText(message('pins.required_budget')) };
+  if (completed.length >= minimum + config.batchSize) {
+    return { next: { level: 1, turnIds: completed.slice(0, config.batchSize).map(turn => turn.id), children: [] }, blocked: null };
+  }
+  if (required > limit) return { next: null, ...blockedText(memoryBudgetWarning(budget, 'diagnostics.the_required_verbatim_tail_pending_input_and_prompt')) };
+  if (required === limit) return { next: null, ...blockedText(memoryBudgetWarning(budget, 'diagnostics.no_input_capacity_remains_for_summaries_covering_archived')) };
+  const best = rankedPromotions(summaries, config, summarySizes)[0];
+  if (!best) return { next: null, ...blockedText(memoryBudgetWarning(budget, 'diagnostics.no_complete_promotion_group_satisfies_the_retained_summary')) };
+  return { next: best, blocked: null };
+}
 
 export function contextPlan(snapshot: EngineSnapshot): ContextPlan {
   if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.select_a_roleplay_connection_to_measure_the_complete"));
@@ -66,16 +84,17 @@ export function contextPlan(snapshot: EngineSnapshot): ContextPlan {
     }
   }
   else if (state.preset) {
-    const config = { ...state.preset, minTail: requiredVerbatimTail(state.preset.minTail, snapshot.turnInstruction) };
+    const config = state.preset;
+    const minimum = minimumVerbatimTurns(config, snapshot.turns, snapshot.turnInstruction);
     let pinnedFloor: number | undefined;
     if (hasPinnedBlock && required >= effectiveLimit && request.budget.inputTokens > effectiveLimit) {
       // Even after every eligible whole batch, minimum tail, residual turns,
       // pending input and the pinned block must still fit together.
       const completed = verbatim.filter(turn => turn.complete).length;
-      const batches = Math.floor(Math.max(0, completed - config.minTail) / config.batchSize);
+      const batches = Math.floor(Math.max(0, completed - minimum) / config.batchSize);
       pinnedFloor = batches ? measureWithoutMemory(verbatim.slice(batches * config.batchSize)) : required;
     }
-    ({ next, blocked, blockedMessage } = nextCompaction(snapshot.turns, state, config, request.budget.inputTokens, budget, required, sizes, pinnedFloor));
+    ({ next, blocked, blockedMessage } = nextCompaction(snapshot.turns, state, config, request.budget.inputTokens, budget, required, sizes, pinnedFloor, minimum));
   }
   else if (request.budget.inputTokens > effectiveLimit) {
     ({ blocked, blockedMessage } = blockedText(hasPinnedBlock && required > effectiveLimit
@@ -85,24 +104,46 @@ export function contextPlan(snapshot: EngineSnapshot): ContextPlan {
   return { inputTokens: request.budget.inputTokens, method: request.budget.method, counting: request.budget.counting, targetInputTokens: snapshot.settings.targetInputTokens, effectiveLimit, limitKind: budget.kind, verbatimTurnIds: request.history!.verbatimTurnIds, next, ready: !blocked && !next, blocked, blockedMessage, stale, repairCount: repairQueue(snapshot.turns, state).length, ...(reusable ? { reusable: { id: reusable.id, revision: reusable.revision } } : {}) };
 }
 
+type SummarySource = { turn: number; user: string; assistant: string } | { level: number; text: string };
+
+function requestedSummaryTokens(config: ContextPreset, level: number, sources: SummarySource[], existingText?: string): number {
+  if (!config.summaryPercent) return config.summaryTokens;
+  // A custom repair prompt may use the macro. Preserve the existing level of detail.
+  if (existingText !== undefined) return Math.max(1, countText(modelText(existingText)));
+  const percent = level === 1 ? config.summaryPercent.extraction : config.summaryPercent.promotion;
+  const tokens = sources.reduce((sum, item) => sum + ('text' in item
+    ? countText(item.text) : countText(item.user) + countText(item.assistant)), 0);
+  return Math.max(1, Math.round(tokens * percent / 100));
+}
+
 export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOperation, connection: NonNullable<EngineSnapshot['connection']>, replacements = new Map<string, SummaryRef | null>(), previousRequest: RequestPreview | null = null): { request: RequestPreview; prior: SummaryRef[] } {
   const config = snapshot.context.preset;
   if (!config) throw new AppError(422, 'context_required', message("errors.select_a_context_preset_first"));
   const ids = new Set(operation.turnIds), turns = snapshot.turns.filter(turn => ids.has(turn.id));
   const inputs = operation.repair ? repairInputs(snapshot, operation, previousRequest) : null;
-  const template = operation.repair && !inputs?.rebuilding ? config.repairPrompt : operation.level === 1 ? config.extractionPrompt : config.promotionPrompt;
-  const values: Record<string, string> = { target_tokens: String(config.summaryTokens), level: String(operation.level), user: snapshot.sources.persona?.name ?? 'You', char: snapshot.sources.character?.name ?? 'Character' };
-  const instructions = modelText(template.replace(/{{\s*(target_tokens|level|user|char)\s*}}/gi, (match, name: string) => values[name.toLowerCase()] ?? match));
   const summaryInput = (ref: SummaryRef) => {
     const node = nodeFor(snapshot.context, ref);
     if (!node) throw new AppError(422, 'invalid_context', message('errors.a_source_summary_is_missing'));
     assertCleanSummaryInput(node);
     return { level: node.level, text: modelText(node.text) };
   };
+  const repairing = inputs && !inputs.rebuilding;
+  let source: SummarySource[] = [];
+  if (!repairing) {
+    source = operation.level === 1 ? snapshot.turns.flatMap((turn, index) => ids.has(turn.id)
+      ? [{ turn: index + 1, user: modelText(turn.user.text), assistant: modelText(turn.assistant.text) }] : [])
+      : operation.children.map(summaryInput);
+  }
+  const targetTokens = requestedSummaryTokens(config, operation.level, source, repairing ? inputs.old.text : undefined);
+  const template = repairing ? config.repairPrompt : operation.level === 1 ? config.extractionPrompt : config.promotionPrompt;
+  const values: Record<string, string> = { target_tokens: String(targetTokens), level: String(operation.level), user: snapshot.sources.persona?.name ?? 'You', char: snapshot.sources.character?.name ?? 'Character' };
+  const prompt = config.summaryPercent && !repairing && !/{{\s*target_tokens\s*}}/i.test(template)
+    ? template + '\n\nAim for roughly {{target_tokens}} tokens.' : template;
+  const instructions = modelText(prompt.replace(/{{\s*(target_tokens|level|user|char)\s*}}/gi, (match, name: string) => values[name.toLowerCase()] ?? match));
   if (inputs) {
     const payload = inputs.rebuilding ? {
       task: 'Reconstruct this memory from the complete current sources. The previous output was unusable and is deliberately unavailable. Return only the complete replacement. Incorporate the supplied clean editorial corrections, if any, and use earlier memory only to clarify references.',
-      sources: operation.level === 1 ? inputs.currentSources.map(source => ({ turn: snapshot.turns.findIndex(turn => turn.id === source.turnId) + 1, user: modelText(source.user), assistant: modelText(source.assistant) })) : operation.children.map(summaryInput),
+      sources: source,
       earlier_memory: inputs.prior.map(summaryInput), corrections: inputs.corrections.map(summaryInput),
     } : {
       task: 'Apply only the necessary factual corrections from these input changes to the existing summary. Return the complete summary with all unaffected text preserved exactly. If no correction belongs in this memory, return the existing summary exactly. When a previous input is marked unusable_summary, its text is deliberately withheld: incorporate its replacement and correct affected conclusions; do not interpret withheld text as an unchanged input.',
@@ -121,7 +162,6 @@ export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOpera
       budget: { ...measurement, targetInputTokens: physicalInput, reservedOutputTokens: connection.maxOutputTokens, contextWindow: connection.contextWindow },
     } };
   }
-  const source = operation.level === 1 ? turns.map(turn => ({ turn: snapshot.turns.indexOf(turn) + 1, user: modelText(turn.user.text), assistant: modelText(turn.assistant.text) })) : operation.children.map(summaryInput);
   const sourceMessage: Message = { role: 'user', content: JSON.stringify({ task: 'Summarize only the supplied sources.', sources: source }) };
   const messages: Message[] = [{ role: 'system', content: instructions }, sourceMessage];
   const physicalInput = connection.contextWindow - connection.maxOutputTokens;

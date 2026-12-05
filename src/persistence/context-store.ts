@@ -1,3 +1,4 @@
+import { minimumVerbatimTurns } from '../core/memory-tail.js';
 import { message, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from './store.js';
@@ -435,7 +436,7 @@ export class ContextStore {
     const { summaries } = selectedContext(snapshot.turns, state);
     const preset = snapshot.context.preset;
     if (!snapshot.connection || !preset || !hasChronologicalLevels(summaries)
-      || hasPromptMarker(snapshot.sources.prompt, 'messages') && belowMinimumTail(snapshot.turns, state, preset.minTail)) {
+      || hasPromptMarker(snapshot.sources.prompt, 'messages') && belowMinimumTail(snapshot.turns, state, minimumVerbatimTurns(preset, snapshot.turns, snapshot.turnInstruction))) {
       throw new AppError(409, 'stale_context_result', message("errors.this_memory_operation_is_no_longer_eligible"));
     }
     return assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, state,

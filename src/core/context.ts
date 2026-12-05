@@ -1,5 +1,5 @@
 import type { InputLimit as MemoryInputBudget } from '../shared/memory-mode.js';
-import { blockedText, message, type LocalizedMessage } from '../shared/localization.js';
+import { message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from './errors.js';
 import type { Turn } from '../shared/contracts.js';
 import { refKey, type ContextOperation, type ContextPreset, type ContextState, type SummaryNode, type SummaryRef, type TurnSource } from '../shared/context.js';
@@ -76,24 +76,6 @@ type TargetWarning =
 
 export function memoryBudgetWarning(budget: MemoryInputBudget, targetWarning: TargetWarning): LocalizedMessage {
   return message(budget.kind === 'capacity' ? 'diagnostics.memory_connection_input_limit' : targetWarning);
-}
-
-/** Budget-driven state transition; callers measure and commit the actual replacement. */
-export function nextCompaction(turns: Turn[], state: ContextState, config: ContextPreset, input: number, budget: MemoryInputBudget, required: number, summarySizes: Map<string, number>, pinnedFloor?: number): { next: ContextOperation | null; blocked: string | null; blockedMessage?: LocalizedMessage } {
-  const { limit } = budget;
-  const { summaries, verbatim } = selectedContext(turns, state);
-  const completed = verbatim.filter(turn => turn.complete);
-  if (belowMinimumTail(turns, state, config.minTail)) return { next: null, ...blockedText(minimumTailDiagnostic) };
-  if (input <= limit) return { next: null, blocked: null };
-  if (pinnedFloor !== undefined && pinnedFloor >= limit) return { next: null, ...blockedText(message('pins.required_budget')) };
-  if (completed.length >= config.minTail + config.batchSize) {
-    return { next: { level: 1, turnIds: completed.slice(0, config.batchSize).map(turn => turn.id), children: [] }, blocked: null };
-  }
-  if (required > limit) return { next: null, ...blockedText(memoryBudgetWarning(budget, 'diagnostics.the_required_verbatim_tail_pending_input_and_prompt')) };
-  if (required === limit) return { next: null, ...blockedText(memoryBudgetWarning(budget, 'diagnostics.no_input_capacity_remains_for_summaries_covering_archived')) };
-  const best = rankedPromotions(summaries, config, summarySizes)[0];
-  if (!best) return { next: null, ...blockedText(memoryBudgetWarning(budget, 'diagnostics.no_complete_promotion_group_satisfies_the_retained_summary')) };
-  return { next: best, blocked: null };
 }
 
 /** The summary pool cancels out when comparing geometric layer pressure. */

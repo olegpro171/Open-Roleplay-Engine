@@ -3,7 +3,8 @@ import reference from './fixtures/compaction-reference.json';
 import { defaultContextPreset, emptyContextState, refKey, type ContextState, type SummaryNode } from '../src/shared/context.js';
 import type { Turn } from '../src/shared/contracts.js';
 import { memoryInputBudget } from '../src/shared/memory-mode.js';
-import { nextCompaction, rankedPromotions, repairQueue, replaceSelection, selectedContext, sourceOf, staleSummaries } from '../src/core/context.js';
+import { nextCompaction } from '../src/core/context-plan.js';
+import { rankedPromotions, repairQueue, replaceSelection, selectedContext, sourceOf, staleSummaries } from '../src/core/context.js';
 import { assembleRequest } from '../src/core/prompt.js';
 import { defaultPrompt } from '../src/shared/library.js';
 

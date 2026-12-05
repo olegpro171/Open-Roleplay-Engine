@@ -443,6 +443,84 @@ test('keeps drafts on failed save and cancelled navigation and preserves the sib
   }
 });
 
+test('saves proportional summary targets and a whole-turn token minimum', async ({ page, setAppearance }, testInfo) => {
+  await page.goto('/');
+  await authenticate(page);
+  await openCategory(page, 'Memory presets');
+  await page.getByRole('button', { name: 'New memory preset', exact: true }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Measured memory');
+  const extraction = page.getByRole('slider', { name: 'Target length (% of turn text)' });
+  const promotion = page.getByRole('slider', { name: 'Target length (% of child summaries)' });
+  await expect(extraction).toHaveValue('30');
+  await expect(promotion).toHaveValue('50');
+  await expect(extraction).toHaveAccessibleDescription('Default: 30%');
+  await expect(promotion).toHaveAccessibleDescription('Default: 50%');
+  await extraction.press('Home');
+  await expect(extraction).toHaveValue('5');
+  await expect(page.getByText('A short summary may miss important details.', { exact: true })).toBeVisible();
+  await extraction.press('End');
+  await expect(extraction).toHaveValue('100');
+  await expect(page.getByText('Long summaries may save very little space.', { exact: true })).toBeVisible();
+  await promotion.press('Home');
+  await expect(promotion).toHaveValue('5');
+  await expect(page.getByText('Merging may lose important details.', { exact: true })).toBeVisible();
+  await promotion.press('End');
+  await expect(promotion).toHaveValue('100');
+  await expect(page.getByText('A merged summary may save very little space.', { exact: true })).toBeVisible();
+  for (let i = 0; i < 13; i++) await extraction.press('ArrowLeft');
+  for (let i = 0; i < 11; i++) await promotion.press('ArrowLeft');
+  await expect(extraction).toHaveValue('35');
+  await expect(promotion).toHaveValue('45');
+  await expect(extraction).toHaveAccessibleDescription('Default: 30%');
+  await expect(promotion).toHaveAccessibleDescription('Default: 50%');
+  await page.getByRole('checkbox', { name: 'Measure verbatim history in tokens' }).check();
+  const floor = page.getByLabel('Minimum verbatim tokens', { exact: true });
+  await expect(floor).toHaveValue('3000');
+  await floor.fill('2750');
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(floor).toBeVisible();
+      await promotion.scrollIntoViewIfNeeded();
+      await expect(promotion).toBeInViewport({ ratio: 1 });
+      expect((await promotion.boundingBox())!.width).toBeGreaterThan(width < 500 ? 240 : 360);
+      await page.screenshot({ path: testInfo.outputPath(`memory-settings-${theme}-${width}.png`) });
+    }
+  }
+  await editorAction(page, 'Save').click();
+  await expect(page.getByRole('heading', { name: 'Measured memory', exact: true })).toBeVisible();
+  expect((await library(page)).contexts.find(preset => preset.name === 'Measured memory')).toMatchObject({
+    minTailTokens: 2750, summaryPercent: { extraction: 35, promotion: 45 },
+  });
+});
+
+test('keeps off-grid imported percentages when saving other preset fields', async ({ page }) => {
+  await page.goto('/');
+  await authenticate(page);
+  await openCategory(page, 'Memory presets');
+  const preset = (await library(page)).contexts[0]!;
+  await page.locator('input[type="file"][accept=".json"]').setInputFiles({
+    name: 'memory.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      name: 'Fine-grained preset', connectionId: null, minTail: preset.minTail, batchSize: preset.batchSize,
+      summaryTokens: preset.summaryTokens, promotionGroup: preset.promotionGroup, retainedPerLevel: preset.retainedPerLevel,
+      extractionPrompt: preset.extractionPrompt, promotionPrompt: preset.promotionPrompt, repairPrompt: preset.repairPrompt,
+      summaryPercent: { extraction: 33, promotion: 47 },
+    })),
+  });
+  await page.getByRole('button', { name: 'Fine-grained preset', exact: true }).click();
+  const extraction = page.getByRole('slider', { name: 'Target length (% of turn text)' });
+  const promotion = page.getByRole('slider', { name: 'Target length (% of child summaries)' });
+  await expect(extraction).toHaveAccessibleDescription(/Saved value: 33%/);
+  await expect(promotion).toHaveAccessibleDescription(/Saved value: 47%/);
+  await page.getByLabel('Name', { exact: true }).fill('Renamed fine-grained preset');
+  await editorAction(page, 'Save').click();
+  await expect(page.getByRole('heading', { name: 'Renamed fine-grained preset', exact: true })).toBeVisible();
+  expect((await library(page)).contexts.find(preset => preset.name === 'Renamed fine-grained preset')?.summaryPercent)
+    .toEqual({ extraction: 33, promotion: 47 });
+});
+
 test('recovers one memory preset draft and reveals invalid fields across both tabs', async ({ page }) => {
   await page.goto('/');
   await authenticate(page);

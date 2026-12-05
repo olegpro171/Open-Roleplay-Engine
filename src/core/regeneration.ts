@@ -1,3 +1,4 @@
+import { minimumVerbatimTurns } from './memory-tail.js';
 import { message } from '../shared/localization.js';
 import { defaultRegenerationInstructions } from '../shared/default-prompt.js';
 import type { PromptPreset } from '../shared/library.js';
@@ -35,10 +36,11 @@ export function regenerationView(snapshot: EngineSnapshot, { guidance = '', incl
   // Triggered preparation replays from the originals in this view.
   const selected = [];
   const archivedTurnIds: string[] = [];
+  const minimum = snapshot.context.preset ? minimumVerbatimTurns(snapshot.context.preset, turns) : 0;
   for (const ref of snapshot.context.selected) {
     const node = nodes.get(refKey(ref));
     if (!node || !safe(refKey(ref))) break;
-    if (snapshot.context.preset && earlier.size - archivedTurnIds.length - node.turns.length < snapshot.context.preset.minTail) break;
+    if (earlier.size - archivedTurnIds.length - node.turns.length < minimum) break;
     selected.push(ref);
     archivedTurnIds.push(...node.turns.map(source => source.turnId));
   }
