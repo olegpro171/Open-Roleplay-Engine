@@ -234,6 +234,8 @@ test.describe('iPhone native text editing', () => {
 
   test('undo restores the word replaced by a typed em dash in both composer modes', async ({ page }) => {
     const original = 'Before. After.';
+    const firstHyphen = 'Before. -.';
+    const emDash = 'Before. —.';
     await setupScene(page, original);
     const draft = page.getByLabel('Your next turn');
     await draft.fill(original);
@@ -241,17 +243,27 @@ test.describe('iPhone native text editing', () => {
     for (const mode of ['draft', 'edit'] as const) {
       if (mode === 'edit') await page.getByRole('button', { name: 'Edit response', exact: true }).tap();
       const field = mode === 'edit' ? page.getByLabel('Edit assistant text') : draft;
+      const applyHistory = async (command: 'undo' | 'redo') => {
+        // Invoke the native edit command independently of the host keyboard shortcut.
+        expect(await field.evaluate((node, action) => node.ownerDocument.execCommand(action), command)).toBe(true);
+      };
       await expect(field).toHaveValue(original);
       await field.focus();
       await field.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(8, 13));
       await field.pressSequentially('--');
-      await expect(field).toHaveValue('Before. —.');
-      // The WebKit runner uses the host's shortcuts even with an iPhone user agent.
-      expect(await field.evaluate(node => node.ownerDocument.execCommand('undo'))).toBe(true);
+      await expect(field).toHaveValue(emDash);
+      await applyHistory('undo');
+      // Some browser ports record the first hyphen and its substitution as separate edits.
+      const separateEdits = await field.inputValue() === firstHyphen;
+      if (separateEdits) await applyHistory('undo');
       await expect(field).toHaveValue(original);
       expect(await field.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd])).toEqual([8, 13]);
-      expect(await field.evaluate(node => node.ownerDocument.execCommand('redo'))).toBe(true);
-      await expect(field).toHaveValue('Before. —.');
+      await applyHistory('redo');
+      if (separateEdits) {
+        await expect(field).toHaveValue(firstHyphen);
+        await applyHistory('redo');
+      }
+      await expect(field).toHaveValue(emDash);
     }
   });
 
