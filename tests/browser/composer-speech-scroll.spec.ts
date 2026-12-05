@@ -246,10 +246,11 @@ test.describe('iPhone native text editing', () => {
       await field.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(8, 13));
       await field.pressSequentially('--');
       await expect(field).toHaveValue('Before. —.');
-      await field.press('Meta+z');
+      // The WebKit runner uses the host's shortcuts even with an iPhone user agent.
+      expect(await field.evaluate(node => node.ownerDocument.execCommand('undo'))).toBe(true);
       await expect(field).toHaveValue(original);
       expect(await field.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd])).toEqual([8, 13]);
-      await field.press('Meta+Shift+z');
+      expect(await field.evaluate(node => node.ownerDocument.execCommand('redo'))).toBe(true);
       await expect(field).toHaveValue('Before. —.');
     }
   });

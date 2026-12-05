@@ -101,6 +101,8 @@ for (const width of [1440, 390]) test(`long edits scroll inside the composer wit
 
 test('individual timeline turns have immediate hints and the context shortcut opens the saved preset', async ({ page }) => {
   const snapshot = await setup(page);
+  const preset = snapshot.context.preset;
+  if (!preset) throw new Error('Expected the saved memory preset');
   await openChatTool(page, 'Inspect memory');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -114,8 +116,11 @@ test('individual timeline turns have immediate hints and the context shortcut op
   await expect(page.getByRole('button', { name: 'Edit memory preset', exact: true })).toBeDisabled();
   await page.getByLabel('Input target', { exact: true }).fill(String(snapshot.settings.targetInputTokens));
   await page.getByRole('button', { name: 'Edit memory preset', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(snapshot.context.preset?.name ?? '');
-  await expect(page.getByLabel('Minimum verbatim turns', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(preset.name);
+  const minimumLabel = preset.minTailTokens === undefined ? 'Minimum verbatim turns' : 'Minimum verbatim tokens';
+  const minimum = page.getByLabel(minimumLabel, { exact: true });
+  await expect(minimum).toBeVisible();
+  await expect(minimum).toHaveValue(String(preset.minTailTokens ?? preset.minTail));
 });
 
 test.describe('iPhone turn editing', () => {
