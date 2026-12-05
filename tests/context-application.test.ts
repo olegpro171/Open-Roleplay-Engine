@@ -29,7 +29,7 @@ import { defaultChatBehavior } from '../src/shared/chat-behavior.js';
 const uniformSummary = 'Mira entrusted Leon with the brass key.';
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose(); });
-function fixture(count = 48, target = 500, builtInContext = false, openingGreeting?: string) {
+function fixture(count = 48, target = 500, builtInContext = false, openingGreeting?: string, extraTurnText = '') {
   const directory = mkdtempSync(join(tmpdir(), 'roleplay-context-'));
   const filename = join(directory, 'chat.sqlite');
   let store = openStoryStore(filename);
@@ -60,7 +60,7 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
   const summaryId = store.saveLibrary(store.libraries().revision, 'connections', { ...connection, name: 'Summary', model: 'summary-model' }, undefined, 'summary-secret');
   const contextId = store.saveLibrary(store.libraries().revision, 'contexts', { ...defaultContextPreset, connectionId: summaryId, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 }, builtInContext ? 'default-context' : undefined);
   const chatId = store.createChat({ title: 'Imported', targetInputTokens: target, connectionId, promptId: 'default', characterId: null, personaId: null, contextPresetId: contextId });
-  const imported = Array.from({ length: count }, (_, i) => ({ user: `Turn ${i + 1}: Mira offers Leon the brass key, but warns him about the cellar. ${'Atmospheric detail. '.repeat(8)}`, assistant: `Leon promises not to enter the cellar. ${'The room remains quiet. '.repeat(7)}`, complete: true }));
+  const imported = Array.from({ length: count }, (_, i) => ({ user: `Turn ${i + 1}: Mira offers Leon the brass key, but warns him about the cellar. ${'Atmospheric detail. '.repeat(8)}${extraTurnText}`, assistant: `Leon promises not to enter the cellar. ${'The room remains quiet. '.repeat(7)}`, complete: true }));
   if (openingGreeting) imported[0] = { user: '', assistant: openingGreeting, complete: true };
   seedTranscript(store, store.snapshot(chatId).revision, chatId, imported);
   const behavior = { ...defaultChatBehavior };
@@ -81,7 +81,8 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
 }
 
 it('restores a memory preset across committed old batch boundaries and prepares the remaining turns exactly once', async () => {
-  const f = fixture(24, 32_000, true);
+  // Nine of these completed turns are below the 2,000-token floor; ten reach it.
+  const f = fixture(24, 32_000, true, undefined, 'lantern '.repeat(130));
   const old = f.state();
   const copy = f.store.saveLibrary(f.store.libraryRevision(), 'prompts', compactPrompt);
   f.store.updateChat(old.revision, f.chatId, { ...old.settings, promptId: copy, connectionId: f.connectionId,
@@ -97,7 +98,7 @@ it('restores a memory preset across committed old batch boundaries and prepares 
   expect(restored.context.summaries).toEqual(first.context.summaries);
   expect(restored.context.selected).toEqual(first.context.selected);
   expect(restored.context.archivedTurnIds).toEqual(first.context.archivedTurnIds);
-  expect(restored.context.preset?.batchSize).toBe(3);
+  expect(restored.context.preset).toMatchObject({ batchSize: 3, minTailTokens: 2_000 });
   const prepared = await f.idle(f.start());
   expect(prepared.status, prepared.error ?? undefined).toBe('succeeded');
   const final = f.state();

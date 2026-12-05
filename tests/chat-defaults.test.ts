@@ -234,6 +234,8 @@ it('resolves language per category only on standalone creation, including transc
     const enPair = { promptId: 'default-en', contextPresetId: 'default-context-en' };
     expect(ru.settings).toMatchObject(ruPair);
     expect(en.settings).toMatchObject(enPair);
+    expect(store.libraries().prompts.find(preset => preset.id === ru.settings.promptId)?.name).toBe('GLM V2.8.8-RU-sfw');
+    expect(store.libraries().prompts.find(preset => preset.id === en.settings.promptId)?.name).toBe('GLM V2.8.8-EN-sfw');
     expect((await create('de')).settings).toMatchObject(enPair);
     expect(ru.settings).not.toHaveProperty('interfaceLocale');
 

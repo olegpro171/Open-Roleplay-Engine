@@ -53,8 +53,7 @@ import { characterTagIndex, matchesCharacterTags } from '../shared/tags';
 import { api, ApiError, datasetEpoch } from './api';
 import { Dropdown, FadingLabel, NumberDraftContext, useNumberDraft } from './Controls';
 import type { ContextPreset } from '../shared/context';
-import { defaultContextPreset, englishContextPreset } from '../shared/default-context-preset';
-import { standardPresetLocale } from '../shared/standard-preset-ids';
+import { newContextPresetDefaults } from '../shared/default-context-preset';
 import { newLorebook, type Lorebook, type LoreDiagnostic } from '../shared/lorebook';
 import { LorebookEditor, LorebookImport, LoreDiagnostics, type LorebookView } from './LorebookEditor';
 import { CopyLibraryDraft, LibraryDraftNotice, StaleLibraryDraft, useLibraryEditorDraft } from './LibraryDraft';
@@ -199,8 +198,7 @@ function savedEditor(library: LibrarySnapshot, kind: LibraryKind, id: string, re
 
 function newEditor(kind: LibraryKind, revision: number): LibraryEditing {
   if (kind === 'contexts') {
-    const template = standardPresetLocale(locale()) === 'ru' ? defaultContextPreset : englishContextPreset;
-    return { kind, revision, data: { ...structuredClone(template), name: newLibraryLabel('contexts') } };
+    return { kind, revision, data: { ...structuredClone(newContextPresetDefaults), name: newLibraryLabel('contexts') } };
   }
   const data = kind === 'lorebooks' ? newLorebook() : kind === 'connections' ? defaultConnection : kind === 'prompts' ? newPrompt() : kind === 'personas' ? { name: '', titleComment: '', description: '' } : { name: '', titleComment: '', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', lorebookId: null };
   return { kind, revision, data };

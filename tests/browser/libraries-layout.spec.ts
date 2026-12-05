@@ -4,6 +4,7 @@ import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from '.
 import { expect, test, type Page } from '@playwright/test';
 import { defaultPrompt, type LibraryKind, type LibrarySnapshot } from '../../src/shared/library';
 import { defaultContextPreset } from '../../src/shared/context';
+import { russianContextPreset } from '../../src/shared/default-context-preset';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 
@@ -701,7 +702,7 @@ test('restores a customized standard memory preset from Settings and preserves a
   await navigateWorkspace(page, 'Libraries');
   await expect(panel.getByRole('heading', { name: defaultContextPreset.name, exact: true })).toBeVisible();
   const reset = (await library(page)).contexts.find(item => item.id === 'default-context');
-  expect(reset).toEqual({ ...defaultContextPreset, id: 'default-context', revision: reset?.revision });
+  expect(reset).toEqual({ ...russianContextPreset, id: 'default-context', revision: reset?.revision });
   await expect(custom).toBeVisible();
 });
 

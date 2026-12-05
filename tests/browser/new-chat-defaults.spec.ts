@@ -212,3 +212,34 @@ test('offers the remaining prompt as an explicit choice after deletion of the la
   const snapshot: ChatSnapshot = await page.request.get(`/api/chats/${id}`).then(response => response.json());
   expect(snapshot.settings).toMatchObject({ promptId: 'default', contextPresetId: 'default-context-en' });
 });
+
+test.describe('Russian first launch', () => {
+  test.use({ starterChat: false, locale: 'ru-RU' });
+
+  test('a fresh Russian workspace uses the bundled Russian memory preset for the first new chat', async ({ browserApp, page }) => {
+    const setup = await page.request.post('/api/setup', {
+      headers: { Origin: browserApp.url }, data: { password: 'browser-synthetic-password' },
+    });
+    expect(setup.ok()).toBe(true);
+    await page.goto('/');
+    await expect(page.getByRole('main', { name: 'Новый чат', exact: true })).toBeVisible();
+    expect((await readLibrary(page)).chats).toHaveLength(0);
+    await addChatModel(page);
+    await addChatCharacter(page, 'First-run character');
+    await page.reload();
+    await chooseNewChatCharacter(page, 'First-run character', 'ru');
+    await page.getByRole('button', { name: 'Начать чат', exact: true }).click();
+    await openNewChatSettings(page, 'ru');
+    await expect(page.getByRole('combobox', { name: 'Пресет памяти', exact: true })).toContainText('Эпистемика 1.5-RU');
+    const current = await readLibrary(page);
+    expect(current.chats).toHaveLength(1);
+    const chat: ChatSnapshot = await page.request.get(`/api/chats/${current.chats[0].id}`).then(response => response.json());
+    expect(chat.settings).toMatchObject({ promptId: 'default', contextPresetId: 'default-context' });
+    expect(current.contexts.find(preset => preset.id === 'default-context')).toMatchObject({
+      minTail: 5, minTailTokens: 2_000, retainedPerLevel: 3, connectionId: null,
+      extractionPrompt: expect.stringContaining('complete summary in Russian'),
+      promotionPrompt: expect.stringContaining('complete compressed replacement in Russian'),
+    });
+    expect((await readDefaults(page)).settings).not.toHaveProperty('contexts');
+  });
+});

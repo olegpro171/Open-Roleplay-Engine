@@ -11,6 +11,7 @@ import { openChatTool } from './chat-tools';
 import { compactPrompt } from '../support/compact-prompt';
 
 const shippedInstruction = defaultPrompt.continuationInstruction ?? '';
+const resolvedShippedInstruction = shippedInstruction.replaceAll('{{user}}', 'You');
 const original = 'The keeper opens the window.';
 const reply = 'The lantern flickers. 🕯';
 
@@ -85,7 +86,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
       await openChatTool(page, 'Request inspector');
       await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
       const body = page.getByTestId('request-body');
-      await expect(body).toContainText(shippedInstruction);
+      await expect(body).toContainText(resolvedShippedInstruction);
       previewedBody = JSON.parse(await body.innerText());
       await navigateWorkspace(page, 'Story');
     }
@@ -259,7 +260,7 @@ test('a saved prompt controls future continuation previews and requests', async 
   await expect(body).toContainText('Move Character to the doorway. Wait for You.');
   const preview: RequestBody = JSON.parse(await body.innerText());
   expect(preview.messages).toContainEqual(outgoing);
-  expect(preview.messages).not.toContainEqual({ role: 'user', content: shippedInstruction });
+  expect(preview.messages).not.toContainEqual({ role: 'user', content: resolvedShippedInstruction });
   await navigateWorkspace(page, 'Story');
   const extend = page.getByRole('button', { name: 'Continue', exact: true });
   await extend.click();

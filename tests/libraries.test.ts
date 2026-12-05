@@ -20,6 +20,7 @@ import { startMockProvider } from './support/mock-provider.js';
 import { deflateSync } from 'node:zlib';
 import legacyContextPrompts from './fixtures/legacy-context-prompts.json';
 import { contextPresetSchema, defaultContextPreset, defaultRepairPrompt, type SummaryNode } from '../src/shared/context.js';
+import { russianContextPreset } from '../src/shared/default-context-preset.js';
 import { legacyContextPreset } from '../src/persistence/context-prompt-upgrade.js';
 import { legacyLorePrompt, legacyRoleplayPrompt } from '../src/persistence/legacy-prompt.js';
 import { upgradePrompt } from '../src/core/prompt-upgrade.js';
@@ -52,14 +53,15 @@ it('protects a selected built-in context and resets it atomically through the AP
     const rejected = await command('DELETE', '/library/default-context', { revision, kind: 'contexts' });
     expect(rejected.statusCode).toBe(409);
     expect(store.snapshot(chatId)).toEqual(before);
-    const reset = () => command('POST', '/library/default-context/reset', { revision });
+    expect((await command('POST', '/library/default-context/reset', { revision })).statusCode).toBe(409);
+    const reset = () => command('POST', '/library/builtin/restore', { revision, catalog: initial.builtinPresetCatalog });
     store.sqlite.exec("CREATE TRIGGER reject_context_reset BEFORE UPDATE ON library WHEN NEW.id = 'default-context' BEGIN SELECT RAISE(ABORT, 'synthetic reset failure'); END");
     expect((await reset()).statusCode).toBe(500);
     expect(store.libraryRevision()).toBe(revision);
     expect(store.snapshot(chatId)).toEqual(before);
     store.sqlite.exec('DROP TRIGGER reject_context_reset');
     expect((await reset()).statusCode).toBe(200);
-    expect(store.contextPreset('default-context')).toEqual({ ...defaultContextPreset, id: 'default-context', revision: before.context.preset.revision + 1 });
+    expect(store.contextPreset('default-context')).toEqual({ ...russianContextPreset, id: 'default-context', revision: before.context.preset.revision + 1 });
     expect(store.snapshot(chatId)).toEqual({ ...before, revision: before.revision + 1,
       context: { ...before.context, preset: store.contextPreset('default-context') } });
     expect(store.contextPreset(customId)).toEqual(independent);

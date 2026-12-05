@@ -22,7 +22,7 @@ test('previews an opening, retries provider failures through the response select
   const body = page.getByTestId('request-body');
   await expect(body).toBeVisible();
   const preview: RequestBody = JSON.parse(await body.innerText());
-  expect(preview.messages.filter(part => part.role === 'user')).toEqual([{ role: 'user', content: defaultPrompt.openingInstruction }]);
+  expect(preview.messages.filter(part => part.role === 'user')).toEqual([{ role: 'user', content: defaultPrompt.openingInstruction?.replaceAll('{{user}}', 'You') }]);
   expect(await calls()).toEqual([]);
 
   await navigateWorkspace(page, 'Story');

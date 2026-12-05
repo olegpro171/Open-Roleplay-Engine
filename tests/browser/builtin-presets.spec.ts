@@ -295,3 +295,45 @@ test('saves Chat settings and Inspect memory for inline instructions after the R
   expect(store.chatHeader().settings.promptId).toBeUndefined();
   expect(await page.request.get('/__test/requests').then(response => response.json())).toEqual([]);
 });
+
+test('creates custom presets with English defaults in the Russian interface', async ({ browserApp, page }) => {
+  await setup(page, browserApp.url);
+  await page.addInitScript(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.goto('/');
+  await navigateWorkspace(page, 'Библиотека');
+  await selectLibraryCategory(page, 'Пресеты памяти', 'Разделы библиотеки');
+  await page.getByRole('button', { name: 'Новый пресет памяти', exact: true }).click();
+  const templateName = 'Custom Epistemics test';
+  await page.getByRole('textbox', { name: 'Имя', exact: true }).fill(templateName);
+  const tokenMode = page.getByRole('checkbox', { name: 'Измерять дословную историю в токенах', exact: true });
+  const tokenFloor = page.getByRole('textbox', { name: 'Минимум дословных токенов', exact: true });
+  await expect(tokenMode).toBeChecked();
+  await expect(tokenFloor).toHaveValue('2000');
+  await tokenMode.uncheck();
+  await expect(page.getByRole('textbox', { name: 'Минимум дословных ходов', exact: true })).toHaveValue('5');
+  await tokenMode.check();
+  await expect(tokenFloor).toHaveValue('2000');
+  await expect(page.getByRole('textbox', { name: 'Сохранять сводок на уровне', exact: true })).toHaveValue('3');
+  await page.getByRole('tab', { name: 'Промпты', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Промпт сводки первого уровня', exact: true }))
+    .toHaveValue(englishContextPreset.extractionPrompt);
+  await page.getByText('Объединение сводок', { exact: true }).filter({ visible: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Промпт сжатия верхних уровней', exact: true }))
+    .toHaveValue(englishContextPreset.promotionPrompt);
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  const stock = await library(page);
+  expect(stock.contexts.find(preset => preset.name === templateName)).toMatchObject({
+    name: templateName, connectionId: null, minTail: 5, minTailTokens: 2_000, batchSize: 3,
+    summaryTokens: 750, summaryPercent: { extraction: 30, promotion: 50 }, promotionGroup: 3,
+    retainedPerLevel: 3, extractionPrompt: englishContextPreset.extractionPrompt,
+    promotionPrompt: englishContextPreset.promotionPrompt, repairPrompt: englishContextPreset.repairPrompt,
+  });
+  expect(stock.contexts.find(preset => preset.id === 'default-context-en')).toMatchObject(englishContextPreset);
+
+  await selectLibraryCategory(page, 'Промпты', 'Разделы библиотеки');
+  await page.getByRole('button', { name: 'Новый промпт', exact: true }).click();
+  await page.getByRole('tab', { name: 'Инструкции', exact: true }).click();
+  await page.getByText('Продолжить', { exact: true }).filter({ visible: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Инструкция для продолжения', exact: true }))
+    .toHaveValue(/^\[OOC: Continue the scene/);
+});

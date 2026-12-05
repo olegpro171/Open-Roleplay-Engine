@@ -9,7 +9,8 @@ import { legacyContextPreset } from '../src/persistence/context-prompt-upgrade.j
 import { defaultPrompt, promptSchema } from '../src/shared/library.js';
 import { contextPresetSchema, defaultContextPreset } from '../src/shared/context.js';
 import { englishPrompt } from '../src/shared/default-prompt-en.js';
-import { englishContextPreset } from '../src/shared/default-context-preset.js';
+import { defaultRegenerationInstructions } from '../src/shared/default-prompt.js';
+import { englishContextPreset, russianContextPreset } from '../src/shared/default-context-preset.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import type { RequestPreview } from '../src/shared/contracts.js';
 import { compactPrompt } from './support/compact-prompt.js';
@@ -24,8 +25,12 @@ function database() {
 }
 
 it('seeds the supplied prompt exactly and uses it in request assembly', () => {
+  expect(defaultPrompt.name).toBe('GLM V2.8.8-RU-sfw');
+  expect(englishPrompt.name).toBe('GLM V2.8.8-EN-sfw');
   expect(createHash('sha256').update(JSON.stringify(defaultPrompt)).digest('hex'))
-    .toBe('9b890aa906412e95d7ee718b907a735906f2e4d4e6c08ce4ea7fdb9f7b0b3a1d');
+    .toBe('9126bc7a0824fb7d4bff3ed030036f9942f83fa54843743132fe8f6faa7a924d');
+  expect(createHash('sha256').update(JSON.stringify(englishPrompt)).digest('hex'))
+    .toBe('325b3da5be86c4ee9c62e059487e938d4da966402876bd024e0bdd338e045741');
   expect(promptSchema.parse(defaultPrompt)).toEqual(defaultPrompt);
   const store = openStoryStore(database());
   try {
@@ -51,7 +56,7 @@ it('seeds the supplied memory preset with the chat Connection', () => {
   try {
     expect(contextPresetSchema.parse(englishContextPreset)).toEqual(englishContextPreset);
     expect(store.libraries().contexts).toEqual([
-      { ...defaultContextPreset, id: 'default-context', revision: 0 }, { ...englishContextPreset, id: 'default-context-en', revision: 0 },
+      { ...russianContextPreset, id: 'default-context', revision: 0 }, { ...englishContextPreset, id: 'default-context-en', revision: 0 },
     ]);
   } finally { store.close(); }
 });
@@ -77,9 +82,13 @@ it('restores the current factory preset only through an explicit revision-checke
     const headers = { host: 'localhost', origin: 'http://localhost', cookie: String(setup.headers['set-cookie']).split(';')[0] };
     store.saveLibrary(store.libraryRevision(), 'prompts', { ...compactPrompt, impersonateInstruction: 'Write a short player reply.' }, 'default');
     const revision = store.libraryRevision();
-    const restore = (value: number) => app.inject({ method: 'POST', url: '/api/library/default/restore', headers, payload: { revision: value } });
     const before = store.libraries();
+    const restore = (value: number, catalog = before.builtinPresetCatalog) =>
+      app.inject({ method: 'POST', url: '/api/library/builtin/restore', headers, payload: { revision: value, catalog } });
     expect((await restore(revision - 1)).statusCode).toBe(409);
+    expect((await restore(revision, '0'.repeat(64))).statusCode).toBe(409);
+    const legacy = await app.inject({ method: 'POST', url: '/api/library/default/restore', headers, payload: { revision } });
+    expect(legacy.statusCode).toBe(409);
     expect(store.libraries()).toEqual(before);
     expect((await restore(revision)).statusCode).toBe(200);
     expect(store.libraries().prompts).toEqual([
@@ -107,13 +116,14 @@ it('sends English story and action instructions to the provider when the English
       await expect.poll(() => store.generation(generationId)?.status).toBe('succeeded');
       const request = calls.at(-1)!;
       expect(store.generation(generationId)?.request?.body).toEqual(request.body);
-      expect(JSON.stringify(request.body)).not.toMatch(/[А-Яа-яЁё]|synthetic-story-key/u);
+      // The supplied EN instructions deliberately document the Cyrillic OOC spelling.
+      expect(JSON.stringify(request.body).replaceAll('ООС', '')).not.toMatch(/[А-Яа-яЁё]|synthetic-story-key/u);
       return request.body.messages;
     };
     const opening = await sent(coordinator.generateOpening(state().revision, randomUUID(), chat));
-    expect(opening).toContainEqual({ role: 'user', content: englishPrompt.openingInstruction });
-    expect(opening).toContainEqual({ role: 'system', content: expect.stringContaining('Use English for all private reasoning') });
-    expect(opening).toContainEqual({ role: 'system', content: expect.stringContaining('fluent, idiomatic English') });
+    expect(opening).toContainEqual({ role: 'user', content: englishPrompt.openingInstruction!.replaceAll('{{user}}', 'You') });
+    expect(opening).toContainEqual({ role: 'system', content: expect.stringContaining('Do all private planning in English') });
+    expect(opening).toContainEqual({ role: 'system', content: expect.stringContaining('natural, fluent English') });
 
     const response = await sent(coordinator.start(state().revision, randomUUID(), 'I look at the lamp.', chat));
     expect(response).toContainEqual({ role: 'user', content: 'I look at the lamp.' });
@@ -121,11 +131,11 @@ it('sends English story and action instructions to the provider when the English
     const regenerate = await sent(coordinator.regenerate(state().revision, randomUUID(), turn.id, chat,
       { includePreviousSwipes: true, guidance: 'Keep the lamp lit.' }));
     expect(regenerate).toContainEqual({ role: 'user', content: [
-      englishPrompt.regenerationInstructions!.before, '1. The lamp is burning.', englishPrompt.regenerationInstructions!.after,
-      englishPrompt.regenerationInstructions!.guidance!.replace('{{guidance}}', 'Keep the lamp lit.'),
+      defaultRegenerationInstructions.before, '1. The lamp is burning.', englishPrompt.regenerationInstructions!.after,
+      defaultRegenerationInstructions.guidance.replace('{{guidance}}', 'Keep the lamp lit.'),
     ].join('\n\n') });
     const continuation = await sent(coordinator.continueResponse(state().revision, randomUUID(), turn.id, chat));
-    expect(continuation).toContainEqual({ role: 'user', content: englishPrompt.continuationInstruction });
+    expect(continuation).toContainEqual({ role: 'user', content: englishPrompt.continuationInstruction!.replaceAll('{{user}}', 'You') });
     const suggestion = await sent(coordinator.impersonate(state().revision, randomUUID(), chat, randomUUID(), 'Ask about the lamp.'));
     expect(suggestion).toContainEqual({ role: 'system', content: englishPrompt.impersonateInstruction!
       .replaceAll('{{user}}', 'You').replace('{{draft}}', 'Ask about the lamp.') });

@@ -19,5 +19,16 @@ function continuityPreset(name: string, outputLanguage: 'Russian' | 'English'): 
   };
 }
 
+// Keep the historical RU seed used before the versioned catalog.
 export const defaultContextPreset = continuityPreset('Эпистемика 1.5-RU', 'Russian');
 export const englishContextPreset = continuityPreset('Epistemics 1.5-EN', 'English');
+
+// Shared tuning from the supplied EN export. The Connection ID from that
+// installation is not portable; both templates use the chat's Connection.
+const epistemicsTuning = {
+  minTail: 5,
+  minTailTokens: 2_000,
+  retainedPerLevel: 3,
+};
+export const newContextPresetDefaults: ContextPreset = { ...englishContextPreset, ...epistemicsTuning };
+export const russianContextPreset: ContextPreset = { ...defaultContextPreset, ...epistemicsTuning };

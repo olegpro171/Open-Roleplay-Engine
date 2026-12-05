@@ -385,7 +385,8 @@ test('edits the action instruction and displays the suggestion in every theme an
     await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
     if (theme === themeSchema.options.at(-1)) {
       await page.getByRole('checkbox', { name: 'Enable block 2', exact: true }).uncheck();
-      await page.getByRole('checkbox', { name: 'Enable block 7', exact: true }).uncheck();
+      const summaryBlock = defaultPrompt.blocks.findIndex(block => block.id === 'summary') + 1;
+      await page.getByRole('checkbox', { name: `Enable block ${summaryBlock}`, exact: true }).uncheck();
     }
     await page.getByRole('tab', { name: 'Action instructions' }).click();
     await page.getByRole('tabpanel', { name: 'Action instructions' }).getByText('Impersonate', { exact: true }).click();
@@ -399,7 +400,8 @@ test('edits the action instruction and displays the suggestion in every theme an
     await expect(character).toBeChecked();
     for (const name of ['Сводка', 'Сообщения', 'Impersonation instruction']) {
       const option = blockList.getByRole('checkbox', { name, exact: true });
-      await expect(option).toBeChecked({ checked: name !== 'Сводка' || theme !== themeSchema.options.at(-1) });
+      // Explicit Impersonate flags remain selected even when a block is disabled in Main prompt.
+      await expect(option).toBeChecked();
       await expect(option).toBeEnabled();
     }
     for (const width of [390, 1440]) {
@@ -414,6 +416,10 @@ test('edits the action instruction and displays the suggestion in every theme an
       await rules.press('Space');
       await expect(rules).toBeChecked();
       await character.uncheck();
+      // The factory preset now includes prose and continuity in Impersonate.
+      // Disable them here to isolate the explicitly selected Instructions block.
+      await blockList.getByRole('checkbox', { name: 'Проза', exact: true }).uncheck();
+      await blockList.getByRole('checkbox', { name: 'Непрерывность сцены', exact: true }).uncheck();
       await blockList.getByRole('checkbox', { name: 'Сводка', exact: true }).check();
       await blockList.getByRole('checkbox', { name: 'Сообщения', exact: true }).uncheck();
       await blockList.getByRole('checkbox', { name: 'Impersonation instruction', exact: true }).uncheck();
