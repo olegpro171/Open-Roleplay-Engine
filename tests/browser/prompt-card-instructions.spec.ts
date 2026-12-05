@@ -80,6 +80,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await chooseNewMarker(page, 'Card system prompt — card text or fallback');
   await expect(page.getByRole('combobox', { name: 'Marker source for block 6', exact: true })).toBeFocused();
   await page.getByLabel('Fallback text').fill('Base {{char}}.');
+  await expect(page.getByLabel('Fallback text')).toHaveAccessibleDescription(/≈ 5 tok\./);
   for (let index = 6; index > 1; index--) await page.getByRole('button', { name: `Move block ${index} up`, exact: true }).click();
   await page.getByRole('button', { name: 'Add marker', exact: true }).click();
   await chooseNewMarker(page, 'Card post-history instructions — card text or fallback');

@@ -54,8 +54,9 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
       await expect(include).toHaveAccessibleDescription(/shows the model earlier replies for this turn/i);
       await page.keyboard.press('Tab');
       await expect(field).toBeFocused();
-      await dialog.screenshot({ path: testInfo.outputPath(`guidance-${theme}-${width}.png`) });
       await field.fill('Temporary directions');
+      await expect(field).toHaveAccessibleDescription('≈ 2 tok.');
+      await dialog.screenshot({ path: testInfo.outputPath(`guidance-${theme}-${width}.png`) });
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
       await expect(options).toBeFocused();
@@ -69,6 +70,7 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
       await page.setViewportSize({ width, height: 844 });
       await after.scrollIntoViewIfNeeded();
       await expect(after).toBeInViewport();
+      await expect(after).toHaveAccessibleDescription(/≈ [1-9][\d,]* tok\./);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`regenerate-preset-${theme}-${width}.png`) });
       await expect(withoutReplies).toBeHidden();
@@ -82,9 +84,24 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
     await navigateWorkspace(page, 'Story');
   }
   await editInstructions();
+  for (const [section, instruction] of [
+    ['Continue', 'Continuation instruction'],
+    ['Impersonate', 'Impersonation instruction'],
+    ['Opening scene', 'Opening scene instruction'],
+  ]) {
+    const heading = page.getByRole('tabpanel', { name: 'Action instructions' }).getByText(section, { exact: true });
+    await heading.click();
+    const input = page.getByRole('textbox', { name: instruction, exact: true });
+    await input.scrollIntoViewIfNeeded();
+    await expect(input).toHaveAccessibleDescription(/≈ [1-9][\d,]* tok\./);
+    await heading.click();
+  }
   await before.fill('Earlier replies:');
   await after.fill('Pick another route.');
   await guidance.fill('Keep {{guidance}}');
+  await expect(before).toHaveAccessibleDescription(/≈ 3 tok\./);
+  await expect(after).toHaveAccessibleDescription(/≈ 4 tok\./);
+  await expect(guidance).toHaveAccessibleDescription(/≈ 5 tok\./);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(before).toHaveCount(0);
   const exported = await page.request.get('/api/library/prompts/default/export').then(response => response.json());

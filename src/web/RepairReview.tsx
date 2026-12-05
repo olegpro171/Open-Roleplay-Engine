@@ -92,7 +92,8 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
         {!snapshot.context.selected.some(ref => ref.id === candidate.id) && <p className="small muted">{t("repair_review.this_summary_is_retained_approval_saves_the")}</p>}
         {Boolean(step?.operation.reconcile?.length) && <p className="small muted">{t("repair_review.this_proposal_reconciles_overlapping_manual_corrections_compare")}</p>}
         {!candidate.turns.length && <p>{t("repair_review.all_source_turns_were_deleted_approval_removes")}</p>}
-        <TextComparison key={key} original={previous.text} value={text} onChange={value => setDraft({ key, text: value })} disabled={locked || !candidate.turns.length} />
+        <TextComparison key={key} original={previous.text} value={text}
+          onChange={candidate.turns.length ? value => setDraft({ key, text: value }) : undefined} disabled={locked} />
         {details?.repair && <details className="repair-sources" open={sourcesOpen} onToggle={e => setSourcesOpen(e.currentTarget.open)}><DisclosureSummary>{t("repair_review.why_this_needs_repair_compare_sources")}</DisclosureSummary><p className="small muted">{t("repair_review.compare_the_sources_used_previously_with_those")}</p>
           {details.repair.previousSources === null && <p>{t("repair_review.previous_source_text_is_unavailable_in_the")}</p>}
           {sourcesOpen && <TextComparison original={details.repair.previousSources ?? ''} value={details.repair.currentSources} originalLabel={t("repair_review.previous_sources")} modifiedLabel={t("repair_review.current_sources")} />}

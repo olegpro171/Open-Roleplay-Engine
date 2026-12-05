@@ -43,7 +43,7 @@ import { EditorActions, EditorActionsTarget } from './EditorActions';
 import type { LeaveEditor } from './EditorLeaveGuard';
 import { ContextPresetFields } from './ContextPresetFields';
 import { EditorNameField, EstimatedEditorTextarea } from './LibraryEditorFields';
-import { EditorTokenCount, EditorTokenEstimates, useEditorTokenEstimate } from './EditorTokenEstimate';
+import { EditorTokenCount, EditorTokenEstimates, EditorTokenLabel, useEditorTokenEstimate } from './EditorTokenEstimate';
 import { MarkerOptionDescription, PromptMarkerTools, type MarkerRepair } from './PromptMarkerTools';
 import { markerOccupied, otherActivePlacements, promptMarkerSources, type MarkerSource } from './prompt-marker-coverage';
 import { EditorTabs } from './EditorTabs';
@@ -887,10 +887,11 @@ function PromptInstructionField({ label, help, value, change }: {
   const id = useId();
   return <div className="prompt-instruction-field">
     <div>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}><EditorTokenLabel id={`${id}-tokens`} label={label} value={value}
+        options={{ omitBlank: true, visibleOnly: true }} /></label>
       <small className="muted" id={`${id}-help`}>{help}</small>
     </div>
-    <EditorTextarea id={id} aria-describedby={`${id}-help`} maxLength={100_000}
+    <EditorTextarea id={id} aria-label={label} aria-describedby={`${id}-help ${id}-tokens`} maxLength={100_000}
       value={value} onChange={event => change(event.target.value)} />
   </div>;
 }
@@ -978,7 +979,7 @@ function PromptEditor({ value, change, activeTab, setActiveTab }: { value: Promp
     const { marker, fields } = command;
     return append({ id: newId(), kind: 'marker', name: markerLabel(marker), marker, ...(fields ? { fields } : {}), enabled: true, role: 'system' });
   }
-  return <>
+  return <EditorTokenEstimates>
     <EditorNameField value={value.name} change={name => change({ ...value, name })} />
     <header className="prompt-editor-header" ref={header}>
       <EditorTabs id={id} label={t('libraries.prompt_editor_sections')} tabs={promptEditorTabs}
@@ -999,7 +1000,7 @@ function PromptEditor({ value, change, activeTab, setActiveTab }: { value: Promp
         // Reveal invalid block fields before the browser moves focus to the first one.
         if (activeTab !== 'main') flushSync(() => setActiveTab('main'));
       }}>
-      <EditorTokenEstimates><PromptBlocks value={value} change={change} sources={sources} revealId={revealId} finishReveal={finishReveal} /></EditorTokenEstimates>
+      <PromptBlocks value={value} change={change} sources={sources} revealId={revealId} finishReveal={finishReveal} />
     </div>
     <div role="tabpanel" id={`${id}-instructions-panel`}
       aria-labelledby={`${id}-instructions-tab`} hidden={activeTab !== 'instructions'}>
@@ -1021,7 +1022,7 @@ function PromptEditor({ value, change, activeTab, setActiveTab }: { value: Promp
           change={openingInstruction => change({ ...value, openingInstruction })} />
       </PromptActionSection>
     </div>
-  </>;
+  </EditorTokenEstimates>;
 }
 
 function PromptBlocks({ value, change, sources, revealId, finishReveal }: {
@@ -1173,7 +1174,11 @@ function PromptBlockEditor({ block, sources, reveal, finishReveal, index, count,
               disabled: block.enabled && markerOccupied(source) && source.marker !== block.marker,
               description: <MarkerOptionDescription source={source} currentBlockId={source.marker === block.marker ? block.id : undefined} />,
             }))} /></label>
-            {(block.marker === 'card_system_prompt' || block.marker === 'card_post_history_instructions') && <label>{t("libraries.fallback_text")}<EditorTextarea aria-label={t("libraries.fallback_text")} maxLength={100_000} value={block.fallback ?? ''} onChange={event => update({ ...block, fallback: event.target.value })} /><small>{t("libraries.used_when_the_card_field_is_empty", { value: '{{original}}' })}</small></label>}
+            {(block.marker === 'card_system_prompt' || block.marker === 'card_post_history_instructions') &&
+              <EstimatedEditorTextarea label={t('libraries.fallback_text')}
+                help={t('libraries.used_when_the_card_field_is_empty', { value: '{{original}}' })}
+                options={{ omitBlank: true, visibleOnly: true }} maxLength={100_000} value={block.fallback ?? ''}
+                onChange={event => update({ ...block, fallback: event.target.value })} />}
             {block.marker === 'messages' && <label className="checkbox messages-marker-option"><input type="checkbox" checked={block.allowDepthPrompt ?? false} onChange={event => update({ ...block, allowDepthPrompt: event.target.checked })} />{t("libraries.allow_character_depth_prompt_injection")}</label>}
             {block.marker === 'character' && <MarkerFieldSelection label={t("libraries.included_character_fields")} options={characterFields.map(field => ({ value: field, label: characterFieldLabel(field) }))} selected={block.fields ?? [...characterFields]} change={fields => update({ ...block, fields })} />}
           </>}

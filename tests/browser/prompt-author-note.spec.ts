@@ -73,6 +73,7 @@ for (const width of [1280, 390]) test(`autosaves the per-chat note and sends it 
   await role.press('Enter');
   await expect.poll(async () => (await note(page, id)).settings.role).toBe('user');
   await dialog.getByLabel('Author’s note').fill('Let {{char}} trust {{user}}.');
+  await expect(dialog.getByLabel('Author’s note')).toHaveAccessibleDescription('≈ 9 tok.');
   await dialog.getByLabel('Depth', { exact: true }).fill('1');
   await role.click();
   await dialog.getByRole('option', { name: 'assistant', exact: true }).click();
@@ -404,7 +405,7 @@ test.describe('Automatic guidance', () => {
     await input.fill(draft);
     await expect(header).toHaveCount(0);
     await editResponse.click();
-    await expect(header).toHaveText(/^Editing message\s*The door opens\.$/);
+    await expect(header).toHaveText(/^Editing message\s*≈ 4 tok\.\s*The door opens\.$/);
     await expect(skip.or(update)).toHaveCount(0);
     await header.screenshot({ path: testInfo.outputPath('guidance-off.png') });
     await cancel.click();
@@ -584,6 +585,7 @@ test.describe('Automatic guidance', () => {
     await expect(dialog.getByRole('button',{name:/From edit to turn 1/})).toBeVisible();
     const guide = dialog.getByRole('textbox',{name:'Automatic guidance',exact:true});
     await expect(guide).toHaveValue(title);
+    await expect(guide).toHaveAccessibleDescription('≈ 4 tok.');
     for (const width of [1280,390]) {
       await page.setViewportSize({width,height:844});
       for (const theme of themeSchema.options) {
@@ -596,6 +598,7 @@ test.describe('Automatic guidance', () => {
     await dialog.getByRole('button',{name:'Initial empty guide'}).click();
     await dialog.getByRole('button',{name:'Restore this version'}).click();
     await expect(guide).toHaveValue('');
+    await expect(guide).toHaveAccessibleDescription('≈ 0 tok.');
     await dialog.getByRole('button',{name:/From edit to turn 1/}).click();
     await dialog.getByRole('button',{name:'Restore this version'}).click();
     await expect(guide).toHaveValue(title);
@@ -642,7 +645,7 @@ test.describe('Automatic guidance', () => {
     await edit.click(); await input.fill('Saved with guidance paused.');
     await setAutomaticGuidance(page, id, false);
     const pausedHeader = page.locator('.composer-edit-header');
-    await expect(pausedHeader).toHaveText(/^Editing message\s*Short answer\.$/);
+    await expect(pausedHeader).toHaveText(/^Editing message\s*≈ 5 tok\.\s*Short answer\.$/);
     await pausedHeader.screenshot({ path: testInfo.outputPath('guidance-off-phone.png') });
     await expect(input).toHaveValue('Saved with guidance paused.');
     await saveEdit.click();

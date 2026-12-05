@@ -1,11 +1,12 @@
 import { useTheme } from './theme';
 import { t, useLocale } from './localization';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { MergeView, goToNextChunk, goToPreviousChunk, unifiedMergeView } from '@codemirror/merge';
 import type { Theme } from '../shared/appearance';
+import { EditorTokenEstimates, EditorTokenLabel } from './EditorTokenEstimate';
 
 function proseTheme(dark: boolean) { return EditorView.theme({
   '&': { backgroundColor: 'var(--input-bg)', color: 'var(--text)', fontSize: '14px' },
@@ -39,6 +40,8 @@ export function TextComparison({ original, value, onChange, disabled = false, in
   original: string; value: string; onChange?: (value: string) => void; disabled?: boolean; initiallyCollapsed?: boolean; originalLabel?: string; modifiedLabel?: string;
 }) {
   useLocale();
+  const estimateId = useId();
+  const hasDraft = Boolean(onChange);
   const theme = useTheme();
   const unchangedLines = t('text_comparison.unchanged_lines', { lines: '$' });
   const container = useRef<HTMLDivElement>(null);
@@ -59,7 +62,7 @@ export function TextComparison({ original, value, onChange, disabled = false, in
     const extensions = [phrases, nonce(), palette.of(proseThemes[theme]), EditorView.lineWrapping, history(), keymap.of([...defaultKeymap, ...historyKeymap]),
       EditorState.transactionFilter.of(transaction => change.current && transaction.newDoc.length > 1_000_000 ? [] : transaction),
       editable.of([EditorState.readOnly.of(disabled || !change.current), EditorView.editable.of(!disabled && Boolean(change.current))]),
-      EditorView.contentAttributes.of({ 'aria-label': modifiedLabel }),
+      EditorView.contentAttributes.of({ 'aria-label': modifiedLabel, ...(hasDraft && { 'aria-describedby': estimateId }) }),
       EditorView.updateListener.of(update => { if (update.docChanged) change.current?.(update.state.doc.toString()); })];
     const diffConfig = { scanLimit: 2_000, timeout: 100 };
     const collapseUnchanged = collapse ? { margin: 2, minSize: 4 } : undefined;
@@ -74,7 +77,7 @@ export function TextComparison({ original, value, onChange, disabled = false, in
       editors.current = { modified: merge.b, merge, editable, comparison, palette };
     }
     return () => { const view = editors.current; if (view?.merge) view.merge.destroy(); else view?.modified.destroy(); editors.current = null; };
-  }, [original, compact, originalLabel, modifiedLabel, unchangedLines]);
+  }, [original, compact, originalLabel, modifiedLabel, unchangedLines, hasDraft, estimateId]);
   useEffect(() => {
     const view = editors.current;
     if (!view) return;
@@ -101,9 +104,15 @@ export function TextComparison({ original, value, onChange, disabled = false, in
     const view = editors.current?.modified;
     if (view) { (forward ? goToNextChunk : goToPreviousChunk)(view); view.focus(); }
   }
+  const modifiedHeading = compact ? t('text_comparison.removals_above_additions', { modifiedLabel }) : modifiedLabel;
   return <div className={`text-comparison${compact ? ' comparison-unified' : ''}`}>
     <div className="comparison-toolbar"><div className="actions"><button type="button" className="quiet" onClick={() => navigate(false)}>{t("text_comparison.previous_difference")}</button><button type="button" className="quiet" onClick={() => navigate(true)}>{t("text_comparison.next_difference")}</button></div><label className="checkbox"><input type="checkbox" checked={collapse} onChange={e => setCollapse(e.target.checked)} />{t("text_comparison.collapse_unchanged")}</label></div>
-    <div className="comparison-labels">{compact ? <span>{t("text_comparison.removals_above_additions", { modifiedLabel: modifiedLabel })}</span> : <><span>{originalLabel}</span><span>{modifiedLabel}</span></>}</div>
+    <div className="comparison-labels">
+      {!compact && <span>{originalLabel}</span>}
+      {hasDraft ? <EditorTokenEstimates>
+        <EditorTokenLabel id={estimateId} label={modifiedHeading} value={value} options={{ omitBlank: true }} />
+      </EditorTokenEstimates> : <span>{modifiedHeading}</span>}
+    </div>
     <div className="comparison-editors" ref={container} />
     <p className="comparison-legend"><span>{t("text_comparison.removed_text")}</span><span>{t("text_comparison.added_text")}</span>{original === value && <span>{t("text_comparison.no_text_differences")}</span>}</p>
   </div>;

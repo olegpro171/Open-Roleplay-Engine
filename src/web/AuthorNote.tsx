@@ -6,6 +6,7 @@ import { activeAutomaticGuidance, type AuthorNote as Note, type AuthorNoteStatus
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { Dropdown } from './Controls';
+import { EditorTokenEstimates, EditorTokenLabel } from './EditorTokenEstimate';
 import { Icon } from './Icon';
 import { errorText, formatMessage, message, t, useLocale } from './localization';
 import { WarningDetails } from './WarningDialog';
@@ -33,6 +34,7 @@ export function AuthorNoteDialog({ note, editor, chat, revision, viewVersion, pe
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
+  const estimateId = useId();
   const [depth, setDepth] = useState(String(note.depth));
   const saveNotice = useAuthorNoteSaveNotice(saving, error);
   const validDepth = /^\d+$/.test(depth) && Number(depth) <= 1000;
@@ -40,12 +42,15 @@ export function AuthorNoteDialog({ note, editor, chat, revision, viewVersion, pe
   useLayoutEffect(() => openModal(dialog.current), []);
   return createPortal(<ModalDialog ref={dialog} className="prompt-peek author-note-dialog" aria-labelledby={title}
     onDismiss={close}>
-    <div className="peek-content">
+    <EditorTokenEstimates><div className="peek-content">
       <div className="peek-heading"><h2 id={title}>{t('guidance.dialog_title')}</h2>
         <button type="button" className="secondary" aria-label={t('guidance.close')} onClick={close}><Icon name="Close" /></button></div>
       {locked && <p className="small muted" role="status">{t(learning ? 'guidance.running' : preparing ? 'app.preparing_memory' : 'author_note.locked')}</p>}
-      <label>{t('author_note.title')}<textarea rows={12} maxLength={100_000} value={note.prompt} disabled={locked}
-        onChange={event => editor.update({ prompt: event.target.value })} /></label>
+      <label>
+        <EditorTokenLabel id={estimateId} label={t('author_note.title')} value={note.prompt} options={{ omitBlank: true }} />
+        <textarea rows={12} maxLength={100_000} value={note.prompt} disabled={locked} aria-label={t('author_note.title')}
+          aria-describedby={estimateId} onChange={event => editor.update({ prompt: event.target.value })} />
+      </label>
       <div className="author-note-controls">
         <label>{t('author_note.depth')}<input type="text" inputMode="numeric" pattern="[0-9]+" value={depth} disabled={locked}
           aria-invalid={!validDepth || undefined} onBlur={() => { if (!validDepth) setDepth(String(note.depth)); }}
@@ -69,6 +74,6 @@ export function AuthorNoteDialog({ note, editor, chat, revision, viewVersion, pe
         <p>{saveNotice.message}</p>
         {saveNotice.tone === 'error' && <button type="button" className="secondary" disabled={saving || locked} onClick={() => void editor.retry()}>{t('settings.retry')}</button>}
       </div>}
-    </div>
+    </div></EditorTokenEstimates>
   </ModalDialog>, document.body);
 }

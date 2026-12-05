@@ -71,6 +71,7 @@ test('editing a turn in the composer keeps the shared draft independent', async 
     ] } });
     expect(seeded.ok()).toBe(true);
     await composer.fill('My next move.');
+    await expect(composer).toHaveAccessibleDescription('');
     const more = form.getByRole('button', { name: 'Composer actions' });
     const impersonate = form.getByRole('menuitem', { name: 'Impersonate' });
     const before = await more.boundingBox();
@@ -81,6 +82,7 @@ test('editing a turn in the composer keeps the shared draft independent', async 
     await expect(field).toHaveValue(original);
     await expect(composer).toBeHidden();
     await field.fill('A private edit.');
+    await expect(field).toHaveAccessibleDescription('≈ 4 tok.');
     await expect(more).toBeVisible();
     expect(await more.boundingBox()).toEqual(before);
     await more.press('ArrowDown');
@@ -103,6 +105,7 @@ test('editing a turn in the composer keeps the shared draft independent', async 
     await field.pressSequentially(' Secret edit addition.');
     await form.getByRole('button', { name: 'Cancel edit' }).click();
     await expect(composer).toHaveValue('A newer shared draft.');
+    await expect(composer).toHaveAccessibleDescription('');
     await expect(composer).toBeFocused();
     await composer.press('ControlOrMeta+z');
     await expect(composer).toHaveValue('A newer shared draft.');

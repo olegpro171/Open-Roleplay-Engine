@@ -5,6 +5,7 @@ import { guideComparisonSchema, guideVersionSchema, type GuideVersion } from '..
 import { api } from './api';
 import { errorText, formatMessage, locale, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
+import { LiveEditorTokenCount } from './EditorTokenEstimate';
 
 const TextComparison = lazy(() => import('./TextComparison').then(module => ({ default: module.TextComparison })));
 
@@ -22,6 +23,7 @@ export function GuidanceSection({ chat, revision, initialVersion, value, automat
   useLocale();
   const title = useId();
   const learningHelp = useId();
+  const estimateId = useId();
   const comparisonHeading = useRef<HTMLHeadingElement>(null);
   const reveal = useRef(initialVersion !== null);
   const session = useRef<string | null>(null);
@@ -62,7 +64,10 @@ export function GuidanceSection({ chat, revision, initialVersion, value, automat
     change(text, session.current);
   }
   return <section className="guidance-section" aria-labelledby={title}>
-    <h3 id={title}>{t('guidance.title')}</h3>
+    <h3 className="editor-token-label" aria-labelledby={title}>
+      <span id={title}>{t('guidance.title')}</span>
+      {automaticGuidanceEnabled && <LiveEditorTokenCount id={estimateId} value={value} options={{ omitBlank: true }} />}
+    </h3>
     <label className="checkbox guidance-learning">
       <input type="checkbox" checked={automaticGuidanceEnabled} disabled={locked} aria-describedby={automaticGuidanceEnabled ? learningHelp : undefined}
         onChange={event => setAutomaticGuidanceEnabled(event.target.checked)} />
@@ -70,7 +75,7 @@ export function GuidanceSection({ chat, revision, initialVersion, value, automat
     </label>
     {automaticGuidanceEnabled && <>
       <p id={learningHelp} className="small muted">{t('guidance.enabled_help')}</p>
-      <textarea aria-labelledby={title} rows={4} maxLength={100_000} value={value} disabled={locked}
+      <textarea aria-labelledby={title} aria-describedby={estimateId} rows={4} maxLength={100_000} value={value} disabled={locked}
         onFocus={() => { session.current = newId(); }} onChange={event => edit(event.target.value)} />
       <p className="small muted">{t('guidance.help')}</p>
       <button className="quiet" type="button" disabled={locked || !value} onClick={() => { session.current = newId(); edit(''); }}>{t('guidance.clear')}</button>

@@ -1,12 +1,13 @@
 import { DisclosureSummary } from './DisclosureSummary';
 import { errorText, formatMessage, message, t, useLocale, locale, type MessageText } from './localization';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../shared/contracts';
 import { refKey, type SummaryNode, type SummaryTokenCount } from '../shared/context';
 import { selectionRepresents } from '../core/context-corrections';
 import { staleSummarySources } from '../core/context';
 import { Dropdown } from './Controls';
 import { api, datasetChanged } from './api';
+import { EditorTokenEstimates, EditorTokenLabel } from './EditorTokenEstimate';
 
 type TokenCountResult = { path: string } & ({ tokens: number } | { error: MessageText });
 
@@ -44,6 +45,7 @@ export function SummaryInspection({ snapshot, node, historical, selected, locked
   previewDelete: (node: SummaryNode) => void;
 }) {
   useLocale();
+  const estimateId = useId();
   const [edit, setEdit] = useState<{ summary: string; text: string; revision: number } | null>(null);
   const summaryKey = refKey(node);
   if (edit && edit.summary !== summaryKey) setEdit(null);
@@ -98,15 +100,19 @@ export function SummaryInspection({ snapshot, node, historical, selected, locked
         correction: node.manual ? t("interface.manually_corrected_2") : '',
       })}</p>}
     <p role="status" data-testid="summary-authority">{status}</p>
-    {edit ? <form onSubmit={async event => {
+    {edit ? <EditorTokenEstimates><form onSubmit={async event => {
       event.preventDefault();
       if (await run(() => api(`/chats/${snapshot.id}/context/summaries/${node.id}`, 'PATCH', { revision: edit.revision, summaryRevision: node.revision, text: edit.text }))) saved();
     }}>
-      <label>{t("summary_inspection.summary_text")}<textarea className="summary-edit-text" aria-label={t("summary_inspection.summary_text")} required maxLength={1_000_000} value={edit.text} onChange={event => setEdit({ ...edit, text: event.target.value })} /></label>
+      <label>
+        <EditorTokenLabel id={estimateId} label={t('summary_inspection.summary_text')} value={edit.text} options={{ omitBlank: true }} />
+        <textarea className="summary-edit-text" aria-label={t('summary_inspection.summary_text')} aria-describedby={estimateId}
+          required maxLength={1_000_000} value={edit.text} onChange={event => setEdit({ ...edit, text: event.target.value })} />
+      </label>
       <p className="field-help small muted">{t("summary_inspection.an_unchanged_save_does_nothing_changed_text")}</p>
       <div className="actions"><button disabled={locked || edit.revision !== snapshot.revision || !edit.text.trim()}>{t("summary_inspection.save_summary_edit")}</button><button type="button" className="quiet" onClick={() => setEdit(null)}>{t("app.cancel_edit")}</button></div>
       {edit.revision !== snapshot.revision && <p role="status">{t("summary_inspection.the_chat_changed_cancel_and_reopen_the")}</p>}
-    </form> : <><div ref={summaryText} className="prose summary-text" role="region" aria-label={t("summary_inspection.summary_text")} tabIndex={0}>{node.text}</div>{!historical && latest && <button type="button" className="quiet" disabled={locked} onClick={() => setEdit({ summary: summaryKey, text: node.text, revision: snapshot.revision })}>{t("summary_inspection.edit_summary")}</button>}</>}
+    </form></EditorTokenEstimates> : <><div ref={summaryText} className="prose summary-text" role="region" aria-label={t("summary_inspection.summary_text")} tabIndex={0}>{node.text}</div>{!historical && latest && <button type="button" className="quiet" disabled={locked} onClick={() => setEdit({ summary: summaryKey, text: node.text, revision: snapshot.revision })}>{t("summary_inspection.edit_summary")}</button>}</>}
     {!historical && latest && !edit && <button type="button" className="quiet" disabled={locked} onClick={() => previewDelete(node)}>{t("summary_inspection.delete_summary")}</button>}
     <details><DisclosureSummary>{t("summary_inspection.source_turns_and_dependencies")}</DisclosureSummary><pre>{JSON.stringify({ id: node.id, turns: node.turns, children: node.children, earlierContext: node.prior, reconciledCorrections: node.corrections ?? [] }, null, 2)}</pre>
       {node.turns.slice(0, 30).map(source => <SummarySource key={source.turnId} chatId={snapshot.id}

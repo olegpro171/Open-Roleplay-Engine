@@ -110,7 +110,15 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await page.getByLabel('Primary keys', { exact: true }).fill(' MoonGate, Silver Hall\n,, harbor,  \nBell Tower \n');
   await page.getByLabel('Secondary keys', { exact: true }).fill(' crescent, moonlight\n, silver \n');
   await page.getByLabel('Require a secondary-key match', { exact: true }).check();
-  await page.getByLabel('Lore content', { exact: true }).fill('The Moon Gate is sealed with a silver crescent.');
+  const content = page.getByRole('textbox', { name: 'Lore content', exact: true });
+  await content.fill('@@additional_keys secret phrase\n\nHello world');
+  await expect(content).toHaveAccessibleDescription(/≈ 2 tok\./, { timeout: 3_000 });
+  await content.fill('@@role system\n@@@depth 3\n\nHello\n\n![secret map](https://example.test/map.png)');
+  await expect(content).toHaveAccessibleDescription(/≈ 1 tok\./);
+  await content.fill('@@activate');
+  await expect(content).toHaveAccessibleDescription(/≈ 0 tok\./);
+  const loreDraft = '@@role system\n\nThe Moon Gate is sealed with a silver crescent.';
+  await content.fill(loreDraft);
   await page.getByText('Entry comment', { exact: true }).click();
   await page.getByLabel('Entry comment', { exact: true }).fill('Never send this human-only comment.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -122,7 +130,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await bookRow.getByRole('heading').getByRole('button').click();
   await expect(page.getByLabel('Primary keys', { exact: true })).toHaveValue('MoonGate\nSilver Hall\nharbor\nBell Tower');
   await expect(page.getByLabel('Secondary keys', { exact: true })).toHaveValue('crescent\nmoonlight\nsilver');
-  await expect(page.getByLabel('Lore content', { exact: true })).toHaveValue('The Moon Gate is sealed with a silver crescent.');
+  await expect(content).toHaveValue(loreDraft);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await (await openLibraryActions(page, bookRow)).getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
   const copyRow = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Moon Gate atlas copy', exact: true }) });
@@ -159,6 +167,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory · admitted');
   await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   await expect(page.getByTestId('request-body')).toContainText('silver crescent');
+  await expect(page.getByTestId('request-body')).not.toContainText('@@role');
   await expect(page.getByTestId('request-body')).not.toContainText('human-only');
   await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
