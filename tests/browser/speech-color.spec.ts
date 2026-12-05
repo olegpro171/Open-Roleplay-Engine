@@ -92,7 +92,7 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
   const deselected = await page.request.put(`/api/chats/${id}/selections`, { headers, data: { revision: current.revision, settings: { title: name, targetInputTokens: 32000, connectionId: null, promptId: 'default', characterId: null, personaId: null } } });
   expect(deselected.ok(), await deselected.text()).toBe(true);
   await page.reload();
-  await expect(assistantSpeech.first()).toHaveCSS('color', 'rgb(168, 201, 240)');
+  await expect(assistantSpeech.first()).toHaveCSS('color', 'rgb(228, 170, 127)');
   await expect(userSpeech).toHaveCSS('color', 'rgb(168, 201, 240)');
 });
 
@@ -152,7 +152,7 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
     const userSpeech = userPreview.locator('.direct-speech');
     const assistantSpeech = assistantPreview.locator('.direct-speech');
     await expect(userSpeech).toHaveCSS('color', 'rgb(168, 201, 240)');
-    await expect(assistantSpeech).toHaveCSS('color', 'rgb(168, 201, 240)');
+    await expect(assistantSpeech).toHaveCSS('color', 'rgb(228, 170, 127)');
     const colorButton = settings.getByRole('button', { name: 'Default character speech color', exact: true });
     const buttonFontSize = await colorButton.evaluate(element => getComputedStyle(element).fontSize);
     await expect(slider).toHaveValue('100');

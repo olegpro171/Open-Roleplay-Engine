@@ -10,7 +10,7 @@ The user visually approved Dark, Light and Midnight Black on 2026-10-26. The app
 - Preserve baseline fixtures and palette guards. Update them only for an agreed appearance change; never regenerate/weaken them merely to pass a check.
 - Authorization for another theme does not authorize changing approved themes. Preserve semantic status, difference and allocation meanings as well as non-color labels/borders.
 
-Dark and Light retain their approved surfaces/hues. Midnight Black uses pure-black ordinary surfaces and neutral decoration/controls/speech, preserving meaningful status/difference/category hues and explicit user colors. Theme speech defaults yield to explicit application overrides, then Character/Persona overrides. Light's Character/Persona defaults remain distinct; seed Persona overrides from its own role.
+Dark pairs peach Character speech with pale blue Persona speech. Light pairs chestnut Character speech with slate blue Persona speech. Midnight Black uses pure-black ordinary surfaces and neutral decoration/controls/speech, preserving meaningful status/difference/category hues and explicit user colors. Theme speech defaults yield to explicit application overrides, then Character/Persona overrides. Seed each speaker’s override from its own role.
 
 Porcelain is Midnight Black's light counterpart. It uses flat warm-white surfaces
 (`#fcfaf8`) and a burgundy accent (`#903b40`). Character speech defaults to the
