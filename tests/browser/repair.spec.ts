@@ -218,7 +218,7 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await page.getByRole('option', { name: /repair · succeeded/ }).first().click();
   // A model check is an ordinary successful request even when its output changed nothing.
-  const lastModelCheck = autoDetails.steps.findLast(step => step.request);
+  const lastModelCheck = autoDetails.steps.filter(step => step.request).at(-1);
   expect(lastModelCheck?.repairOutcome).toBe('model_unchanged');
   await page.getByRole('button', { name: 'Open in Request inspector', exact: true }).click();
   const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
