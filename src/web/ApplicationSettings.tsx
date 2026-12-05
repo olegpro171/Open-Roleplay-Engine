@@ -12,7 +12,7 @@ import { BackupUploadError, uploadBackup } from './backup-upload';
 import { Icon } from './Icon';
 import { startDownload } from './downloads';
 import { LanSettings } from './LanSettings';
-import { ChatAppearanceSettings } from './ChatAppearanceSettings';
+import { ChatAppearanceSettings, InterfaceAppearanceSettings } from './ChatAppearanceSettings';
 import { ChatBehaviorSettings } from './ChatBehaviorSettings';
 import { NewChatDefaultsSettings } from './NewChatDefaultsSettings';
 import type { ChatDefaultsStatus } from '../shared/chat-defaults';
@@ -30,15 +30,10 @@ const commandSchema = z.object({ path: z.string().regex(/^\/data\/(wipe|stages\/
 type Command = z.infer<typeof commandSchema>;
 const commandKey = 'ore-data-management-command';
 const settingsCategories = [
-  { id: 'language-heading', label: 'language.heading' },
-  { id: 'chat-appearance-heading', label: 'application_settings.chat_appearance' },
-  { id: 'chat-behavior-heading', label: 'chat_behavior.heading' },
-  { id: 'chat-defaults-heading', label: 'chat_defaults.heading' },
-  { id: 'lan-heading', label: 'application_settings.phone_lan_access' },
-  { id: 'session-heading', label: 'application_settings.session' },
-  { id: 'data-backup-heading', label: 'application_settings.data_backup' },
-  { id: 'wipe-data-heading', label: 'application_settings.wipe_application_data' },
-  { id: 'about-heading', label: 'about.about_ore' },
+  { id: 'interface-heading', label: 'application_settings.interface' },
+  { id: 'chats_presets-heading', label: 'application_settings.chats_presets' },
+  { id: 'data-heading', label: 'application_settings.data' },
+  { id: 'access-heading', label: 'application_settings.access' },
 ] as const satisfies readonly { id: string; label: MessageKey }[];
 type SettingsCategory = (typeof settingsCategories)[number]['id'];
 
@@ -146,7 +141,7 @@ export function ApplicationSettings({ openLibraries, appearance, chatBehavior, c
   }
   const reviewId = review?.stageId;
   useLayoutEffect(() => {
-    if (reviewId) scrollToCategory('data-backup-heading', 'backup-review-heading');
+    if (reviewId) scrollToCategory('data-heading', 'backup-review-heading');
   }, [reviewId]);
 
   useEffect(() => {
@@ -249,11 +244,18 @@ export function ApplicationSettings({ openLibraries, appearance, chatBehavior, c
     <div className="document-panel library-panel settings-panel" ref={scrollPanel} onScroll={syncCurrentCategory} aria-labelledby="application-settings-heading">
     <div className="settings-content" ref={settingsContent}>
     {!recoverInReview && recovery}
-    <LanguageSettings /><ChatAppearanceSettings autosave={appearance} />
-    <ChatBehaviorSettings autosave={chatBehavior} />
-    <NewChatDefaultsSettings autosave={chatDefaults}>
+    <section className="settings-group" aria-labelledby="interface-heading">
+      <h2 id="interface-heading" tabIndex={-1}>{t('application_settings.interface')}</h2>
+      <LanguageSettings />
+      <InterfaceAppearanceSettings autosave={appearance} />
+    </section>
+    <section className="settings-group" aria-labelledby="chats_presets-heading">
+      <h2 id="chats_presets-heading" tabIndex={-1}>{t('application_settings.chats_presets')}</h2>
+      <ChatAppearanceSettings autosave={appearance} />
+      <ChatBehaviorSettings autosave={chatBehavior} />
+      <NewChatDefaultsSettings autosave={chatDefaults} />
       <div className="settings-row preset-restore">
-        <button type="button" className="secondary" disabled={!presetCatalog || busy || signingOutDisabled} aria-haspopup="dialog"
+        <button type="button" className="secondary" disabled={!presetCatalog || busy || signingOutDisabled} aria-haspopup="dialog" aria-describedby="preset-restore-help"
           onClick={event => {
             setPresetsRestored(false);
             confirm({
@@ -265,59 +267,69 @@ export function ApplicationSettings({ openLibraries, appearance, chatBehavior, c
               },
             });
           }}>{t('builtin_presets.restore')}</button>
+        <p id="preset-restore-help" className="small muted">{t('builtin_presets.restore_help')}</p>
         {presetsRestored && <p role="status">{t('builtin_presets.restored')}</p>}
       </div>
-    </NewChatDefaultsSettings>
-    <LanSettings autosave={lan} />
-    <section className="settings-section settings-session" aria-labelledby="session-heading">
-      <h2 id="session-heading" tabIndex={-1}>{t('application_settings.session')}</h2>
-      <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>
     </section>
-    <section className="settings-section" aria-labelledby="data-backup-heading">
-    <h2 id="data-backup-heading" tabIndex={-1}>{t("application_settings.data_backup")}</h2>
-    {!review && !fileAction && !restoreOpen && feedbackArea === 'backup' && feedback}
-    <div className="backup-entry">
-      <section aria-labelledby="save-backup-heading"><div><h3 id="save-backup-heading">{t('application_settings.save_backup')}</h3>
-        <p>{t('application_settings.backup_contents')}</p></div>
-        <button className="secondary" type="button" disabled={busy || loading} aria-haspopup="dialog" onClick={event => {
-          event.currentTarget.focus({ preventScroll: true });
-          setError(''); setErrorDetails(''); setMessage(''); setFileAction({ kind: 'save' });
-        }}><Icon name="SaveOutline" />{t('application_settings.open_save_backup')}</button>
+    <section className="settings-group" aria-labelledby="data-heading">
+      <h2 id="data-heading" tabIndex={-1}>{t('application_settings.data')}</h2>
+      <section className="settings-section" aria-labelledby="data-backup-heading">
+        <h3 id="data-backup-heading">{t("application_settings.data_backup")}</h3>
+        {!review && !fileAction && !restoreOpen && feedbackArea === 'backup' && feedback}
+        <div className="backup-entry">
+          <section aria-labelledby="save-backup-heading"><div><h4 id="save-backup-heading">{t('application_settings.save_backup')}</h4>
+            <p>{t('application_settings.backup_contents')}</p></div>
+            <button className="secondary" type="button" disabled={busy || loading} aria-haspopup="dialog" onClick={event => {
+              event.currentTarget.focus({ preventScroll: true });
+              setError(''); setErrorDetails(''); setMessage(''); setFileAction({ kind: 'save' });
+            }}><Icon name="SaveOutline" />{t('application_settings.open_save_backup')}</button>
+          </section>
+          <section aria-labelledby="import-backup-heading"><div><h4 id="import-backup-heading" tabIndex={-1}>{t('application_settings.import_backup')}</h4>
+            <p>{t('backup.import_help')}</p></div>
+            <LibraryImport label={t('application_settings.select_backup_file')} dialogTitle={t('application_settings.import_backup')}
+              description={t('library_import.backup_description')} accept=".orebackup,.sqlite,.db,application/octet-stream"
+              disabled={busy || loading || Boolean(uncertain)} onChange={event => {
+                const file = event.target.files?.[0]; event.target.value = '';
+                if (file) { setError(''); setErrorDetails(''); setMessage(''); setFileAction({ kind: 'import', file }); }
+              }} />
+          </section>
+        </div>
+        {review && <BackupInspection key={review.stageId} review={review} file={review.file} offset={offset} loading={loading}
+          disabled={busy || loading || Boolean(uncertain)} feedback={!fileAction && !restoreOpen && <>
+            {feedbackArea === 'backup' && feedback}{recoverInReview && recovery}
+          </>}
+          refresh={next => void refresh(next)} openLibraries={openLibraries}
+          cancel={() => void run(async () => {
+            await discardStage();
+            if (mounted.current) scrollToCategory('data-heading', 'import-backup-heading');
+          })}
+          commit={() => confirm({
+            title: msg(review.overlaps ? 'application_settings.overwrite_overlapping_records' : 'application_settings.import_backup_2'),
+            message: msg('application_settings.additions_and_overwrites_overlapping_chats_lose_all', { additions: review.additions, overlaps: review.overlaps }),
+            actionLabel: msg(review.overlaps ? 'application_settings.overwrite_and_import' : 'application_settings.import_backup'),
+            onConfirm: () => restore({ path: `/data/stages/${review.stageId}/import`, body: { requestId: newId(), digest: review.digest, token: review.token, overwrite: review.overlaps > 0 } }),
+          })} />}
       </section>
-      <section aria-labelledby="import-backup-heading"><div><h3 id="import-backup-heading" tabIndex={-1}>{t('application_settings.import_backup')}</h3>
-        <p>{t('backup.import_help')}</p></div>
-        <LibraryImport label={t('application_settings.select_backup_file')} dialogTitle={t('application_settings.import_backup')}
-          description={t('library_import.backup_description')} accept=".orebackup,.sqlite,.db,application/octet-stream"
-          disabled={busy || loading || Boolean(uncertain)} onChange={event => {
-            const file = event.target.files?.[0]; event.target.value = '';
-            if (file) { setError(''); setErrorDetails(''); setMessage(''); setFileAction({ kind: 'import', file }); }
-          }} />
+      <section className="settings-section settings-danger" aria-labelledby="wipe-data-heading">
+        <h3 id="wipe-data-heading">{t("application_settings.wipe_application_data")}</h3>
+        <p>{t("application_settings.delete_all_chats_memory_libraries_api_keys")}</p>
+        <p>{t("application_settings.save_backup_above_before_continuing")}</p>
+        {feedbackArea === 'wipe' && feedback}
+        <button className="danger" disabled={busy || Boolean(uncertain)} onClick={() => void run(async () => {
+          const preview = await api<{ token: string; digest: string }>('/data/wipe-preview');
+          confirm({ title: t("application_settings.wipe_application_data_2"),message: t("application_settings.all_saved_story_content_libraries_api_keys"),actionLabel: t("application_settings.wipe_application_data"),onConfirm: () => void run(() => execute({ path: '/data/wipe',body: { ...preview,requestId: newId(),overwrite: true } }), 'wipe') });
+        }, 'wipe')}>{t("application_settings.wipe_application_data")}</button>
       </section>
-    </div>
-    {review && <BackupInspection key={review.stageId} review={review} file={review.file} offset={offset} loading={loading}
-      disabled={busy || loading || Boolean(uncertain)} feedback={!fileAction && !restoreOpen && <>
-        {feedbackArea === 'backup' && feedback}{recoverInReview && recovery}
-      </>}
-      refresh={next => void refresh(next)} openLibraries={openLibraries}
-      cancel={() => void run(async () => {
-        await discardStage();
-        if (mounted.current) scrollToCategory('data-backup-heading', 'import-backup-heading');
-      })}
-      commit={() => confirm({
-        title: msg(review.overlaps ? 'application_settings.overwrite_overlapping_records' : 'application_settings.import_backup_2'),
-        message: msg('application_settings.additions_and_overwrites_overlapping_chats_lose_all', { additions: review.additions, overlaps: review.overlaps }),
-        actionLabel: msg(review.overlaps ? 'application_settings.overwrite_and_import' : 'application_settings.import_backup'),
-        onConfirm: () => restore({ path: `/data/stages/${review.stageId}/import`, body: { requestId: newId(), digest: review.digest, token: review.token, overwrite: review.overlaps > 0 } }),
-      })} />}
     </section>
-  <section className="settings-section" aria-labelledby="wipe-data-heading"><h2 id="wipe-data-heading" tabIndex={-1}>{t("application_settings.wipe_application_data")}</h2><p>{t("application_settings.delete_all_chats_memory_libraries_api_keys")}</p>
-    <p>{t("application_settings.save_backup_above_before_continuing")}</p>
-    {feedbackArea === 'wipe' && feedback}
-    <button className="danger" disabled={busy || Boolean(uncertain)} onClick={() => void run(async () => {
-      const preview = await api<{ token: string; digest: string }>('/data/wipe-preview');
-      confirm({ title: t("application_settings.wipe_application_data_2"),message: t("application_settings.all_saved_story_content_libraries_api_keys"),actionLabel: t("application_settings.wipe_application_data"),onConfirm: () => void run(() => execute({ path: '/data/wipe',body: { ...preview,requestId: newId(),overwrite: true } }), 'wipe') });
-    }, 'wipe')}>{t("application_settings.wipe_application_data")}</button>
-  </section><About /></div></div>
+    <section className="settings-group" aria-labelledby="access-heading">
+      <h2 id="access-heading" tabIndex={-1}>{t('application_settings.access')}</h2>
+      <LanSettings autosave={lan} />
+      <section className="settings-section settings-session" aria-labelledby="session-heading">
+        <h3 id="session-heading">{t('application_settings.session')}</h3>
+        <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>
+      </section>
+    </section>
+    <About /></div></div>
   {restoreOpen && <BackupRestoreDialog busy={busy} error={error} close={() => setRestoreOpen(false)} />}
   {fileAction && <BackupFileDialog action={fileAction} progressId={progressId} uploaded={uploaded} busy={busy} error={error} errorDetails={errorDetails}
     cancel={() => { if (!pending.current) { setFileAction(null); setError(''); setErrorDetails(''); } }}

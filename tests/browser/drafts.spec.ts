@@ -691,7 +691,7 @@ test('failed draft sync keeps browser text and can be retried', async ({ page },
     await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
     await expect(englishNotice).toBeVisible();
     await navigateWorkspace(page, 'Settings');
-    await page.getByRole('button', { name: 'Language', exact: true }).click();
+    await page.getByRole('button', { name: 'Interface', exact: true }).click();
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
     await navigateWorkspace(page, 'История');

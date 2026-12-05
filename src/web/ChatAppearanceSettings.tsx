@@ -58,38 +58,37 @@ function DefaultSpeechColor({ speaker, appearance, onChange }: {
   </div>;
 }
 
-export function ChatAppearanceSettings({ autosave }: { autosave: SettingsAutosave<Appearance, AppearanceStatus> }) {
+type AppearanceProps = { autosave: SettingsAutosave<Appearance, AppearanceStatus> };
+
+export function InterfaceAppearanceSettings({ autosave }: AppearanceProps) {
   useLocale();
   const theme = useTheme();
-  const { draft, status, saving, error } = useSettingsState(autosave);
+  const { draft, status, saving, error, pendingChanges } = useSettingsState(autosave);
+  if (!draft) return null;
+  return <>
+    {('theme' in pendingChanges || 'appIconTheme' in pendingChanges) && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
+    <div className="settings-row">
+      <label className="settings-field">{t('appearance.theme')}<Dropdown aria-label={t('appearance.theme')} value={draft.theme} onChange={value => autosave.update({ theme: themeSchema.parse(value) })}
+        options={themeSchema.options.map(value => ({ value, label: t(themeLabels[value]) }))} /></label>
+      <p className="field-help small muted">{t('appearance.theme_help')}</p>
+      <label className="checkbox"><input type="checkbox" checked={draft.appIconTheme === null} onChange={event => {
+        autosave.update({ appIconTheme: event.target.checked ? null : (status?.settings.appIconTheme ?? theme) });
+      }} />{t('appearance.update_app_icon_with_theme')}</label>
+    </div>
+  </>;
+}
+
+export function ChatAppearanceSettings({ autosave }: AppearanceProps) {
+  useLocale();
+  const { draft, saving, error, pendingChanges } = useSettingsState(autosave);
   if (!draft) return null;
 
   return <section className="settings-section" aria-labelledby="chat-appearance-heading">
-    <h2 id="chat-appearance-heading" tabIndex={-1}>{t("application_settings.chat_appearance")}</h2>
-    <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />
+    <h3 id="chat-appearance-heading">{t("application_settings.chat_appearance")}</h3>
+    {Object.keys(pendingChanges).some(key => key !== 'theme' && key !== 'appIconTheme') && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
     <div className="settings-rows">
       <div className="settings-row">
-        <label className="settings-field">{t('appearance.theme')}<Dropdown aria-label={t('appearance.theme')} value={draft.theme} onChange={value => autosave.update({ theme: themeSchema.parse(value) })}
-          options={themeSchema.options.map(value => ({ value, label: t(themeLabels[value]) }))} /></label>
-        <p className="field-help small muted">{t('appearance.theme_help')}</p>
-        <label className="checkbox"><input type="checkbox" checked={draft.appIconTheme === null} onChange={event => {
-          autosave.update({ appIconTheme: event.target.checked ? null : (status?.settings.appIconTheme ?? theme) });
-        }} />{t('appearance.update_app_icon_with_theme')}</label>
-      </div>
-      <div className="settings-row">
-        <label className="checkbox"><input type="checkbox" checked={draft.displayCharacterPicture} onChange={event => {
-          autosave.update({ displayCharacterPicture: event.target.checked });
-        }} />{t("chat_appearance_settings.display_character_picture")}</label>
-      </div>
-      <div className="settings-row">
-        <label className="checkbox"><input type="checkbox" checked={draft.showReasoningDuringGeneration} aria-describedby="show-reasoning-help" onChange={event => {
-          autosave.update({ showReasoningDuringGeneration: event.target.checked });
-        }} />{t("chat_appearance_settings.show_reasoning_during_generation")}</label>
-        <p className="field-help small muted" id="show-reasoning-help">{t("chat_appearance_settings.show_reasoning_help")}</p>
-      </div>
-      <fieldset className="settings-row" aria-labelledby="chat-text-size-heading">
-        <h3 id="chat-text-size-heading">{t("chat_appearance_settings.chat_text_size")}</h3>
-        <label htmlFor="chat-text-scale">{t("chat_appearance_settings.text_scale", { chatTextScale: draft.chatTextScale, value: '' })}</label>
+        <label htmlFor="chat-text-scale"><span>{t("chat_appearance_settings.chat_text_size")}<span aria-hidden="true"> · {draft.chatTextScale}%</span></span></label>
         <p className="small muted" id="chat-text-scale-help">{t("chat_appearance_settings.adjust_message_text_independently_of_the_rest")}</p>
         <div className="range-field">
           <RangeSlider id="chat-text-scale" min={minTextScale} max={maxTextScale} step={textScaleStep} value={draft.chatTextScale}
@@ -104,9 +103,20 @@ export function ChatAppearanceSettings({ autosave }: { autosave: SettingsAutosav
           }} />
         </div>
         <ChatTextPreview {...draft} />
-      </fieldset>
+      </div>
+      <div className="settings-row">
+        <label className="checkbox"><input type="checkbox" checked={draft.displayCharacterPicture} onChange={event => {
+          autosave.update({ displayCharacterPicture: event.target.checked });
+        }} />{t("chat_appearance_settings.display_character_picture")}</label>
+      </div>
+      <div className="settings-row">
+        <label className="checkbox"><input type="checkbox" checked={draft.showReasoningDuringGeneration} aria-describedby="show-reasoning-help" onChange={event => {
+          autosave.update({ showReasoningDuringGeneration: event.target.checked });
+        }} />{t("chat_appearance_settings.show_reasoning_during_generation")}</label>
+        <p className="field-help small muted" id="show-reasoning-help">{t("chat_appearance_settings.show_reasoning_help")}</p>
+      </div>
       <fieldset className="settings-row" aria-labelledby="default-speech-colors-heading">
-        <h3 id="default-speech-colors-heading">{t("chat_appearance_settings.default_speech_colors")}</h3>
+        <h4 id="default-speech-colors-heading">{t("chat_appearance_settings.default_speech_colors")}</h4>
         <div className="speech-color-defaults">
           <DefaultSpeechColor speaker="character" appearance={draft}
             onChange={characterSpeechColor => autosave.update({ characterSpeechColor })} />

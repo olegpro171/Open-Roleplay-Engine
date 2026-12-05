@@ -37,9 +37,9 @@ test('pins the offered app icon across live theme changes and reloads, and resum
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const openAppearance = async () => {
     await navigateWorkspace(page, 'Settings');
-    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Interface', exact: true }).click();
   };
-  const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
+  const settings = page.getByRole('region', { name: 'Interface', exact: true });
   const theme = settings.getByRole('combobox', { name: 'Theme', exact: true });
   const follow = settings.getByRole('checkbox', { name: 'Update app icon with the theme', exact: true });
   const chooseTheme = async (label: string) => {
@@ -147,9 +147,10 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const read = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
   await navigateWorkspace(page, 'Settings');
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
-  const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
-  const preview = settings.getByRole('region', { name: 'Chat text preview' });
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Interface', exact: true }).click();
+  const settings = page.getByRole('region', { name: 'Interface', exact: true });
+  const chatAppearance = page.getByRole('region', { name: 'Chat appearance', exact: true });
+  const preview = chatAppearance.getByRole('region', { name: 'Chat text preview' });
   const userSpeech = preview.locator('.part.user .direct-speech');
   const assistantSpeech = preview.locator('.part.assistant .direct-speech');
   const theme = settings.getByRole('combobox', { name: 'Theme', exact: true });
@@ -185,7 +186,7 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', choice.chrome);
   await expect(theme).toHaveCSS('background-color', choice.input);
   await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${choice.theme}-settings.png`) });
-  await settings.getByRole('button', { name: 'Default character speech color', exact: true }).click();
+  await chatAppearance.getByRole('button', { name: 'Default character speech color', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Choose color', exact: true });
   const pickerPreview = picker.getByRole('region', { name: 'Chat text preview', exact: true });
   await expect(pickerPreview).toHaveCSS('background-color', choice.page);
@@ -226,15 +227,15 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
   await expect(userSpeech).toHaveCSS('color', choice.personaSpeech);
   await expect(assistantSpeech).toHaveCSS('color', 'rgb(118, 84, 50)');
   // A saved override can match the current theme swatch and still need a reset.
-  const personaPicker = settings.getByRole('button', { name: 'Default persona speech color', exact: true });
-  const restorePersona = settings.getByRole('button', { name: 'Restore theme color for persona speech', exact: true });
+  const personaPicker = chatAppearance.getByRole('button', { name: 'Default persona speech color', exact: true });
+  const restorePersona = chatAppearance.getByRole('button', { name: 'Restore theme color for persona speech', exact: true });
   await restorePersona.press('Enter');
   await expect(personaPicker).toBeFocused();
   await expect(restorePersona).toHaveCount(0);
   await expect(personaPicker).toHaveAccessibleDescription('From theme');
   await expect(personaPicker).toContainText(choice.persona.toUpperCase());
   await expect.poll(async () => (await read()).settings).toMatchObject({ ...overrides, personaSpeechColor: null });
-  await settings.getByRole('button', { name: 'Restore theme color for character speech', exact: true }).click();
+  await chatAppearance.getByRole('button', { name: 'Restore theme color for character speech', exact: true }).click();
   await expect.poll(async () => (await read()).settings.characterSpeechColor).toBeNull();
   await expect(assistantSpeech).toHaveCSS('color', choice.speech);
   await page.reload();

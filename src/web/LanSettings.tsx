@@ -18,7 +18,7 @@ export function LanSettings({ autosave }: { autosave: SettingsAutosave<Settings,
   const options = [{ value: '', label: t("lan_settings.select_a_local_network") }, ...(status?.interfaces.map(item => ({ value: item.id, label: `${item.name} · ${item.address}/${item.prefix}` })) ?? [])];
   if (draft?.interfaceId && !options.some(option => option.value === draft.interfaceId)) options.push({ value: draft.interfaceId, label: `${draft.interfaceId} (unavailable)` });
   return <section className="settings-section lan-settings" aria-labelledby="lan-heading">
-    <h2 id="lan-heading" tabIndex={-1}>{t("application_settings.phone_lan_access")}</h2>
+    <h3 id="lan-heading">{t("application_settings.phone_lan_access")}</h3>
     <p>{t("lan_settings.use_ore_on_a_phone_connected_to")}</p>
     {!status && !error && <p role="status">{t("lan_settings.loading_lan_settings")}</p>}
     <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />

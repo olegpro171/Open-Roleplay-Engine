@@ -121,7 +121,7 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
           await expect(settingsEyebrow).toBeHidden();
           await page.screenshot({ path: testInfo.outputPath(theme + '-mobile-settings.png') });
         } else await expect(settingsEyebrow).toBeVisible();
-        await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Session', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
         const session = page.getByRole('region', { name: 'Session', exact: true });
         await expect(session.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
         if (width <= 800) expect((await session.getByRole('button').boundingBox())!.height).toBeGreaterThanOrEqual(44);

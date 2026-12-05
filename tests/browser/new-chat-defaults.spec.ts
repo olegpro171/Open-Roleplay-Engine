@@ -21,7 +21,7 @@ for (const width of [1440, 390]) {
     const categories = page.getByRole('navigation', { name: 'Settings categories' });
     const openDefaults = async () => {
       await navigateWorkspace(page, 'Settings');
-      await categories.getByRole('button', { name: 'New chat defaults', exact: true }).click();
+      await categories.getByRole('button', { name: 'Chats & presets', exact: true }).click();
     };
     await openDefaults();
     const defaults = page.getByRole('region', { name: 'New chat defaults', exact: true });

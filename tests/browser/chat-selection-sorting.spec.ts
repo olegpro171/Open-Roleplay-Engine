@@ -146,7 +146,7 @@ for (const width of [1440, 390]) {
 
     if (width === 1440) {
       await navigateWorkspace(page, 'Settings');
-      await page.getByRole('button', { name: 'Language', exact: true }).click();
+      await page.getByRole('button', { name: 'Interface', exact: true }).click();
       await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
       await page.getByRole('option', { name: 'Русский', exact: true }).click();
       await expect(page.locator('html')).toHaveAttribute('lang', 'ru');

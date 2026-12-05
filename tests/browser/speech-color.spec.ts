@@ -143,9 +143,9 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
   try {
     await navigateWorkspace(page, 'Settings');
     const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
-    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Chat appearance', exact: true })).toBeFocused();
-    const slider = settings.getByRole('slider', { name: 'Text scale' });
+    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Chats & presets', exact: true })).toBeFocused();
+    const slider = settings.getByRole('slider', { name: 'Chat text size', exact: true });
     const preview = settings.getByRole('region', { name: 'Chat text preview' });
     const userPreview = preview.locator('.part.user .chat-markdown');
     const assistantPreview = preview.locator('.part.assistant .chat-markdown');

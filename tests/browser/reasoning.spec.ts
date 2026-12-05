@@ -84,7 +84,7 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   await checkReasoningAvailable();
   await expect(preview).toHaveCount(0);
   await navigateWorkspace(page, 'Settings');
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
   const checkbox = page.getByRole('checkbox', { name: 'Show reasoning during generation', exact: true });
   await expect(checkbox).not.toBeChecked();
   await page.screenshot({ path: `test-results/reasoning-settings-${theme}-${width}.png`, fullPage: true });

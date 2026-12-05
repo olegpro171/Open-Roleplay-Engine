@@ -69,13 +69,13 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   ]);
   await page.getByRole('button', { name: 'Close peek', exact: true }).click();
   await navigateWorkspace(page, 'Settings');
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.getByRole('heading', { name: 'Язык', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Язык', exact: true })).toContainText(`Переведено ${status.languages[0].total} из ${status.languages[0].total}`);
-  await expect(page.getByRole('slider', { name: 'Масштаб текста — 100%', exact: true })).toHaveAttribute('aria-valuetext', '100%');
+  await expect(page.getByRole('slider', { name: 'Размер текста чата', exact: true })).toHaveAttribute('aria-valuetext', '100%');
   const appearancePreview = page.getByRole('region', { name: 'Предпросмотр текста чата', exact: true });
   await expect(appearancePreview.locator('.part.user .direct-speech')).toHaveText('— Куда дальше?');
   await expect(appearancePreview.locator('.part.assistant .direct-speech')).toHaveText('— Наверх. Смотри под ноги.');

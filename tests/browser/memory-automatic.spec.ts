@@ -37,7 +37,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
     try {
       await updateBehavior({ ...defaultChatBehavior, autoRetryMemory: false });
       await navigateWorkspace(page, 'Settings');
-      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat behavior', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
       const region = page.getByRole('region', { name: 'Chat behavior', exact: true });
       await expect(region.getByRole('checkbox', { name: 'Allow input size to overshoot target' })).toBeChecked();
       const threshold = region.getByLabel('Overshoot threshold (tokens)', { exact: true });

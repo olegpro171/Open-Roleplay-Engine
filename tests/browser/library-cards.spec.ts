@@ -163,7 +163,7 @@ test('prompt editor estimates draft blocks and the Library card counts enabled t
   await expect(ferry.getByText('5 blocks, ≈ 4 tok.', { exact: true })).toBeVisible();
 
   await navigateWorkspace(page, 'Settings');
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await navigateWorkspace(page, 'Библиотека');
@@ -284,7 +284,7 @@ test('Character and Persona cards keep estimates on the title row and update aft
   await expect(personaCard.getByText('≈ 3 tok.', { exact: true })).toBeVisible();
 
   await navigateWorkspace(page, 'Settings');
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await navigateWorkspace(page, 'Библиотека');
@@ -398,7 +398,7 @@ test('lorebook cards keep counts and actions visible beside clipped descriptions
     }
   }
   await navigateWorkspace(page, 'Settings');
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await navigateWorkspace(page, 'Библиотека');

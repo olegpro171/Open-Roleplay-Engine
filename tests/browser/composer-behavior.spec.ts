@@ -52,7 +52,7 @@ async function setup(page: Page, withLorebook = false) {
 }
 async function settings(page: Page) {
   await navigateWorkspace(page, 'Settings');
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat behavior', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
   return page.getByRole('region', { name: 'Chat behavior', exact: true });
 }
 async function story(page: Page) {

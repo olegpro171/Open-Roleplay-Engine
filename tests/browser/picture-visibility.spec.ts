@@ -73,7 +73,7 @@ for (const width of [1280, 801, 800, 390]) test(`saves chat picture visibility w
     await inspectTitle(true);
     if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
     await navigateWorkspace(page, 'Settings');
-    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
     const checkbox = settings.getByRole('checkbox', { name: 'Display character picture in chat.', exact: true });
     await expect(checkbox).toBeChecked();

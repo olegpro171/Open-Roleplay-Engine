@@ -783,7 +783,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
   await page.getByRole('button', { name: /Chat details$/ }).click();
   await button(page, 'Close chat').click();
   await navigateWorkspace(page, 'Settings');
-  await button(page, 'Language').click();
+  await button(page, 'Interface').click();
   await page.getByRole('combobox', { name: 'Interface language' }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await navigateWorkspace(page, 'Новый чат');

@@ -129,7 +129,7 @@ test('pending backup saving and opening show progress and prevent dismissal', as
   } finally { releaseSave?.(); }
   await expect(saving.getByRole('alert')).toContainText('Synthetic backup preparation failure');
   await saving.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   progress = null;
@@ -286,8 +286,8 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
   };
   await upload(); await expect(page.getByRole('heading',{ name: 'Import review',exact: true })).toBeVisible();
   const categories = page.getByRole('navigation', { name: 'Settings categories' });
-  await categories.getByRole('button', { name: 'Wipe application data', exact: true }).click();
-  await categories.getByRole('button', { name: 'Data backup', exact: true }).click();
+  await categories.getByRole('button', { name: 'Access', exact: true }).click();
+  await categories.getByRole('button', { name: 'Data', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Import review', exact: true })).toHaveCount(1);
   await page.locator('.settings-panel').evaluate(element => { element.scrollTop = 0; });
   await page.screenshot({ path: `test-results/backups-overview-${width}.png`,fullPage: true });
@@ -310,6 +310,8 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
   await expect(page.getByRole('dialog')).toContainText('Overwrite overlapping records?'); await page.getByRole('dialog').getByRole('button',{ name: 'Cancel',exact: true }).click();
   expect((await page.request.get(`/api/chats/${chatId}`).then(response => response.json())).turns).toHaveLength(85);
   await page.getByRole('button',{ name: 'Cancel inspection',exact: true }).click(); await expect(page.getByRole('heading',{ name: 'Import review',exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Import backup', exact: true })).toBeFocused();
+  await expect(categories.getByRole('button', { name: 'Data', exact: true })).toHaveAttribute('aria-current', 'location');
   await upload(); await expect(page.getByRole('heading',{ name: 'Import review',exact: true })).toBeVisible();
   let releaseImport: (() => void) | undefined;
   const heldImport = new Promise<void>(resolve => { releaseImport = resolve; });
@@ -452,7 +454,7 @@ test('large backup shows transfer progress, then a bounded review across themes'
       }
     }
   }
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   const translated = page.getByRole('region', { name: 'Проверка импорта' });

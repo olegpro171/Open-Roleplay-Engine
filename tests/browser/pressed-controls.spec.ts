@@ -172,7 +172,7 @@ test('WebKit touch feedback reaches Story, Settings and a modal', async ({ brows
     await details.tap();
 
     await navigateWorkspace(page, 'Settings');
-    await page.getByRole('button', { name: 'Chat appearance', exact: true }).tap();
+    await page.getByRole('button', { name: 'Interface', exact: true }).tap();
     await tapAndCheck(page.getByRole('combobox', { name: 'Theme', exact: true }));
     await tapAndCheck(page.getByRole('option', { name: 'Light', exact: true }));
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

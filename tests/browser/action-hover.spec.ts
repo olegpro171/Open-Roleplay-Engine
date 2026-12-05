@@ -90,7 +90,7 @@ for (const theme of ['light', 'dark', 'midnight-black'] as const) {
     const settingsCategories = page.getByRole('navigation', { name: 'Settings categories' });
     for (const width of [1440, 801, 800, 390]) {
       await page.setViewportSize({ width, height: 1000 });
-      await checkHover(settingsCategories.getByRole('button', { name: 'Chat appearance', exact: true }), `settings-category-${width}`);
+      await checkHover(settingsCategories.getByRole('button', { name: 'Chats & presets', exact: true }), `settings-category-${width}`);
     }
   });
 }

@@ -27,7 +27,7 @@ Next, install **Open Roleplay Engine**.
 
 After ORE starts, open the displayed address and create the owner password. You’ll need this password to access the app from other devices on your local network.
 
-If the app starts in a different language than you want, go to **Settings → Language → Interface language**.
+If the app starts in a different language than you want, go to **Settings → Interface → Interface language**.
 
 On the **New chat** page, click **Create** in the **Connection** panel.
 
@@ -127,7 +127,7 @@ On macOS or Linux, run `./recover.command --list` from the portable installation
 
 ## Phone access
 
-Enable access under **Settings → Phone / LAN access** on the server computer. Connect your phone to the same trusted local network, open the recommended hostname address, and bookmark it. Keep the computer awake and ORE running.
+Enable access under **Settings → Access → Phone / LAN access** on the server computer. Connect your phone to the same trusted local network, open the recommended hostname address, and bookmark it. Keep the computer awake and ORE running.
 
 On Windows, ORE publishes its own `.local` name on the selected network. You can keep the bookmark when the router assigns a new IPv4 address or you rename the computer. If you have an older Windows bookmark that opens only intermittently, replace it with the address now shown in Settings. On macOS, keep using the Mac’s Bonjour name.
 
@@ -145,13 +145,13 @@ ORE sends request content to the model endpoint you configure. That service’s 
 
 You can move ORE to another folder. Your chats, settings, and other data move with the `ORE-internal/` folder.
 
-1. Save a backup from **Settings → Data backup** outside the installation folder. Press **Ctrl+C** in the launcher window and wait for ORE to stop.
+1. Save a backup from **Settings → Data → Data backup** outside the installation folder. Press **Ctrl+C** in the launcher window and wait for ORE to stop.
 2. Move `ORE-launcher.bat` and the `ORE-internal/` folder to a writable local folder with no existing ORE installation. Keep the launcher next to the folder and keep the `ORE-internal` name.
 3. Run `ORE-launcher.bat` from the new folder and check that your saved chats open.
 
 ## Uninstalling ORE
 
-1. To keep your chats, memory, libraries, and Connections, create a backup in **Settings → Data backup** and save it outside the folder you plan to delete. Copy any custom language packs you want to keep separately. See [what a backup contains](docs/DATA.md#content-backups).
+1. To keep your chats, memory, libraries, and Connections, create a backup in **Settings → Data → Data backup** and save it outside the folder you plan to delete. Copy any custom language packs you want to keep separately. See [what a backup contains](docs/DATA.md#content-backups).
 2. Press **Ctrl+C** in the terminal or launcher window where ORE is running and wait for it to stop. Closing the browser tab leaves the server running.
 3. **Windows.** Delete `ORE-launcher.bat` and the `ORE-internal/` folder. This deletes the app and its saved data. **If you ran ORE from source**, delete the repository folder.
 

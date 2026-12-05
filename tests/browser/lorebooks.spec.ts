@@ -58,7 +58,7 @@ test('localizes Prompt Peek lore outcomes while keeping entry names and prose li
   await page.reload();
   await page.getByLabel('Your next turn').fill('I arrive at the harbor.');
   await navigateWorkspace(page, 'Settings');
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await choose(page, 'Interface language', 'Русский');
   await navigateWorkspace(page, 'История');
   await page.locator('.context-dropdown > summary').click();

@@ -49,7 +49,7 @@ for (const theme of themeSchema.options) {
     await expect(turn.getByRole('button', { name: 'Next response', exact: true })).toBeEnabled();
 
     await navigateWorkspace(page, 'Settings');
-    await page.getByRole('button', { name: 'Language', exact: true }).click();
+    await page.getByRole('button', { name: 'Interface', exact: true }).click();
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
     await navigateWorkspace(page, 'История');

@@ -134,7 +134,7 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   expect(await page.request.get('/__test/requests').then(response => response.json())).toEqual([]);
 
   await navigateWorkspace(page, 'Settings');
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await navigateWorkspace(page, 'История');
