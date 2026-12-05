@@ -191,7 +191,7 @@ test('rejects a late historical body and reads older requests without layout met
     await expect(inspector.locator('.prompt-message')).toHaveCount(1);
   } finally { release(); }
   await inspector.getByRole('tab', { name: 'Context', exact: true }).click();
-  await expect(inspector).toContainText('This request has no per-message token estimates.');
+  await expect(inspector).toContainText('This request has no token breakdown by source.');
   await expect(inspector).toContainText('Lore metadata is unavailable');
   await inspector.getByRole('tab', { name: 'Request JSON' }).click();
   await expect(inspector.getByTestId('request-body')).toContainText('First crossing.');

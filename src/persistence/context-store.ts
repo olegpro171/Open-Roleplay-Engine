@@ -17,7 +17,7 @@ import { repairInputs } from '../core/context-repair.js';
 import { modelText } from '../core/model-text.js';
 import { assembleRequest } from '../core/prompt.js';
 import { validateSummary } from '../core/summary-validation.js';
-import { emptyContextState, refKey, type SummaryRetry, type ContextJob, type ContextJobDetails, type ContextOperation, type ContextPlan, type ContextSnapshot, type ContextState, type ContextStep, type PreparationDeletionPreview, type SummaryNode, type SummaryRef, type RepairAction } from '../shared/context.js';
+import { emptyContextState, refKey, type SummaryRetry, type ContextJob, type ContextJobDetails, type ContextHistory, type ContextOperation, type ContextPlan, type ContextSnapshot, type ContextState, type ContextStep, type PreparationDeletionPreview, type SummaryNode, type SummaryRef, type RepairAction } from '../shared/context.js';
 import type { EngineSnapshot, RequestPreview } from '../shared/contracts.js';
 import { hasPromptMarker } from '../shared/library.js';
 import type { LoreResolution } from '../shared/lorebook.js';
@@ -87,6 +87,21 @@ export class ContextStore {
       ? this.sqlite.prepare("SELECT data FROM context_steps WHERE job_id = ? AND json_extract(data, '$.status') = ? ORDER BY rowid").all(id, status)
       : this.sqlite.prepare('SELECT data FROM context_steps WHERE job_id = ? ORDER BY rowid').all(id);
     return (rows as JsonRow[]).map(row => JSON.parse(row.data) as ContextStep);
+  }
+  history(chatId: string, id: string): ContextHistory {
+    return this.sqlite.transaction(() => {
+      const job = this.job(id);
+      if (job.chatId !== chatId) throw new AppError(404, 'context_job_not_found', message('errors.memory_preparation_not_found'));
+      const frames = this.sqlite.prepare(`SELECT json_object(
+        'id', id, 'operation', json_extract(data, '$.operation'),
+        'before', json_extract(data, '$.before'), 'after', json_extract(data, '$.after'),
+        'createdAt', json_extract(data, '$.createdAt'), 'inputBefore', json_extract(data, '$.inputBefore'),
+        'inputAfter', json_extract(data, '$.inputAfter'), 'result', json_extract(data, '$.result'),
+        'reused', json(iif(json_extract(data, '$.reused'), 'true', 'false')),
+        'requestAvailable', json(iif(json_type(data, '$.request') = 'object', 'true', 'false'))
+      ) AS data FROM context_steps WHERE job_id = ? ORDER BY rowid`).all(id) as JsonRow[];
+      return { job, steps: frames.map(row => JSON.parse(row.data) as ContextHistory['steps'][number]) };
+    })();
   }
   details(id: string): ContextJobDetails {
     const job = this.job(id), steps = this.steps(id);
@@ -314,6 +329,10 @@ export class ContextStore {
     if (!step || step.status !== 'running') throw new AppError(409, 'duplicate_context_result', message("errors.this_summary_step_has_already_been_resolved"));
     return step;
   }
+  recordRequestSuccess(step: ContextStep) {
+    const saved = this.pendingStep(step.jobId, step.id);
+    this.saveStep({ ...saved, requestStatus: 'succeeded' });
+  }
   failAttempt(step: ContextStep, error: string | LocalizedMessage, rejectedText?: string) {
     const outcome = outcomeMessage(error);
     this.sqlite.transaction(() => {
@@ -400,7 +419,10 @@ export class ContextStore {
       if (!row) return;
       const job = JSON.parse(row.data) as ContextJob;
       if (job.status !== 'running') return;
-      for (const step of this.steps(id, 'running')) this.saveStep({ ...step, status: status === 'interrupted' ? 'interrupted' : 'failed', ...outcome });
+      for (const step of this.steps(id, 'running')) {
+        this.saveStep({ ...step, status: status === 'interrupted' ? 'interrupted' : 'failed', ...outcome,
+          ...(step.request && !step.requestStatus && status === 'cancelled' ? { requestStatus: 'cancelled' } : {}) });
+      }
       let plan: ContextPlan | null = null;
       if (status === 'succeeded' && job.mode !== 'repair') {
         const snapshot = this.current(job);

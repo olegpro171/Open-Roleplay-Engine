@@ -38,6 +38,7 @@ export class GuidanceCoordinator {
   }
   private async run(chat: string, id: string, part: EditedPart, inputs: { before: string; after: string; guide: string }, signal: AbortSignal) {
     let usage: TokenUsage | undefined;
+    let responseReceived = false;
     try {
       const { connection } = this.store.chatHeader(chat);
       if (!connection) throw new Error('Missing Connection');
@@ -45,21 +46,24 @@ export class GuidanceCoordinator {
       const messages: Message[] = [{ role: 'system', content: `${comparison} ${instruction}` }, { role: 'user', content: JSON.stringify({
         before: modelText(inputs.before), after: modelText(inputs.after), guide: modelText(inputs.guide),
       }) }];
-      const { inputTokens, method, counting, verified } = countInput(messages);
+      const { contentTokens: messageTokens, ...measurement } = countInput(messages);
       const targetInputTokens = connection.contextWindow - connection.maxOutputTokens;
-      const request: RequestPreview = { ...chatCompletionRequest(connection, messages), coverage: [],
-        budget: { inputTokens, method, counting, verified, targetInputTokens, contextWindow: connection.contextWindow, reservedOutputTokens: connection.maxOutputTokens } };
+      const request: RequestPreview = { ...chatCompletionRequest(connection, messages), coverage: [], messageTokens,
+        budget: { ...measurement, targetInputTokens, contextWindow: connection.contextWindow, reservedOutputTokens: connection.maxOutputTokens } };
+      if (measurement.inputTokens > targetInputTokens) throw new Error('Input exceeds capacity');
       this.store.guidance.recordRequest(chat,id,request);
-      if (inputTokens > targetInputTokens) throw new Error('Input exceeds capacity');
       let text = '';
       const completion = await this.provider.stream(request, this.store.apiKey(chat), signal, delta => { text += delta; });
       if (signal.aborted) return;
       usage = completion?.usage;
-      if (completion?.finishReason !== 'stop') throw new Error('Incomplete response');
+      if (completion?.finishReason !== 'stop') throw new AppError(502, 'incomplete_stream', message('errors.the_model_stream_ended_without_a_completed_response'));
+      responseReceived = true;
       const result = resultSchema.parse(JSON.parse(text));
       this.store.guidance.finish(chat, id, 'succeeded', result.change ? result.guide : null,usage);
-    } catch {
-      if (!signal.aborted) this.store.guidance.finish(chat,id,'failed',null,usage);
+    } catch (error) {
+      if (!signal.aborted) this.store.guidance.finish(chat,id,'failed',null,usage, responseReceived ? { responseReceived } : {
+        requestError: error instanceof AppError && error.localized ? error.localized : message('diagnostics.the_model_request_failed_or_timed_out_check'),
+      });
     }
   }
   cancel(chat: string, id: string) {

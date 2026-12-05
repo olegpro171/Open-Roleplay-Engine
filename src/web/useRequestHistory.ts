@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { NumberedGenerationPage } from '../shared/contracts';
+import type { InspectorHistoryPage } from '../shared/request-history';
 import { api, datasetChanged } from './api';
 import { errorText, type MessageText } from './localization';
 
 // The inspector is keyed by chat. Commit page navigation only when its page arrives.
-export function useGenerationHistory(chatId: string, change: string, selectedId: string) {
-  const [history, setHistory] = useState<{ key: string; data: NumberedGenerationPage } | null>(null);
+export function useRequestHistory(chatId: string, change: string, selectedId: string) {
+  const [history, setHistory] = useState<{ key: string; data: InspectorHistoryPage } | null>(null);
   const [failure, setFailure] = useState<{ error: MessageText; page: number } | null>(null);
   const [loading, setLoading] = useState(false);
   const page = history?.data.page ?? 1;
@@ -26,7 +26,7 @@ export function useGenerationHistory(chatId: string, change: string, selectedId:
     try {
       const parameters = new URLSearchParams({ page: String(target) });
       if (selectedId) parameters.set('selected', selectedId);
-      const data = await api<NumberedGenerationPage>(`/chats/${chatId}/generations?${parameters}`, 'GET', undefined, controller.signal);
+      const data = await api<InspectorHistoryPage>(`/chats/${chatId}/requests?${parameters}`, 'GET', undefined, controller.signal);
       if (current()) {
         destination.current = data.page;
         setHistory({ key: identity, data });

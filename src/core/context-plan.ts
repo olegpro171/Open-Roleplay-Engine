@@ -153,11 +153,11 @@ export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOpera
     };
     const messages: Message[] = [{ role: 'system', content: instructions }, { role: 'user', content: JSON.stringify(payload) }];
     const physicalInput = connection.contextWindow - connection.maxOutputTokens;
-    const { contentTokens: _, ...measurement } = countInput(messages);
+    const { contentTokens: messageTokens, ...measurement } = countInput(messages);
     if (measurement.inputTokens > physicalInput) throw new AppError(422, 'summary_window_exceeded', inputs.rebuilding
       ? message('refusals.reconstruction_too_large') : message("errors.the_existing_summary_repair_instructions_and_complete_input"));
     return { prior: inputs.prior, request: {
-      ...chatCompletionRequest(connection, messages),
+      ...chatCompletionRequest(connection, messages), messageTokens,
       coverage: turns.map(sourceOf), ...(operation.level === 1 ? { summarySources: inputs.currentSources } : {}),
       budget: { ...measurement, targetInputTokens: physicalInput, reservedOutputTokens: connection.maxOutputTokens, contextWindow: connection.contextWindow },
     } };
@@ -191,12 +191,12 @@ export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOpera
     const proposed = [...messages.slice(0, insert), candidate, ...messages.slice(insert)];
     if (estimateInputTokens(proposed) <= physicalInput) { messages.splice(insert, 0, candidate); prior.unshift({ id: node.id, revision: node.revision }); }
   }
-  const { contentTokens: _, ...measurement } = countInput(messages);
+  const { contentTokens: messageTokens, ...measurement } = countInput(messages);
   // Ordinary extraction can recover its baseline from the provider JSON. When
   // display images were excluded, retain the original source separately for repair.
   const filteredSources = operation.level === 1 && turns.some(turn => modelText(turn.user.text) !== turn.user.text || modelText(turn.assistant.text) !== turn.assistant.text);
   return { prior, request: {
-    ...chatCompletionRequest(connection, messages),
+    ...chatCompletionRequest(connection, messages), messageTokens,
     coverage: turns.map(sourceOf), ...(filteredSources ? { summarySources: turns.map(turn => ({ turnId: turn.id, user: turn.user.text, assistant: turn.assistant.text })) } : {}),
     budget: { ...measurement, targetInputTokens: physicalInput, reservedOutputTokens: connection.maxOutputTokens, contextWindow: connection.contextWindow },
   } };

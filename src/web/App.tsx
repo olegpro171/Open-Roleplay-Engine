@@ -241,10 +241,10 @@ export function App() {
   useEffect(() => { setAuthorNoteOpen(false); setBranchDialog(null); }, [chatId, tab]);
   const [contextExpanded, setContextExpanded] = useState(false);
   const [chatDetailsTarget, setChatDetailsTarget] = useState<HTMLDivElement | null>(null);
-  const [generationId, setGenerationId] = useState('');
+  const [inspectorRequestId, setInspectorRequestId] = useState('');
   const [inspectorView, setInspectorView] = useState<InspectorView>('messages');
   useEffect(() => { if (tab !== 'request') setInspectorView('messages'); }, [tab]);
-  const returnToChat = useCallback(() => { setTab('story'); setPeek(false); setGenerationId(''); }, []);
+  const returnToChat = useCallback(() => { setTab('story'); setPeek(false); setInspectorRequestId(''); }, []);
   const chatToolsLoading = tab === 'settings' && chatId !== null && !snapshot
     || tab === 'memory' && snapshot && toolSnapshot?.id !== snapshot.id;
   useEscapeAction(session?.authenticated && library && chatToolsLoading ? returnToChat : undefined);
@@ -448,7 +448,7 @@ export function App() {
         }
         if (behaviorResult) setChatBehaviorError(behaviorResult.error);
         if (selected !== requestedChat) {
-          setChatId(selected); setEdit(null); setPeek(false); setGenerationId('');
+          setChatId(selected); setEdit(null); setPeek(false); setInspectorRequestId('');
           if (!selected) rememberChat(null);
         }
         if (!selected) setTab(current => current === 'library' || current === 'data' ? current : 'story');
@@ -576,7 +576,7 @@ export function App() {
     }
   }, [view, session?.authenticated, refresh]);
 
-  useEffect(() => { setPeek(false); setGenerationId(''); }, [snapshot?.id]);
+  useEffect(() => { setPeek(false); setInspectorRequestId(''); }, [snapshot?.id]);
   useEffect(() => {
     if (!snapshot || tab !== 'memory') {
       setToolSnapshot(null);
@@ -739,7 +739,7 @@ export function App() {
     ? preparation.errorMessage ?? preparation.error : null;
   const latestError = interruption ?? latest?.errorMessage ?? latest?.error;
   const preview = useRequestPreview(snapshot, tab === 'settings' || preparing?.mode === 'prepare' || regenerationPreparation ? '' : draft,
-    view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && (!generationId || inspectorView === 'compare') || peek,
+    view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && (!inspectorRequestId || inspectorView === 'compare') || peek,
     tab === 'memory' || tab === 'settings' ? undefined
       : openingPreview ? { kind: 'opening' }
       : continuationPreview ? { kind: 'continuation', turnId: continuationPreview } : undefined);
@@ -1046,7 +1046,7 @@ export function App() {
     setBranchDialog(null);
     setPinnedChat(null);
     setJumpTarget(null);
-    setGenerationId('');
+    setInspectorRequestId('');
     if (snapshotRef.current?.id !== id) {
       snapshotRef.current = null;
       setSnapshot(null);
@@ -1410,10 +1410,10 @@ export function App() {
       busy={busy} working={working} run={command} sidebar={sidebar} returnToChat={returnToChat} leaveGuard={chatSettingsLeave}
       addConnection={() => openLibrary({ kind: 'connections', action: 'create', returnTo: 'settings' })}
       openLibraryItem={openLibrary} />}
-    {tab === 'memory' && snapshot && toolSnapshot?.id === snapshot.id && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><Memory behavior={behaviorEditor} key={snapshot.id} snapshot={toolSnapshot} library={library} busy={busy} run={command} openPins={openPins} preparation={preparing} editPreset={id => { setLibraryTarget({ kind: 'contexts', id }); setTab('library'); }} /></ChatWorkspace>}
+    {tab === 'memory' && snapshot && toolSnapshot?.id === snapshot.id && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><Memory behavior={behaviorEditor} key={snapshot.id} snapshot={toolSnapshot} library={library} busy={busy} run={command} openPins={openPins} preparation={preparing} inspectRequest={id => { setInspectorRequestId(id); setInspectorView('messages'); setTab('request'); }} editPreset={id => { setLibraryTarget({ kind: 'contexts', id }); setTab('library'); }} /></ChatWorkspace>}
     {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}>
       <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
-        generationId={generationId} select={id => { setGenerationId(id); if (!id && inspectorView === 'compare') setInspectorView('messages'); }}
+        selectedId={inspectorRequestId} select={id => { setInspectorRequestId(id); if ((!id || !id.startsWith('generation:')) && inspectorView === 'compare') setInspectorView('messages'); }}
         view={inspectorView} setView={setInspectorView} live={snapshot.connection && inspectionCurrent ? preview.request : null}
         liveError={preview.error} hasConnection={Boolean(snapshot.connection)} retryLive={preview.retry} openSettings={() => setTab('settings')}
         liveWarnings={[...(memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []), ...(inspectionBudgetWarning ? [msg(inspectionBudgetWarning)] : [])]}

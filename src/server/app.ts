@@ -1,3 +1,5 @@
+import { inspectedUtility } from '../persistence/request-history.js';
+import { inspectorHistoryQuery, inspectorSourceSchema } from '../shared/request-history.js';
 import { Readable } from 'node:stream';
 import { diagnosticMessage, message } from '../shared/localization.js';
 import { editedPartSchema, turnEditCommandSchema } from '../shared/guidance.js';
@@ -39,7 +41,7 @@ import { AppError, BackupValidationError } from '../core/errors.js';
 import { assembleRequest, estimatePromptTextTokens, withDraftInput } from '../core/prompt.js';
 import { estimateCharacterTextTokens } from '../core/character-prompt.js';
 import { modelText } from '../core/model-text.js';
-import { countNonblankText, countText } from '../core/tokens.js';
+import { countNonblankText, countText, withRequestMessageTokens } from '../core/tokens.js';
 import type { SummaryTokenCount } from '../shared/context.js';
 import { continuationTarget } from '../core/continuation.js';
 import { isOpeningTurn } from '../core/opening.js';
@@ -883,6 +885,20 @@ export async function createApp(options: {
     const input = generationPageSchema.parse(request.query);
     return input.page === undefined ? store.generationPage(id, input) : store.numberedGenerationPage(id, { ...input, page: input.page });
   });
+  app.get('/api/chats/:chatId/requests', async request => {
+    const chat = chatId(request.params);
+    return store.requestHistory(chat, inspectorHistoryQuery.parse(request.query));
+  });
+  app.get('/api/chats/:chatId/requests/:source/:id', async request => {
+    const { source, id } = z.object({ source: inspectorSourceSchema.exclude(['generation']), id: generationIdentitySchema }).parse(request.params);
+    const saved = inspectedUtility(store.sqlite, chatId(request.params), source, id);
+    if (!saved) throw new AppError(404, 'request_not_found', message('errors.saved_response_request_not_found'));
+    return { ...saved, request: withRequestMessageTokens(saved.request) };
+  });
+  app.get('/api/chats/:chatId/context/jobs/:id/frames', async request => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    return store.contexts.history(chatId(request.params), id);
+  });
   app.get('/api/chats/:chatId/context/plan', async request => {
     const snapshot = store.engineSnapshot(chatId(request.params));
     const loreResolution = await resolveRequestLore(snapshot, coordinator.loreRegex);
@@ -899,7 +915,7 @@ export async function createApp(options: {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);
     const generation = store.generation(id);
     if (!generation || generation.chatId !== chatId(request.params)) throw new AppError(404, 'generation_not_found', message("errors.saved_response_request_not_found"));
-    return generation.request;
+    return generation.request ? withRequestMessageTokens(generation.request) : null;
   });
   app.get('/api/chats/:chatId/generations/:id/reasoning', async request => {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);

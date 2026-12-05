@@ -217,8 +217,15 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   expect(autoDetails.steps.every(step => step.status === 'saved' && step.repairOutcome)).toBe(true);
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await page.getByRole('option', { name: /repair · succeeded/ }).first().click();
-  await page.getByText('Summary requests and step outcomes', { exact: true }).click();
-  await expect(page.getByText(/model checked · unchanged/).first()).toBeVisible();
+  // A model check is an ordinary successful request even when its output changed nothing.
+  const lastModelCheck = autoDetails.steps.findLast(step => step.request);
+  expect(lastModelCheck?.repairOutcome).toBe('model_unchanged');
+  await page.getByRole('button', { name: 'Open in Request inspector', exact: true }).click();
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await expect(inspector.getByRole('button', { name: 'Inspect request', exact: true }))
+    .toHaveAttribute('aria-description', /Repair summary.*succeeded/i);
+  await inspector.getByRole('tab', { name: 'Request JSON', exact: true }).click();
+  expect(JSON.parse(await inspector.getByTestId('request-body').innerText())).toEqual(lastModelCheck!.request!.body);
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   expect(securityErrors).toEqual([]);
 });

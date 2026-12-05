@@ -1,3 +1,5 @@
+import { inspectorHistory } from './request-history.js';
+import type { InspectorHistoryPage } from '../shared/request-history.js';
 import { message } from '../shared/localization.js';
 import { PictureStore } from './picture-store.js';
 import type { PictureImportIntent } from '../shared/pictures.js';
@@ -538,6 +540,10 @@ export class Store {
       request: row.request, usage: row.usage, partialText: row.partialText, reasoningText: row.reasoningText, error: row.error, errorMessage: row.errorMessage, createdAt: row.createdAt, updatedAt: row.updatedAt,
     }));
     return { ...this.engineSnapshot(chatId), generations };
+  }
+  requestHistory(chatId: string, input: { page: number; limit: number; selected?: string }): InspectorHistoryPage {
+    this.chat(chatId);
+    return inspectorHistory(this.sqlite, chatId, input);
   }
   numberedGenerationPage(chatId: string, input: { page: number; selected?: string; limit: number }): NumberedGenerationPage {
     return this.sqlite.transaction(() => {
@@ -1676,7 +1682,7 @@ export class Store {
     if (this.generation(id)?.status !== 'running') return false;
     this.db.update(schema.generations).set({ partialText, ...(reasoningText !== undefined ? { reasoningText } : {}), updatedAt: new Date().toISOString() }).where(eq(schema.generations.id, id)).run(); return true;
   }
-  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string) {
+  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string, responseReceived = false) {
     const outcome = outcomeMessage(error);
     return this.sqlite.transaction(() => {
       const generation = this.generation(id);
@@ -1717,6 +1723,7 @@ export class Store {
       const discardOutput = status === 'cancelled' && (continuation || generation.turnId === null);
       this.db.update(schema.generations).set({
         status, partialText: discardOutput ? '' : text,
+        ...(responseReceived && generation.request ? { request: { ...generation.request, responseReceived: true } } : {}),
         reasoningText: discardOutput ? '' : (reasoningText ?? generation.reasoningText),
         error: outcome.error, errorMessage: outcome.errorMessage ?? null, usage, updatedAt: new Date().toISOString(),
       }).where(eq(schema.generations.id, id)).run();

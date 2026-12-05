@@ -79,6 +79,55 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
   };
 }
 
+it('pages Story and memory attempts together without showing reused steps or loading bodies', async () => {
+  const f = fixture(8);
+  await f.idle(f.start('step'));
+  const step = f.store.contexts.details(f.state().context.jobs[0].id).steps[0];
+  const previous = f.state();
+  f.store.updateChat(previous.revision, f.chatId, { ...previous.settings, connectionId: f.connectionId,
+    promptId: 'default', characterId: null, personaId: null, targetInputTokens: 2_500 });
+  const story = f.coordinator.start(f.state().revision, randomUUID(), 'Mira turns toward the door.', f.chatId);
+  await expect.poll(() => f.store.generation(story.generationId)?.status).toBe('succeeded');
+  const first = f.store.requestHistory(f.chatId, { page: 1, limit: 1, selected: `memory:${step.id}` });
+  expect(first).toMatchObject({
+    totalPages: expect.any(Number),
+    items: [{ source: 'generation', kind: 'response', requestAvailable: true }],
+    selected: { requestId: step.id, kind: 'extract', status: 'succeeded' },
+  });
+  const second = f.store.requestHistory(f.chatId, { page: 2, limit: 1 });
+  expect(second.items).toMatchObject([{ id: `memory:${step.id}`, source: 'memory' }]);
+  expect(second.items[0]).not.toHaveProperty('request');
+  const unrelated = f.store.requestHistory('main', { page: 1, limit: 20, selected: `memory:${step.id}` });
+  expect(unrelated.selected).toBeNull();
+  const before = f.calls.length;
+  f.store.contexts.history(f.chatId, step.jobId);
+  expect(f.calls).toHaveLength(before);
+});
+
+it.each([['placeholder', 'succeeded'], ['huge', 'succeeded'], ['transport', 'failed'], ['length', 'failed']] as const)(
+  'reports the request result for %s independently of whether a summary was saved', async (mode, status) => {
+    const f = fixture(8);
+    f.setMode(mode);
+    const id = f.start('step');
+    expect((await f.idle(id)).status).toBe('failed');
+    const before = f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items;
+    expect(before).toMatchObject([{ status, error: status === 'succeeded' ? null : expect.any(String) }]);
+    expect(JSON.stringify(before)).not.toContain('private-upstream-body');
+    await f.resume();
+    expect(f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items).toEqual(before);
+  });
+
+it('records a completed suggested-turn request even if the answer exceeds the editor limit', async () => {
+  const f = fixture(1, 2_500);
+  f.setStoryReply('long response '.repeat(8_000));
+  const { generationId } = f.coordinator.impersonate(f.state().revision, randomUUID(), f.chatId, randomUUID(), '');
+  await expect.poll(() => f.store.generation(generationId)?.status).toBe('failed');
+  expect(f.calls).toHaveLength(1);
+  expect(f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items).toMatchObject([
+    { requestId: generationId, kind: 'impersonate', status: 'succeeded', error: null },
+  ]);
+});
+
 it('retains refused repair output for inspection without creating or selecting a candidate', async () => {
   const f = fixture(8);
   await f.idle(f.start('step'));
@@ -719,6 +768,8 @@ describe('durable imported-session preparation', () => {
     f.coordinator.context.cancel(id); f.release();
     await f.idle(id);
     expect(f.state().context.selected).toEqual(saved.selected);
+    expect(f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items.map(step => step.status))
+      .toEqual(['cancelled', 'succeeded']);
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(f.state().context.summaries).toHaveLength(1);
     expect((await f.idle(f.start())).status).toBe('succeeded');
@@ -1329,6 +1380,12 @@ describe('targeted repair with review', () => {
     expect(f.store.contexts.job(id).status).toBe('cancelled');
     expect(f.state().context.summaries.filter(node => !node.approved)).toEqual([]);
     expect(f.state().context.selected).toEqual(selection);
+    const discarded = f.store.contexts.steps(id).filter(step => step.status === 'discarded');
+    expect(discarded).toHaveLength(2);
+    const requests = f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items;
+    for (const step of discarded) {
+      expect(requests.find(request => request.requestId === step.id)).toMatchObject({ status: 'succeeded', error: null });
+    }
     const calls = f.calls.length;
     const reopened = f.start('repair'); await f.idle(reopened);
     expect(f.calls.length).toBe(calls + 1);

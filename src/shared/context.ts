@@ -68,6 +68,8 @@ export type ContextRefresh = {
   limitation?: string;
 };
 export type ContextStep = {
+  /** Transport outcome if it differs from, or precedes, the memory step outcome. */
+  requestStatus?: 'succeeded' | 'cancelled';
   /** Rejected model output for read-only inspection; never a summary candidate. */
   rejectedText?: string;
   errorMessage?: import('./localization.js').LocalizedMessage;
@@ -96,6 +98,8 @@ export type ContextJobDetails = {
   job: ContextJob; steps: ContextStep[];
   repair?: { remaining: number; previousSources: string | null; currentSources: string; previousPrior: string; currentPrior: string };
 };
+export type ContextHistoryFrame = Pick<ContextStep, 'id' | 'operation' | 'before' | 'after' | 'createdAt' | 'reused' | 'result' | 'inputBefore' | 'inputAfter'> & { requestAvailable: boolean };
+export type ContextHistory = { job: ContextJob; steps: ContextHistoryFrame[] };
 export type ContextPlan = {
   blockedMessage?: import('./localization.js').LocalizedMessage;
   method?: string; counting?: import('./contracts.js').TokenCounting;

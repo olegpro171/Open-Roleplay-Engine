@@ -13,6 +13,7 @@ import { seedTranscript } from './support/transcript-fixture.js';
 import { openStoryStore } from './support/story-fixture.js';
 import { defaultAuthorNote } from '../src/shared/author-note.js';
 import { summaryRequest } from '../src/core/context-plan.js';
+import { countText } from '../src/core/tokens.js';
 import { defaultContextPreset } from '../src/shared/context.js';
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -66,6 +67,37 @@ function fixture() {
     get coordinator() { return coordinator; }, result(text: string, finish: typeof reason = 'stop') { reply = text; reason = finish; },
     hold() { held = true; }, release() { held = false; release?.(); } };
 }
+
+test('includes saved Automatic guidance requests in the branch request history', async () => {
+  const f = fixture();
+  f.setLearning(true);
+  const edit = f.input('A changed answer');
+  f.start(edit);
+  await f.settle('updated');
+  const history = () => f.store.requestHistory('main', { page: 1, limit: 10 });
+  expect(history().items).toMatchObject([{ id: `guidance:${edit.requestId}`, kind: 'guidance',
+    status: 'succeeded', createdAt: expect.any(String), usage: { totalTokens: 32 } }]);
+  f.store.sqlite.prepare("UPDATE guidance_operations SET request=json_remove(request, '$.recordedAt')").run();
+  expect(history().items[0]?.createdAt).toBeNull();
+  expect(f.calls).toHaveLength(1);
+  expect(f.calls[0].messageTokens).toEqual(f.calls[0].body.messages.map(message => countText(message.content)));
+});
+
+test.each([['stop', 'succeeded'], ['length', 'failed']] as const)(
+  'reports the %s request independently of applying guidance', async (finish, status) => {
+    const f = fixture();
+    f.setLearning(true);
+    f.result('not JSON', finish);
+    const edit = f.input('A changed answer');
+    f.start(edit);
+    await f.settle('failed');
+    const history = () => f.store.requestHistory('main', { page: 1, limit: 10 });
+    expect(history().items).toMatchObject([{ status, error: status === 'succeeded' ? null : expect.stringMatching(/stream ended/) }]);
+    expect(f.store.guidance.text('main')).toBe('');
+    expect(() => f.store.guidance.compare('main', 1)).toThrow();
+    await f.reopen();
+    expect(history().items[0]?.status).toBe(status);
+  });
 
 test('learns from the actual selected historical response after an ordinary edit and replays one command once', async () => {
   const f = fixture();
@@ -306,8 +338,12 @@ test('captures an edited alternative when it is back in history, and copies its 
   const source = f.store.forkSource('main',copy);
   const branch = f.store.commitBranch('main',copy,source,source.snapshot.context);
   expect(f.store.guidance.history(branch,100)).toMatchObject([{kind:'edit',source:2}]);
+  const saved = f.store.sqlite.prepare('SELECT request FROM guidance_operations WHERE chat_id=?').pluck().get('main') as string;
+  const { recordedAt, ...recorded }: RequestPreview = JSON.parse(saved);
+  expect(recordedAt).toEqual(expect.any(String));
+  expect(recorded).toEqual(f.calls[0]);
   expect(f.store.sqlite.prepare('SELECT turn_id,request FROM guidance_operations WHERE chat_id=?').get(branch))
-    .toMatchObject({turn_id:f.store.readTurns(branch)[1].id,request:JSON.stringify(f.calls[0])});
+    .toMatchObject({turn_id:f.store.readTurns(branch)[1].id,request:saved});
   expect(f.calls).toHaveLength(1);
 });
 

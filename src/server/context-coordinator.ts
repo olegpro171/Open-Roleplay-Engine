@@ -282,7 +282,7 @@ export class ContextCoordinator {
               if (this.phases.get(id) === phase) return;
               this.phases.set(id, phase);
               this.changed(chatId);
-            }) : '';
+            }, () => this.store.contexts.recordRequestSuccess(step)) : '';
           } catch (error) {
             // Retry only provider/output failures. Planning and commit failures need user action.
             if (signal.aborted || this.stopping || !(error instanceof AppError) || error.status !== 502) throw error;

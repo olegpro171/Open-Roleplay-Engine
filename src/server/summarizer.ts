@@ -12,7 +12,7 @@ export class RefusedSummaryError extends AppError {
 }
 
 /** Summary-only gate: callers may commit context replacements only after this returns. */
-export async function generateSummary(provider: Provider, request: RequestPreview, apiKey: string, signal: AbortSignal, onPhase?: (phase: SummaryPhase) => void): Promise<string> {
+export async function generateSummary(provider: Provider, request: RequestPreview, apiKey: string, signal: AbortSignal, onPhase?: (phase: SummaryPhase) => void, onResponse?: () => void): Promise<string> {
   const cancelled = () => new AppError(409, 'summary_cancelled', message("errors.summary_preparation_was_cancelled_its_source_context_must"));
   if (signal.aborted) throw cancelled();
   let text = '';
@@ -41,6 +41,8 @@ export async function generateSummary(provider: Provider, request: RequestPrevie
   }
   // Some injected providers do not expose an outcome. They must do so for summaries.
   if (signal.aborted) throw cancelled();
+  // A normally completed response is a successful request, even if not acceptable memory.
+  if (completion?.finishReason === 'stop') onResponse?.();
   const validation = validateSummary(text, completion?.finishReason ?? 'unknown');
   if (!validation.accepted) {
     const keys = {

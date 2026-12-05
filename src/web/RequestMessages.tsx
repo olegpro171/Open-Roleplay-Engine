@@ -67,7 +67,9 @@ export function RequestMessages({ request, visible, scrollPanel }: {
         const from = Math.max(0, offset - 32);
         const excerpt = (from ? '…' : '') + value.content.slice(from, from + 180).replace(/\s+/gu, ' ').trim()
           + (value.content.length > from + 180 ? '…' : '');
-        return <PromptMessage key={index} value={value} index={index} part={entries.get(index)} excerpt={excerpt} />;
+        const part = entries.get(index);
+        return <PromptMessage key={index} value={value} index={index} part={part}
+          tokens={part?.tokens ?? request.messageTokens?.[index]} excerpt={excerpt} />;
       })}</div>}
     {matches.length > 0 && <div className="inspector-results">
       <span className="small muted" role="status">{t('inspector.range', {

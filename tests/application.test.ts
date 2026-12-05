@@ -647,6 +647,20 @@ describe('persistent chat and generation', () => {
     expect(saved.job).toMatchObject(error);
     expect(saved.steps).toMatchObject([error]);
     expect(JSON.stringify(saved)).not.toMatch(/upstream-secret|synthetic-api-secret/);
+
+    const step = saved.steps[0];
+    const recorded: RequestPreview = step.request;
+    const messageTokens = recorded.body.messages.map(message => countText(message.content));
+    expect(recorded.messageTokens).toEqual(messageTokens);
+    expect(mock.requests[0].body).toEqual(recorded.body);
+    // Simulate older history in this temporary database; inspection must not backfill it.
+    instance.store.sqlite.prepare("UPDATE context_steps SET data=json_remove(data, '$.request.messageTokens') WHERE id=?").run(step.id);
+    const requestUrl = `/api/chats/main/requests/memory/${step.id}`;
+    const inspected = await instance.app.inject({ method: 'GET', url: requestUrl, headers: { host: 'localhost', cookie } });
+    expect(inspected.statusCode).toBe(200);
+    expect(inspected.json().request).toEqual(recorded);
+    expect((await details()).steps[0].request).not.toHaveProperty('messageTokens');
+
     const after = await state();
     expect(after.context.selected).toEqual(before.context.selected);
     expect(after.context.archivedTurnIds).toEqual(before.context.archivedTurnIds);

@@ -2,6 +2,8 @@ import { navigateWorkspace } from './workspace-navigation';
 import { openChatTool } from './chat-tools';
 import { test, expect, devices, type Page } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
+import type { ContextJobDetails, ContextHistory } from '../../src/shared/context';
+import type { InspectorHistoryPage } from '../../src/shared/request-history';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { createCompactPrompt } from './compact-prompt';
 
@@ -87,6 +89,19 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect(failedSteps.steps.every((step: { status: string }) => step.status === 'failed')).toBe(true);
   await page.getByRole('checkbox', { name: 'Auto retry failed or refused requests' }).uncheck();
   await expect(page.getByLabel('Maximum retries', { exact: true })).toHaveCount(0);
+  await request.post('/__test/mode', { data: { mode: 429 } });
+  await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
+  await expect(page.locator('.memory-failure')).toContainText('429');
+  const beforeInspect = await request.get('/__test/requests').then(r => r.json());
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).first().click();
+  await openChatTool(page, 'Request inspector');
+  const failedInspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await failedInspector.getByRole('button', { name: 'Inspect request', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /failed/ }).click();
+  await expect(failedInspector.getByRole('status').filter({ hasText: '429' })).toBeVisible();
+  expect(await request.get('/__test/requests').then(r => r.json())).toEqual(beforeInspect);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).first().click();
+  await openChatTool(page, 'Inspect memory');
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
   await expect(page.getByTestId('memory-status')).toContainText('Current input fits.', { timeout: 15_000 });
@@ -112,6 +127,37 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(page.getByText('Read-only history.')).toBeVisible();
   expect((await state()).context.selected).toEqual(saved.context.selected);
   await page.screenshot({ path: 'test-results/desktop-memory-history.png', fullPage: true });
+  await expect(page.getByText('Summary requests and step outcomes', { exact: true })).toHaveCount(0);
+  const preparation = saved.context.jobs.find(job => job.mode === 'prepare' && job.status === 'succeeded')!;
+  const rawDetails: ContextJobDetails = await page.request.get(`/api/context/jobs/${preparation.id}`).then(r => r.json());
+  const framesResponse = await page.request.get(`/api/chats/${chat.id}/context/jobs/${preparation.id}/frames`);
+  const frames: ContextHistory = await framesResponse.json();
+  expect(frames.steps).toHaveLength(rawDetails.steps.length);
+  expect(frames.steps.every(step => !('request' in step))).toBe(true);
+  expect((await page.request.get(`/api/chats/${original.id}/context/jobs/${preparation.id}/frames`)).status()).toBe(404);
+  const lastRequest = rawDetails.steps.slice().reverse().find(step => step.request)!;
+  expect((await page.request.get(`/api/chats/${original.id}/requests/memory/${lastRequest.id}`)).status()).toBe(404);
+  const savedRequests: InspectorHistoryPage = await page.request.get(`/api/chats/${chat.id}/requests?page=1&limit=50`).then(r => r.json());
+  expect(savedRequests.items.filter(step => step.status === 'failed')).toHaveLength(1);
+  for (const step of failedSteps.steps) {
+    expect(savedRequests.items.find(attempt => attempt.requestId === step.id)).toMatchObject({ status: 'succeeded', error: null });
+  }
+  expect(savedRequests.items.some(step => step.kind === 'promote')).toBe(true);
+  expect(savedRequests.items.every(step => step.requestAvailable && !('request' in step))).toBe(true);
+  const providerCalls = await request.get('/__test/requests').then(r => r.json());
+  await page.getByRole('button', { name: 'Open in Request inspector', exact: true }).click();
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  const sizes = inspector.locator('.prompt-message .message-size');
+  await expect(sizes).toHaveCount(lastRequest.request!.body.messages.length);
+  for (const size of await sizes.all()) await expect(size).toHaveText(/\d/);
+  await inspector.getByRole('tab', { name: 'Request JSON', exact: true }).click();
+  await expect(inspector.getByTestId('request-body')).toContainText('synthetic-summary');
+  expect(JSON.parse(await inspector.getByTestId('request-body').innerText())).toEqual(lastRequest.request!.body);
+  await expect(inspector.getByRole('tab', { name: 'Compare', exact: true })).toHaveCount(0);
+  expect(await request.get('/__test/requests').then(r => r.json())).toEqual(providerCalls);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).first().click();
+  await openChatTool(page, 'Inspect memory');
+
 
   const phoneContext = await browser.newContext({ ...devices['iPhone 13'] });
   const phone = await phoneContext.newPage(); await phone.goto('/');
@@ -156,6 +202,8 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
   expect((await state()).context.selected).toEqual(saved.context.selected);
   expect(await request.get('/__test/requests').then(response => response.json())).toEqual(callsBeforePrepare);
+  const afterReuse: InspectorHistoryPage = await phone.request.get(`/api/chats/${chat.id}/requests?page=1&limit=50`).then(r => r.json());
+  expect(afterReuse.items.map(item => item.id)).toEqual(savedRequests.items.map(item => item.id));
   await phone.screenshot({ path: 'test-results/phone-memory-prepare.png', fullPage: true });
   await phone.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await phone.getByRole('option', { name: /prepare · succeeded/ }).last().click();

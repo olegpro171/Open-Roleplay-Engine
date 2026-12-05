@@ -1,26 +1,31 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import type { GenerationDescriptor } from '../shared/contracts';
+import type { InspectorAttempt } from '../shared/request-history';
 import { dismissModalFromAction, openModal } from './dialog-focus';
 import { Icon } from './Icon';
 import { formatMessage, locale, t, useLocale } from './localization';
 import { stateLabel } from './localization-labels';
 import { ModalDialog } from './ModalDialog';
 import { PageSelector } from './PageSelector';
-import type { useGenerationHistory } from './useGenerationHistory';
+import type { useRequestHistory } from './useRequestHistory';
 
-function attemptAction(attempt: GenerationDescriptor) {
-  const keys = { impersonate: 'impersonate.action', continuation: 'continue.action', regeneration: 'turn_controls.regenerate', response: 'inspector.reply' } as const;
-  const kind = t(keys[attempt.kind ?? 'response']);
+function attemptAction(attempt: InspectorAttempt) {
+  const keys = { impersonate: 'impersonate.action', continuation: 'continue.action', regeneration: 'turn_controls.regenerate', response: 'inspector.reply', extract: 'inspector.extract_summary', promote: 'inspector.promote_summaries', repair: 'inspector.repair_summary', guidance: 'guidance.title' } as const;
+  const kind = t(keys[attempt.kind]);
   return attempt.turnOrdinal ? t('inspector.turn_action', { turn: attempt.turnOrdinal, kind }) : kind;
 }
 
-export function attemptLabel(attempt: GenerationDescriptor) {
-  return t('inspector.attempt', { kind: attemptAction(attempt), date: new Date(attempt.createdAt).toLocaleString(locale()), status: stateLabel(attempt.status) });
+function attemptDate(attempt: InspectorAttempt) {
+  const date = attempt.createdAt ? new Date(attempt.createdAt) : null;
+  return date && !Number.isNaN(date.valueOf()) ? date.toLocaleString(locale()) : t('inspector.date_unavailable');
+}
+
+export function attemptLabel(attempt: InspectorAttempt) {
+  return t('inspector.attempt', { kind: attemptAction(attempt), date: attemptDate(attempt), status: stateLabel(attempt.status) });
 }
 
 export function RequestHistoryPicker({ history, selectedId, select, close }: {
-  history: ReturnType<typeof useGenerationHistory>; selectedId: string; select: (id: string) => void; close: () => void;
+  history: ReturnType<typeof useRequestHistory>; selectedId: string; select: (id: string) => void; close: () => void;
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -50,7 +55,7 @@ export function RequestHistoryPicker({ history, selectedId, select, close }: {
     <div ref={list} className="request-picker-list" aria-busy={history.loading}>
       {history.items.map(item => <button key={item.id} className="quiet request-picker-row" type="button"
         aria-current={item.id === selectedId || undefined} disabled={history.loading} onClick={() => choose(item.id)}>
-        <span className="request-picker-turn"><strong>{attemptAction(item)}</strong><small>{new Date(item.createdAt).toLocaleString(locale())}</small></span>
+        <span className="request-picker-turn"><strong>{attemptAction(item)}</strong><small>{attemptDate(item)}</small></span>
         <span className="request-picker-status">{stateLabel(item.status)}{item.id === selectedId && <Icon name="Check" />}</span>
       </button>)}
       {!history.items.length && !history.error && <p className="muted small" role="status">{t(history.loading ? 'app.loading_history' : 'inspector.empty_history')}</p>}

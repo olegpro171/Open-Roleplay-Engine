@@ -1,5 +1,5 @@
 import { encode } from 'gpt-tokenizer/encoding/o200k_base';
-import type { Message, TokenCounting } from '../shared/contracts.js';
+import type { Message, RequestPreview, TokenCounting } from '../shared/contracts.js';
 
 // One reference vocabulary for every model. Keep the cache bounded so repeated
 // previews and preparation steps can reuse counts without retaining whole chats.
@@ -24,6 +24,15 @@ export const messageFramingTokens = (role: Message['role']) => 3 + countText(rol
 
 export function countNonblankText(text: string): number {
   return text.trim() ? countText(text) : 0;
+}
+
+// Read-only fallback for historical requests. Leave their original budget and body intact.
+export function withRequestMessageTokens(request: RequestPreview): RequestPreview {
+  const { messages } = request.body;
+  if (request.messageTokens?.length === messages.length) return request;
+  const known = new Set(request.layout?.map(entry => entry.messageIndex));
+  if (messages.every((_, index) => known.has(index))) return request;
+  return { ...request, messageTokens: messages.map(message => countText(message.content)) };
 }
 
 export function countInput(messages: Message[]) {

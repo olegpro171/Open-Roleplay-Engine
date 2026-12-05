@@ -71,6 +71,7 @@ export class GenerationCoordinator {
     const clearUpdateTimer = () => clearTimeout(updateTimer);
     operation.controller.signal.addEventListener('abort', clearUpdateTimer, { once: true });
     let drafting = false;
+    let responseReceived = false;
     let usage: import('../shared/contracts.js').TokenUsage | null = null;
     try {
       const behavior = this.behavior();
@@ -112,6 +113,7 @@ export class GenerationCoordinator {
         publish();
       });
       if (!this.stopping && !operation.controller.signal.aborted) {
+        responseReceived = Boolean(operation.text.trim());
         usage = completion?.usage ?? null;
         this.store.finish(id, 'succeeded', operation.text, null, usage, operation.reasoning);
         this.changed({ kind: 'chat', chatId, detail: 'state' });
@@ -126,7 +128,7 @@ export class GenerationCoordinator {
       // Never persist upstream response bodies or raw transport errors: they may contain secrets.
       let diagnostic = error instanceof AppError ? error.localized ?? error.message : message("diagnostics.the_model_request_failed_or_timed_out_check");
       if (drafting && error instanceof AppError && error.code === 'empty_response') diagnostic = message('impersonate.empty');
-      this.store.finish(id, 'failed', operation.text, diagnostic, usage, operation.reasoning);
+      this.store.finish(id, 'failed', operation.text, diagnostic, usage, operation.reasoning, responseReceived);
       this.changed({ kind: 'chat', chatId, detail: 'state' });
     } finally {
       clearUpdateTimer();

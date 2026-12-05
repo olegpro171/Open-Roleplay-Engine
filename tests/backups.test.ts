@@ -69,8 +69,10 @@ describe('portable backup persistence',() => {
     const turn = source.readTurns('main')[0].id;
     const command = { revision:source.authorNote('main').revision,requestId:randomUUID(),text:'Edited' };
     source.guidance.editTurn('main', turn, 'assistant', command);
-    const request = { endpoint:'http://localhost/v1/chat/completions',body:{ model:'mock',stream:true as const,max_tokens:50,messages:[] },coverage:[],
-      budget:{ inputTokens:5,targetInputTokens:950,reservedOutputTokens:50,contextWindow:1000,verified:false as const,method:'test' } };
+    const request = { endpoint:'http://localhost/v1/chat/completions',
+      body:{ model:'mock',stream:true as const,max_tokens:50,messages:[{role:'system' as const,content:'Keep it short.'}] },
+      coverage:[], messageTokens:[4],
+      budget:{ inputTokens:11,targetInputTokens:950,reservedOutputTokens:50,contextWindow:1000,verified:false as const,method:'test' } };
     source.guidance.recordRequest('main',command.requestId,request);
     source.guidance.finish('main',command.requestId,'succeeded','Prefer short replies.',{inputTokens:5,outputTokens:4,totalTokens:9});
     source.guidance.restore('main',source.authorNote('main').revision,0);
@@ -84,8 +86,12 @@ describe('portable backup persistence',() => {
     expect(destination.guidance.outcome('main')).toMatchObject({ status:'interrupted' });
     expect(destination.guidance.running()).toBe(false);
     expect(destination.readTurns('main')[0].assistant.text).toBe('Another edit');
+    const saved = source.sqlite.prepare("SELECT request FROM guidance_operations WHERE status='updated'").pluck().get() as string;
+    const { recordedAt, ...recorded } = JSON.parse(saved);
+    expect(recordedAt).toEqual(expect.any(String));
+    expect(recorded).toEqual(request);
     expect(destination.sqlite.prepare("SELECT request,usage FROM guidance_operations WHERE status='updated'").get())
-      .toEqual({request:JSON.stringify(request),usage:JSON.stringify({inputTokens:5,outputTokens:4,totalTokens:9})});
+      .toEqual({request:saved,usage:JSON.stringify({inputTokens:5,outputTokens:4,totalTokens:9})});
     destination.guidance.restore('main',destination.authorNote('main').revision,1);
     expect(destination.guidance.text('main')).toBe('Prefer short replies.');
   });

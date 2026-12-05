@@ -93,7 +93,15 @@ export type TokenCounting = {
   framing: 'estimated-recipe' | 'fallback'; fallbackReason: string | null; limitations: string;
 };
 export type RequestPreview = {
+  /** Local inspection timestamp for utility records without a dated row. Never sent to a provider. */
+  recordedAt?: string;
+  /** Local-only outcome when downstream work failed after the response arrived. */
+  responseReceived?: true;
+  /** Local-only request diagnostic; never sent to a provider. */
+  requestError?: import('./localization.js').LocalizedMessage;
   layout?: PromptEntry[];
+  /** Per-message content estimates in body order when there is no source layout. */
+  messageTokens?: number[];
   warnings?: string[];
   warningMessages?: import('./localization.js').LocalizedMessage[];
   endpoint: string;

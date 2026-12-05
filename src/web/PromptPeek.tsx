@@ -140,8 +140,8 @@ export function promptMessageLabel(part?: PromptEntry) {
   return formatMessage(part?.labelMessage ?? part?.label) || t('prompt_peek.message');
 }
 
-export function PromptMessage({ value, index, part, excerpt }: {
-  value: RequestPreview['body']['messages'][number]; index: number; part?: PromptEntry; excerpt?: string;
+export function PromptMessage({ value, index, part, tokens = part?.tokens, excerpt }: {
+  value: RequestPreview['body']['messages'][number]; index: number; part?: PromptEntry; tokens?: number; excerpt?: string;
 }) {
   useLocale();
   const [open, setOpen] = useState(false);
@@ -154,7 +154,7 @@ export function PromptMessage({ value, index, part, excerpt }: {
         <small>{stateLabel(value.role)}</small>
         {excerpt !== undefined && <span className="message-excerpt">{excerpt}</span>}
       </span>
-      <span className="message-size">{t('prompt_peek.est_2', { value: part?.tokens.toLocaleString(locale()) ?? '—' })}</span>
+      <span className="message-size">{t('prompt_peek.est_2', { value: tokens?.toLocaleString(locale()) ?? '—' })}</span>
     </DisclosureSummary>
     {open && <>
       {part?.pinnedSources && <ul className="small muted">{part.pinnedSources.map(source =>
