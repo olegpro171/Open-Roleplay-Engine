@@ -8,6 +8,7 @@ import { Store } from '../src/persistence/store.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import type { Provider } from '../src/provider/openai.js';
 import type { RequestPreview } from '../src/shared/contracts.js';
+import type { TurnEditCommand } from '../src/shared/guidance.js';
 import { seedTranscript } from './support/transcript-fixture.js';
 import { openStoryStore } from './support/story-fixture.js';
 import { defaultAuthorNote } from '../src/shared/author-note.js';
@@ -42,7 +43,7 @@ function fixture() {
   const turn = store.readTurns('main')[0].id;
   function revision() { return store.authorNote('main').revision; }
   const input = (text: string, skipGuidance?: true) => ({ revision: revision(), requestId: randomUUID(), text, skipGuidance });
-  const start = (command: ReturnType<typeof input>, part: 'user' | 'assistant' = 'assistant') => coordinator.guidance.editTurn('main', turn, part, command);
+  const start = (command: TurnEditCommand, part: 'user' | 'assistant' = 'assistant') => coordinator.guidance.editTurn('main', turn, part, command);
   const settle = (status: string) => expect.poll(() => store.guidance.outcome('main')?.status).toBe(status);
   function manual(text: string, session = randomUUID(), chat = 'main') {
     const current = store.authorNote(chat);
@@ -131,6 +132,46 @@ test('skips learning for an individual edit and keeps the revision and request i
   expect(f.calls).toHaveLength(1);
   expect(JSON.parse(f.calls[0].body.messages[1].content)).toEqual({
     before: 'The fog settles.', after: 'The fog thins.', guide: 'Keep the fog.',
+  });
+});
+
+test('uses the specific message revision and still guards against active generation and response switches', () => {
+  const f = fixture();
+  const turn = f.store.readTurns('main').at(-1)!;
+  const responseEdit = { ...f.input('Edited existing answer.'), partRevision: turn.assistant.revision };
+  // Editing the user message advances the branch but not the assistant message.
+  f.coordinator.guidance.editTurn('main', turn.id, 'user', {
+    ...f.input('A corrected question.'), partRevision: turn.user.revision,
+  });
+  const generation = f.store.beginRegeneration(f.revision(), randomUUID(), turn.id, 'main');
+  const save = () => f.coordinator.guidance.editTurn('main', turn.id, 'assistant', responseEdit);
+  expect(save).toThrow(expect.objectContaining({ code: 'generation_running' }));
+  f.store.finish(generation.id, 'succeeded', 'An alternative.');
+  const regenerated = f.store.readTurns('main').at(-1)!;
+  const alternativeEdit = { ...f.input('An edited alternative.'), partRevision: regenerated.assistant.revision };
+  f.store.selectVariant(f.revision(), turn.id, turn.assistant.variantId!, 'main');
+  expect(save).toThrow(expect.objectContaining({ code: 'turn_edit_conflict' }));
+  expect(() => f.coordinator.guidance.editTurn('main', turn.id, 'assistant', alternativeEdit))
+    .toThrow(expect.objectContaining({ code: 'turn_edit_conflict' }));
+  expect(f.store.readTurns('main').at(-1)).toMatchObject({
+    user: { text: 'A corrected question.' }, assistant: { text: turn.assistant.text },
+  });
+});
+
+test('accepts a source-guarded edit across unrelated changes and replays learning only once', async () => {
+  const f = fixture();
+  f.setLearning(true);
+  const target = f.store.readTurns('main')[0];
+  const edit = { ...f.input('My edited response.'), partRevision: target.assistant.revision };
+  f.store.editPart(f.revision(), target.id, 'user', 'An edited question.');
+  f.manual('Keep the fog.');
+  f.start(edit);
+  await f.settle('updated');
+  f.start(edit);
+  expect(f.calls).toHaveLength(1);
+  expect(() => f.start({ ...edit, partRevision: edit.partRevision + 1 })).toThrow('request identity');
+  expect(f.store.readTurns('main')[0]).toMatchObject({
+    user: { text: 'An edited question.' }, assistant: { text: 'My edited response.' },
   });
 });
 

@@ -146,6 +146,11 @@ test('atomic standalone import uses normal defaults, skips greeting validation a
         payload: { revision: defaults.json().revision, libraryRevision: store.libraryRevision(), kind, id } });
       expect(response.statusCode, response.body).toBe(200);
     }
+    const status = await instance.app.inject({ url: '/api/application/chat-defaults', headers });
+    const policy = { targetInputTokens: 24_000, memoryMode: 'maximum' };
+    const defaultsSaved = await instance.app.inject({ method: 'PUT', url: '/api/application/chat-defaults', headers,
+      payload: { revision: status.json().revision, policy } });
+    expect(defaultsSaved.statusCode, defaultsSaved.body).toBe(200);
     const ordinary = await post('/api/chats', { title: 'Ordinary', characterId, personaId, targetInputTokens: 32_000 });
     expect(ordinary.statusCode, ordinary.body).toBe(200);
     const ordinaryId = ordinary.json<{ id: string }>().id;
@@ -172,7 +177,7 @@ test('atomic standalone import uses normal defaults, skips greeting validation a
     expect(store.libraries().chats).toHaveLength(before.chats.length + 1);
     const saved = store.snapshot(id);
     expect(saved).toMatchObject({ id, groupId: id, branchName: null,
-      settings: { title: input.title, characterId, personaId, lorebookId, promptId, contextPresetId, connectionId, targetInputTokens: 32_000 },
+      settings: { title: input.title, characterId, personaId, lorebookId, promptId, contextPresetId, connectionId, ...policy },
       generations: [],
     });
     expect(saved.turns.map(turn => ({ user: turn.user.text, assistant: turn.assistant.text, complete: turn.complete }))).toEqual(transcript);

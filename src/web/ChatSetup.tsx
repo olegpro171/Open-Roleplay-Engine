@@ -17,6 +17,7 @@ import { sortLibraryRecords } from './library-sorting';
 import { errorText, formatMessage, message as msg, t, useLocale, type MessageText } from './localization';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { WarningDetails } from './WarningDialog';
+import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
 
 type Selection = ReturnType<typeof selectionsSchema.parse>;
 type SelectionKey = Exclude<keyof Selection, 'title' | 'targetInputTokens' | 'memoryMode'>;
@@ -58,9 +59,9 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   leaveGuard: ReturnType<typeof useEditorLeaveGuard>;
 }) {
   useLocale();
-  const [baseline] = useState(() => selection(snapshot));
+  const [baseline, setBaseline] = useState(() => selection(snapshot));
   const [value, setValue] = useState(baseline);
-  const [revision] = useState(snapshot.revision);
+  const [revision, setRevision] = useState(snapshot.revision);
   const numberDraft = useNumberDraft();
   const dirty = numberDraft.dirty || !sameDraftValue(value, baseline);
   useWarnOnEditorLeave(leaveGuard, dirty);
@@ -100,16 +101,30 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saveDisabled || submitting.current) return;
+    const keepOpen = savesInPlace(event);
+    if (keepOpen && !dirty) return;
     submitting.current = true;
     setSaving(true);
     try {
-      const commit = (memoryImpactToken?: string) => api(`/chats/${snapshot.id}/selections`, 'PUT', { revision, settings: value, memoryImpactToken });
+      let acceptedRevision: number | undefined;
+      const commit = async (memoryImpactToken?: string) => {
+        const accepted = await api<{ revision: number }>(`/chats/${snapshot.id}/selections`, 'PUT', { revision, settings: value, memoryImpactToken });
+        acceptedRevision = accepted.revision;
+      };
+      const saved = () => {
+        if (!mounted.current) return;
+        if (!keepOpen) returnToChat();
+        else if (acceptedRevision !== undefined) {
+          setBaseline(value);
+          setRevision(acceptedRevision);
+        }
+      };
       if (value.contextPresetId !== (snapshot.settings.contextPresetId ?? null)) {
         await reviewMemoryCleanup({
           path: `/chats/${snapshot.id}/settings/memory-impact`, body: { revision, contextPresetId: value.contextPresetId },
-          copy: saveMemoryCleanupCopy(), commit, saved: returnToChat,
+          copy: saveMemoryCleanupCopy(), commit, saved,
         });
-      } else if (await run(() => commit()) && mounted.current) returnToChat();
+      } else if (await run(() => commit())) saved();
     } finally {
       submitting.current = false;
       if (mounted.current) setSaving(false);
@@ -153,6 +168,7 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
         <p>{t('chat_setup.scope', { title: snapshot.settings.title })}</p>
         <p role="status">{dirty ? t('chat_setup.unsaved_changes') : ''}</p>
       </div>
+      <SaveInPlaceShortcut formId={formId} enabled={!saveDisabled && dirty} />
       <form id={formId} onSubmit={save}>
         {revision !== snapshot.revision && <p role="status">{t('libraries.this_chat_changed_reopen_chat_settings_to')}</p>}
         <section className="chat-settings-group" aria-labelledby={`${formId}-story`}>

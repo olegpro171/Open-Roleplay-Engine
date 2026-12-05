@@ -143,7 +143,7 @@ for (const width of [1440, 801, 800, 390, 320]) {
           revision: current.revision, settings: { ...current.settings, theme },
         } })).ok()).toBe(true);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        for (const category of ['Chat appearance', 'Chat behavior', 'Phone / LAN access']) {
+        for (const category of ['Chat appearance', 'Chat behavior', 'New chat defaults', 'Phone / LAN access']) {
           await categories.getByRole('button', { name: category, exact: true }).click();
           if (category === 'Chat appearance') await expect(page.getByLabel('Default character speech color', { exact: true })).toBeVisible();
           const section = page.getByRole('region', { name: category, exact: true });

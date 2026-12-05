@@ -110,7 +110,7 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
       <WarningMessages messages={[...(stale ? [message("prompt_peek.memory_is_out_of_date_repair_and")] : []), ...requestWarnings(request)]} />
       <RequestInputGauge budget={request.budget} />
       <BudgetBreakdown request={request} />
-      <details className="peek-lore" open={loreOpen}>
+      {request.lore && <details className="peek-lore" open={loreOpen}>
         <DisclosureSummary onClick={event => {
           event.preventDefault();
           const open = !loreOpen;
@@ -119,7 +119,7 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
           catch { /* The disclosure remains usable when browser preferences cannot be saved. */ }
         }}>{t("prompt_peek.resolved_lore")}</DisclosureSummary>
         <LoreInspection request={request} />
-      </details>
+      </details>}
       <div className="peek-prompt-heading"><h3>{t('prompt_peek.assembled_prompt')}</h3>
         <CopyText text={() => promptText(request.body.messages)} label={t('prompt_peek.copy_prompt')} manualLabel={t('prompt_peek.copy_prompt_manually')} />
       </div>

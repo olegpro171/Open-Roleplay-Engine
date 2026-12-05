@@ -14,6 +14,8 @@ import { startDownload } from './downloads';
 import { LanSettings } from './LanSettings';
 import { ChatAppearanceSettings } from './ChatAppearanceSettings';
 import { ChatBehaviorSettings } from './ChatBehaviorSettings';
+import { NewChatDefaultsSettings } from './NewChatDefaultsSettings';
+import type { ChatDefaultsStatus } from '../shared/chat-defaults';
 import type { ChatBehaviorStatus } from '../shared/chat-behavior';
 import type { Appearance, AppearanceStatus } from '../shared/appearance';
 import type { SettingsAutosave } from './settings-autosave';
@@ -31,6 +33,7 @@ const settingsCategories = [
   { id: 'language-heading', label: 'language.heading' },
   { id: 'chat-appearance-heading', label: 'application_settings.chat_appearance' },
   { id: 'chat-behavior-heading', label: 'chat_behavior.heading' },
+  { id: 'chat-defaults-heading', label: 'chat_defaults.heading' },
   { id: 'lan-heading', label: 'application_settings.phone_lan_access' },
   { id: 'session-heading', label: 'application_settings.session' },
   { id: 'data-backup-heading', label: 'application_settings.data_backup' },
@@ -47,12 +50,13 @@ function recoveredCommand(): Command | null {
   try { const saved = localStorage.getItem(commandKey); return saved ? commandSchema.parse(JSON.parse(saved)) : null; }
   catch { return null; }
 }
-export function ApplicationSettings({ openLibraries, appearance, chatBehavior, lan, signOut, signingOutDisabled }: {
+export function ApplicationSettings({ openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled }: {
   openLibraries: () => void;
   signOut: () => void;
   signingOutDisabled: boolean;
   appearance: SettingsAutosave<Appearance, AppearanceStatus>;
   chatBehavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>;
+  chatDefaults: SettingsAutosave<ChatDefaultsStatus['settings'], ChatDefaultsStatus>;
   lan: SettingsAutosave<LanConfiguration, LanStatus>;
 }) {
   useLocale();
@@ -243,6 +247,7 @@ export function ApplicationSettings({ openLibraries, appearance, chatBehavior, l
     {!recoverInReview && recovery}
     <LanguageSettings /><ChatAppearanceSettings autosave={appearance} />
     <ChatBehaviorSettings autosave={chatBehavior} />
+    <NewChatDefaultsSettings autosave={chatDefaults} />
     <LanSettings autosave={lan} />
     <section className="settings-section settings-session" aria-labelledby="session-heading">
       <h2 id="session-heading" tabIndex={-1}>{t('application_settings.session')}</h2>

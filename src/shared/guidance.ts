@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { editSchema } from './contracts.js';
+import { editSchema, revisionSchema } from './contracts.js';
 
 export const guideTextSchema = z.string().max(100_000);
-export const turnEditCommandSchema = editSchema.extend({ requestId: z.uuid(), skipGuidance: z.literal(true).optional() });
+export const turnEditCommandSchema = editSchema.extend({ requestId: z.uuid(), partRevision: revisionSchema.optional(), skipGuidance: z.literal(true).optional() });
 export type TurnEditCommand = z.infer<typeof turnEditCommandSchema>;
 export const editedPartSchema = z.enum(['user', 'assistant']);
 export type EditedPart = z.infer<typeof editedPartSchema>;

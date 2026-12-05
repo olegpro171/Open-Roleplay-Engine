@@ -4,13 +4,56 @@ import { addChatCharacter, addChatModel, chooseNewChatCharacter, openNewChatSett
 import { expect, type Page, type Route } from '@playwright/test';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { defaultContextPreset } from '../../src/shared/context';
-import type { ChatDefaultsStatus, ChatDefaultKind } from '../../src/shared/chat-defaults';
+import { defaultChatPolicy, type ChatDefaultsStatus, type ChatDefaultKind } from '../../src/shared/chat-defaults';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { test } from './isolated-app';
+import { setupScene } from './scene-fixture';
 
 const readLibrary = (page: Page): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
 const readDefaults = (page: Page): Promise<ChatDefaultsStatus> => page.request.get('/api/application/chat-defaults').then(response => response.json());
+
+for (const width of [1440, 390]) {
+  test(`sets new-chat input defaults without modifying the current chat at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const f = await setupScene(page, 'Mira waits.');
+    const before = (await f.state()).settings;
+    const categories = page.getByRole('navigation', { name: 'Settings categories' });
+    const openDefaults = async () => {
+      await navigateWorkspace(page, 'Settings');
+      await categories.getByRole('button', { name: 'New chat defaults', exact: true }).click();
+    };
+    await openDefaults();
+    const defaults = page.getByRole('region', { name: 'New chat defaults', exact: true });
+    const target = defaults.getByRole('textbox', { name: 'Target input tokens', exact: true });
+    const mode = defaults.getByRole('combobox', { name: 'Memory mode', exact: true });
+    await expect(target).toHaveValue('32000');
+    await target.fill('0');
+    expect((await readDefaults(page)).settings.targetInputTokens).toBe(defaultChatPolicy.targetInputTokens);
+    await target.fill('24000');
+    await mode.click();
+    await page.getByRole('option', { name: 'Maximum compression', exact: true }).click();
+    await expect.poll(async () => (await readDefaults(page)).settings).toMatchObject({ targetInputTokens: 24000, memoryMode: 'maximum' });
+    await page.reload();
+    await openDefaults();
+    await expect(target).toHaveValue('24000');
+    await expect(mode).toHaveText('Maximum compression');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`new-chat-defaults-${width}.png`) });
+    await expect.poll(async () => (await f.state()).settings).toEqual(before);
+
+    const earlier = await readLibrary(page);
+    await navigateWorkspace(page, 'Libraries');
+    await selectLibraryCategory(page, 'Chats');
+    await openChatCreation(page);
+    await page.getByRole('button', { name: 'Start chat', exact: true }).click();
+    await expect.poll(async () => (await readLibrary(page)).chats.length).toBe(earlier.chats.length + 1);
+    const created = (await readLibrary(page)).chats.find(chat => !earlier.chats.some(old => old.id === chat.id));
+    if (!created) throw new Error('Missing created chat');
+    const snapshot: ChatSnapshot = await page.request.get(`/api/chats/${created.id}`).then(response => response.json());
+    expect(snapshot.settings).toMatchObject({ targetInputTokens: 24000, memoryMode: 'maximum' });
+  });
+}
 
 for (const width of [1440, 390]) {
   test(`fresh installations bookmark both factory presets at ${width}px`, async ({ page, browserApp }, testInfo) => {
@@ -19,7 +62,7 @@ for (const width of [1440, 390]) {
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
-    expect((await readDefaults(page)).settings).toEqual({ prompts: 'default', connections: null, contexts: 'default-context' });
+    expect((await readDefaults(page)).settings).toEqual({ prompts: 'default', connections: null, contexts: 'default-context', ...defaultChatPolicy });
     const library = await readLibrary(page);
     const builtIns = [
       { category: 'Prompts', preset: library.prompts.find(item => item.id === 'default') },

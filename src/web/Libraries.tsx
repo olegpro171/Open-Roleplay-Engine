@@ -1,3 +1,5 @@
+import type { LibrarySaveReceipt } from './LibraryDraft';
+import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
 import { DisclosureSummary } from './DisclosureSummary';
 import { moveListItem, useListReorder } from './useListReorder';
 import { LibraryImport } from './LibraryImport';
@@ -34,7 +36,7 @@ import { CharacterImport } from './CharacterImport';
 import { ConnectionFileDialog, type ConnectionFileAction } from './ConnectionFileDialog';
 import type { ConnectionTab } from './ConnectionFields';
 import { ConnectionFieldError, connectionParameterDraft, parseConnectionParameters, recoverConnectionParameters, type ConnectionField, type ConnectionParameterDraft } from './connection-parameter-draft';
-import { CharacterEditor } from './CharacterEditor';
+import { CharacterEditor, type CharacterTab } from './CharacterEditor';
 import { EditorActions, EditorActionsTarget } from './EditorActions';
 import type { LeaveEditor } from './EditorLeaveGuard';
 import { ContextPresetFields } from './ContextPresetFields';
@@ -50,7 +52,7 @@ import { api, ApiError, datasetEpoch } from './api';
 import { Dropdown, FadingLabel, NumberDraftContext, useNumberDraft } from './Controls';
 import { defaultContextPreset, type ContextPreset } from '../shared/context';
 import { newLorebook, type Lorebook, type LoreDiagnostic } from '../shared/lorebook';
-import { LorebookEditor, LorebookImport, LoreDiagnostics } from './LorebookEditor';
+import { LorebookEditor, LorebookImport, LoreDiagnostics, type LorebookView } from './LorebookEditor';
 import { CopyLibraryDraft, LibraryDraftNotice, StaleLibraryDraft, useLibraryEditorDraft } from './LibraryDraft';
 import { sameDraftValue, type DraftOf, type LibraryDraft, type LibraryEditorDraft, type SetupReturn } from './library-draft';
 
@@ -171,9 +173,11 @@ export type LibraryDestination = LibraryTarget
   | { kind: LibraryKind | 'chats'; action: 'browse' }
   | { kind: SetupLibrary; action: 'create'; returnTo: SetupReturn }
   | (SetupParticipant & { action: 'edit'; returnTo: 'story' });
+type LibraryEditorView = { kind: 'characters'; tab: CharacterTab } | { kind: 'lorebooks'; view: LorebookView }
+  | { kind: 'connections'; tab: ConnectionTab } | { kind: 'prompts'; tab: PromptEditorTab };
 type LibraryEditing = {
   kind: LibraryKind; id?: string; revision: number; data: LibraryRecord; hasApiKey?: boolean; returnTo?: SetupReturn;
-  listScrollTop?: number;
+  listScrollTop?: number; view?: LibraryEditorView;
 };
 
 function libraryScroller(panel: HTMLElement | null) {
@@ -253,11 +257,25 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  const [keptSave, setKeptSave] = useState<{ editor: LibraryEditing; receipt: LibrarySaveReceipt; view?: LibraryEditorView } | null>(null);
+  const [editorVisit, setEditorVisit] = useState(0);
+  useLayoutEffect(() => {
+    if (!keptSave || editing !== keptSave.editor) return;
+    if (library.revision < keptSave.receipt.libraryRevision) return;
+    const saved = savedEditor(library, editing.kind, keptSave.receipt.id, editing.returnTo);
+    setKeptSave(null);
+    if (!saved) return;
+    clearDraft();
+    setRecovery(null);
+    setEditorVisit(visit => visit + 1);
+    setEditing({ ...saved, listScrollTop: editing.listScrollTop, view: keptSave.view });
+  }, [keptSave, editing, library, clearDraft]);
   function closeEditor() {
     if (!mounted.current) return;
     clearDraft();
     setRecovery(null);
     setEditing(null);
+    setKeptSave(null);
   }
   function finishEditor(participant?: SetupParticipant) {
     if (!mounted.current) return;
@@ -379,13 +397,18 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
   }
   function renderEditor(initial: LibraryEditing) {
     const recovered = recovery?.editor;
+    const hold = busy || keptSave?.editor === initial;
+    const saveComplete = (receipt: LibrarySaveReceipt, keepOpen: boolean, participant?: SetupParticipant, view?: LibraryEditorView) => {
+      if (keepOpen) setKeptSave({ editor: initial, receipt, view });
+      else finishEditor(participant);
+    };
     if (initial.kind === 'characters' && 'personality' in initial.data) {
-      return <CharacterEditor key={initial.id ?? 'new-character'} initial={{ ...initial, data: initial.data }}
-        recovered={recovered?.kind === 'characters' ? recovered : undefined} library={library} appearance={appearance} busy={busy} run={run}
+      return <CharacterEditor key={(initial.id ?? 'new-character') + ':' + editorVisit} initial={{ ...initial, data: initial.data, startTab: initial.view?.kind === 'characters' ? initial.view.tab : undefined }}
+        recovered={recovered?.kind === 'characters' ? recovered : undefined} library={library} appearance={appearance} busy={hold} run={run}
         close={cancelEditor} openBook={openBook}
-        saved={id => {
+        saved={(receipt, keepOpen, tab) => {
           setNotice(msg("libraries.character_saved", { value: filters.length ? t("interface.it_may_be_hidden_by_your_tag_filters") : '' }));
-          finishEditor(id ? { kind: 'characters', id } : undefined);
+          saveComplete(receipt, keepOpen, { kind: 'characters', id: receipt.id }, { kind: 'characters', tab });
         }}
         extracted={id => {
           closeEditor();
@@ -396,16 +419,16 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         }} />;
     }
     if (initial.kind === 'lorebooks' && 'entries' in initial.data) {
-      return <LorebookEditor key={initial.id ?? 'new-lorebook'} initial={{ ...initial, data: initial.data }}
+      return <LorebookEditor key={(initial.id ?? 'new-lorebook') + ':' + editorVisit} initial={{ ...initial, data: initial.data, startView: initial.view?.kind === 'lorebooks' ? initial.view.view : undefined }}
         recovered={recovered?.kind === 'lorebooks' ? recovered : undefined} currentRevision={library.revision}
-        busy={busy} run={run} close={cancelEditor} committed={closeEditor} />;
+        busy={hold} run={run} close={cancelEditor} committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen, undefined, { kind: 'lorebooks', view })} />;
     }
     if ('personality' in initial.data || 'entries' in initial.data) return null;
     const restored = recovered?.kind !== 'characters' && recovered?.kind !== 'lorebooks' ? recovered : undefined;
-    const editor = <LibraryEditor key={initial.id ?? initial.kind} initial={{ ...initial, data: initial.data }} recovered={restored}
+    const editor = <LibraryEditor key={(initial.id ?? initial.kind) + ':' + editorVisit} initial={{ ...initial, data: initial.data }} recovered={restored}
       connections={initial.kind === 'contexts' ? sortLibraryRecords(library.connections, 'connections', library.dates) : []}
-      currentRevision={library.revision} appearance={appearance} busy={busy} run={run}
-      close={cancelEditor} committed={id => finishEditor(id && initial.kind === 'personas' ? { kind: 'personas', id } : undefined)} />;
+      currentRevision={library.revision} appearance={appearance} busy={hold} run={run}
+      close={cancelEditor} committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen, initial.kind === 'personas' ? { kind: 'personas', id: receipt.id } : undefined, view)} />;
     return initial.kind === 'connections'
       ? <Suspense fallback={<p role="status">{t('application_settings.loading_record')}</p>}>{editor}</Suspense>
       : editor;
@@ -643,7 +666,7 @@ function connectionFromDraft(connection: ConnectionRecord, parameters: Connectio
   return { ...connection, customParameters };
 }
 
-function LibraryEditor({ initial, recovered, connections, currentRevision, appearance, busy, run, close, committed }: { initial: LibraryEditing & { data: StandardDraft['data'] }; recovered?: StandardDraft; connections: Saved<Connection>[]; currentRevision: number; appearance: ChatPreviewAppearance; busy: boolean; run: Run; close: MouseEventHandler<HTMLButtonElement>; committed: (id?: string) => void }) {
+function LibraryEditor({ initial, recovered, connections, currentRevision, appearance, busy, run, close, committed }: { initial: LibraryEditing & { data: StandardDraft['data'] }; recovered?: StandardDraft; connections: Saved<Connection>[]; currentRevision: number; appearance: ChatPreviewAppearance; busy: boolean; run: Run; close: MouseEventHandler<HTMLButtonElement>; committed: (receipt: LibrarySaveReceipt, keepOpen: boolean, view?: LibraryEditorView) => void }) {
   useLocale();
   const formId = useId();
   const [data, setData] = useState(recovered?.data ?? initial.data);
@@ -663,7 +686,8 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   const [parameters, setParameters] = useState(() => recovered?.kind === 'connections'
     ? recoverConnectionParameters(recovered.data.customParameters, recovered) : baselineParameters);
   const numberDraft = useNumberDraft(recovered?.numbers);
-  const [connectionTab, setConnectionTab] = useState<ConnectionTab>('settings');
+  const [connectionTab, setConnectionTab] = useState<ConnectionTab>(initial.view?.kind === 'connections' ? initial.view.tab : 'settings');
+  const [promptTab, setPromptTab] = useState<PromptEditorTab>(initial.view?.kind === 'prompts' ? initial.view.tab : 'main');
   const outputConflict = connection !== undefined && numberDraft.values.contextWindow === undefined && numberDraft.values.maxOutputTokens === undefined
     && !outputFitsContextWindow(connection);
   const keyOmitted = !removeKey && key !== '';
@@ -710,7 +734,8 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   const draftApiKey = removeKey ? '' : key || undefined;
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || stale || outputConflict) return;
+    const keepOpen = savesInPlace(e);
+    if (busy || stale || outputConflict || (keepOpen && initial.id && !dirty)) return;
     setFieldError(undefined);
     let value = data;
     if ('endpoint' in data) {
@@ -722,26 +747,30 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
         return;
       }
     }
+    let receipt: LibrarySaveReceipt | undefined;
+    const saved = () => {
+      if (receipt) committed(receipt, keepOpen,
+        connection ? { kind: 'connections', tab: connectionTab } : prompt ? { kind: 'prompts', tab: promptTab } : undefined);
+    };
     if (initial.kind === 'contexts' && initial.id && 'batchSize' in value && 'batchSize' in initial.data
       && (value.batchSize !== initial.data.batchSize || value.promotionGroup !== initial.data.promotionGroup)) {
       const id = initial.id;
       const body = { revision: initial.revision, data: value };
       await reviewMemoryCleanup({
         path: `/library/contexts/${id}/impact`, body, copy: saveMemoryCleanupCopy(), alwaysConfirm: true,
-        commit: memoryImpactToken => api(`/library/${id}`, 'PUT', { ...body, kind: 'contexts', memoryImpactToken }),
-        saved: committed,
+        commit: async memoryImpactToken => { receipt = await api<LibrarySaveReceipt>(`/library/${id}`, 'PUT', { ...body, kind: 'contexts', memoryImpactToken }); },
+        saved,
       });
       return;
     }
-    const request: { result?: { id: string } } = {};
     if (await run(async () => {
-      request.result = await api<{ id: string }>(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST', {
+      receipt = await api<LibrarySaveReceipt>(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST', {
         revision: initial.revision, kind: initial.kind, data: value,
         ...(initial.kind === 'connections' && draftApiKey !== undefined ? { apiKey: draftApiKey } : {}),
       });
-    })) committed(request.result?.id);
+    })) saved();
   }
-  return <NumberDraftContext.Provider value={numberDraft}><form id={formId} onSubmit={e => void save(e)}><LibraryDraftNotice recovered={recovered} storageError={storageError} /><fieldset disabled={busy} className={persona ? 'persona-editor' : 'tabbed-library-editor'}>
+  return <NumberDraftContext.Provider value={numberDraft}><form id={formId} onSubmit={e => void save(e)}><SaveInPlaceShortcut formId={formId} enabled={!busy && !stale && !outputConflict && (!initial.id || dirty)} /><LibraryDraftNotice recovered={recovered} storageError={storageError} /><fieldset disabled={busy} className={persona ? 'persona-editor' : 'tabbed-library-editor'}>
     <legend className="sr-only">{libraryEditorTitle(initial.kind, Boolean(initial.id))}</legend>
     {contextPreset ? <ContextPresetFields value={contextPreset} change={setData} connections={connections} /> : connection ? <>
       <ConnectionFields value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
@@ -752,7 +781,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
         fieldError={fieldError} clearFieldError={clearFieldError} />
       <ConnectionTools connection={connectionSettings(connection)} parameters={parameters} connectionId={initial.id}
         apiKey={draftApiKey} disabled={stale || outputConflict} revealFieldError={revealFieldError} />
-    </> : prompt ? <PromptEditor value={prompt} change={setData} /> :
+    </> : prompt ? <PromptEditor value={prompt} change={setData} activeTab={promptTab} setActiveTab={setPromptTab} /> :
     persona && <EditorTokenEstimates>
       <div className="library-editor-identity">
         <EditorNameField estimateTokens value={persona.name} change={name => setData({ ...persona, name })}
@@ -898,10 +927,9 @@ const promptEditorTabs = [
 ] as const;
 type PromptEditorTab = (typeof promptEditorTabs)[number][0];
 
-function PromptEditor({ value, change }: { value: PromptPreset; change: (value: PromptPreset) => void }) {
+function PromptEditor({ value, change, activeTab, setActiveTab }: { value: PromptPreset; change: (value: PromptPreset) => void; activeTab: PromptEditorTab; setActiveTab: (tab: PromptEditorTab) => void }) {
   useLocale();
   const id = useId();
-  const [activeTab, setActiveTab] = useState<PromptEditorTab>('main');
   const header = useStickyLibraryHeader(true);
   const [revealId, setRevealId] = useState<string>();
   const finishReveal = useCallback(() => setRevealId(undefined), []);

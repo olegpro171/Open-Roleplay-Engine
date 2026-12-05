@@ -1,6 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
+import { addChatModel, openChatTool } from './chat-tools';
+import { navigateWorkspace } from './workspace-navigation';
+import { selectLibraryCategory } from './library-card-helpers';
 
 const longText = Array.from({ length: 40 }, (_, i) => `Lantern ${i + 1}. "Follow me."`).join('\n\n');
 
@@ -45,6 +48,66 @@ test('opens a past turn at its visible caret and restores the position in the ne
       field.selectionStart, field.selectionEnd, (field.closest('.composer-scrollport') ?? field).scrollTop,
     ])).toEqual([70, 76, saved]);
   }
+});
+
+test('reopening the current chat card preserves the unsaved turn edit', async ({ page }) => {
+  const scene = await setupScene(page, 'The keeper waits.');
+  const draft = page.getByLabel('Your next turn');
+  await draft.fill('A different next turn.');
+  await page.getByRole('button', { name: 'Edit response', exact: true }).click();
+  const editor = page.getByLabel('Edit assistant text');
+  await editor.fill('The keeper waves.');
+  await navigateWorkspace(page, 'Libraries');
+  await selectLibraryCategory(page, 'Chats');
+  await page.getByRole('button', { name: 'The overdue ferry', exact: true }).click();
+  await expect(editor).toHaveValue('The keeper waves.');
+  expect((await scene.state()).turns[0].assistant.text).toBe('The keeper waits.');
+  await openChatTool(page, 'Chat branches');
+  const branches = page.getByRole('dialog', { name: 'Chat branches' });
+  await branches.getByRole('button', { name: 'Main', exact: true }).click();
+  await expect(branches).toBeHidden();
+  await expect(editor).toHaveValue('The keeper waves.');
+  await page.getByRole('button', { name: 'Save edit', exact: true }).click();
+  await expect(draft).toHaveValue('A different next turn.');
+  expect((await scene.state()).turns[0].assistant.text).toBe('The keeper waves.');
+});
+
+test('saves an open message edit after switching the chat Connection', async ({ page }) => {
+  const f = await setupScene(page, 'Old greeting.');
+  await addChatModel(page);
+  await page.getByRole('button', { name: 'Edit response', exact: true }).click();
+  const editor = page.getByLabel('Edit assistant text', { exact: true });
+  await editor.fill('Greeting with a corrected detail.');
+  const before = await f.state();
+  await openChatTool(page, 'Chat settings');
+  await page.getByRole('combobox', { name: 'Connection', exact: true }).click();
+  await page.getByRole('option', { name: 'Chat fixture model', exact: true }).click();
+  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await expect(editor).toHaveValue('Greeting with a corrected detail.');
+  const switched = await f.state();
+  expect(switched.settings.connectionId).not.toBe(before.settings.connectionId);
+  expect(switched.revision).toBeGreaterThan(before.revision);
+  await page.getByRole('button', { name: 'Save edit', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'Turn 1', exact: true })).toContainText('Greeting with a corrected detail.');
+  const saved = await f.state();
+  expect(saved.turns[0].assistant.text).toBe('Greeting with a corrected detail.');
+  expect(saved.settings.connectionId).toBe(switched.settings.connectionId);
+});
+
+test('rejects a stale edit to the same message and keeps the unsaved draft', async ({ page }) => {
+  const f = await setupScene(page, 'Old greeting.');
+  const state = await f.state();
+  await page.getByRole('button', { name: 'Edit response', exact: true }).click();
+  const editor = page.getByLabel('Edit assistant text', { exact: true });
+  await editor.fill('My local edit.');
+  const remote = await page.request.patch('/api/chats/' + f.chatId + '/turns/' + state.turns[0].id + '/assistant', {
+    headers: { Origin: new URL(page.url()).origin }, data: { revision: state.revision, text: 'Already saved elsewhere.' },
+  });
+  expect(remote.ok(), await remote.text()).toBe(true);
+  await page.getByRole('button', { name: 'Save edit', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'This message changed' })).toBeVisible();
+  await expect(editor).toHaveValue('My local edit.');
+  expect((await f.state()).turns[0].assistant.text).toBe('Already saved elsewhere.');
 });
 
 for (const first of ['Send confirmation', 'Story']) test(`moves a submitted draft into Story together when ${first} arrives first`, async ({ page }) => {

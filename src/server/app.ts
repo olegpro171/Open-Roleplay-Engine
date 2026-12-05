@@ -31,7 +31,6 @@ import type { ServerOptions } from 'node:https';
 import { importPersonas, exportCharacter, exportPersona } from '../core/cards.js';
 import { catalogDeletionIdsSchema, tagIdsSchema, tagNameSchema, tagPolicySchema } from '../shared/tags.js';
 import { hasPromptMarker, defaultPrompt, libraryCommandSchema, libraryKindSchema, selectionsSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
-import { defaultChatInputTarget } from '../shared/chat-defaults.js';
 import { libraryDeletionCommandSchema, libraryDeletionQuerySchema } from '../shared/library-deletion.js';
 import { ChatDefaultsSettings } from './chat-defaults.js';
 import { readCardFile, readCharacterCardFile, readCharacterCardUpload } from './card-import.js';
@@ -475,11 +474,11 @@ export async function createApp(options: {
     return store.saveCharacter(input, id, prepared);
   }
   app.post('/api/library', { bodyLimit: librarySaveRequestLimit }, async request => {
-    const result = await saveLibrary(request); coordinator.changed({ kind: 'library' }); return result;
+    const result = await saveLibrary(request); coordinator.changed({ kind: 'library' }); return { ...result, libraryRevision: store.libraryRevision() };
   });
   app.put('/api/library/:id', { bodyLimit: characterSaveRequestLimit }, async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
-    const result = await saveLibrary(request, id); coordinator.changed({ kind: 'library' }); return result;
+    const result = await saveLibrary(request, id); coordinator.changed({ kind: 'library' }); return { ...result, libraryRevision: store.libraryRevision() };
   });
   app.post('/api/library/contexts/import', { bodyLimit: librarySaveRequestLimit }, async request => {
     const { revision, data } = z.object({ revision: revisionSchema, data: contextPresetSchema }).strict().parse(request.body);
@@ -704,6 +703,8 @@ export async function createApp(options: {
     const defaults = store.newChatDefaults(chatDefaults.status().settings);
     return {
       ...input,
+      targetInputTokens: input.targetInputTokens ?? defaults.targetInputTokens,
+      memoryMode: input.memoryMode ?? (defaults.memoryMode === 'maximum' ? 'maximum' as const : undefined),
       promptId: input.promptId ?? defaults.promptId,
       connectionId: input.connectionId === undefined ? defaults.connectionId : input.connectionId,
       contextPresetId: input.contextPresetId === undefined ? defaults.contextPresetId : input.contextPresetId,
@@ -726,7 +727,7 @@ export async function createApp(options: {
   app.post('/api/chats/import', { bodyLimit: transcriptRequestLimit }, async request => {
     const input = importChatSchema.parse(request.body);
     const { title, characterId, personaId } = input;
-    const result = store.importChat(input, () => newChatSettings({ title, characterId, personaId, targetInputTokens: defaultChatInputTarget }));
+    const result = store.importChat(input, () => newChatSettings({ title, characterId, personaId }));
     if (result.created) coordinator.changed({ kind: 'library' });
     return { id: result.id };
   });

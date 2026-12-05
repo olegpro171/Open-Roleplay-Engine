@@ -65,6 +65,7 @@ export class GuidanceStore {
     const command = [turnId, input.revision, input.text];
     if (part === 'user') command.push(part);
     if (input.skipGuidance) command.push('skip-guidance');
+    if (input.partRevision !== undefined) command.push('part-revision', input.partRevision);
     const fingerprint = createHash('sha256').update(JSON.stringify(command)).digest('hex');
     return this.db.transaction(() => {
       const prior = this.db.prepare('SELECT fingerprint FROM guidance_operations WHERE chat_id=? AND id=?').pluck().get(chat, input.requestId);
@@ -72,7 +73,7 @@ export class GuidanceStore {
         if (prior !== fingerprint) throw new AppError(409, 'request_id_conflict', message('errors.that_request_identity_was_already_used_for_a'));
         return null;
       }
-      const saved = this.store.editPart(input.revision, turnId, part, input.text, chat);
+      const saved = this.store.editPart(input.revision, turnId, part, input.text, chat, input.partRevision);
       if (input.skipGuidance || saved.original === saved.text) return { revision: saved.revision };
       const { automaticGuidanceEnabled } = this.store.authorNote(chat).settings;
       if (!automaticGuidanceEnabled) return { revision: saved.revision };

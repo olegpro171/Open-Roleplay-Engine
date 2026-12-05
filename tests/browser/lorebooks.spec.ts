@@ -212,6 +212,11 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   expect(unlinked.settings.lorebookId).toBeNull();
   expect(unlinked.turns).toEqual(after.turns);
   expect(unlinked.generations[0]?.request).toEqual(saved.generations[0]?.request);
+  await page.locator('.context-dropdown > summary').click();
+  await page.getByRole('button', { name: 'Prompt peek', exact: true }).click();
+  const peek = page.getByRole('dialog', { name: 'Prompt peek', exact: true });
+  await expect(peek.getByRole('region', { name: 'Assembled prompt', exact: true })).toBeVisible();
+  await expect(peek.getByText('Resolved lore', { exact: true })).toHaveCount(0);
 });
 
 test('reviews separate and embedded imports and retries a lost import acknowledgement without duplication', async ({ page }) => {

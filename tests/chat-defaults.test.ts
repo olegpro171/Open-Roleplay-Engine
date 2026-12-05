@@ -7,7 +7,7 @@ import { ChatDefaultsSettings } from '../src/server/chat-defaults.js';
 import { Store } from '../src/persistence/store.js';
 import { defaultPrompt } from '../src/shared/library.js';
 import { defaultContextPreset } from '../src/shared/context.js';
-import { initialChatDefaults, type ChatDefaultKind } from '../src/shared/chat-defaults.js';
+import { defaultChatPolicy, initialChatDefaults, type ChatDefaultKind } from '../src/shared/chat-defaults.js';
 
 vi.mock('node:fs', async original => {
   const actual = await original<typeof import('node:fs')>();
@@ -39,7 +39,7 @@ it('applies current authenticated defaults only to new chats, preserves override
     if (!cookie) throw new Error('Missing session cookie');
     const auth = { ...headers, cookie };
     expect((await instance.app.inject({ method: 'GET', url, headers: auth })).json()).toEqual({
-      revision: 0, settings: { prompts: 'default', connections: null, contexts: 'default-context' },
+      revision: 0, settings: { prompts: 'default', connections: null, contexts: 'default-context', ...defaultChatPolicy },
     });
     const cmd = (kind: ChatDefaultKind, id: string | null, revision: number, libraryRevision = instance.store.libraryRevision()) =>
       instance.app.inject({ method: 'PUT', url, headers: auth, payload: { kind, id, revision, libraryRevision } });
@@ -62,11 +62,14 @@ it('applies current authenticated defaults only to new chats, preserves override
     expect((await cmd('prompts', prompt, 0)).statusCode).toBe(200);
     expect((await cmd('connections', selected, 1)).statusCode).toBe(200);
     expect((await cmd('contexts', context, 2)).statusCode).toBe(200);
+    expect(JSON.parse(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8'))).toEqual({
+      version: 1, revision: 3, settings: { prompts: prompt, connections: selected, contexts: context },
+    });
     expect(instance.store.libraries()).toEqual(libraryBefore);
     expect(instance.store.snapshot(existing.id)).toEqual(existing);
     const current = await instance.app.inject({ method: 'GET', url, headers: auth });
     expect(current.body).not.toContain('synthetic-secret');
-    expect(current.json()).toEqual({ revision: 3, settings: { prompts: prompt, connections: selected, contexts: context } });
+    expect(current.json()).toEqual({ revision: 3, settings: { prompts: prompt, connections: selected, contexts: context, ...defaultChatPolicy } });
     expect((await cmd('prompts', 'default', 2)).statusCode).toBe(409);
     expect((await cmd('prompts', 'default', 3, libraryBefore.revision - 1)).statusCode).toBe(409);
     expect((await cmd('contexts', prompt, 3)).statusCode).toBe(404);
@@ -89,9 +92,60 @@ it('applies current authenticated defaults only to new chats, preserves override
     await instance.app.close();
     instance = await createApp({ database });
     expect((await instance.app.inject({ method: 'GET', url, headers: auth })).json()).toEqual({
-      revision: 6, settings: { prompts: null, connections: null, contexts: null },
+      revision: 6, settings: { prompts: null, connections: null, contexts: null, ...defaultChatPolicy },
     });
     expect((await create()).settings).toMatchObject({ promptId: 'default', connectionId: first, contextPresetId: null });
+  } finally { await instance.app.close(); }
+});
+
+it('applies saved input target and memory mode at creation without modifying existing chats or bookmarks', async () => {
+  const database = join(directory(), 'test.sqlite');
+  let instance = await createApp({ database });
+  const url = '/api/application/chat-defaults';
+  const base = { host: 'localhost', origin: 'http://localhost' };
+  try {
+    const login = await instance.app.inject({ method: 'POST', url: '/api/setup', headers: base,
+      payload: { password: 'synthetic-defaults-password' } });
+    const cookie = login.headers['set-cookie']?.toString().split(';')[0];
+    if (!cookie) throw new Error('Missing session cookie');
+    const headers = { ...base, cookie };
+    const newSettings = { title: 'Inherit current defaults', characterId: null, personaId: null };
+    const create = async (settings = {}) => {
+      const result = await instance.app.inject({ method: 'POST', url: '/api/chats', headers, payload: { ...newSettings, ...settings } });
+      expect(result.statusCode, result.body).toBe(200);
+      return instance.store.snapshot(result.json().id);
+    };
+    const save = (revision: number, policy: unknown) => instance.app.inject({ method: 'PUT', url, headers, payload: { revision, policy } });
+    const settings = { targetInputTokens: 24576, memoryMode: 'maximum' };
+    const existing = await create();
+    expect(existing.settings.targetInputTokens).toBe(defaultChatPolicy.targetInputTokens);
+    expect(existing.settings.memoryMode ?? 'target').toBe('target');
+    expect((await save(0, { ...settings, targetInputTokens: 0 })).statusCode).toBe(400);
+    expect((await save(0, { ...settings, targetInputTokens: 2.5 })).statusCode).toBe(400);
+    expect((await save(0, { ...settings, memoryMode: 'invalid' })).statusCode).toBe(400);
+    const saved = await save(0, settings);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toEqual({ revision: 1, settings: { ...initialChatDefaults.settings, ...settings } });
+    expect(JSON.parse(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8'))).toEqual({ version: 2, ...saved.json() });
+    expect((await save(0, settings)).statusCode).toBe(409);
+    expect((await save(1, settings)).json()).toEqual(saved.json());
+    const bookmark = await instance.app.inject({ method: 'PUT', url, headers, payload: {
+      revision: 1, libraryRevision: instance.store.libraryRevision(), kind: 'contexts', id: null,
+    } });
+    expect(bookmark.statusCode, bookmark.body).toBe(200);
+    expect(bookmark.json()).toEqual({ revision: 2, settings: { ...initialChatDefaults.settings, ...settings, contexts: null } });
+    await instance.app.close();
+    instance = await createApp({ database });
+    expect((await instance.app.inject({ url, headers })).json()).toEqual(bookmark.json());
+    expect((await create()).settings).toMatchObject({ ...settings, contextPresetId: null });
+    expect((await create({ targetInputTokens: 12000, memoryMode: 'target' })).settings).toMatchObject({
+      targetInputTokens: 12000, memoryMode: 'target',
+    });
+    expect(instance.store.snapshot(existing.id)).toEqual(existing);
+    expect((await save(2, defaultChatPolicy)).statusCode).toBe(200);
+    expect(JSON.parse(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8'))).toEqual({
+      version: 1, revision: 3, settings: { prompts: 'default', connections: null, contexts: null },
+    });
   } finally { await instance.app.close(); }
 });
 
@@ -103,7 +157,9 @@ it('retains committed defaults on write failure and rejects malformed settings w
   const save = () => settings.save({ revision: settings.status().revision, libraryRevision: store.libraryRevision(), kind: 'contexts', id: null }, store);
   try {
     expect(settings.status()).toEqual(initialChatDefaults);
-    fs.writeFileSync(file, JSON.stringify({ version: 1, ...initialChatDefaults }));
+    fs.writeFileSync(file, JSON.stringify({
+      version: 1, revision: 0, settings: { prompts: 'default', connections: null, contexts: 'default-context' },
+    }));
     const before = fs.readFileSync(file);
     for (const operation of ['write', 'rename']) {
       if (operation === 'write') vi.mocked(fs.writeFileSync).mockImplementationOnce(() => { throw new Error('Synthetic disk full'); });
@@ -131,7 +187,7 @@ it('preserves previously saved empty bookmarks rather than applying factory sele
   const instance = await createApp({ database });
   try {
     const settings = new ChatDefaultsSettings(`${database}.chat-defaults.json`);
-    expect(settings.status()).toEqual({ revision: 0, settings: { prompts: null, connections: null, contexts: null } });
+    expect(settings.status()).toEqual({ revision: 0, settings: { prompts: null, connections: null, contexts: null, ...defaultChatPolicy } });
     expect(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8')).toBe(saved);
   } finally { await instance.app.close(); }
 });

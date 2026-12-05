@@ -32,7 +32,7 @@ export async function authorNoteRequest(path: string, body?: AuthorNoteStatus & 
   }
 }
 
-export function useAuthorNote(snapshot: StorySnapshot | null, locked: boolean, committed: (id: string, status: AuthorNoteStatus, savedFrom?: number) => void) {
+export function useAuthorNote(snapshot: StorySnapshot | null, locked: boolean, committed: (id: string, status: AuthorNoteStatus) => void) {
   const entries = useRef(new Map<string, Entry>());
   const callback = useRef(committed);
   callback.current = committed;
@@ -58,19 +58,10 @@ export function useAuthorNote(snapshot: StorySnapshot | null, locked: boolean, c
       }
     } catch { storageError = true; }
     const path = `/chats/${id}/author-note`;
-    let acknowledgement: { status: AuthorNoteStatus; savedFrom: number } | undefined;
     const editor = new SettingsAutosave<NoteDraft, AuthorNoteStatus>(initial, {
       read: () => authorNoteRequest(path),
-      write: async ({ revision, settings: { session, ...settings } }) => {
-        const status = await authorNoteRequest(path, { revision, settings, session });
-        acknowledgement = { status, savedFrom: revision };
-        return status;
-      },
-      committed: status => {
-        const savedFrom = acknowledgement?.status === status ? acknowledgement.savedFrom : undefined;
-        acknowledgement = undefined;
-        callback.current(id, status, savedFrom);
-      },
+      write: ({ revision, settings: { session, ...settings } }) => authorNoteRequest(path, { revision, settings, session }),
+      committed: status => callback.current(id, status),
     });
     const created: Entry = { editor, restored, storageError, unsubscribe: null, persist: () => {} };
     created.persist = () => {

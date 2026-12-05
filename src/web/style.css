@@ -577,7 +577,6 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .composer-speech {
   position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;
 }
-.composer-speech-text{unicode-bidi:plaintext}
 /* Preserve the empty last line and the native caret's character widths. */
 .composer-speech-text::after{content:"\200b"}
 .composer-speech .direct-speech{color:var(--direct-speech-color);-webkit-text-stroke:.035em currentColor}
@@ -611,11 +610,11 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   resize:none;overflow-x:hidden;overflow-y:auto;
 }
 .composer-scrollport {
-  min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;
+  min-width:0;min-height:calc(1lh + 8px);overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;
   font-size:calc(16px * var(--chat-text-scale,1));line-height:calc(22px * var(--chat-text-scale,1));
   max-height:min(calc(14lh + 8px), var(--draft-height-limit));
 }
-.composer-scrollport #turn-input{max-height:none;overflow:clip}
+.composer-scrollport #turn-input{max-height:none;overflow:hidden;field-sizing:content}
 .composer textarea:focus-visible{outline:none}
 .suggestion-panel{display:flex;flex-direction:column;min-block-size:0;container-type:inline-size;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:10px 14px}
 .suggestion-content{margin-block:8px;max-height:22dvh;overflow-y:auto;overflow-anchor:none;overscroll-behavior-y:contain;scrollbar-color:var(--scrollbar) transparent}
@@ -715,6 +714,28 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 }
 .conversation:has(> .composer-ios[data-keyboard-visible]){--composer-start-inset:max(16px,env(safe-area-inset-left));--composer-end-inset:max(16px,env(safe-area-inset-right))}
 .composer-ios[data-keyboard-visible]{padding-block-end:8px}
+.conversation:has(> .composer[data-keyboard-visible]){container:composer-space / size}
+/* Share one row between the editor and both 44px actions. The original
+   message and guidance can use the full width of the row above. */
+@container composer-space (max-height:11rem) {
+  .composer:has(.composer-edit-header){padding-block:2px}
+  .composer-field:has(.composer-edit-header){
+    position:relative;grid-template-columns:minmax(0,1fr) repeat(2,var(--composer-control-height));
+  }
+  .composer-edit-header{margin:0 8px}
+  .composer-edit-preview{
+    display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px;
+    max-height:calc(100cqh - var(--composer-control-height) - 18px);overflow:auto;
+  }
+  .composer-edit-preview > span{flex:1 1 8ch;min-width:0}
+  .composer-edit-header > button{
+    position:absolute;bottom:var(--composer-button-inset);inset-inline-end:calc(var(--composer-button-inset) + var(--composer-control-height) + 4px);
+  }
+  .composer-field:has(.composer-edit-header) > .send-turn{grid-column:3}
+  .composer-field:has(.composer-edit-header) :is(.composer-scrollport,.composer-text > textarea){
+    max-height:var(--composer-control-height);
+  }
+}
 
 .connection-stop-sequence{min-height:0}
 .connection-window-status{display:flex;flex-wrap:wrap;gap:0 8px;min-block-size:44px;align-items:start;align-content:start;font-size:13px;line-height:20px}

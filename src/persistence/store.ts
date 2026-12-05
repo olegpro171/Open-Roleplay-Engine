@@ -1738,12 +1738,18 @@ export class Store {
       this.contexts.recover();
     })();
   }
-  editPart(expected: number, turnId: string, part: 'user' | 'assistant', text: string, chatId = 'main') {
+  editPart(expected: number, turnId: string, part: 'user' | 'assistant', text: string, chatId = 'main', partRevision?: number) {
     text = trimBoundaryNewlines(text);
     return this.sqlite.transaction(() => {
-      this.checkRevision(expected, chatId); this.ensureIdle(chatId);
+      // Older clients still supply only the branch revision. A message revision
+      // protects this message independently of settings and the rest of the chat.
+      if (partRevision === undefined) this.checkRevision(expected, chatId);
+      this.ensureIdle(chatId);
       const turn = this.db.select().from(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).get();
       if (!turn) throw new AppError(404, 'turn_not_found', message("errors.turn_not_found"));
+      if (partRevision !== undefined && partRevision !== (part === 'user' ? turn.userRevision : turn.assistantRevision)) {
+        throw new AppError(409, 'turn_edit_conflict', message('errors.turn_edit_conflict'));
+      }
       if (part === 'assistant' && !turn.complete) throw new AppError(409, 'pending_response', message("errors.a_pending_response_cannot_be_completed_by_editing"));
       this.db.update(schema.turns).set(part === 'user' ? { userText: text, userRevision: turn.userRevision + 1 } : { assistantText: text, assistantRevision: turn.assistantRevision + 1 }).where(eq(schema.turns.id, turnId)).run();
       if (part === 'assistant' && turn.selectedVariantId) this.db.update(schema.responseVariants).set({ text, sourceRevision: turn.assistantRevision + 1 }).where(eq(schema.responseVariants.id, turn.selectedVariantId)).run();

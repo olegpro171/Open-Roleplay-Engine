@@ -1,3 +1,5 @@
+export type LibrarySaveReceipt = { id: string; libraryRevision: number };
+
 import { DisclosureSummary } from './DisclosureSummary';
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type MouseEventHandler } from 'react';
 import { datasetEpoch } from './api';

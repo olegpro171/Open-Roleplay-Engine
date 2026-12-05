@@ -13,7 +13,7 @@ import { stateLabel } from './localization-labels';
 import type { MessageText } from './localization';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from './localization';
 import { chatBehaviorStatusSchema, type ChatBehaviorStatus } from '../shared/chat-behavior';
-import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet } from './composer-shortcuts';
+import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet, workspaceShortcut } from './composer-shortcuts';
 import { appearanceStatusSchema, defaultAppearance, type AppearanceStatus } from '../shared/appearance';
 import { roleplayConnectionId, chatDefaultsStatusSchema, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults';
 import { newId } from './uuid';
@@ -54,7 +54,7 @@ import { TurnControls } from './TurnControls';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { ChatMessage } from './ChatMessage';
 import { ChatMarkdown } from './ChatMarkdown';
-import { ChatTextarea, focusComposerAtEnd, rememberComposerPosition } from './ChatTextarea';
+import { ChatTextarea, focusComposerAtEnd, readComposerPosition, restoreComposerPosition } from './ChatTextarea';
 import { ChatDetailsTarget, ChatWorkspace, useEscapeAction } from './ChatWorkspace';
 import { ChatCharacterPortrait } from './Pictures';
 import { useComposerKeyboard } from './useComposerKeyboard';
@@ -69,7 +69,7 @@ import { lanStatusSchema, type LanSettings, type LanStatus } from '../shared/lan
 type Session = { setupRequired: boolean; authenticated: boolean };
 type TranscriptJump = { chatId: string; turnId: string; revision: number };
 type PageRequest = { controller: AbortController; latest: boolean };
-type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number; skipGuidance: boolean };
+type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number; partRevision: number; skipGuidance: boolean };
 type AppFailure =
   | { kind: 'loading'; message: MessageText; timedOut?: string[] }
   | { kind: 'action'; message: MessageText };
@@ -119,6 +119,11 @@ export function App() {
   const behaviorEditor = useSettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>({
     status: chatBehavior, path: '/application/chat-behavior', parse: value => chatBehaviorStatusSchema.parse(value),
     committed: value => { setChatBehavior(current => !current || value.revision >= current.revision ? value : current); setChatBehaviorError(null); },
+  });
+  const chatDefaultsEditor = useSettingsAutosave<ChatDefaultsStatus['settings'], ChatDefaultsStatus>({
+    status: chatDefaults, path: '/application/chat-defaults', parse: value => chatDefaultsStatusSchema.parse(value),
+    body: ({ revision, settings: { targetInputTokens, memoryMode } }) => ({ revision, policy: { targetInputTokens, memoryMode } }),
+    committed: value => setChatDefaults(current => value.revision >= current.revision ? value : current),
   });
   const lanEditor = useSettingsAutosave<LanSettings, LanStatus>({
     status: null, path: '/application/lan', parse: value => lanStatusSchema.parse(value),
@@ -225,8 +230,7 @@ export function App() {
       field.style.removeProperty('--composer-edit-header-height');
     };
   }, []);
-  const editingComposer = useRef<HTMLFormElement | null>(null);
-  const restoreDraftPosition = useRef<(() => void) | null>(null);
+  const draftPosition = useRef<{ chatId: string; position: ReturnType<typeof readComposerPosition> } | null>(null);
   const editSaveInFlight = useRef(false);
   const [peek, setPeek] = useState(false);
   const [pinnedChat, setPinnedChat] = useState<string | null>(null);
@@ -257,23 +261,29 @@ export function App() {
     scrollAfterSend.current = null;
   });
   useLayoutEffect(() => {
+    if (!edit) return;
+    const field = composerForm.current?.elements.namedItem('turn-input');
+    if (field instanceof HTMLTextAreaElement) focusComposerAtEnd(field);
+  }, [edit?.turnId, edit?.part]);
+  useLayoutEffect(() => {
+    const saved = draftPosition.current;
+    if (!saved || edit) return;
+    if (saved.chatId !== chatId) {
+      draftPosition.current = null;
+      return;
+    }
+    // A save can finish in another view. Consume the position when this
+    // branch's draft is actually back in the composer.
     const form = composerForm.current;
     const field = form?.elements.namedItem('turn-input');
-    const closingHere = form && form === editingComposer.current;
-    const restore = restoreDraftPosition.current;
-    if (!edit) restoreDraftPosition.current = null;
-    editingComposer.current = edit ? form : null;
-    if (!(field instanceof HTMLTextAreaElement)) return;
-    if (edit) {
-      focusComposerAtEnd(field);
-    } else if (closingHere) {
-      if (isPhoneOrTablet(navigator)) field.blur();
-      else if (document.activeElement === document.body || form.contains(document.activeElement)) {
-        field.focus({ preventScroll: true });
-      }
-      restore?.();
+    if (!form || !(field instanceof HTMLTextAreaElement)) return;
+    draftPosition.current = null;
+    if (isPhoneOrTablet(navigator)) field.blur();
+    else if (document.activeElement === document.body || form.contains(document.activeElement)) {
+      field.focus({ preventScroll: true });
     }
-  }, [edit?.turnId, edit?.part]);
+    restoreComposerPosition(field, saved.position);
+  }, [Boolean(edit), chatId, view, snapshot?.id]);
   const reportServerError = useCallback(() => setConnectionWarning(current => current ?? 'visible'), []);
   const clearServerError = useCallback(() => setConnectionWarning(null), []);
   const sessionRead = useRef<Promise<boolean> | null>(null);
@@ -693,14 +703,9 @@ export function App() {
   const guidance = snapshot?.guidance;
   const learning = guidance?.status === 'running';
   const working = Boolean(active || preparing || learning);
-  const authorNote = useAuthorNote(snapshot, working || busy || dataChanged, (id, status, savedFrom) => {
+  const authorNote = useAuthorNote(snapshot, working || busy || dataChanged, (id, status) => {
     const current = snapshotRef.current;
     if (current?.id !== id || status.revision < current.revision) return;
-    // An acknowledged local Guidance write advances the branch once without changing the edited turn.
-    if (savedFrom !== undefined && status.revision === savedFrom + 1) {
-      setEdit(previous => previous?.revision === savedFrom && selectedChat.current === id && !editSaveInFlight.current
-        ? { ...previous, revision: status.revision } : previous);
-    }
     // Retire pagination before applying the acknowledged settings revision.
     loadId.current++;
     pageRequest.current?.controller.abort();
@@ -831,7 +836,19 @@ export function App() {
   const saveEditTitle = guidanceSavePending ? t('author_note.pending') : enterKeyBehavior === 'ctrl-enter' ? t(macKeyboard ? 'chat_behavior.save_edit_ctrl_mac' : 'chat_behavior.save_edit_ctrl')
     : enterKeyBehavior === 'enter' && !mobileKeyboard ? t('chat_behavior.save_edit_enter') : t('app.save_edit');
 
+  function requestImpersonation() {
+    if (!snapshot || !canImpersonate || sendInFlight.current || authorNote.editor.getSnapshot().pending) return;
+    void command(() => impersonate(snapshot.id, snapshot.revision, draft, undefined, suggestion?.requestId));
+  }
+
   function submitWithChatShortcut(event: KeyboardEvent<HTMLTextAreaElement>, allowed: boolean) {
+    if (workspaceShortcut(event.nativeEvent, 'KeyI') && !document.querySelector('dialog[open], [role="menu"], [role="listbox"]')) {
+      if (!composerEdit) {
+        event.preventDefault();
+        if (!event.repeat) requestImpersonation();
+      }
+      return;
+    }
     if (!isComposerSendKey(event.nativeEvent, enterKeyBehavior, mobileKeyboard, macKeyboard)) return;
     event.preventDefault();
     if (!event.repeat && allowed) event.currentTarget.form?.requestSubmit();
@@ -915,10 +932,10 @@ export function App() {
       const storyWindow = { anchor: snapshot.page.turns[0]?.id, limit: Math.max(transcriptInitialSize, snapshot.page.turns.length),
         knownDraftRevision: drafts.knownRevision(snapshot.id) };
       const story = await stagedCommand(action, snapshot.id, turnEditCommandSchema,
-        () => ({ requestId: newId(), revision: edit.revision, text: edit.text, ...(skipGuidance && { skipGuidance: true }) }),
+        () => ({ requestId: newId(), revision: edit.revision, partRevision: edit.partRevision, text: edit.text, ...(skipGuidance && { skipGuidance: true as const }) }),
         body => api<StorySnapshot>(`/chats/${snapshot.id}/turns/${edit.turnId}/${edit.part}`, 'PATCH',
           { ...body, storyWindow }, AbortSignal.timeout(15_000)),
-        body => body.revision === edit.revision && body.text === edit.text && Boolean(body.skipGuidance) === skipGuidance);
+        body => body.revision === edit.revision && body.partRevision === edit.partRevision && body.text === edit.text && Boolean(body.skipGuidance) === skipGuidance);
       showConfirmedStory(story, false);
       if (!datasetChanged()) setEdit(current => current === edit ? null : current);
     } catch (error) {
@@ -1037,9 +1054,10 @@ export function App() {
     }
   }
   function openChat(id: string, destination: 'story' | 'settings' = 'story') {
-    if (newChatRequested && id === chatId && destination === 'story') {
+    if (id === selectedChat.current) {
       setNewChatRequested(false);
-      setTab('story');
+      setBranchDialog(null);
+      setTab(destination);
       return;
     }
     selectChat(id, destination);
@@ -1169,7 +1187,7 @@ export function App() {
       ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
       ...(chatBehaviorError ? [msg('chat_behavior.shortcuts_unavailable', { error: chatBehaviorError })] : []),
     ]} actions={() => <button type="button" className="secondary" onClick={() => void refresh()}>{t('app.retry_loading')}</button>} />
-    {tab === 'data' && <ApplicationSettings signOut={signOut} signingOutDisabled={busy} chatBehavior={behaviorEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
+    {tab === 'data' && <ApplicationSettings signOut={signOut} signingOutDisabled={busy} chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
     {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <div className="error-banner" role="alert">{toolError}<button onClick={() => setToolRetry(value => value + 1)}>{t("app.retry_loading")}</button></div>}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
     {view === 'story' && !snapshot && !failure && <main className="document-panel"><p role="status">{t('app.loading_your_story')}</p></main>}
@@ -1265,8 +1283,8 @@ export function App() {
               edit={part => {
                 const text = turn[part].text;
                 const field = composerForm.current?.querySelector('textarea');
-                if (field && !edit) restoreDraftPosition.current = rememberComposerPosition(field);
-                setEdit({ turnId: turn.id, part, original: text, text, revision: snapshot.revision, skipGuidance: false });
+                if (field && !edit) draftPosition.current = { chatId: snapshot.id, position: readComposerPosition(field) };
+                setEdit({ turnId: turn.id, part, original: text, text, revision: snapshot.revision, partRevision: turn[part].revision, skipGuidance: false });
                 // Mobile WebKit opens the native keyboard when focus is part of the tap.
                 field?.focus({ preventScroll: true });
               }}
@@ -1334,7 +1352,7 @@ export function App() {
                   onClick={event => composerNotices.restore(event.detail === 0)}>
                   <Icon name="ErrorOutline" />{showComposerNotices}
                 </button>}
-                <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={!canImpersonate} onClick={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, undefined, suggestion?.requestId))}>
+                <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={!canImpersonate} aria-keyshortcuts="Control+I Meta+I" title={macKeyboard ? "⌘I" : "Ctrl+I"} onClick={requestImpersonation}>
                   <PersonaIcon />{t('impersonate.action')}
                 </button>
               </ActionMenu>
@@ -1357,9 +1375,9 @@ export function App() {
                 <button type="button" className="quiet" disabled={busy} onClick={cancelEdit}
                   aria-label={t("app.cancel_edit")} title={t("app.cancel_edit")}><Icon name="Close" /></button>
               </div>}
-              <ChatTextarea textIdentity={composerEdit?.turnId} autoSize textScale={appearance.settings.chatTextScale}
+              <ChatTextarea textIdentity={composerEdit ? `${composerEdit.turnId}:${composerEdit.part}` : snapshot.id} autoSize textScale={appearance.settings.chatTextScale}
                 speechColor={composerEdit?.part === 'assistant' ? characterSpeechColor : personaSpeechColor}
-                sharedScroll={isIOS}
+                sharedScroll={isIOS} keyboardHeight={keyboardViewport?.height}
                 rows={1} id="turn-input" enterKeyHint="enter"
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
                 onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}

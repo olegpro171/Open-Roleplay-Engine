@@ -1,3 +1,5 @@
+import type { LibrarySaveReceipt } from './LibraryDraft';
+import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
 import { DisclosureSummary } from './DisclosureSummary';
 import { useTextState, errorText, t, message as msg, useLocale } from './localization';
 import { cardInstructionLabel, stateLabel } from './localization-labels';
@@ -29,9 +31,9 @@ const characterTabs = [
   ['dialogue', 'character_editor.dialogue'],
   ['library', 'character_editor.lore_and_tags'],
 ] as const;
-type CharacterTab = (typeof characterTabs)[number][0];
+export type CharacterTab = (typeof characterTabs)[number][0];
 
-type Initial = { id?: string; revision: number; data: LibraryCharacter; returnTo?: SetupReturn };
+type Initial = { startTab?: CharacterTab; id?: string; revision: number; data: LibraryCharacter; returnTo?: SetupReturn };
 function editableCharacter(data: LibraryCharacter): LibraryCharacter {
   const greetings = readCharacterAlternateGreetings(data);
   const editable = greetings.success ? { ...data, alternate_greetings: greetings.data } : { ...data };
@@ -43,10 +45,10 @@ function editableCharacter(data: LibraryCharacter): LibraryCharacter {
   if (note.success) editable.depth_prompt = note.data;
   return editable;
 }
-export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: LibrarySnapshot; appearance: ChatPreviewAppearance; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (id: string) => void }) {
+export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: LibrarySnapshot; appearance: ChatPreviewAppearance; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (receipt: LibrarySaveReceipt, keepOpen: boolean, tab: CharacterTab) => void }) {
   useLocale();
   const formId = useId();
-  const [activeTab, setActiveTab] = useState<CharacterTab>('profile');
+  const [activeTab, setActiveTab] = useState<CharacterTab>(initial.startTab ?? 'profile');
   const [baselineData, setBaselineData] = useState(() => editableCharacter(initial.data));
   const [baselinePicture, setBaselinePicture] = useState(() => library.characterPictures.find(picture => picture.characterId === initial.id) ?? null);
   const [picture, setPicture] = useState(() => savedPictureDraft(baselinePicture));
@@ -103,14 +105,16 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     });
     setPending(false);
   }
-  async function save(frozen?: CharacterSaveCommand) {
+  const keepOpenOnRetry = useRef(false);
+  async function save(frozen?: CharacterSaveCommand, keepOpen = false) {
     if (busy || submitting.current || processing || (!frozen && (stale || uncertain))) return;
     submitting.current = true; setPending(true); setError('');
+    if (!frozen) keepOpenOnRetry.current = keepOpen;
     const command: CharacterSaveCommand = frozen ?? { kind: 'characters', requestId: newId(), revision, data: structuredClone(data), tagIds: [...tagIds], expectedPicture: baselinePicture?.key ?? null, picture: pictureMutation(picture, baselinePicture) };
     setUncertain(command);
-    let id: string | undefined;
+    let receipt: LibrarySaveReceipt | undefined;
     const ok = await run(async () => {
-      try { id = (await api<{ id: string }>(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST', command)).id; }
+      try { receipt = await api<LibrarySaveReceipt>(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST', command); }
       catch (error) {
         if (alive.current) {
           if (error instanceof ApiError && error.status >= 400 && error.status < 500) { setUncertain(null); setError(errorText(error)); }
@@ -122,7 +126,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     submitting.current = false;
     if (!alive.current) return;
     setPending(false);
-    if (ok && id) { setUncertain(null); saved(id); }
+    if (ok && receipt) { setUncertain(null); saved(receipt, keepOpenOnRetry.current, activeTab); }
   }
   function reconcile() {
     const current = library.characters.find(card => card.id === initial.id);
@@ -176,7 +180,8 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
       placeholder={placeholder} maxLength={100_000} value={data[field]} onChange={event => setData({ ...data, [field]: event.target.value })} />;
   }
   return <EditorTokenEstimates><NumberDraftContext.Provider value={numberDraft}>
-    <form id={formId} onSubmit={event => { event.preventDefault(); void save(); }}>
+    <form id={formId} onSubmit={event => { event.preventDefault(); void save(undefined, savesInPlace(event)); }}>
+      <SaveInPlaceShortcut formId={formId} enabled={!draftControlsDisabled && !processing && !stale && (!initial.id || dirty)} />
       <LibraryDraftNotice recovered={recovered} storageError={storageError} />
       <fieldset disabled={draftControlsDisabled} className="tabbed-library-editor character-editor">
         <legend className="sr-only">{t("character_editor.character", { value: initial.id ? t("libraries.edit_2") : t("libraries.create") })}</legend>

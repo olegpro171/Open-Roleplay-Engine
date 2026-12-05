@@ -4,7 +4,7 @@ import { pictureMutationSchema, type CharacterPicture } from './pictures.js';
 import { tagIdsSchema, type Tag, type CharacterTag } from './tags.js';
 import { z } from 'zod';
 import { factoryPrompt } from './default-prompt.js';
-import { connectionRecordSchema, revisionSchema, type ConnectionRecord } from './contracts.js';
+import { chatSettingsSchema, connectionRecordSchema, revisionSchema, type ConnectionRecord } from './contracts.js';
 import { contextPresetSchema, type ContextPreset } from './context.js';
 import { lorebookSchema, type Lorebook } from './lorebook.js';
 import { cardInstructionTextSchema, characterDepthPromptSchema } from './card-instructions.js';
@@ -146,14 +146,14 @@ export function promptWarnings(prompt: PromptPreset): string[] { return promptWa
 
 export const selectionsSchema = z.object({
   memoryMode: memoryModeSchema.optional(),
-  title: name, targetInputTokens: z.number().int().positive().max(10_000_000),
+  title: name, targetInputTokens: chatSettingsSchema.shape.targetInputTokens,
   connectionId: z.string().min(1).max(100).nullable(), promptId: z.string().min(1).max(100),
   characterId: z.string().min(1).max(100).nullable(), personaId: z.string().min(1).max(100).nullable(),
   contextPresetId: z.string().min(1).max(100).nullable().optional(),
   lorebookId: z.string().min(1).max(100).nullable().optional(),
 }).strict();
 // Omitted selections use current server defaults; explicit selections remain authoritative.
-export const createChatSchema = selectionsSchema.partial({ connectionId: true, promptId: true });
+export const createChatSchema = selectionsSchema.partial({ connectionId: true, promptId: true, targetInputTokens: true });
 export const libraryCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('personas'), revision: revisionSchema, data: libraryPersonaSchema }).strict(),
   z.object({ kind: z.literal('characters'), revision: revisionSchema, data: libraryCharacterSchema, tagIds: tagIdsSchema.optional(), requestId: z.string().uuid().optional(), expectedPicture: z.string().uuid().nullable().optional(), picture: pictureMutationSchema.optional() }).strict(),

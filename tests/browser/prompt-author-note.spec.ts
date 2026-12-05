@@ -665,7 +665,7 @@ test.describe('Automatic guidance', () => {
     await expect(first).toContainText('Wording saved by another device.');
     await setAutomaticGuidance(page, id, true);
     await saveEdit.click();
-    await expect(page.getByText('The chat changed on another device. Review the latest state and try again.')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'This message changed' })).toBeVisible();
     await expect(input).toHaveValue('My unsaved wording.');
     expect((await state(page, id)).turns[0].assistant.text).toBe('Wording saved by another device.');
     expect(await requests()).toHaveLength(baseline+3);
