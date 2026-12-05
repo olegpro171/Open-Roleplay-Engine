@@ -1,3 +1,6 @@
+import { CopyText, promptText } from './CopyText';
+import { FadingLabel } from './Controls';
+import { DisclosureSummary } from './DisclosureSummary';
 import { requestInputLimit, type InputLimitKind } from '../shared/memory-mode';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
@@ -5,74 +8,13 @@ import { formatMessage, message, type MessageText } from './localization';
 import { t, useLocale, locale } from './localization';
 import { loreReasonLabel, placementLabel, stateLabel } from './localization-labels';
 import { Icon } from './Icon';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PromptEntry, RequestPreview, RequestEstimate } from '../shared/contracts';
 import { requestEstimate } from '../shared/contracts';
 import { LoreDiagnostics } from './LorebookEditor';
 import { WarningMessages } from './WarningDialog';
 
 const loreDisclosureKey = 'ore-prompt-peek-lore-open';
-
-function copyFromDialog(text: string, button: HTMLButtonElement) {
-  // The async clipboard API is unavailable on ordinary HTTP LAN origins.
-  const modal = button.closest('dialog');
-  if (!modal?.open) return false;
-  const selection = document.createElement('textarea');
-  selection.className = 'sr-only';
-  selection.readOnly = true;
-  selection.value = text;
-  modal.append(selection);
-  try {
-    selection.focus({ preventScroll: true });
-    selection.select();
-    return document.execCommand('copy');
-  } catch {
-    return false;
-  } finally {
-    selection.remove();
-    button.focus({ preventScroll: true });
-  }
-}
-
-function PromptCopy({ messages }: { messages: RequestPreview['body']['messages'] }) {
-  const [copyResult, setCopyResult] = useState<'copied' | 'manual' | null>(null);
-  const copied = copyResult === 'copied';
-  const selectManualText = useCallback((field: HTMLTextAreaElement | null) => {
-    if (!field) return;
-    field.focus();
-    field.select();
-  }, []);
-  const plainText = () => messages.map(({ role, content }) => `[${role}]\n${content}`).join('\n\n');
-  async function copy(button: HTMLButtonElement) {
-    const text = plainText();
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(text);
-        setCopyResult('copied');
-        return;
-      }
-    } catch {
-      // The browser can deny async access even when it exposes the API.
-    }
-    if (button.isConnected) setCopyResult(copyFromDialog(text, button) ? 'copied' : 'manual');
-  }
-  return <>
-    <div className="peek-prompt-heading">
-      <h3>{t('prompt_peek.assembled_prompt')}</h3>
-      <button type="button" className="quiet turn-action" aria-live="polite" onClick={event => void copy(event.currentTarget)}>
-        <Icon name="CopyOutline" />
-        <span className="prompt-copy-label">
-          <span aria-hidden={copied}>{t('prompt_peek.copy_prompt')}</span>
-          <span aria-hidden={!copied}>{t('prompt_peek.copied')}</span>
-        </span>
-      </button>
-    </div>
-    {copyResult === 'manual' && <label>
-      {t('prompt_peek.copy_prompt_manually')}
-      <textarea readOnly value={plainText()} ref={selectManualText} />
-    </label>}
-  </>;
-}
 
 function savedLoreDisclosure(): boolean {
   try { return localStorage.getItem(loreDisclosureKey) === 'true'; }
@@ -138,11 +80,11 @@ export function LoreInspection({ request, historical = false }: { request: Reque
     <LoreDiagnostics diagnostics={lore.diagnostics} />
     {lore.outcomes.length === 0 && <p className="small muted">{t("prompt_peek.this_book_has_no_entries_to_evaluate")}</p>}
     {lore.outcomes.slice(shown * 50, (shown + 1) * 50).map(outcome => <details className={`lore-outcome ${outcome.status}`} key={outcome.id}>
-      <summary>{t("prompt_peek.est", {
+      <DisclosureSummary>{t("prompt_peek.est", {
         value: outcome.name || t("lorebook_editor.unnamed_entry"),
         status: stateLabel(outcome.status),
         value2: outcome.tokens.toLocaleString(locale()),
-      })}</summary>
+      })}</DisclosureSummary>
       <p className="small">{loreReasonLabel(outcome.reason)}</p>
       {outcome.destination && <p className="small">{placementLabel(outcome.destination.placement)} · {stateLabel(outcome.destination.role)}{outcome.destination.placement === 'history' ? t("prompt_peek.depth", { depth: outcome.destination.depth }) : ''}</p>}
       {outcome.text ? <div className="prose">{outcome.text}</div> : <p className="small muted">{t("prompt_peek.no_resolved_prose")}</p>}
@@ -168,19 +110,21 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
       <WarningMessages messages={[...(stale ? [message("prompt_peek.memory_is_out_of_date_repair_and")] : []), ...requestWarnings(request)]} />
       <RequestInputGauge budget={request.budget} />
       <BudgetBreakdown request={request} />
-      <details className="peek-lore" open={loreOpen}>
-        <summary onClick={event => {
+      {request.lore && <details className="peek-lore" open={loreOpen}>
+        <DisclosureSummary onClick={event => {
           event.preventDefault();
           const open = !loreOpen;
           setLoreOpen(open);
           try { localStorage.setItem(loreDisclosureKey, String(open)); }
           catch { /* The disclosure remains usable when browser preferences cannot be saved. */ }
-        }}>{t("prompt_peek.resolved_lore")}</summary>
+        }}>{t("prompt_peek.resolved_lore")}</DisclosureSummary>
         <LoreInspection request={request} />
-      </details>
-      <PromptCopy messages={request.body.messages} />
+      </details>}
+      <div className="peek-prompt-heading"><h3>{t('prompt_peek.assembled_prompt')}</h3>
+        <CopyText text={() => promptText(request.body.messages)} label={t('prompt_peek.copy_prompt')} manualLabel={t('prompt_peek.copy_prompt_manually')} />
+      </div>
       <section className="prompt-message-list" aria-label={t("prompt_peek.assembled_prompt")}><PromptMessages request={request} entries={entries} /></section>
-      <details><summary>{t("prompt_peek.effective_request_parameters")}</summary><pre>{JSON.stringify({ ...request.body, messages: undefined }, null, 2)}</pre></details>
+      <details><DisclosureSummary>{t("prompt_peek.effective_request_parameters")}</DisclosureSummary><pre>{JSON.stringify({ ...request.body, messages: undefined }, null, 2)}</pre></details>
       </> : <div role="status"><p>{error || t("app.counting_current_input")}</p>{error && retry && <button type="button" className="secondary" onClick={retry}>{t("app.retry_preview")}</button>}</div>}
     </div>
   </ModalDialog>;
@@ -188,8 +132,34 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
 
 function PromptMessages({ request, entries }: { request: RequestPreview; entries: Map<number, PromptEntry> }) {
   useLocale();
-  return request.body.messages.map((value, i) => {
-    const part = entries.get(i);
-    return <details className={`prompt-message ${part?.kind ?? 'prompt'}`} key={i}><summary><span className="message-order">{i + 1}</span><span>{formatMessage(part?.labelMessage ?? part?.label) || t("prompt_peek.message")}<small>{stateLabel(value.role)}</small></span><span className="message-size">{t("prompt_peek.est_2", { value: part?.tokens.toLocaleString(locale()) ?? '—' })}</span></summary>{part?.pinnedSources && <ul className="small muted">{part.pinnedSources.map(source => <li key={source.turnId}>{t('app.turn', { ordinal: source.ordinal })}</li>)}</ul>}<div className="prose">{value.content}</div></details>;
-  });
+  return request.body.messages.map((value, index) =>
+    <PromptMessage key={index} value={value} index={index} part={entries.get(index)} />);
+}
+
+export function promptMessageLabel(part?: PromptEntry) {
+  return formatMessage(part?.labelMessage ?? part?.label) || t('prompt_peek.message');
+}
+
+export function PromptMessage({ value, index, part, tokens = part?.tokens, excerpt }: {
+  value: RequestPreview['body']['messages'][number]; index: number; part?: PromptEntry; tokens?: number; excerpt?: string;
+}) {
+  useLocale();
+  const [open, setOpen] = useState(false);
+  const label = promptMessageLabel(part);
+  return <details className={`prompt-message ${part?.kind ?? 'prompt'}`} onToggle={event => setOpen(event.currentTarget.open)}>
+    <DisclosureSummary>
+      <span className="message-order">{index + 1}</span>
+      <span className="message-label">
+        {excerpt === undefined ? label : <FadingLabel className="message-title" label={label} />}
+        <small>{stateLabel(value.role)}</small>
+        {excerpt !== undefined && <span className="message-excerpt">{excerpt}</span>}
+      </span>
+      <span className="message-size">{t('prompt_peek.est_2', { value: tokens?.toLocaleString(locale()) ?? '—' })}</span>
+    </DisclosureSummary>
+    {open && <>
+      {part?.pinnedSources && <ul className="small muted">{part.pinnedSources.map(source =>
+        <li key={source.turnId}>{t('app.turn', { ordinal: source.ordinal })}</li>)}</ul>}
+      <div className="prose">{value.content}</div>
+    </>}
+  </details>;
 }

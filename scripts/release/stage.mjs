@@ -13,11 +13,13 @@ import { pruneDevelopmentBuilds } from './build-retention.mjs';
 
 const recoveryFiles = [
   'load-env.sh', 'recover.mjs', 'database-location.mjs', 'selection.mjs', 'startup-smoke.mjs',
-  'check-database.mjs', 'portable-launch.mjs', 'application-start.mjs', 'application-assets.mjs',
+  'check-database.mjs', 'database-owner.cjs', 'database-identity.sql', 'portable-launch.mjs', 'application-start.mjs', 'application-assets.mjs',
   'launcher-messages.mjs', 'launcher-messages.json', 'launcher-lock.mjs',
 ];
 const windowsRecoveryFiles = [
   'windows-install-verify.mjs', 'windows-package-launcher.ps1', 'windows-package-protocol',
+  'windows-package-install.mjs', 'stage.mjs', 'windows-package-files.mjs', 'windows-launcher-version.mjs',
+  'build-retention.mjs', 'build-timing.mjs',
 ];
 const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex');
 export function inventory(root, directory = root, developmentModules = null) {
@@ -89,10 +91,10 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
     }
     if (developmentDependencies && (developmentModules !== realpathSync(join(home, 'cache/development-dependencies', dependencyCache.directory, 'node_modules')) || !developmentModules.startsWith(realpathSync(join(home, 'cache/development-dependencies')) + '\\'))) throw new Error('Development dependencies must stay inside their installation cache.');
   }
-  const { databaseSchemaVersion } = await import(pathToFileURL(join(work, 'dist/server/shared/build-info.js')).href);
+  const { databaseSchemaVersion, bindsBeforeDatabase } = await import(pathToFileURL(join(work, 'dist/server/shared/build-info.js')).href);
   const release = mode === '--release';
   const windows = process.platform === 'win32';
-  const toolkitFiles = windows ? [...recoveryFiles, ...windowsRecoveryFiles] : recoveryFiles;
+  const toolkitFiles = windows ? [...recoveryFiles, ...windowsRecoveryFiles] : [...recoveryFiles, 'source-lease.pl'];
   const id = `${release ? 'release' : 'dev'}-${commit.slice(0, 12)}-${randomUUID()}`;
   const staging = join(home, 'cache', `payload-${id}`), application = join(home, 'app', id);
   mkdirSync(staging);
@@ -104,8 +106,7 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
       if (release && windows) omitDependencyDeclarations(join(staging, 'node_modules'));
     });
     mkdirSync(join(staging, 'scripts/release'), { recursive: true });
-    const applicationFiles = ['native-smoke.mjs', 'package-portable.mjs', 'stage.mjs', 'windows-package-files.mjs', 'build-timing.mjs', 'build-retention.mjs', ...toolkitFiles];
-    if (windows) applicationFiles.push('windows-package-install.mjs', 'windows-launcher-version.mjs');
+    const applicationFiles = new Set(['native-smoke.mjs', 'package-portable.mjs', 'stage.mjs', 'windows-package-files.mjs', 'build-timing.mjs', 'build-retention.mjs', ...toolkitFiles]);
     for (const name of applicationFiles) cpSync(join(work, 'scripts/release', name), join(staging, 'scripts/release', name));
     cpSync(noticeDirectory, join(staging, 'notices'), { recursive: true, verbatimSymlinks: true });
     cpSync(join(work, 'docs/RELEASES.md'), join(staging, 'README.md'));
@@ -127,12 +128,14 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
         throw new Error('Development dependency cache changed. Run the build again to reinstall dependencies. Previous selection retained.');
       }
     }
-    const manifest = { ...metadata, runtime, runtimeArchiveSha256: runtimeChecksum, lockfileSha256: hash(join(staging, 'package-lock.json')), ...(developmentDependencies ? { localDevelopmentDependencies: true } : {}), files };
+    const manifest = { ...metadata, runtime, runtimeArchiveSha256: runtimeChecksum, lockfileSha256: hash(join(staging, 'package-lock.json')),
+      ...(!windows && bindsBeforeDatabase === true ? { bindsBeforeDatabase: true } : {}),
+      ...(developmentDependencies ? { localDevelopmentDependencies: true } : {}), files };
     writeFileSync(join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2));
     console.log('[Verify] Starting the new app with a temporary test database and checking that its interface loads...');
     await buildPhase('verify-application-startup', () => verifyStartup(staging, process.execPath, join(home, 'cache')));
     console.log('[Verify] New app passed its startup check. Preparing activation...');
-    let previous = localDevelopment ? null : readSelection(home, 'working');
+    let previous = localDevelopment && windows ? null : readSelection(home, 'working');
     if (previous && !existsSync(join(home, 'app', previous.id, 'scripts/release/portable-launch.mjs'))) previous = null;
     if (!localDevelopment && !previous) {
       const current = readSelection(home);
@@ -167,6 +170,8 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
       if (!windows) chmodSync(temporary, 0o700);
       publishRename(temporary, join(home, name));
     }
+    // The POSIX lease must be available before resolving mutable app/toolkit pointers.
+    if (!windows) publishTool('source-lease.pl', join(tools, 'source-lease.pl'));
     const entries = ['recover.command', 'start.command'];
     if (windows) entries.push(...windowsRootEntries);
     for (const name of entries) publishTool(name, join(tools, 'installed-entries', name + '.in'));

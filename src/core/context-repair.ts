@@ -2,6 +2,7 @@ import { message } from '../shared/localization.js';
 import type { EngineSnapshot, RequestPreview } from '../shared/contracts.js';
 import { refKey, type ContextOperation, type RepairChange, type SummaryRef } from '../shared/context.js';
 import { AppError } from './errors.js';
+import { modelText } from './model-text.js';
 import { nodeFor, sourceOf, staleSummaries } from './context.js';
 import { assertCleanSummaryInput, unresolvedRefusal } from './summary-refusals.js';
 
@@ -21,7 +22,11 @@ export function repairInputs(snapshot: EngineSnapshot, operation: ContextOperati
   let structureUnchanged = same(old.turns.map(source => source.turnId), operation.turnIds)
     && operation.turnIds.every(id => snapshot.turns.find(turn => turn.id === id)?.complete);
   let known = true;
-  const add = (change: RepairChange) => { if (change.before !== change.after || change.coverageChanged) changes.push(change); };
+  const add = (change: RepairChange) => {
+    const before = change.before === null ? null : modelText(change.before);
+    const after = change.after === null ? null : modelText(change.after);
+    if (before !== after || change.coverageChanged) changes.push({ ...change, before, after });
+  };
   const currentSources = snapshot.turns.filter(turn => operation.turnIds.includes(turn.id)).map(turn => ({ turnId: turn.id, user: turn.user.text, assistant: turn.assistant.text }));
   if (old.level === 1) {
     let previousSources = previousRequest?.summarySources;

@@ -67,7 +67,7 @@ test('forks safely through a turn, reuses fitting saved memory and isolates futu
       selected: refs, archivedTurnIds: [one.id, two.id, three.id],
     }));
     const config = snapshot.context.preset;
-    if (!config) throw new Error('Missing synthetic context preset');
+    if (!config) throw new Error('Missing synthetic memory preset');
     const baseline: RequestPreview = {
       endpoint: 'http://localhost:1/v1/chat/completions',
       body: { model: 'mock', stream: true, max_tokens: 256, temperature: 0.35, stream_options: { include_usage: true },

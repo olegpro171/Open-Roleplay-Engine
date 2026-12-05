@@ -61,6 +61,7 @@ function DependencyList({ dependencies, kind }: { dependencies: LibraryDeletionR
     { kind: 'chats', items: dependencies.chats.map(chat => ({
       id: chat.id, name: chat.name,
       reasons: [
+        ...(chat.branches ? displayNames(chat.branches.map(branch => ({ id: branch.id, name: branch.branchName ?? t('branches.main') }))).map(branch => branch.name) : []),
         ...(kind === 'connections' && chat.direct ? [t('library_delete.roleplay_connection')] : []),
         ...(chat.memoryPreset ? [t('library_delete.memory_through', { preset: chat.memoryPreset.name })] : []),
       ],
@@ -120,7 +121,7 @@ function BlockedBranches({ branches }: { branches: ReviewBlocker['branches'] }) 
   </>;
 }
 
-function clearConsequences(kind: Exclude<LibraryDeletionTarget['kind'], 'prompts'>, { chats, characters, contexts }: LibraryDeletionReview['dependencies']) {
+function clearConsequences(kind: Exclude<LibraryDeletionTarget['kind'], 'prompts' | 'contexts'>, { chats, characters, contexts }: LibraryDeletionReview['dependencies']) {
   if (kind === 'connections') return [
     ...(chats.some(chat => chat.direct) ? ['library_delete.clear_chat_connections' as const] : []),
     ...(contexts.length ? ['library_delete.clear_preset_connections' as const] : []),
@@ -138,6 +139,7 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
 }) {
   useLocale();
   const { id, kind } = target;
+  const interfaceLocale = locale();
   const dialog = useRef<HTMLDialogElement>(null), cancelButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const title = useId(), description = useId(), choiceGroup = useId();
@@ -158,8 +160,8 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
   const candidate = mode === 'replace' ? replacement : '';
   const path = `/library/${encodeURIComponent(id)}/deletion`;
   const locked = busy || phase === 'submitting' || phase === 'uncertain';
-  const linked = Boolean(review && Object.values(review.dependencies).some(items => items.length));
-  const fallbackPrompt = kind === 'prompts' ? review?.replacements.find(item => item.id === 'default') : undefined;
+  const preset = kind === 'prompts' || kind === 'contexts';
+  const linked = Boolean(review && (Object.values(review.dependencies).some(items => items.length) || preset && review.bookmark));
   const linkedLorebook = review?.linkedLorebook;
   const simpleConfirmation = !linked && (!linkedLorebook || linkedLorebook.inUse);
   const actionMatches = Boolean(review && review.action.choice.mode === mode &&
@@ -175,7 +177,7 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
     if (!reading) return;
     const controller = new AbortController();
     const query = new URLSearchParams({
-      kind, ...(candidate && { replacementId: candidate }), ...(deleteLorebookId && { deleteLorebookId }),
+      kind, interfaceLocale, ...(candidate && { replacementId: candidate }), ...(deleteLorebookId && { deleteLorebookId }),
     });
     setPhase('loading');
     setSlowReview(false);
@@ -188,7 +190,8 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
         if (previous && previous.version !== next.version) setFeedback(message('library_delete.stale'));
         previousReview.current = next;
         setReview(next);
-        if (!Object.values(next.dependencies).some(items => items.length)) setMode('clear');
+        if (preset) setMode(next.dependencies.chats.length || next.bookmark ? 'replace' : 'clear');
+        else if (!Object.values(next.dependencies).some(items => items.length)) setMode('clear');
         if (deleteLorebookId && (next.linkedLorebook?.id !== deleteLorebookId || next.linkedLorebook.inUse)) {
           setDeleteLorebookId(undefined);
         }
@@ -208,7 +211,7 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
       controller.abort();
       window.clearTimeout(progressTimer);
     };
-  }, [path, kind, candidate, deleteLorebookId, attempt, reading]);
+  }, [path, kind, preset, interfaceLocale, candidate, deleteLorebookId, attempt, reading]);
 
   function reload(notice: MessageText = '') {
     setFeedback(notice);
@@ -259,7 +262,7 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
 
   function confirm() {
     if (canConfirm && review) {
-      void submit({ kind, requestId: newId(), token: review.action.token, choice: review.action.choice });
+      void submit({ kind, interfaceLocale, requestId: newId(), token: review.action.token, choice: review.action.choice });
     }
   }
 
@@ -293,23 +296,21 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
       {feedback && <p className="library-deletion-feedback" role="alert">{formatMessage(feedback)}</p>}
       {phase === 'loading' && slowReview && <p role="status">{t('library_delete.loading')}</p>}
       {linked && review && <>
-        <DependencyList key={review.version} dependencies={review.dependencies} kind={kind} />
+        {(!preset || review.dependencies.chats.length > 0) && <DependencyList key={review.version} dependencies={review.dependencies} kind={kind} />}
         <fieldset disabled={locked}>
           <legend>{t('library_delete.before_deleting')}</legend>
-          <label className="radio-option">
+          {!preset && <label className="radio-option">
             <input type="radio" name={choiceGroup} checked={mode === 'clear'} onChange={() => { setFeedback(''); setMode('clear'); }} />
-            {fallbackPrompt ? t('library_delete.use_default_prompt', { name: fallbackPrompt.name }) : t('library_delete.clear')}
-          </label>
-          {mode === 'clear' && !blockers.some(blocker => blocker.reason === 'excluded') && <div className="library-deletion-clear-help">
-            {kind === 'prompts'
-              ? fallbackPrompt && <p className="small">{t('library_delete.clear_prompts', { name: fallbackPrompt.name })}</p>
-              : clearConsequences(kind, review.dependencies).map(key => <p key={key} className="small">{t(key)}</p>)}
+            {t('library_delete.clear')}
+          </label>}
+          {!preset && mode === 'clear' && <div className="library-deletion-clear-help">
+            {clearConsequences(kind, review.dependencies).map(key => <p key={key} className="small">{t(key)}</p>)}
           </div>}
           {(review.replacements.length > 0 || mode === 'replace') && <>
-            <label className="radio-option">
+            {!preset && <label className="radio-option">
               <input type="radio" name={choiceGroup} checked={mode === 'replace'} onChange={() => { setFeedback(''); setMode('replace'); }} />
               {t('library_delete.replace')}
-            </label>
+            </label>}
             {mode === 'replace' && <>
               <div className="library-deletion-replacement">
                 <span>{t('library_delete.replacement_label')}</span>
@@ -320,7 +321,7 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
                     ...displayNames(sortLibraryRecords(review.replacements, kind, dates)).map(item => ({ value: item.id, label: item.name })),
                   ]} onChange={value => { setFeedback(''); setReplacement(value); }} />
               </div>
-              <p className="small">{t('library_delete.replacement_explanation')}</p>
+              <p className="small">{t(preset && !review.replacements.length ? 'library_delete.no_preset_replacement' : 'library_delete.replacement_explanation')}</p>
             </>}
           </>}
         </fieldset>
@@ -337,8 +338,8 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
         {linkedLorebook.inUse && <p>{t('library_delete.lorebook_in_use')}</p>}
       </fieldset>}
       {review?.bookmark && <div className="library-deletion-bookmark">
-        <p>{t('library_delete.bookmark')}</p>
-        <p>{t('library_delete.fallback', { name: review.bookmark.fallback ? review.bookmark.fallback.name : t('character_editor.none') })}</p>
+        {preset ? <p>{t('library_delete.replace_bookmark')}</p> : <><p>{t('library_delete.bookmark')}</p>
+        <p>{t('library_delete.fallback', { name: review.bookmark.fallback ? review.bookmark.fallback.name : t('character_editor.none') })}</p></>}
       </div>}
       <BlockerList blockers={blockers} />
     </div>

@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { releaseServer } from './support/release-server.js';
+import { createHistoricalStory, releaseServer } from './support/release-server.js';
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
@@ -72,7 +72,7 @@ it('starts an incomplete selected app through retained startup tooling while pre
 import {createRequire} from 'node:module';import {writeFileSync} from 'node:fs';
 const Database=createRequire(import.meta.url)('better-sqlite3');
 const db=new Database(process.env.ROLEPLAY_DATABASE,{readonly:true,fileMustExist:true});
-writeFileSync(${JSON.stringify(observed)},JSON.stringify({path:process.env.ROLEPLAY_DATABASE,mustExist:process.env.ORE_DATABASE_MUST_EXIST,story:db.prepare('SELECT text FROM sentinel').pluck().get()}));
+writeFileSync(${JSON.stringify(observed)},JSON.stringify({path:process.env.ROLEPLAY_DATABASE,mustExist:process.env.ORE_DATABASE_MUST_EXIST,story:db.prepare('SELECT user_text FROM turns').pluck().get()}));
 db.close();
 ${releaseServer}`);
   writeFileSync(join(app, 'dist/server/server/picture-worker.js'), '');
@@ -82,7 +82,7 @@ ${releaseServer}`);
   writeFileSync(join(app, 'manifest.json'), JSON.stringify({ ...info, runtime, files }));
   writeFileSync(join(home, 'current'), `release-selected\n${runtime}\n`);
   const database = join(root, 'external-story.sqlite');
-  const db = new Database(database); db.exec("CREATE TABLE sentinel(text TEXT); INSERT INTO sentinel VALUES ('retained story'); PRAGMA user_version=13;"); db.close();
+  createHistoricalStory(database, 'retained story');
   const state = { version: 1, default: { kind: 'external', path: database }, established: [{ kind: 'external', path: database }] };
   writeFileSync(join(home, 'database-location.json'), JSON.stringify(state));
   const before = readFileSync(database);

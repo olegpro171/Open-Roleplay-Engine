@@ -5,7 +5,7 @@ export async function startMockProvider() {
   const modelRequests: { authorization?: string }[] = [];
   let modelMode: 'normal' | 'error' | 'invalid' | 'redirect' | number = 'normal';
   const waiting: (() => void)[] = [];
-  let mode: 'normal' | 'refusal' | 'repair-unchanged' | 'hold' | 'hold-first-token' | 'markdown' | 'reasoning' | 'reasoning-only' | 'scroll-stream' | 'broken' | 'empty' | 'error' | 'padded' | 'whitespace' | 'placeholder' | 'no-usage' | 'bad-usage' | number = 'normal';
+  let mode: 'guidance-change' | 'guidance-unchanged' | 'normal' | 'refusal' | 'repair-unchanged' | 'hold' | 'hold-first-token' | 'markdown' | 'reasoning' | 'reasoning-only' | 'scroll-stream' | 'broken' | 'empty' | 'error' | 'padded' | 'whitespace' | 'placeholder' | 'no-usage' | 'bad-usage' | number = 'normal';
   const send = (response: ServerResponse, value: unknown) => response.write(`data: ${JSON.stringify(value)}\n\n`);
   const server = createServer(async (request, response) => {
     if (request.url === '/v1/models') {
@@ -30,6 +30,8 @@ export async function startMockProvider() {
       const payload = JSON.parse(JSON.parse(body).messages.at(-1).content);
       if (typeof payload.previous_summary === 'string') repairText = currentMode === 'repair-unchanged' ? payload.previous_summary : `${payload.previous_summary}\nRepaired candidate ${requests.length}.`;
     } catch { /* Ordinary roleplay requests contain plain source text. */ }
+    if (currentMode === 'guidance-change') repairText = '{"change":true,"guide":"Use shorter sentences."}';
+    if (currentMode === 'guidance-unchanged') repairText = '{"change":false}';
     if (currentMode === 'error') { response.writeHead(401).end('upstream-secret-do-not-save'); return; }
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const firstToken = () => {
@@ -44,7 +46,7 @@ export async function startMockProvider() {
       response.end('data: [DONE]\n\n');
     };
     if (currentMode === 'scroll-stream') {
-      const reply = (section: string) => `\n\n${section}\n\n${'The keeper describes another room.\n\n'.repeat(30)}`;
+      const reply = (section: string) => `\n\n${section}\n\n${'The keeper describes another room.\n\n'.repeat(30)}"Right this way."\n\n`;
       const chunks = [
         { reasoning: syntheticReasoningStart }, { reasoning: syntheticReasoningTail },
         { content: reply('First response section') }, { content: reply('Second response section') },

@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { BackupFileSummary } from './BackupFileSummary';
 import { Icon } from './Icon';
 import { openModal } from './dialog-focus';
@@ -47,7 +48,7 @@ export function BackupFileDialog({ action, uploaded, progressId, busy, error, er
         action.kind === 'import' && uploaded !== null ? { sent: uploaded, size: action.file.size } : undefined
       } />}
       {error && <div role="alert"><p>{error}</p>
-        {errorDetails && <details className="backup-error-details"><summary>{t('application_settings.details')}</summary><pre>{errorDetails}</pre></details>}
+        {errorDetails && <details className="backup-error-details"><DisclosureSummary>{t('application_settings.details')}</DisclosureSummary><pre>{errorDetails}</pre></details>}
       </div>}
       <div className="actions">
         <button type="button" className="secondary" disabled={busy} onClick={cancel}>{t('character_import.cancel')}</button>

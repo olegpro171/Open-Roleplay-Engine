@@ -1,4 +1,5 @@
-import { selectLibraryCategory } from './library-card-helpers';
+import { navigateWorkspace } from './workspace-navigation';
+import { chooseNewMarker, selectLibraryCategory } from './library-card-helpers';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
@@ -20,16 +21,23 @@ for (const width of [1280, 390]) {
         });
         expect(saved.ok()).toBe(true);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+        await navigateWorkspace(page, 'Libraries');
         await selectLibraryCategory(page, 'Prompts');
         await page.getByRole('button', { name: 'New prompt', exact: true }).click();
         await page.getByLabel('Name', { exact: true }).fill('Keep this prompt draft');
+        // Make both card sources available for the dropdown selection and End-key checks.
+        for (const position of [2, 8]) {
+          await page.getByRole('checkbox', { name: `Enable block ${position}`, exact: true }).uncheck();
+        }
         await page.getByRole('button', { name: 'Add marker', exact: true }).click();
+        await chooseNewMarker(page, 'Character description', 'Add another');
         const position = await page.locator('.prompt-block').count();
-        await page.getByRole('button', { name: new RegExp(`\\bExpand block ${position}$`) }).click();
         const marker = page.getByRole('combobox', { name: `Marker source for block ${position}`, exact: true });
         const menu = page.getByRole('listbox', { name: `Marker source for block ${position}`, exact: true });
         const outerPositions = () => page.evaluate(() => Array.from(document.querySelectorAll('.library-layout, .library-panel')).map(node => node.scrollTop));
+        await expect(marker).toBeFocused();
+        await page.getByLabel('Name', { exact: true }).scrollIntoViewIfNeeded();
+        await expect(marker).not.toBeInViewport();
         // The click must reveal this below-fold trigger itself. Its queued scroll
         // event can arrive after the menu opens and must not close that menu.
         await marker.click();
@@ -77,7 +85,7 @@ for (const width of [1280, 390]) {
         }
         await page.reload();
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+        await navigateWorkspace(page, 'Libraries');
         await selectLibraryCategory(page, 'Characters');
         const sort = page.getByRole('combobox', { name: 'Sort characters', exact: true });
         const sortMenu = page.getByRole('listbox', { name: 'Sort characters', exact: true });

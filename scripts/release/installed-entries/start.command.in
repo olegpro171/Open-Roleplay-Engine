@@ -3,12 +3,37 @@
 set -euo pipefail
 umask 077
 unset NODE_OPTIONS NODE_PATH || true
-ore_home=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-ore_dev_lock=''
-if [ -f "$ore_home/cache/local-development" ]; then
-  ore_dev_lock="$ore_home/cache/build.lock"
-  mkdir "$ore_dev_lock" 2>/dev/null || { echo 'Another build or development session owns cache/build.lock.' >&2; exit 75; }
-  trap 'rmdir "$ore_dev_lock"' EXIT
+ore_checkout=''
+if [ "$#" = 2 ] && [ "$1" = --checkout ]; then
+  ore_checkout=$(CDPATH='' cd -- "$2" && pwd -P)
+  ore_home="$ore_checkout/ore-development"
+elif [ "$#" = 0 ]; then
+  ore_home=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+else
+  echo 'Invalid installed launcher invocation.' >&2; exit 1
+fi
+# Take ownership before reading either selection: a concurrent build may
+# atomically replace current and prune the previously selected payload.
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  ore_lease="$ore_home/source-lease.pl"
+  if [ -n "$ore_checkout" ]; then
+    ore_lease="$ore_checkout/scripts/release/source-lease.pl"
+  elif [ ! -e "$ore_lease" ]; then
+    # An older exporter copies the active recovery toolkit but knows only the
+    # original root entries. Resolve bootstrap code here; select data/app only
+    # after the supervisor holds ownership.
+    ore_tool=$(sed -n '1p' "$ore_home/recovery/current")
+    case "$ore_tool" in ''|.|..|*[!a-zA-Z0-9._-]*) echo 'Invalid recovery toolkit.' >&2; exit 1;; esac
+    ore_lease="$ore_home/recovery/$ore_tool/source-lease.pl"
+  fi
+  ore_resource=run
+  if [ -n "$ore_checkout" ] || [ -f "$ore_home/cache/local-development" ]; then ore_resource=build; fi
+  mkdir -p "$ore_home/cache"
+  unset PERL5OPT PERL5LIB PERLLIB
+  exec perl "$ore_lease" "$ore_resource" "$ore_home" /bin/bash -c '
+    entry=$1; shift
+    . "$entry"
+  ' ore-installed "${BASH_SOURCE[0]}" "$@"
 fi
 ore_release=$(sed -n '1p' "$ore_home/current")
 ore_runtime=$(sed -n '2p' "$ore_home/current")
@@ -17,9 +42,11 @@ case "$ore_release" in *[!a-z0-9-]*) echo 'Invalid application selection.' >&2; 
 case "$ore_runtime" in node-v[0-9]*-darwin-arm64|node-v[0-9]*-darwin-x64|node-v[0-9]*-linux-arm64|node-v[0-9]*-linux-x64) ;; *) echo 'Invalid runtime selection.' >&2; exit 1;; esac
 case "$ore_runtime" in *[!a-zA-Z0-9._-]*) echo 'Invalid runtime selection.' >&2; exit 1;; esac
 ore_app="$ore_home/app/$ore_release"
-ore_tools="$ore_app/scripts/release"
-# Recovery can select an application built before its own startup boundary.
-if [ ! -f "$ore_tools/application-start.mjs" ] || [ ! -f "$ore_tools/portable-launch.mjs" ] || [ ! -f "$ore_tools/load-env.sh" ]; then
+# A checkout can supply its current safeguards before rebuilding. Direct starts
+# use the independently retained toolkit, including after pinning older code.
+if [ -n "$ore_checkout" ]; then
+  ore_tools="$ore_checkout/scripts/release"
+else
   ore_tool=$(sed -n '1p' "$ore_home/recovery/current")
   case "$ore_tool" in ''|.|..|*[!a-z0-9-]*) echo 'Invalid recovery toolkit.' >&2; exit 1;; esac
   ore_tools="$ore_home/recovery/$ore_tool"
@@ -27,8 +54,4 @@ fi
 . "$ore_tools/load-env.sh"
 ore_load_env "$ore_home/.env"
 unset NODE_OPTIONS NODE_PATH || true
-if [ -n "$ore_dev_lock" ]; then
-  "$ore_home/runtime/$ore_runtime/bin/node" "$ore_tools/portable-launch.mjs" "$ore_home" "$ore_app"
-else
-  exec "$ore_home/runtime/$ore_runtime/bin/node" "$ore_tools/portable-launch.mjs" "$ore_home" "$ore_app"
-fi
+exec "$ore_home/runtime/$ore_runtime/bin/node" "$ore_tools/portable-launch.mjs" "$ore_home" "$ore_app"

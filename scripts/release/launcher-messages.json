@@ -75,6 +75,18 @@
     "en": "Latest release · Automatic updates",
     "ru": "Последний выпуск · Автообновление"
   },
+  "menuLatestMode": {
+    "en": "Latest release",
+    "ru": "Последний выпуск"
+  },
+  "menuLatestPaused": {
+    "en": "Latest release · Updates paused (ORE_SKIP_UPDATE=1)",
+    "ru": "Последний выпуск · Обновления приостановлены (ORE_SKIP_UPDATE=1)"
+  },
+  "menuCloseHint": {
+    "en": "Press any key to close.",
+    "ru": "Нажмите любую клавишу, чтобы закрыть окно."
+  },
   "menuFixed": {
     "en": "Fixed version",
     "ru": "Фиксированная версия"
@@ -239,6 +251,10 @@
     "en": "Downloading new version...",
     "ru": "Загрузка новой версии..."
   },
+  "downloadProgress": {
+    "en": "Downloading the Windows package… {percent}%",
+    "ru": "Загрузка пакета для Windows… {percent}%"
+  },
   "preparingVersion": {
     "en": "Preparing new version...",
     "ru": "Подготовка новой версии..."
@@ -351,9 +367,17 @@
     "en": "There's a problem in .env at line {line}.",
     "ru": "В файле .env обнаружена ошибка в строке {line}."
   },
+  "invalidFileSetting": {
+    "en": "Check {setting} in .env at line {line}.",
+    "ru": "Проверьте значение {setting} в файле .env в строке {line}."
+  },
+  "invalidProcessSetting": {
+    "en": "Check the Windows environment variable {setting} inherited by the launcher.",
+    "ru": "Проверьте значение переменной окружения Windows {setting}, с которой запущен лаунчер."
+  },
   "installationLocked": {
-    "en": "ORE's installation is locked. Another launcher may still be working. Check the log before retrying.",
-    "ru": "Установка ORE заблокирована. Возможно, другой экземпляр ORE-launcher ещё работает. Перед повторной попыткой проверьте журнал."
+    "en": "This installation is in use. Close the other ORE launcher and try again.",
+    "ru": "Эта установка уже используется. Закройте другой лаунчер ORE и повторите попытку."
   },
   "alreadyRunning": {
     "en": "ORE is already running.",
@@ -378,5 +402,29 @@
   "menuDatabaseHint": {
     "en": "Choose the SQLite file that contains your chats. ORE will use it on the next start.",
     "ru": "Выберите файл SQLite с вашими чатами. ORE откроет его при следующем запуске."
+  },
+  "selectedLauncherTooOld": {
+    "en": "This version of ORE requires launcher version {required} or later. Replace ORE-launcher.bat beside the existing ORE-internal folder with the launcher from {url}.",
+    "ru": "Для этой версии ORE нужен лаунчер версии {required} или новее. Скачайте его с {url} и замените ORE-launcher.bat рядом с существующей папкой ORE-internal."
+  },
+  "menuRepairFiles": {
+    "en": "Repair installed files",
+    "ru": "Восстановить файлы программы"
+  },
+  "menuRepairHint": {
+    "en": "Repair downloads this release again and restores its program files. Your chats and version choice stay in place.",
+    "ru": "Лаунчер заново скачает этот выпуск и восстановит файлы программы. Ваши чаты и выбранная версия сохранятся."
+  },
+  "menuRepairing": {
+    "en": "Restoring program files…",
+    "ru": "Восстановление файлов программы…"
+  },
+  "menuRepairComplete": {
+    "en": "Program files verified and restored.",
+    "ru": "Файлы программы проверены и восстановлены."
+  },
+  "menuRepairFailed": {
+    "en": "Couldn't finish restoring the program files. Close any program using the installation files and retry the repair.",
+    "ru": "Не удалось восстановить все файлы программы. Закройте программы, использующие файлы установки, и повторите восстановление."
   }
 }

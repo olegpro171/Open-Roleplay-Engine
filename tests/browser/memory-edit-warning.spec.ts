@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, test } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -15,7 +16,7 @@ for (const width of [1280, 390]) {
         await page.goto('/');
         await page.getByLabel('Owner password').fill('browser-synthetic-password');
         await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-        await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+        await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 
         const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
         const command = async (path: string, data: unknown, method = 'POST') => {
@@ -44,7 +45,7 @@ for (const width of [1280, 390]) {
           turns: Array.from({ length: 6 }, (_, index) => ({ user: `Turn ${index + 1}. ` + 'Mira carries the silver key. '.repeat(20), assistant: 'Leon waits beside the old tower. '.repeat(20), complete: true })),
         }, 'PUT');
 
-        await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+        await navigateWorkspace(page, 'Libraries');
         await selectLibraryCategory(page, kind === 'characters' ? 'Characters' : 'Personas');
         await page.getByRole('heading', { name, exact: true }).getByRole('button').click();
         const editor = page.getByRole('textbox', { name: kind === 'characters' ? 'Character description' : 'Persona description', exact: true });

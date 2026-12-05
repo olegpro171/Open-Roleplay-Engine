@@ -3,7 +3,7 @@ import { seedTranscript } from './support/transcript-fixture.js';
 import { databaseSchemaVersion } from '../src/shared/build-info.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -17,6 +17,9 @@ import { compactPrompt } from './support/compact-prompt.js';
 import { defaultContinuationInstruction as continuationInstruction } from '../src/shared/default-prompt.js';
 import { removeContinuationSchema } from './support/schema-18.js';
 import { validateContent } from '../src/persistence/backup-validation.js';
+import { prepareTranscriptExport } from '../src/server/transcript-export.js';
+import { defaultInstructions } from '../src/shared/library.js';
+import { defaultRegenerationInstructions as framing } from '../src/shared/default-prompt.js';
 import { appendContinuation } from '../src/shared/text.js';
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -44,7 +47,7 @@ function fixture(count = 1) {
   seedTranscript(store, store.snapshot().revision, 'main', Array.from({ length: count }, (_, index) => ({ user: `Input ${index}. ${'Old scene detail. '.repeat(count > 1 ? 30 : 0)}`, assistant: index === count - 1 ? 'Original A.' : `Earlier response ${index}. ${'More detail. '.repeat(30)}`, complete: true })));
   let coordinator = new GenerationCoordinator(store, provider);
   const state = () => store.snapshot();
-  const regen = (requestId = randomUUID()) => coordinator.regenerate(state().revision, requestId, required(state().turns.at(-1)).id, 'main').generationId;
+  const regen = (requestId = randomUUID(), guidance?: string, includePreviousSwipes?: boolean) => coordinator.regenerate(state().revision, requestId, required(state().turns.at(-1)).id, 'main', { guidance, includePreviousSwipes }).generationId;
   const extend = (requestId = randomUUID()) => coordinator.continueResponse(state().revision, requestId, required(state().turns.at(-1)).id, 'main').generationId;
   const idle = async () => { await expect.poll(() => state().generations[0]?.status, { timeout: 5000 }).not.toBe('running'); };
   const select = (id: string, turnId = required(state().turns.at(-1)).id) => store.selectVariant(state().revision, turnId, id, 'main');
@@ -246,7 +249,7 @@ describe('durable response variants', () => {
     expect(f.state().generations[0].status).toBe('failed');
     expect(f.state().turns[0]).toEqual(selected);
   });
-  it('regenerates only the latest turn, excludes its response, selects atomically and preserves per-variant history', async () => {
+  it('regenerates only the latest turn, frames its previous response as an alternative, selects atomically and preserves per-variant history', async () => {
     const f = fixture(2), before = f.state(), target = before.turns[1], original = required(target.variants?.[0]);
     const requestId = randomUUID(), id = f.regen(requestId);
     expect(f.coordinator.regenerate(before.revision, requestId, target.id, 'main').generationId).toBe(id);
@@ -259,8 +262,10 @@ describe('durable response variants', () => {
     expect(replacement.generationId).toBe(id);
     expect(after.generations[0].usage).toEqual({ inputTokens: 9, outputTokens: 3, totalTokens: 12 });
     expect(f.calls).toHaveLength(1);
-    expect(JSON.stringify(f.calls[0].body)).not.toContain('Original A.');
-    expect(f.calls[0].body.messages.at(-1)?.content).toBe(target.user.text);
+    expect(f.calls[0].body.messages.slice(-2)).toEqual([
+      { role: 'user', content: target.user.text },
+      { role: 'user', content: [framing.before, '1. Original A.', framing.after].join('\n\n') },
+    ]);
     expect(f.calls[0].coverage.at(-1)).toMatchObject({ complete: false });
     expect(() => f.coordinator.regenerate(after.revision, randomUUID(), before.turns[0].id, 'main')).toThrow('latest completed');
     f.select(original.id);
@@ -273,6 +278,147 @@ describe('durable response variants', () => {
     expect(f.state().turns[1]).toEqual({ ...after.turns[1], assistant: { ...after.turns[1].assistant, revision: after.turns[1].assistant.revision + 2 } });
     expect(JSON.stringify(f.state())).not.toContain('synthetic-variant-secret');
     expect(f.store.sqlite.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('uses edited alternatives in swipe order and literal attempt guidance after the depth-zero note', async () => {
+    const f = fixture();
+    f.output('Second alternative.', 'Private reasoning.'); f.regen(); await f.idle();
+    const turn = f.state().turns[0];
+    f.store.editPart(f.state().revision, turn.id, 'assistant', 'Edited B. {{user}}\n\n![portrait](https://example.test/portrait.png)');
+    f.output('Image-only alternative.'); f.regen(); await f.idle();
+    f.store.editPart(f.state().revision, turn.id, 'assistant', '![poster](https://example.test/poster.png)');
+    f.select(required(turn.variants?.[0]).id);
+    f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...compactPrompt,
+      regenerationInstructions: { before: 'Options for {{CHAR}}:', after: 'Try again, {{user}}.', guidance: 'Keep {{ Guidance }}' },
+      blocks: [...compactPrompt.blocks, { kind: 'text', enabled: true, role: 'assistant', id: 'later', name: 'Later', text: 'Post-history.' }],
+    }, 'default');
+    f.store.saveAuthorNote('main', { revision: f.state().revision, settings: { prompt: 'Author note.', role: 'system', depth: 0 } });
+    f.output('Cancelled fragment.', 'Cancelled reasoning.'); f.hold();
+    const cancelled = f.regen();
+    await expect.poll(() => f.store.generation(cancelled)?.partialText).toBe('Cancelled fragment.');
+    f.coordinator.cancel(cancelled); f.release();
+    await expect.poll(() => f.coordinator.hasActiveWork()).toBe(false);
+    const before = f.state(), requestId = randomUUID(), guidance = 'the key, {{char}}, {{guidance}} and $&.';
+    f.output('They lock the door.');
+    const id = f.regen(requestId, guidance);
+    expect(f.regen(requestId, guidance)).toBe(id);
+    expect(() => f.regen(requestId, 'Different command')).toThrow('identity');
+    await f.idle();
+    const request = required(f.store.generation(id)?.request);
+    expect(request.body.messages.slice(-4)).toEqual([
+      { role: 'user', content: before.turns[0].user.text },
+      { role: 'system', content: 'Author note.' },
+      { role: 'user', content: 'Options for Character:\n\n1. Original A.\n\n2. Edited B. {{user}}\n\nTry again, You.\n\nKeep ' + guidance },
+      { role: 'assistant', content: 'Post-history.' },
+    ]);
+    expect(f.calls.at(-1)).toEqual(request);
+    const exported = prepareTranscriptExport(f.store, tmpdir(), 'main', f.state().revision);
+    try {
+      expect(readFileSync(exported.source.path, 'utf8').trim().split('\n').slice(1).map(line => JSON.parse(line).mes))
+        .toEqual([turn.user.text, 'They lock the door.']);
+    } finally { exported.source.cleanup(); }
+    f.coordinator.start(f.state().revision, randomUUID(), 'I wait.');
+    await f.idle();
+    expect(f.calls.at(-1)?.body.messages.slice(-5)).toEqual([
+      { role: 'user', content: turn.user.text }, { role: 'assistant', content: 'They lock the door.' },
+      { role: 'user', content: 'I wait.' }, { role: 'system', content: 'Author note.' }, { role: 'assistant', content: 'Post-history.' },
+    ]);
+    expect(f.store.generation(id)?.request).toEqual(request);
+  });
+
+  it.each([true, false])('omits the entire action when Messages is disabled or absent (disabled: %s)', async disabled => {
+    const f = fixture();
+    const blocks = compactPrompt.blocks.flatMap(block => block.id !== 'messages' ? [block] : disabled ? [{ ...block, enabled: false }] : []);
+    f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...compactPrompt, blocks }, 'default');
+    f.regen(undefined, 'Keep the key.'); await f.idle();
+    expect(f.calls[0].body.messages).toEqual([{ role: 'system', content: defaultInstructions }]);
+  });
+
+  it.each([true, false])('rejects required alternatives and guidance that exceed capacity before story dispatch (managed: %s)', async managed => {
+    const f = fixture(3);
+    const before = f.state(), target = before.turns[2], connection = required(before.connection);
+    const memory = f.store.saveLibrary(f.store.libraryRevision(), 'connections', { ...connection, name: 'Memory', model: 'summary' });
+    const contextPresetId = f.store.saveLibrary(f.store.libraryRevision(), 'contexts', { ...defaultContextPreset, connectionId: memory, batchSize: 1, minTail: 0 });
+    if (!managed) f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...compactPrompt, blocks: compactPrompt.blocks.filter(block => block.id !== 'summary') }, 'default');
+    f.store.saveSettings(f.state().revision, connection, { ...before.settings, targetInputTokens: 400, contextPresetId });
+    const guidance = 'Keep the distinct iron key. '.repeat(300);
+    f.regen(undefined, guidance); await f.idle();
+    expect(f.state().generations[0]).toMatchObject({ status: 'failed', request: null, error: expect.stringMatching(/input|capacity|target/i) });
+    expect(f.calls.filter(call => call.body.model === 'story')).toEqual([]);
+    expect(f.state().turns[2]).toEqual(target);
+    if (managed) expect(f.calls.length).toBeGreaterThan(0);
+    for (const call of f.calls) {
+      expect(call.coverage.map(source => source.turnId)).not.toContain(target.id);
+      expect(JSON.stringify(call.body)).not.toMatch(/distinct iron key|Original A|meaningfully different/);
+    }
+  });
+
+  it.each([true, false])('fits the edited input alone when saved swipes exceed the target (managed: %s)', async managed => {
+    const f = fixture(), before = f.state(), current = before.turns[0], connection = required(before.connection);
+    f.store.editPart(before.revision, current.id, 'assistant', 'A long discarded answer. '.repeat(400));
+    f.store.editPart(f.state().revision, current.id, 'user', 'I left the key behind.');
+    const blocks = compactPrompt.blocks.filter(block => managed || block.id !== 'summary');
+    f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...compactPrompt, blocks }, 'default');
+    const contextPresetId = f.store.saveLibrary(f.store.libraryRevision(), 'contexts', defaultContextPreset);
+    f.store.saveSettings(f.state().revision, connection, { ...before.settings, targetInputTokens: 140, contextPresetId });
+    const target = f.state();
+    f.regen(); await f.idle();
+    expect(f.state().generations[0]).toMatchObject({ status: 'failed', request: null });
+    expect(f.calls).toHaveLength(0);
+    const jobs = f.state().context.jobs.length;
+    const id = randomUUID(), attempt = f.regen(id, undefined, false);
+    await f.idle();
+    expect(f.state().generations[0]).toMatchObject({ id: attempt, status: 'succeeded' });
+    expect(f.state().context.jobs.filter(job => job.generationId === attempt)).toHaveLength(0);
+    expect(f.state().context.jobs.length).toBe(jobs);
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0].body.messages).toEqual([
+      { role: 'system', content: defaultInstructions }, { role: 'user', content: 'I left the key behind.' },
+    ]);
+    expect(f.state().turns[0].variants?.[0]).toEqual(target.turns[0].variants?.[0]);
+    await f.reopen();
+    expect(f.regen(id, undefined, false)).toBe(attempt);
+    expect(() => f.regen(id)).toThrow('identity');
+    expect(f.calls).toHaveLength(1);
+    expect(f.store.generation(attempt)?.request).toEqual(f.calls[0]);
+  });
+
+  it('reserves the action before choosing the recent-history suffix', async () => {
+    const f = fixture(3), before = f.state(), current = before.turns[2];
+    f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...compactPrompt, blocks: compactPrompt.blocks.filter(block => block.id !== 'summary') }, 'default');
+    f.store.saveSettings(f.state().revision, required(before.connection), { ...before.settings, targetInputTokens: 400 });
+    const guidance = 'Keep the bell. '.repeat(30);
+    f.regen(undefined, guidance); await f.idle();
+    expect(f.state().generations[0].status).toBe('succeeded');
+    const [request] = f.calls;
+    expect(request.history).toEqual({ mode: 'recent', verbatimTurnIds: [current.id] });
+    expect(request.body.messages).toEqual([
+      { role: 'system', content: defaultInstructions }, { role: 'user', content: current.user.text },
+      { role: 'user', content: [framing.before, '1. Original A.', framing.after,
+        'Follow the player’s guidance for this version, including any parts they want to keep: ' + guidance].join('\n\n') },
+    ]);
+  });
+
+  it('counts an unselected swipe at the exact physical boundary and rejects one token less', async () => {
+    const f = fixture();
+    f.output('An unselected long route through the marsh. '.repeat(60)); f.regen(); await f.idle();
+    const [turn] = f.state().turns;
+    f.select(required(turn.variants?.[0]).id);
+    // Keep the variant set identical across measurements by failing the accepted provider calls.
+    f.fail(); f.regen(undefined, '   '); await f.idle();
+    const measured = required(f.calls.at(-1)), before = f.state(), base = required(before.connection);
+    expect(measured.body.messages.at(-1)).toEqual({ role: 'user',
+      content: [framing.before, '1. Original A.', '2. ' + required(turn.variants?.[1]).text, framing.after].join('\n\n') });
+    const window = measured.budget.inputTokens + base.maxOutputTokens;
+    f.store.saveSettings(before.revision, { ...base, contextWindow: window }, before.settings);
+    f.regen(); await f.idle();
+    expect(f.calls).toHaveLength(3);
+    expect(f.calls[2].body.messages).toEqual(measured.body.messages);
+    f.store.saveSettings(f.state().revision, { ...base, contextWindow: window - 1 }, before.settings);
+    f.regen(); await f.idle();
+    expect(f.state().generations[0]).toMatchObject({ status: 'failed', request: null, error: expect.stringMatching(/context window/i) });
+    expect(f.calls).toHaveLength(3);
+    expect(f.state().turns).toEqual(before.turns);
   });
 
   it('keeps the selected response on failure, empty output, cancellation, late completion and restart', async () => {
@@ -346,6 +492,8 @@ describe('durable response variants', () => {
         .find(node => node?.turns.some(source => source.turnId === target.id)));
       f.store.contexts.editSummary('main', state.revision, consumer, 'Manual correction for the ending.');
     }
+    f.store.updateChat(f.state().revision, 'main', { ...f.state().settings, connectionId: 'main', promptId: 'default',
+      characterId: null, personaId: null, contextPresetId: preset, targetInputTokens: 2_500 });
     const before = f.state(), target = required(before.turns.at(-1)), steps = f.store.contexts.steps(jobId);
     expect(before.context.archivedTurnIds).toContain(target.id);
     f.regen(); await f.idle();

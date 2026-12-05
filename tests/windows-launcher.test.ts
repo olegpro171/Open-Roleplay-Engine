@@ -9,7 +9,9 @@ import { releaseServer } from './support/release-server.js';
 
 const roots: string[] = [];
 const children = new Set<ChildProcess>();
-const ps = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
+const ps = process.platform === 'win32'
+  ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
+  : 'pwsh';
 const a = 'a'.repeat(40), b = 'b'.repeat(40);
 afterEach(async () => {
   for (const child of children) {
@@ -48,7 +50,8 @@ function fixture() {
   cpSync(process.execPath,join(runtimeRoot,'node.exe')); writeFileSync(join(runtimeRoot,'LICENSE'),'synthetic runtime; native qualification uses official archive');
   const server = `import {createRequire} from 'node:module';const Database=createRequire(import.meta.url)(${JSON.stringify(resolve('node_modules/better-sqlite3'))});
 import {mkdirSync,existsSync,appendFileSync} from 'node:fs';import {dirname} from 'node:path';
-mkdirSync(dirname(process.env.ROLEPLAY_DATABASE),{recursive:true});const db=new Database(process.env.ROLEPLAY_DATABASE);db.exec('CREATE TABLE IF NOT EXISTS sentinel(text TEXT)');db.close();
+mkdirSync(dirname(process.env.ROLEPLAY_DATABASE),{recursive:true});const db=new Database(process.env.ROLEPLAY_DATABASE);
+if(!db.pragma('user_version',{simple:true})){db.exec(${JSON.stringify(readFileSync('migrations/0001_initial.sql','utf8'))});db.pragma('user_version=1');}db.close();
 appendFileSync(${JSON.stringify(join(root,'server-calls'))},process.env.ROLEPLAY_PORT+'\\n');
 if(existsSync(${JSON.stringify(join(root,'fail-live'))})&&process.env.ROLEPLAY_PORT==='0')throw Error('SYNTHETIC LIVE FAILURE');
 console.error('SYNTHETIC SERVER WARNING');${releaseServer}
@@ -92,7 +95,143 @@ it('reproduces the generated launchers and keeps external compatibility baseline
   const hash = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
   expect(hash('tests/fixtures/windows-launcher/f553710121c8.bat')).toBe('36da2eba41f560881797eaf4cd042ec3f11769b60b2e6fbbdcc98a3dc2f357ef');
   expect(hash('tests/fixtures/windows-launcher/b6387180d351.bat')).toBe('000184cb43b98b3fcdf26cfbbc556d2bd699a7f86b9d1b951705a4fd2cdde5af');
-  expect(hash('ORE-launcher.bat')).toBe('8090ad854f44a6477d54c7a3082994e7c87aab677ffcbd1311c37bfd8d4f47ff');
+  expect(hash('tests/fixtures/windows-launcher/db000ce0cc1c.bat')).toBe('f6614f6fb6739f68f298c1dc86941f4b57a74b3673169c40bccc8b0bb567b3d8');
+  expect(hash('ORE-launcher.bat')).toBe('f4b0e2e9b8c6cae6b306a86fa8b5a5cc011a2599014db2838aa7bc8c02f63caa');
+});
+
+it.skipIf(process.platform !== 'win32')('returns the worker exit status after real Ctrl+C without another console keystroke', () => {
+  const root=realpathSync.native(mkdtempSync(join(tmpdir(),"ORE console ' &() ! % история-"))); roots.push(root);
+  const batch=join(root,'ORE-launcher.bat'), stopped=join(root,'stopped');
+  const marker='# ORE_POWERSHELL_PAYLOAD';
+  const generated=readFileSync(resolve('ORE-launcher.bat'),'utf8');
+  const envelope=generated.slice(0,generated.indexOf('\r\n'+marker+'\r\n')+2+marker.length);
+  const payload=`
+$ErrorActionPreference='Stop'
+if ($env:ORE_TEST_CTRL -ne 'off') {
+ Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+public static class IsolatedConsole {
+ delegate bool Handler(uint kind);
+ static readonly ManualResetEvent handled=new ManualResetEvent(false);
+ static readonly Handler handler=delegate(uint kind) { handled.Set(); return true; };
+ [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(Handler h,bool add);
+ [DllImport("kernel32.dll")] static extern bool GenerateConsoleCtrlEvent(uint kind,uint group);
+ [DllImport("kernel32.dll")] static extern uint GetConsoleProcessList([Out] uint[] ids,uint length);
+ [StructLayout(LayoutKind.Explicit,Size=20)] struct InputRecord {
+   [FieldOffset(0)] public ushort type;
+   [FieldOffset(4)] public int pressed;
+   [FieldOffset(8)] public ushort repeat;
+   [FieldOffset(10)] public ushort key;
+   [FieldOffset(14)] public ushort character;
+ }
+ [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int id);
+ [DllImport("kernel32.dll",ExactSpelling=true)] static extern bool WriteConsoleInputW(IntPtr input,InputRecord[] records,uint length,out uint written);
+ public static void CheckKeyboard() {
+   if(Console.IsInputRedirected || Console.IsOutputRedirected || Console.IsErrorRedirected) throw new Exception("Worker lost the console.");
+   var key=new InputRecord {type=1,pressed=1,repeat=1,key=75,character=75};
+   var records=new InputRecord[]{key,key}; records[1].pressed=0;
+   uint written;
+   if(!WriteConsoleInputW(GetStdHandle(-10),records,2,out written) || written!=2 || Console.ReadKey(true).Key!=ConsoleKey.K)
+     throw new Exception("Worker could not read the user's keyboard.");
+ }
+ public static void Interrupt(uint driver) {
+   var ids=new uint[32]; uint count=GetConsoleProcessList(ids,32);
+   if(count<2 || count>32 || Array.IndexOf(ids,driver)>=0) throw new Exception("Test requires a separate console.");
+   if(!SetConsoleCtrlHandler(handler,true) || !GenerateConsoleCtrlEvent(0,0) || !handled.WaitOne(3000))
+     throw new Exception("The test console did not deliver Ctrl+C.");
+ }
+}
+'@
+ if ($env:ORE_TEST_CTRL -eq 'interactive') { [IsolatedConsole]::CheckKeyboard() }
+ [IsolatedConsole]::Interrupt([uint32]$env:ORE_TEST_DRIVER)
+} else {
+ if ([Console]::ReadLine() -cne 'original redirected input') { throw 'Worker lost redirected stdin.' }
+}
+[Console]::WriteLine('ORE stopped.')
+[Console]::Error.WriteLine('Worker diagnostic.')
+[IO.File]::WriteAllText($env:ORE_TEST_STOPPED,'worker exited')
+exit ([int]$env:ORE_TEST_STATUS)
+`;
+  writeFileSync(batch,(envelope+'\n'+payload).replaceAll(/\r?\n/gu,'\r\n'));
+  const env={...process.env,ORE_TEST_BATCH:batch,ORE_TEST_STOPPED:stopped};
+  for (const [mode,status] of [['interactive',0], ['captured',42]] as const) {
+    const stdout=join(root,'stdout.txt'), stderr=join(root,'stderr.txt');
+    const result=spawnSync(ps,['-NoProfile','-Command',`
+$env:ORE_TEST_DRIVER=[string]$PID
+$streams=@{}
+if ($env:ORE_TEST_CTRL -eq 'captured') { $streams=@{RedirectStandardOutput=$env:ORE_TEST_STDOUT;RedirectStandardError=$env:ORE_TEST_STDERR} }
+$child=Start-Process $env:ComSpec -WindowStyle Hidden -PassThru @streams -ArgumentList '/d /s /c ""%ORE_TEST_BATCH%""'
+try {
+ # Keep the process handle alive even if the worker exits between polls.
+ $null=$child.Handle
+ $deadline=[Diagnostics.Stopwatch]::StartNew()
+ while (!$child.HasExited -and ![IO.File]::Exists($env:ORE_TEST_STOPPED) -and $deadline.Elapsed.TotalSeconds -lt 12) { $null=$child.WaitForExit(60) }
+ if (!$child.WaitForExit(3000)) { throw 'Batch still waiting after Ctrl+C.' }
+ [Console]::WriteLine("Batch exit code: "+$child.ExitCode)
+ exit $child.ExitCode
+} finally { if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() } }
+`],{env:{...env,ORE_TEST_CTRL:mode,ORE_TEST_STATUS:String(status),ORE_TEST_STDOUT:stdout,ORE_TEST_STDERR:stderr},encoding:'utf8',timeout:20000});
+    expect(existsSync(stopped),result.stderr).toBe(true);
+    expect(result.status,result.stdout+result.stderr).toBe(status);
+    expect(result.stdout.trim()).toBe('Batch exit code: '+status);
+    if (mode === 'captured') {
+      expect(readFileSync(stdout,'utf8').trim()).toBe('ORE stopped.');
+      expect(readFileSync(stderr,'utf8').trim()).toBe('Worker diagnostic.');
+    }
+    rmSync(stopped);
+  }
+  const redirected=spawnSync('cmd.exe',['/d','/s','/c','""%ORE_TEST_BATCH%""'],{
+    env:{...env,ORE_TEST_CTRL:'off',ORE_TEST_STATUS:'130'},input:'original redirected input\r\n',encoding:'utf8',timeout:8000,windowsVerbatimArguments:true,
+  });
+  expect(redirected.status,redirected.stderr).toBe(130);
+  expect(redirected.stdout.trim()).toBe('ORE stopped.');
+  expect(redirected.stderr.trim()).toBe('Worker diagnostic.');
+},50000);
+
+describe.skipIf(process.platform !== 'win32' && spawnSync(ps, ['-Version']).status !== 0)('Windows launcher failure display', () => {
+  it.each(['en', 'ru'] as const)('fits the full error and a single support path inside the window (%s)', language => {
+    const report = String.raw`C:\Users\Admin\Мои  проекты\ORE-internal\logs\launcher-20261130-134627-a6bbd0aa-ce70-4c67-8d93-0e7bffec1c38.txt`;
+    const result = powershell(`$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
+$helper=[IO.File]::ReadAllText($env:ORE_TEST_HELPER)
+. ([scriptblock]::Create($helper.Substring(0,$helper.IndexOf('# The installed helper owns the lease'))))
+$script:OreLanguage=$env:ORE_TEST_LANGUAGE
+$script:OreReport=$env:ORE_TEST_REPORT
+$script:OreTerminal=@{Title='launching'; Color=$false}
+function Write-OreTerminalPanel {
+    [Console]::WriteLine((ConvertTo-Json -Compress -InputObject @(Get-OreTerminalLines $width)))
+}
+foreach ($width in @(36,80,120)) { Show-OreTerminalFailure installationLocked }
+Show-OreTerminalFailure logFailed`, {
+      ORE_TEST_HELPER: resolve('scripts/release/windows-package-launcher.ps1'), ORE_TEST_LANGUAGE: language, ORE_TEST_REPORT: report,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const frames: string[][] = result.stdout.trimEnd().split(/\r?\n/u).map(line => JSON.parse(line));
+    expect(frames).toHaveLength(4);
+    for (const [i, width] of [36, 80, 120, 120].entries()) {
+      const rows = frames[i].filter(line => line !== '');
+      expect(rows[0]).toMatch(/^  ┌─+┐$/u);
+      expect(rows.at(-1)).toMatch(/^  └─+┘$/u);
+      expect(rows[0].length).toBeLessThan(width);
+      const content = rows.slice(1, -1).map(line => {
+        expect(line).toMatch(/^  │ .* │$/u);
+        expect(line.length).toBe(rows[0].length);
+        return line.slice(4, -2).trimEnd();
+      });
+      expect(content.join(' ')).toContain(messages.launchStopped[language]);
+      if (i < 3) {
+        expect(content.join(' ')).toContain(messages.installationLocked[language]);
+        expect(content.join(' ')).toContain(messages.assistance[language]);
+        expect(content.join('').split(report)).toHaveLength(2);
+      } else {
+        expect(content.join(' ')).toContain(messages.logFailed[language]);
+        expect(content.join('')).not.toContain(report);
+        expect(content.join(' ')).not.toContain(messages.assistance[language]);
+      }
+    }
+  });
 });
 
 describe.skipIf(process.platform !== 'win32')('Windows PowerShell 5.1 builder and ZIP policy', () => {
@@ -124,6 +263,111 @@ function Get-OreHttps { throw 'Offline fixture' }
     expect(run.stdout).toContain(messages.menuSettings[language]+'|');
     expect(run.stdout).toContain(messages.menuHome[language]+'|0|0|');
     expect(run.stdout).toContain(messages.menuHome[language]+'|0|1|'+messages.menuRecoveryHint[language]);
+    expect(run.stdout).not.toContain(messages.menuCloseHint[language]);
+  });
+  it('keeps the attempted home action selected while another controller holds the installation lease', () => {
+    const root=realpathSync.native(mkdtempSync(join(tmpdir(),'ORE busy launcher-'))); roots.push(root);
+    const home=join(root,'ORE-internal'),entry=join(root,'ORE-launcher.bat');
+    mkdirSync(join(home,'cache'),{recursive:true});
+    writeFileSync(join(home,'.ore-installation'),'ORE-installation:1\n');
+    const input=`function Read-OreChoice($Title,$Primary,$Choices,$Notice,$Focus,$Seconds) {
+  [Console]::WriteLine("focus="+$Choices[$Focus].Action+"|"+$Notice)
+  if ($Title -ne 'menuHome') { throw 'Entered a locked action' }
+  if ($script:step -eq 3) { return (New-OreChoice '' 'back') }
+  return $Choices[@(0,1,2)[$script:step++]]
+}
+$script:step=0
+`;
+    const batch=readFileSync('ORE-launcher.bat','utf8')
+      .replace('# Bootstrap contract 2.',()=>input+'# Bootstrap contract 2.')
+      .replace('$interactive = ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected','$interactive = $true');
+    writeFileSync(entry,batch);
+    const run=powershell(`$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
+$lease=[IO.File]::Open($env:ORE_TEST_LEASE,'CreateNew','ReadWrite','None')
+try {
+  $s=[IO.File]::ReadAllText($env:ORE_BOOTSTRAP_FILE)
+  $m='# ORE_POWER'+'SHELL_PAYLOAD'
+  & ([scriptblock]::Create($s.Substring($s.LastIndexOf($m)+$m.Length))) -Language en
+  exit $LASTEXITCODE
+} finally { $lease.Dispose() }`,{ORE_BOOTSTRAP_FILE:entry,ORE_TEST_LEASE:join(home,'cache/launcher.lease')});
+    expect(run.status,run.stderr+run.stdout).toBe(0);
+    const lines=run.stdout.trim().split(/\r?\n/u);
+    expect(lines.filter(line=>line.startsWith('focus='))).toEqual(['focus=start|','focus=start|','focus=manage|','focus=settings|']);
+    expect(lines.filter(line=>line===messages.installationLocked.en)).toHaveLength(3);
+    expect(run.stdout).not.toContain(messages.menuRecoveryHint.en);
+    expect(run.stdout).not.toMatch(/log file/iu);
+    expect(existsSync(join(home,'logs'))).toBe(false);
+  });
+  it.each(['en','ru'] as const)('reports the effective update setting without importing configuration into the menu (%s)', language => {
+    const root=realpathSync.native(mkdtempSync(join(tmpdir(),'ORE update summary-'))); roots.push(root);
+    writeFileSync(join(root,'current'),'release-test\nnode-v24.19.0-win32-x64\n');
+    const result=powershell(`$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
+$batch=[IO.File]::ReadAllText($env:ORE_TEST_BATCH)
+$start=$batch.LastIndexOf('# ORE_POWERSHELL_PAYLOAD')+'# ORE_POWERSHELL_PAYLOAD'.Length
+. ([scriptblock]::Create($batch.Substring($start,$batch.IndexOf('# Bootstrap contract 2.')-$start)))
+$script:OreLanguage=$env:ORE_TEST_LANGUAGE
+$Installation=$env:ORE_TEST_HOME
+$env:ORE_SKIP_UPDATE=$null
+$config=Join-Path $Installation '.env'
+Get-OreVersionSummary
+$env:ORE_SKIP_UPDATE='1'
+Get-OreVersionSummary
+$env:ORE_SKIP_UPDATE=$null
+[IO.File]::WriteAllLines($config,@('# skip for this installation','ore_skip_update="1"','MENU_TEST_SENTINEL=private'))
+Get-OreVersionSummary
+if ($env:ORE_SKIP_UPDATE -or $env:MENU_TEST_SENTINEL) { throw 'Menu changed the worker environment' }
+$env:ORE_SKIP_UPDATE='0'
+Get-OreVersionSummary
+[IO.File]::WriteAllText((Join-Path $Installation 'updates-paused'),'')
+Get-OreVersionSummary`,{ORE_TEST_BATCH:resolve('ORE-launcher.bat'),ORE_TEST_LANGUAGE:language,ORE_TEST_HOME:root});
+    expect(result.status,result.stderr).toBe(0);
+    const [ordinary,processOverride,fileOverride,processWins,pinned]=result.stdout.trim().split(/\r?\n/u);
+    expect(ordinary).toContain(messages.menuLatest[language]);
+    expect(processWins).toBe(ordinary);
+    expect(processOverride).not.toBe(ordinary);
+    expect(fileOverride).toBe(processOverride);
+    expect(fileOverride).toContain('ORE_SKIP_UPDATE=1');
+    expect(pinned).toContain(messages.menuFixed[language]);
+  });
+  it('returns to the database and catalogue actions with separate diagnostic paths', () => {
+    const root=realpathSync.native(mkdtempSync(join(tmpdir(),'ORE manager errors-'))); roots.push(root);
+    mkdirSync(join(root,'cache'));
+    mkdirSync(join(root,'recovery'));
+    writeFileSync(join(root,'recovery/current'),'release-test\nnode-v24.19.0-win32-x64\n');
+    const report=join(root,'report.txt');
+    const run=powershell(`$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
+$batch=[IO.File]::ReadAllText($env:ORE_TEST_BATCH)
+$start=$batch.LastIndexOf('# ORE_POWERSHELL_PAYLOAD')+'# ORE_POWERSHELL_PAYLOAD'.Length
+. ([scriptblock]::Create($batch.Substring($start,$batch.IndexOf('# Bootstrap contract 2.')-$start)))
+$script:OreLanguage='en'
+$Installation=$env:ORE_TEST_HOME
+$script:OreReport=Join-Path $Installation 'report.txt'
+$script:OreTerminal=@{Color=$false;Start=-1}
+function Write-OreTerminalPanel { [Console]::WriteLine((ConvertTo-Json -Compress -InputObject @(Get-OreTerminalLines 100))) }
+function Get-OreHttps { throw 'Offline catalogue fixture' }
+function Read-OreChoice($Title,$Primary,$Choices,$Notice,$Focus) {
+  [Console]::WriteLine('focus '+$Choices[$Focus].Action)
+  $action=@('database','github','back')[$script:step++]
+  return ($Choices | Where-Object Action -eq $action)
+}
+$script:step=0
+Show-OreVersionManager`,{ORE_TEST_BATCH:resolve('ORE-launcher.bat'),ORE_TEST_HOME:root,ROLEPLAY_DATABASE:join(root,'fixture.sqlite')});
+    expect(run.status,run.stderr).toBe(0);
+    const lines=run.stdout.trim().split(/\r?\n/u);
+    expect(lines.filter(line=>line.startsWith('focus '))).toEqual(['focus latest','focus database','focus github']);
+    const boxes=lines.filter(line=>line.startsWith('[')).map(line=>JSON.parse(line) as string[]).filter(rows=>rows[0].includes('┌'));
+    expect(boxes).toHaveLength(2);
+    for (const [i,box] of boxes.entries()) {
+      const content=box.filter(line=>line.startsWith('  │ ')).map(line=>line.slice(4,-2).trimEnd());
+      expect(content.join(' ')).toContain([messages.menuDatabaseOverride.en,messages.menuCatalogueFailed.en][i]);
+      const pathStart=content.indexOf(messages.assistance.en)+1;
+      expect(pathStart).toBeGreaterThan(0);
+      expect(content.slice(pathStart).join('')).toBe(report);
+    }
+    expect(readFileSync(report,'utf8')).toContain('Offline catalogue fixture');
   });
   it('starts after three idle seconds and cancels the timer on a non-navigation key', () => {
     const run = powershell(`$ErrorActionPreference='Stop'
@@ -323,7 +567,7 @@ Show-OreVersionManager`,{ORE_TEST_BATCH:resolve('ORE-launcher.bat'),ORE_TEST_CAT
 $batch = [IO.File]::ReadAllText($env:ORE_TEST_BATCH)
 $start = $batch.LastIndexOf('# ORE_POWERSHELL_PAYLOAD')+'# ORE_POWERSHELL_PAYLOAD'.Length
 # Redirected tests supply the console dimensions as well as the keystrokes.
-$screen = $batch.Substring($start,$batch.IndexOf('# Bootstrap contract 2.')-$start).Replace('[Console]::WindowHeight','11')
+$screen = $batch.Substring($start,$batch.IndexOf('# Bootstrap contract 2.')-$start).Replace('[Console]::WindowHeight','11').Replace('[Console]::WindowWidth','38')
 . ([scriptblock]::Create($screen))
 $script:OreLanguage=$env:ORE_TEST_LANGUAGE
 $script:OreTerminal=@{Color=$false;Start=-1}
@@ -340,10 +584,64 @@ $choice = Read-OreChoice 'menuHome' (Get-OreMessage 'menuLatest') @(
     const [initial, moved, action] = result.stdout.trimEnd().split(/\r?\n/u);
     expect(JSON.parse(initial)).toContain('› '+messages.menuStart[language]);
     expect(JSON.parse(moved)).toContain('› '+messages.menuManage[language]);
-    expect(JSON.parse(moved)).toContain(messages.menuKeys[language]);
+    expect(JSON.parse(moved).replace(/\s+/gu,' ')).toContain(messages.menuKeys[language].replace(/\s+/gu,' '));
     expect(action).toBe('manage');
   });
-  it('replaces the old menu after shrinking and widening a real Windows console', () => {
+  it.each([[78,'en','Black'],[36,'ru','White']] as const)('restores the greeting on submenu return and leaves it alone on arrows (%i, %s, %s)', (width, language, background) => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ORE greeting-'))); roots.push(root);
+    const entry = join(root, 'ORE-launcher.bat'), frames = join(root, 'frames.txt');
+    const driver = `function Get-OreHttps { throw 'Offline fixture' }
+function Test-OreMenuKey { return $true }
+function Read-OreMenuKey {
+  # The host writes back the same glyph using a legacy attribute. Use a
+  # distinctive color since RawUI reads RGB colors back as palette indices.
+  $raw = $Host.UI.RawUI
+  $logo = [Management.Automation.Host.Rectangle]::new(2,2,2,2)
+  $label = if ([int]$env:ORE_TEST_WIDTH -lt 40) { [Management.Automation.Host.Rectangle]::new(2,6,2,6) }
+           else { [Management.Automation.Host.Rectangle]::new(18,3,18,3) }
+  $cell = $raw.GetBufferContents($logo)
+  $version = $raw.GetBufferContents($label)
+  if (!$ManageOnly -and !$SettingsOnly -and $script:greetingStep -eq 5) {
+    $y = [Console]::CursorTop-1
+    $above = $raw.GetBufferContents([Management.Automation.Host.Rectangle]::new(0,$y,12,$y))
+    if ((-join ($above | ForEach-Object Character)) -cne 'Worker output') { throw 'Header repaint overwrote earlier output' }
+  }
+  [IO.File]::AppendAllText($env:ORE_TEST_FRAMES, "$($cell[0,0].Character)$($version[0,0].Character)|$($cell[0,0].ForegroundColor)/$($version[0,0].ForegroundColor)|$([Console]::CursorTop)"+[Environment]::NewLine)
+  if ($ManageOnly -or $SettingsOnly -or $script:greetingStep -eq 0) {
+    $item = $cell[0,0]; $item.ForegroundColor = 'Magenta'; $cell[0,0] = $item
+    $raw.SetBufferContents([Management.Automation.Host.Coordinates]::new(2,2),$cell)
+    $item = $version[0,0]; $item.ForegroundColor = 'Magenta'; $version[0,0] = $item
+    $raw.SetBufferContents([Management.Automation.Host.Coordinates]::new($label.Left,$label.Top),$version)
+  }
+  if ($SettingsOnly -and [int]$env:ORE_TEST_WIDTH -lt 40) { [Console]::SetWindowSize(78,20) }
+  if ($ManageOnly -or $SettingsOnly) { return 'Escape' }
+  return @('DownArrow','Enter','DownArrow','DownArrow','Enter','Escape')[$script:greetingStep++]
+}
+$script:greetingStep = 0
+if ($SettingsOnly) { [Console]::WriteLine('Worker output') }
+`;
+    writeFileSync(entry, readFileSync('ORE-launcher.bat','utf8').replace('# Bootstrap contract 2.', () => driver+'# Bootstrap contract 2.')
+      .replace('$script:OreLanguage = if ($Language)', '$script:OreLanguage = if ($env:ORE_TEST_LANG) { $env:ORE_TEST_LANG } elseif ($Language)'));
+    const script = `$ErrorActionPreference='Stop'
+[Console]::BackgroundColor=$env:ORE_TEST_BG
+[Console]::SetWindowSize([int]$env:ORE_TEST_WIDTH,20)
+[Console]::Clear()
+[Console]::WriteLine('Earlier terminal output')
+& $env:ORE_TEST_ENTRY
+exit $LASTEXITCODE`;
+    const run = powershell(`$p=Start-Process (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -Wait -PassThru -ArgumentList @('-NoProfile','-EncodedCommand',$env:ORE_TEST_SCRIPT)
+exit $p.ExitCode`, { ORE_TEST_SCRIPT:Buffer.from(script,'utf16le').toString('base64'), ORE_TEST_FRAMES:frames, ORE_TEST_ENTRY:entry,
+      ORE_TEST_LANG:language, ORE_TEST_WIDTH:String(width), ORE_TEST_BG:background, NO_COLOR:undefined, TERM:'xterm', ORE_NO_PAUSE:'1' });
+    expect(run.status,run.stderr).toBe(0);
+    const rows = readFileSync(frames,'utf8').trim().split(/\r?\n/u).map(line => line.split('|'));
+    expect(rows.map(row=>row[0])).toEqual(Array(8).fill(language === 'ru' ? '█Л' : '█L'));
+    const original = rows[0][1];
+    expect(original).not.toContain('Magenta');
+    expect(rows.map(row=>row[1])).toEqual([original,'Magenta/Magenta','Magenta/Magenta',original,original,original,original,original]);
+    const menuTop = Number(rows[0][2]);
+    expect(rows.map(row=>Number(row[2]))).toEqual([menuTop,menuTop,menuTop,menuTop,menuTop,menuTop,menuTop+1,menuTop+1]);
+  });
+  it('preserves untouched menu rows on keypress and replaces the menu on resize in a real Windows console', () => {
     const root = realpathSync.native(mkdtempSync(join(tmpdir(),'ORE console resize-'))); roots.push(root);
     const output = join(root,'frames.json');
     const script = `$ErrorActionPreference='Stop'
@@ -357,36 +655,58 @@ try {
   Add-Type -Name Screen -Namespace ResizeTest -MemberDefinition @'
 [DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int id);
 [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-public static extern bool ReadConsoleOutputCharacter(IntPtr handle, System.Text.StringBuilder text, int length, int origin, out int read);
+public static extern bool ReadConsoleOutputCharacter(IntPtr handle, [Out] char[] text, int length, int origin, out int read);
 '@
   function Read-Screen {
     $size=[Console]::BufferWidth*[Console]::BufferHeight
-    $screen=[Text.StringBuilder]::new($size)
+    $screen=New-Object 'char[]' $size
     $read=0
     if (![ResizeTest.Screen]::ReadConsoleOutputCharacter([ResizeTest.Screen]::GetStdHandle(-11),$screen,$size,0,[ref]$read)) {
       throw (New-Object ComponentModel.Win32Exception)
     }
-    $null=$frames.Add($screen.ToString().TrimEnd())
+    $null=$frames.Add([string]::new($screen,0,$read).TrimEnd())
   }
+  function Test-OreMenuKey { return $true }
   function Read-OreMenuKey {
     Read-Screen
     switch ($script:step++) {
-      0 { [Console]::SetWindowSize(36,16); [Console]::SetBufferSize(36,100); return 'DownArrow' }
-      1 { [Console]::SetBufferSize(80,100); [Console]::SetWindowSize(80,20); return 'UpArrow' }
+      0 {
+        # Mark the heading's leading margin. A clear or a rewrite of the
+        # unchanged heading between keystrokes will remove the marker.
+        $anchor=[Console]::CursorTop
+        [Console]::Write('##')
+        [Console]::SetCursorPosition(0,$anchor)
+        return 'Spacebar'
+      }
+      1 { return 'DownArrow' }
+      2 { return 'Spacebar' }
+      3 { return 'DownArrow' } # The database choice adds a multi-line hint.
+      4 { return 'UpArrow' }
+      5 { [Console]::SetWindowSize(36,16); [Console]::SetBufferSize(36,100); return 'UpArrow' }
+      6 { [Console]::SetBufferSize(80,100); [Console]::SetWindowSize(80,20); return 'DownArrow' }
       default { [Console]::SetWindowSize(48,16); [Console]::SetBufferSize(48,100); return 'Escape' }
     }
   }
   foreach ($plain in @($true,$false)) {
+    if ($plain) { [Console]::BackgroundColor='Black'; [Console]::ForegroundColor='Gray' }
+    else { [Console]::BackgroundColor='Gray'; [Console]::ForegroundColor='Black' }
     [Console]::SetWindowSize(76,20); [Console]::SetBufferSize(76,100); [Console]::Clear()
     [Console]::WriteLine('Earlier terminal output')
-    $script:OreTerminal=New-OreTerminal -InteractiveMenu
+    $env:TERM=if ($plain) { 'dumb' } else { 'xterm' }
+    $script:OreTerminal=New-OreTerminal
     $script:OreTerminal.PlainConsole=$plain
     $script:step=0
     Show-OreGreeting $LauncherVersion
+    $script:OreReport='C:\\ORE\\logs\\launcher.txt'
+    Show-OreTerminalFailure installationLocked
+    # The home menu resumes in its own presenter after the startup worker exits.
+    $script:OreTerminal=New-OreTerminal
+    $script:OreTerminal.PlainConsole=$plain
     $null=Read-OreChoice menuHome (Get-OreMessage menuLatest) @(
       (New-OreChoice (Get-OreMessage menuStart) start)
       (New-OreChoice (Get-OreMessage menuManage) manage)
-    )
+      (New-OreChoice (Get-OreMessage menuLocate) database)
+    ) -AutoStartSeconds 3
     Read-Screen
   }
   [IO.File]::WriteAllText($env:ORE_TEST_SCREEN,(ConvertTo-Json -InputObject $frames))
@@ -396,16 +716,123 @@ exit $child.ExitCode`,{ORE_TEST_BATCH:resolve('ORE-launcher.bat'),ORE_TEST_SCRIP
     const contents=existsSync(output) ? readFileSync(output,'utf8') : '';
     expect(run.status,run.stderr+contents).toBe(0);
     const frames: string[]=JSON.parse(contents);
-    expect(frames).toHaveLength(8);
+    const focusByStep = [messages.menuStart.ru, messages.menuStart.ru, messages.menuManage.ru, messages.menuManage.ru,
+      messages.menuLocate.ru, messages.menuManage.ru, messages.menuStart.ru, messages.menuManage.ru];
+    const framesPerConsole = focusByStep.length + 1; // Escape removes the menu.
+    expect(frames).toHaveLength(2 * framesPerConsole);
     for (const [index,frame] of frames.entries()) {
       expect(frame).toContain('Earlier terminal output');
       expect(frame).toContain('Open Roleplay Engine');
-      const step=index % 4;
-      for (const label of [messages.menuHome.ru,messages.menuStart.ru,messages.menuManage.ru]) {
-        expect(frame.split(label).length-1,`frame ${index}, ${label}\n${frame.trimEnd()}`).toBe(step===3 ? 0 : 1);
+      const step=index % framesPerConsole;
+      expect(frame.includes('##'), `untouched heading in frame ${index}`).toBe(step>=1 && step<=5);
+      expect(frame.includes(messages.menuStartCountdown.ru.replace('{seconds}','3'))).toBe(step===0);
+      expect(frame.replace(/\s+/gu,' ').includes(messages.menuDatabaseHint.ru)).toBe(step===4);
+      if (step<=5) expect(frame.split(messages.menuKeys.ru)).toHaveLength(2);
+      if (step===0) {
+        expect(frame).toContain('┌─');
+        expect(frame).toContain(messages.launchStopped.ru);
+        expect(frame.split('launcher.txt')).toHaveLength(2);
+        expect(frame).toContain('└─');
+        expect(frame.indexOf('└─')).toBeLessThan(frame.indexOf(messages.menuHome.ru));
       }
-      if (step!==3) expect(frame).toContain('› '+(step===1 ? messages.menuManage.ru : messages.menuStart.ru));
+      for (const label of [messages.menuHome.ru,messages.menuStart.ru,messages.menuManage.ru]) {
+        expect(frame.split(label).length-1,`frame ${index}, ${label}\n${frame.trimEnd()}`).toBe(step===focusByStep.length ? 0 : 1);
+      }
+      if (step<focusByStep.length) expect(frame).toContain('› '+focusByStep[step]);
     }
+  });
+  it('keeps Next page and the focused release inside the visible console rectangle after resizing', () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(),'ORE release viewport-'))); roots.push(root);
+    const output = join(root,'viewport.json');
+    const script = `$ErrorActionPreference='Stop'
+try {
+  [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
+  $batch=[IO.File]::ReadAllText($env:ORE_TEST_BATCH)
+  $start=$batch.LastIndexOf('# ORE_POWERSHELL_PAYLOAD')+'# ORE_POWERSHELL_PAYLOAD'.Length
+  . ([scriptblock]::Create($batch.Substring($start,$batch.IndexOf('# Bootstrap contract 2.')-$start)))
+  $script:OreLanguage='ru'
+  [Console]::SetWindowSize(38,16); [Console]::SetBufferSize(38,100)
+  $script:OreTerminal=New-OreTerminal
+  Show-OreGreeting $LauncherVersion
+  $options=@(foreach ($name in @('Весна','Лето','Длинное русское название выпуска с полным описанием изменений','Осень','Зима')) {
+    New-OreChoice $name local -Columns @($name,'2026-11-30','Совместима')
+  })
+  Format-OreVersionRows $options
+  $options+=New-OreChoice (Get-OreMessage menuNext) next
+  $options+=New-OreChoice (Get-OreMessage menuBack) back
+  $frames=New-Object Collections.ArrayList
+  $script:step=0
+  Add-Type -Name Viewport -Namespace ReleaseMenu -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int id);
+[DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+public static extern bool ReadConsoleOutputCharacter(IntPtr handle, [Out] char[] text, int length, int origin, out int read);
+'@
+  function Read-Viewport {
+    $top=[Console]::WindowTop; $left=[Console]::WindowLeft
+    $width=[Console]::WindowWidth
+    $rows=for ($y=$top;$y -lt $top+[Console]::WindowHeight;$y++) {
+      $line=New-Object 'char[]' $width
+      $read=0
+      if (![ReleaseMenu.Viewport]::ReadConsoleOutputCharacter([ReleaseMenu.Viewport]::GetStdHandle(-11),$line,$width,(($y -shl 16)+$left),[ref]$read)) {
+        throw (New-Object ComponentModel.Win32Exception)
+      }
+      [string]::new($line,0,$read)
+    }
+    return $rows -join ' '
+  }
+  $idle=New-Object Collections.ArrayList
+  function Test-OreMenuKey {
+    if ($script:step -eq 5 -and $idle.Count -lt 2) {
+      $null=$idle.Add(@{width=[Console]::WindowWidth;view=(Read-Viewport)})
+      if ($idle.Count -eq 1) { [Console]::SetBufferSize(90,100); [Console]::SetWindowSize(90,23) }
+      else { [Console]::SetWindowSize(38,16); [Console]::SetBufferSize(38,100) }
+      return $false
+    }
+    return $true
+  }
+  function Read-OreMenuKey {
+    $null=$frames.Add((Read-Viewport))
+    switch ($script:step++) {
+      5 { [Console]::SetBufferSize(90,100); [Console]::SetWindowSize(90,23); return 'UpArrow' }
+      6 { [Console]::SetWindowSize(38,16); [Console]::SetBufferSize(38,100); return 'DownArrow' }
+      7 { return 'Enter' }
+      default { return 'DownArrow' }
+    }
+  }
+  $choice=Read-OreChoice menuGithub (Get-OreMessage menuPage @{page=1}) $options
+  $words=1..80 | ForEach-Object { 'глава'+$_.ToString('00') }
+  $details=New-Object Collections.ArrayList
+  function Read-OreMenuKey {
+    $null=$details.Add((Read-Viewport))
+    if ($details.Count -eq 1) { return 'RightArrow' }
+    if ($details.Count -eq 2) { return 'LeftArrow' }
+    if ($details.Count -lt 12 -and $details[$details.Count-1] -notlike '*глава80*') { return 'RightArrow' }
+    return 'Enter'
+  }
+  $longChoice=Read-OreChoice menuGithub '' @((New-OreChoice ('Заголовок '+($words -join ' ')) local))
+  [IO.File]::WriteAllText($env:ORE_TEST_SCREEN,(ConvertTo-Json -Depth 4 @{frames=$frames;idle=$idle;action=$choice.Action;details=$details;longAction=$longChoice.Action}))
+} catch { [IO.File]::WriteAllText($env:ORE_TEST_SCREEN,$_.Exception.ToString()); exit 1 }`;
+    const run=powershell(`$child=Start-Process (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -PassThru -Wait -ArgumentList @('-NoProfile','-EncodedCommand',$env:ORE_TEST_SCRIPT)
+exit $child.ExitCode`,{ORE_TEST_BATCH:resolve('ORE-launcher.bat'),ORE_TEST_SCRIPT:Buffer.from(script,'utf16le').toString('base64'),ORE_TEST_SCREEN:output});
+    const contents=existsSync(output) ? readFileSync(output,'utf8') : '';
+    expect(run.status,run.stderr+contents).toBe(0);
+    const {frames,idle,action,details,longAction}=JSON.parse(contents) as {
+      frames:string[];idle:{width:number;view:string}[];action:string;details:string[];longAction:string;
+    };
+    expect(action).toBe('next');
+    expect(frames[5], 'Next page in the 38-column, 16-row viewport').toContain('› '+messages.menuNext.ru);
+    expect(idle.map(frame=>frame.width)).toEqual([38,90]);
+    for (const frame of idle) expect(frame.view).toContain('› '+messages.menuNext.ru);
+    const labels=['Весна','Лето','Длинное','Осень','Зима',messages.menuNext.ru,'Зима',messages.menuNext.ru];
+    expect(frames).toHaveLength(labels.length);
+    labels.forEach((label,i)=>expect(frames[i], `viewport ${i}`).toContain('› '+label));
+    expect(frames[2].replace(/\s+/gu,' ')).toContain('Длинное русское название выпуска с полным описанием изменений');
+    expect(longAction).toBe('local');
+    expect(details[0]).toBe(details[2]);
+    expect(details[1]).not.toBe(details[0]);
+    for (const page of details) expect(page).toContain('› Заголовок');
+    const allPages=details.join(' ');
+    for (let i=1;i<=80;i++) expect(allPages).toContain('глава'+String(i).padStart(2,'0'));
   });
   it.each(['en', 'ru'] as const)('keeps the ready address during updates and replaces it on shutdown or failure (%s)', language => {
     const result = powershell(`$ErrorActionPreference='Stop'

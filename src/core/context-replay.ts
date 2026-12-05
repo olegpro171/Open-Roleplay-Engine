@@ -10,7 +10,7 @@ import { operationKey, savedSummaries } from './context-reuse.js';
 import { managedInputCosts, summarySeparator, summaryText } from './prompt.js';
 import { refusalAffected } from './summary-refusals.js';
 import { countText } from './tokens.js';
-import { requiredVerbatimTail } from './continuation.js';
+import { minimumVerbatimTurns } from './memory-tail.js';
 
 type ReplayDecision = {
   next: ContextOperation | null;
@@ -57,7 +57,7 @@ export class PreparationReplay {
     this.positions = new Map(turns.map((turn, index) => [turn.id, index + 1]));
     this.costs = managedInputCosts(connection, settings, turns, sources, snapshot.loreResolution, snapshot.turnInstruction);
     this.budget = requestInputLimit(this.costs.budget);
-    const minimum = requiredVerbatimTail(this.config.minTail, snapshot.turnInstruction);
+    const minimum = minimumVerbatimTurns(this.config, turns, snapshot.turnInstruction);
     this.lastCutoff = this.hasMessages ? Math.max(0, turns.filter(turn => turn.complete).length - minimum) : context.archivedTurnIds.length;
 
     const nodes = new Map(context.summaries.map(node => [refKey(node), node]));

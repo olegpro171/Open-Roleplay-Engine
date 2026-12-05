@@ -9,19 +9,20 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Store } from './store.js';
 import { AppError } from '../core/errors.js';
-import { backupTables, type BackupTable, type BackupUnit, type DataOutcome, type ReportBackupProgress } from '../shared/backups.js';
-import { defaultPrompt } from '../shared/library.js';
-import { defaultContextPreset } from '../shared/context.js';
+import { backupTables, type BackupTable, type BackupPlan, type BackupUnit, type DataOutcome, type ReportBackupProgress } from '../shared/backups.js';
+import { standardPresets } from '../shared/standard-presets.js';
+import { insertBuiltin } from './builtin-presets.js';
 import { portableRowCount, rows, str, json, rowSchema, validateContent, type BackupRow } from './backup-validation.js';
 import { z } from 'zod';
 
 export function datasetEpoch(db: Database.Database): string {
   return z.object({ epoch: z.string() }).parse(db.prepare('SELECT epoch FROM dataset_state WHERE id = 1').get()).epoch;
 }
-export function stateToken(db: Database.Database): string {
+export function stateToken(db: Database.Database, protectedPresets: readonly string[] = []): string {
   // This includes chat children and organization/image state, not only revision counters.
   const hash = createHash('sha256');
   hash.update(datasetEpoch(db));
+  hash.update(JSON.stringify(protectedPresets));
   for (const table of backupTables) {
     const { count } = z.object({ count: z.number() }).parse(db.prepare(`SELECT count(*) AS count FROM "${table}"`).get());
     hash.update(`${table}:${count}:`);
@@ -45,6 +46,9 @@ export function sanitizePortable(db: Database.Database, report?: ReportBackupPro
   db.transaction(() => {
     db.exec('DELETE FROM sessions; DELETE FROM owners; DELETE FROM runtime_owner; DELETE FROM lore_commands; DELETE FROM data_commands; DELETE FROM branch_commands; DELETE FROM composer_drafts; DELETE FROM composer_suggestion_sessions;');
     db.prepare("UPDATE dataset_state SET epoch = 'initial' WHERE id = 1").run();
+    db.exec("UPDATE guidance_operations SET status='interrupted' WHERE status='running'; UPDATE guidance_versions SET session=NULL");
+    const rotateGuidance = db.prepare('UPDATE guidance_operations SET id=?, fingerprint=? WHERE chat_id=? AND id=?');
+    for (const row of rows(db,'guidance_operations','chat_id,id')) rotateGuidance.run(randomUUID(), '0'.repeat(64), row.chat_id, row.id);
     const interrupted = message('outcome.backupInterrupted');
     db.prepare("UPDATE generations SET status = 'interrupted', error = ?, error_message = ? WHERE status = 'running'").run(interrupted.fallback, JSON.stringify(interrupted));
     const rotateRequest = db.prepare('UPDATE generations SET request_id = ? WHERE id = ?');
@@ -75,7 +79,7 @@ export function sanitizePortable(db: Database.Database, report?: ReportBackupPro
 }
 
 function childCount(db: Database.Database, chatId: string): number {
-  return ['turns','generations','summaries','context_jobs','lore_states','lore_operations'].reduce((sum,table) => sum + z.object({ n: z.number() }).parse(db.prepare(`SELECT count(*) n FROM ${table} WHERE chat_id = ?`).get(chatId)).n,0)
+  return ['turns','guidance_versions','guidance_operations','generations','summaries','context_jobs','lore_states','lore_operations'].reduce((sum,table) => sum + z.object({ n: z.number() }).parse(db.prepare(`SELECT count(*) n FROM ${table} WHERE chat_id = ?`).get(chatId)).n,0)
     + z.object({ n: z.number() }).parse(db.prepare('SELECT count(*) n FROM response_variants JOIN turns ON turns.id = response_variants.turn_id WHERE turns.chat_id = ?').get(chatId)).n
     + z.object({ n: z.number() }).parse(db.prepare('SELECT count(*) n FROM context_steps JOIN context_jobs ON context_jobs.id = context_steps.job_id WHERE context_jobs.chat_id = ?').get(chatId)).n;
 }
@@ -97,10 +101,16 @@ export function importUnits(current: Database.Database, incoming: Database.Datab
       units.push({ kind, id: str(row,'id'), name: z.string().parse(data.name ?? data.title), overlap: Boolean(old), children: kind === 'chats' && old ? groupChildCount(current, str(row, 'id')) : 0 });
     }
   }
+  // Tombstones transfer an explicit removal only when there is a record to remove.
+  for (const row of rows(incoming, 'builtin_presets')) {
+    if (row.installed_version !== null) continue;
+    const name = current.prepare("SELECT json_extract(data, '$.name') FROM library WHERE id = ?").pluck().get(row.id);
+    if (typeof name === 'string') units.push({ kind: 'library', id: str(row, 'id'), name, overlap: true, deletion: true, children: 0 });
+  }
   return units;
 }
 
-export function mergeContent(destination: Database.Database, incoming: Database.Database) {
+export function mergeContent(destination: Database.Database, incoming: Database.Database, protectedPresets: readonly string[] = []) {
   const hasIncomingChat = incoming.prepare('SELECT 1 FROM chat_groups WHERE id = ?');
   const getGroup = destination.prepare('SELECT * FROM chat_groups WHERE id = ?');
   for (const branch of rows(incoming, 'chats', 'id, group_id')) {
@@ -198,12 +208,31 @@ export function mergeContent(destination: Database.Database, incoming: Database.
     if (existing && !isDeepStrictEqual(existing,mapped)) throw new AppError(422,'backup_asset_conflict',message("errors.an_immutable_picture_asset_could_not_be_mapped"));
     if (!existing) insertRow(destination,'picture_assets',mapped);
   }
+  for (const entry of standardPresets) {
+    const source = incoming.prepare('SELECT installed_version FROM builtin_presets WHERE id = ?').get(entry.id);
+    const target = destination.prepare('SELECT installed_version FROM builtin_presets WHERE id = ?').get(entry.id);
+    const incomingRow = hasIncomingLibrary.get(entry.id);
+    const importsUnowned = incomingRow && !source && target;
+    const replacesUnowned = source && library.get(entry.id) && !target;
+    if (importsUnowned || replacesUnowned) {
+      throw new AppError(422, 'builtin_collision', message('builtin.collision'));
+    }
+    if (!source || incomingRow) continue;
+    if (protectedPresets.includes(entry.id) && library.get(entry.id)) throw new AppError(409, 'item_in_use', message('library_delete.preset_default'));
+    // Replaced groups were already removed. Incoming selections are checked in
+    // validateContent; retained groups may never lose a referenced preset.
+    const key = entry.kind === 'prompts' ? '$.promptId' : '$.contextPresetId';
+    if (destination.prepare('SELECT 1 FROM chat_groups WHERE json_extract(settings, ?) = ? LIMIT 1').get(key, entry.id)) {
+      throw new AppError(409, 'item_in_use', message('library_delete.preset_in_use'));
+    }
+    destination.prepare('DELETE FROM library WHERE id = ?').run(entry.id);
+  }
   // Deferrable checks allow independent saved records to refer forward to one another.
   for (const table of backupTables) {
     if (table === 'picture_assets') continue;
     for (const row of rows(incoming,table)) {
       const mapped = table === 'character_pictures' ? { ...row, asset_id: assetMap.get(str(row,'asset_id')) ?? null } : row;
-      insertRow(destination,table,mapped,table === 'connections' || table === 'library' || table === 'tags');
+      insertRow(destination,table,mapped,table === 'connections' || table === 'library' || table === 'builtin_presets' || table === 'tags');
     }
   }
   destination.exec('DELETE FROM picture_assets WHERE NOT EXISTS (SELECT 1 FROM character_pictures WHERE asset_id = picture_assets.id)');
@@ -211,28 +240,29 @@ export function mergeContent(destination: Database.Database, incoming: Database.
   return retainedEffects;
 }
 
-export function compareSnapshot(preview: Database.Database, incoming: Database.Database, token = stateToken(preview), report?: ReportBackupProgress) {
+export function compareSnapshot(preview: Database.Database, incoming: Database.Database, token = stateToken(preview), report?: ReportBackupProgress, protectedPresets: readonly string[] = []): BackupPlan {
   const units = importUnits(preview, incoming);
   const overlaps = units.filter(unit => unit.overlap).length;
   try {
     report?.('merge');
     const effects = preview.transaction(() => {
       preview.pragma('defer_foreign_keys = ON');
-      const effects = mergeContent(preview,incoming);
+      const effects = mergeContent(preview,incoming,protectedPresets);
       validateContent(preview, report, 'merged');
       return effects;
     })();
     return { token, units, overlaps, effects, blockers: [] as string[] };
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'SQLITE_FULL') throw error;
-    return { token, units, overlaps, effects: [], blockers: [error instanceof AppError ? error.message : 'The combined backup violates a saved reference, identity or unique constraint. No data was changed.'] };
+    const reason = error instanceof AppError ? error.message : 'The combined backup violates a saved reference, identity or unique constraint. No data was changed.';
+    return { token, units, overlaps, effects: [], blockers: [reason], blockerMessage: error instanceof AppError ? error.localized : undefined };
   }
 }
 
 export class BackupStore {
-  constructor(private store: Store, private scratch = tmpdir()) {}
+  constructor(private store: Store, private scratch = tmpdir(), private protectedPresets: () => string[] = () => []) {}
   get epoch() { return datasetEpoch(this.store.sqlite); }
-  get token() { return stateToken(this.store.sqlite); }
+  get token() { return stateToken(this.store.sqlite, this.protectedPresets()); }
   replay(requestId: string, digest: string): DataOutcome | null {
     const row = this.store.sqlite.prepare('SELECT digest,outcome FROM data_commands WHERE id = ?').get(requestId);
     if (!row) return null;
@@ -260,7 +290,7 @@ export class BackupStore {
       clone = new Database(path);
       clone.pragma('foreign_keys = ON');
       clone.pragma('temp_store = FILE');
-      return compareSnapshot(clone, incoming, token);
+      return compareSnapshot(clone, incoming, token, undefined, this.protectedPresets());
     } catch (error) {
       if (error instanceof Error && 'code' in error && ['ENOSPC', 'SQLITE_FULL'].includes(String(error.code))) {
         throw new AppError(507,'backup_disk_space',message("errors.backup_staging_ran_out_of_disk_space_free"));
@@ -278,7 +308,7 @@ export class BackupStore {
     if (!incoming && !input.overwrite) throw new AppError(409,'wipe_confirmation',message("errors.confirm_the_wipe_before_continuing"));
     if (incoming) {
       const plan = this.preflight(incoming);
-      if (plan.blockers.length) throw new AppError(422,'backup_blocked',plan.blockers.join(' '));
+      if (plan.blockers.length) throw new AppError(422,'backup_blocked',plan.blockerMessage ?? plan.blockers.join(' '));
     }
     return this.store.sqlite.transaction(() => {
       this.store.ensureIdle();
@@ -286,12 +316,11 @@ export class BackupStore {
       this.store.sqlite.pragma('defer_foreign_keys = ON');
       if (incoming) {
         if (!input.overwrite && importUnits(this.store.sqlite,incoming).some(unit => unit.overlap)) throw new AppError(409,'overwrite_required',message("errors.explicit_overwrite_approval_is_required_for_overlapping_identities"));
-        mergeContent(this.store.sqlite,incoming);
+        mergeContent(this.store.sqlite,incoming,this.protectedPresets());
       } else {
         this.store.sqlite.exec('DELETE FROM chat_groups; DELETE FROM branch_commands; DELETE FROM credentials; DELETE FROM character_tags; DELETE FROM character_pictures; DELETE FROM picture_assets; DELETE FROM tags; DELETE FROM library; DELETE FROM connections; DELETE FROM lore_commands;');
-        const createdAt = new Date().toISOString();
-        insertRow(this.store.sqlite,'library',{ created_at: createdAt, id: 'default', kind: 'prompts', revision: 0, data: JSON.stringify(defaultPrompt) });
-        insertRow(this.store.sqlite,'library',{ created_at: createdAt, id: 'default-context', kind: 'contexts', revision: 0, data: JSON.stringify(defaultContextPreset) });
+        this.store.sqlite.exec('DELETE FROM builtin_presets');
+        for (const entry of standardPresets) insertBuiltin(this.store.sqlite, entry);
         this.store.sqlite.prepare('DELETE FROM sessions WHERE hash != ?').run(sessionHash ?? '');
         this.store.sqlite.exec('UPDATE library_state SET revision = revision + 1 WHERE id = 1');
       }

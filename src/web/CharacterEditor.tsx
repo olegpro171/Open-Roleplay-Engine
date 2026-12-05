@@ -1,26 +1,30 @@
+import type { LibrarySaveReceipt } from './LibraryDraft';
+import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
+import { finishEditorFieldOnEnter } from './editor-field-keys';
+import { DisclosureSummary } from './DisclosureSummary';
 import { useTextState, errorText, t, message as msg, useLocale } from './localization';
 import { cardInstructionLabel, stateLabel } from './localization-labels';
 import { SpeechColorSelector } from './SpeechColorSelector';
 import type { ChatPreviewAppearance } from './ChatTextPreview';
 import { newId } from './uuid';
-import { Icon } from './Icon';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions';
 import { WarningDetails, WarningMessages } from './WarningDialog';
 import type { CharacterSaveCommand } from '../shared/library';
 import { PictureEditor, PictureSquare, pictureMutation, savedPictureDraft } from './Pictures';
 import { useContext, useEffect, useId, useMemo, useRef, useState, type InvalidEvent, type MouseEventHandler } from 'react';
 import { flushSync } from 'react-dom';
-import { EditorNameField, revealInvalidField } from './LibraryEditorFields';
+import { EditorNameField, EstimatedEditorTextarea, revealInvalidField } from './LibraryEditorFields';
+import { EditorTokenEstimates } from './EditorTokenEstimate';
 import { EditorTabs } from './EditorTabs';
 import { EditorActions } from './EditorActions';
 import { CopyLibraryDraft, LibraryDraftNotice, useLibraryEditorDraft } from './LibraryDraft';
 import type { DraftOf, SetupReturn } from './library-draft';
-import { EditorTextarea } from './EditorTextarea';
 import { readCharacterAlternateGreetings, characterLabel, maxAlternateGreetings, type LibraryCharacter, type LibrarySnapshot } from '../shared/library';
 import type { TagPolicy, TagReview } from '../shared/tags';
 import { ApiError, api } from './api';
 import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from './Controls';
-import { TagChooser, TagImportOptions, TagManager, type TagCommit } from './Tags';
+import { TagChooser, TagImportActions, TagImportOptions } from './Tags';
+import { TagManager, type TagCommit } from './TagManager';
 import { sortLibraryRecords } from './library-sorting';
 
 const characterTabs = [
@@ -28,9 +32,9 @@ const characterTabs = [
   ['dialogue', 'character_editor.dialogue'],
   ['library', 'character_editor.lore_and_tags'],
 ] as const;
-type CharacterTab = (typeof characterTabs)[number][0];
+export type CharacterTab = (typeof characterTabs)[number][0];
 
-type Initial = { id?: string; revision: number; data: LibraryCharacter; returnTo?: SetupReturn };
+type Initial = { startTab?: CharacterTab; id?: string; revision: number; data: LibraryCharacter; returnTo?: SetupReturn };
 function editableCharacter(data: LibraryCharacter): LibraryCharacter {
   const greetings = readCharacterAlternateGreetings(data);
   const editable = greetings.success ? { ...data, alternate_greetings: greetings.data } : { ...data };
@@ -42,10 +46,10 @@ function editableCharacter(data: LibraryCharacter): LibraryCharacter {
   if (note.success) editable.depth_prompt = note.data;
   return editable;
 }
-export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: LibrarySnapshot; appearance: ChatPreviewAppearance; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (id: string) => void }) {
+export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: LibrarySnapshot; appearance: ChatPreviewAppearance; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (receipt: LibrarySaveReceipt, keepOpen: boolean, tab: CharacterTab) => void }) {
   useLocale();
   const formId = useId();
-  const [activeTab, setActiveTab] = useState<CharacterTab>('profile');
+  const [activeTab, setActiveTab] = useState<CharacterTab>(initial.startTab ?? 'profile');
   const [baselineData, setBaselineData] = useState(() => editableCharacter(initial.data));
   const [baselinePicture, setBaselinePicture] = useState(() => library.characterPictures.find(picture => picture.characterId === initial.id) ?? null);
   const [picture, setPicture] = useState(() => savedPictureDraft(baselinePicture));
@@ -76,16 +80,16 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
   const draft = useMemo<DraftOf<'characters'>>(() => ({ kind: 'characters', id: initial.id, returnTo: initial.returnTo, revision, data, tagIds, pictureOmitted: pictureChanged || processing, numbers: numberDraft.values }),
     [initial.id, initial.returnTo, revision, data, tagIds, pictureChanged, processing, numberDraft.values]);
   const storageError = useLibraryEditorDraft(draft, dirty);
-  const committed: TagCommit = (before, after, snapshot, deletedId) => {
+  const committed: TagCommit = (before, after, snapshot, deletedIds) => {
     if (!alive.current || before !== revision || snapshot.revision !== after) return;
     const character = snapshot.characters.find(character => character.id === initial.id);
     const links = snapshot.characterTags.filter(link => link.characterId === initial.id).map(link => link.tagId);
-    const expected = baseline.filter(id => id !== deletedId);
+    const expected = baseline.filter(id => !deletedIds?.has(id));
     // Advance only our own checked organizational mutation, with the editor's
     // actual character and assignment dependencies still unchanged.
     if (initial.id && (character?.revision !== originalRevision.current || (character?.titleComment ?? '') !== (baselineData.titleComment ?? '') || character?.speechColor !== baselineData.speechColor || (snapshot.characterPictures.find(picture => picture.characterId === initial.id)?.key ?? null) !== (baselinePicture?.key ?? null) || expected.length !== links.length || expected.some(id => !links.includes(id)))) return;
     setRevision(after); setBaseline(links); setEmbedded(null);
-    if (deletedId) setTagIds(ids => ids.filter(id => id !== deletedId));
+    if (deletedIds) setTagIds(ids => ids.filter(id => !deletedIds.has(id)));
   };
   async function applyEmbedded() {
     if (!initial.id || !embedded || busy || pending || stale) return;
@@ -102,14 +106,16 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     });
     setPending(false);
   }
-  async function save(frozen?: CharacterSaveCommand) {
+  const keepOpenOnRetry = useRef(false);
+  async function save(frozen?: CharacterSaveCommand, keepOpen = false) {
     if (busy || submitting.current || processing || (!frozen && (stale || uncertain))) return;
     submitting.current = true; setPending(true); setError('');
+    if (!frozen) keepOpenOnRetry.current = keepOpen;
     const command: CharacterSaveCommand = frozen ?? { kind: 'characters', requestId: newId(), revision, data: structuredClone(data), tagIds: [...tagIds], expectedPicture: baselinePicture?.key ?? null, picture: pictureMutation(picture, baselinePicture) };
     setUncertain(command);
-    let id: string | undefined;
+    let receipt: LibrarySaveReceipt | undefined;
     const ok = await run(async () => {
-      try { id = (await api<{ id: string }>(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST', command)).id; }
+      try { receipt = await api<LibrarySaveReceipt>(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST', command); }
       catch (error) {
         if (alive.current) {
           if (error instanceof ApiError && error.status >= 400 && error.status < 500) { setUncertain(null); setError(errorText(error)); }
@@ -121,7 +127,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     submitting.current = false;
     if (!alive.current) return;
     setPending(false);
-    if (ok && id) { setUncertain(null); saved(id); }
+    if (ok && receipt) { setUncertain(null); saved(receipt, keepOpenOnRetry.current, activeTab); }
   }
   function reconcile() {
     const current = library.characters.find(card => card.id === initial.id);
@@ -171,20 +177,17 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     };
   }
   function textField(field: 'description' | 'personality' | 'scenario' | 'mes_example' | 'first_mes', label: string, help: string, placeholder?: string) {
-    const helpId = `${formId}-${field}-help`;
-    return <label className="full">{label}
-      <small id={helpId}>{help}</small>
-      <EditorTextarea aria-label={label} aria-describedby={helpId} placeholder={placeholder} maxLength={100_000} value={data[field]}
-        onChange={event => setData({ ...data, [field]: event.target.value })} />
-    </label>;
+    return <EstimatedEditorTextarea className="full" label={label} help={help} options={{ omitBlank: true, visibleOnly: true }}
+      placeholder={placeholder} maxLength={100_000} value={data[field]} onChange={event => setData({ ...data, [field]: event.target.value })} />;
   }
-  return <NumberDraftContext.Provider value={numberDraft}>
-    <form id={formId} onSubmit={event => { event.preventDefault(); void save(); }}>
+  return <EditorTokenEstimates><NumberDraftContext.Provider value={numberDraft}>
+    <form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={event => { event.preventDefault(); void save(undefined, savesInPlace(event)); }}>
+      <SaveInPlaceShortcut formId={formId} enabled={!draftControlsDisabled && !processing && !stale && (!initial.id || dirty)} />
       <LibraryDraftNotice recovered={recovered} storageError={storageError} />
       <fieldset disabled={draftControlsDisabled} className="tabbed-library-editor character-editor">
         <legend className="sr-only">{t("character_editor.character", { value: initial.id ? t("libraries.edit_2") : t("libraries.create") })}</legend>
         <div className="library-editor-identity">
-          <EditorNameField value={data.name} change={name => setData({ ...data, name })}
+          <EditorNameField estimateTokens value={data.name} change={name => setData({ ...data, name })}
             help={initial.id ? undefined : t('story_home.character_editor_help')} />
           <label>{t('character_editor.title_comment')}
             <input aria-label={t('character_editor.title_comment')} aria-describedby={`${formId}-title-help`}
@@ -219,10 +222,9 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
               {alternatives.map((greeting, index) => {
                 const label = t('character_editor.alternate_greeting', { value: index + 1 });
                 return <div className="alternate-greeting" key={index}>
-                  <label>{label}
-                    <EditorTextarea id={`${alternativesId}-${index}`} aria-label={label} maxLength={100_000} value={greeting}
-                      onChange={event => setData({ ...data, alternate_greetings: alternatives.map((text, position) => position === index ? event.target.value : text) })} />
-                  </label>
+                  <EstimatedEditorTextarea id={`${alternativesId}-${index}`} label={label} maxLength={100_000} value={greeting}
+                    options={{ omitBlank: true, visibleOnly: true }}
+                    onChange={event => setData({ ...data, alternate_greetings: alternatives.map((text, position) => position === index ? event.target.value : text) })} />
                   <button type="button" className="quiet" aria-label={t('character_editor.remove_alternate_greeting', { value: index + 1 })}
                     onClick={() => setData({ ...data, alternate_greetings: alternatives.filter((_, position) => position !== index) })}>
                     {t('character_editor.remove_greeting')}
@@ -271,11 +273,11 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
               <h2>{t('character_editor.review_embedded_tags')}</h2>
               <p className="small">{t('character_editor.this_saves_only_local_tags_preserving_your')}</p>
               <TagImportOptions review={embedded.tags} policy={policy} change={setPolicy} disabled={busy || pending} />
-              <div className="actions">
+              <TagImportActions effect={embedded.tags.modes[policy]}>
                 <button type="button" disabled={stale || embedded.revision !== revision || Boolean(embedded.tags.modes[policy].blocked)}
                   onClick={() => void applyEmbedded()}>{t('character_editor.apply_reviewed_tags')}</button>
                 <button type="button" className="quiet" onClick={() => setEmbedded(null)}>{t('character_editor.cancel_embedded_tags')}</button>
-              </div>
+              </TagImportActions>
             </section>}
           </div>
         </div>
@@ -288,7 +290,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
       <EditorActions formId={formId} disabled={draftControlsDisabled || processing || stale} cancelDisabled={busy || pending} close={close} />
     </form>
     {manager && <TagManager library={library} busy={busy || pending} run={run} committed={committed} close={() => setManager(false)} />}
-  </NumberDraftContext.Provider>;
+  </NumberDraftContext.Provider></EditorTokenEstimates>;
 }
 
 function CharacterReconciliation({ library, characterId, disabled, reconcile }: { library: LibrarySnapshot; characterId?: string; disabled: boolean; reconcile: () => void }) {
@@ -303,7 +305,7 @@ function CharacterReconciliation({ library, characterId, disabled, reconcile }: 
     {characterId && <>
       <p className="small">{t("character_editor.current_saved_character_tags_review_current_text", { value: character ? characterLabel(character) : t("interface.deleted"), size: selectedTags.size })}</p>
       <PictureSquare url={picture?.thumbnailUrl} />
-      {character && <details><summary>{t("character_editor.current_saved_text_and_tags")}</summary>
+      {character && <details><DisclosureSummary>{t("character_editor.current_saved_text_and_tags")}</DisclosureSummary>
         {(['name', 'titleComment', 'description', 'personality', 'scenario', 'first_mes', 'mes_example'] as const).map((field, index) => <div key={field}><strong>{[t("character_editor.name"), t("character_editor.title_comment"), t("character_editor.description"), t("character_editor.personality"), t("character_editor.scenario"), t("character_editor.greeting"), t("character_editor.example_dialogue")][index]}</strong><p className="prose small">{character[field] || t("character_editor.empty")}</p></div>)}
         <strong>{t("character_editor.speech_color")}</strong><p>{character.speechColor ?? t("character_editor.not_set")}</p>
         <CardInstructions value={character} />
@@ -338,27 +340,26 @@ function CardInstructions({ value, change }: { value: LibraryCharacter; change?:
       {change && <button type="button" className="secondary" onClick={() => change({ ...value, [field]: '' })}>{t("character_editor.clear_invalid", { value: label.toLowerCase() })}</button>}
     </div>;
     if (!change) return <p className="prose small full" key={field}>{label}: {instruction.data || t("character_editor.empty")}</p>;
-    return <label className="full" key={field}>{label}
-      <EditorTextarea aria-label={label} maxLength={100_000} value={instruction.data} onChange={event => change({ ...value, [field]: event.target.value })} />
-    </label>;
+    return <EstimatedEditorTextarea className="full" key={field} label={label} maxLength={100_000} value={instruction.data}
+      options={{ omitBlank: true, visibleOnly: true }} onChange={event => change({ ...value, [field]: event.target.value })} />;
   }
   return <details className="editor-disclosure library-editor-disclosure" open={open} onToggle={event => {
     const expanded = event.currentTarget.open;
     if (change && !expanded) numberDraft?.set('characterDepth', undefined);
     setOpen(expanded);
   }}>
-    <summary aria-label={label} aria-describedby={helpId}>
+    <DisclosureSummary aria-label={label} aria-describedby={helpId}>
       <span><span>{label}</span><small className="muted" id={helpId}>{t('character_editor.the_prompt_preset_controls_whether_these_instructions')}</small></span>
-      <Icon name="ArrowShortBottom" />
-    </summary>
+    </DisclosureSummary>
     {open && <div className="form-grid editor-disclosure-content">
       {warnings.length > 0 && <div className="full"><WarningMessages messages={warnings} /></div>}
       {instructions.map(instructionField)}
       {!note.success ? <div className="full">
         {change && <button type="button" className="secondary" onClick={() => change({ ...value, depth_prompt: { prompt: '', depth: 2, role: 'system' } })}>{t("character_editor.clear_invalid_character_depth_note")}</button>}
       </div> : change ? <>
-        <label className="full">{t("character_editor.character_depth_note")}<EditorTextarea aria-label={t("character_editor.character_depth_note_2")} maxLength={100_000} value={note.data.prompt} onChange={event => change({ ...value, depth_prompt: { ...note.data, prompt: event.target.value } })} />
-        </label>
+        <EstimatedEditorTextarea className="full" label={t('character_editor.character_depth_note')} aria-label={t('character_editor.character_depth_note_2')}
+          options={{ omitBlank: true, visibleOnly: true }} maxLength={100_000} value={note.data.prompt}
+          onChange={event => change({ ...value, depth_prompt: { ...note.data, prompt: event.target.value } })} />
         <label className="library-editor-setting character-note-depth"><span>{t("character_editor.character_note_depth")}</span><NumberInput draftField="characterDepth" aria-label={t("character_editor.character_note_depth_2")} required min={0} max={1000} value={note.data.depth} onChange={depth => change({ ...value, depth_prompt: { ...note.data, depth } })} />
         </label>
         <label>{t("character_editor.character_note_role")}<Dropdown aria-label={t("character_editor.character_note_role_2")} value={note.data.role} onChange={role => {

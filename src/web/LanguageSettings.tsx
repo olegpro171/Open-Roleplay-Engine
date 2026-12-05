@@ -90,7 +90,7 @@ export function LanguageSettings() {
     });
   }
   return <section className="settings-section" aria-labelledby="language-heading">
-    <h2 id="language-heading" tabIndex={-1}>{t('language.heading')}</h2>
+    <h3 id="language-heading">{t('language.heading')}</h3>
     <div className="language-selection"><label>{t('language.select')}<Dropdown aria-label={t('language.select')} disabled={busy} value={locale()} options={(status?.languages ?? [{ locale: 'en', nativeName: 'English' }, { locale: 'ru', nativeName: 'Русский' }]).map(item => ({ value: item.locale, label: item.nativeName }))} onChange={value => void run(async () => {
       if (!await selectLanguage(value)) setError(message('language.storageFailed'));
     })} /></label>

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { test, expect } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import { defaultContextPreset } from '../../src/shared/context';
@@ -12,7 +13,7 @@ test('discovers saved refusals, keeps false positives, regenerates without refus
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -35,10 +36,10 @@ test('discovers saved refusals, keeps false positives, regenerates without refus
   };
   await poison();
   const calls = (await requests()).length;
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Saved refusal recovery', exact: true }) }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: 'Review suspected refusals', exact: true }).click();
   const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
   await expect(warning).toContainText('1 summary may contain a refusal.');

@@ -139,8 +139,7 @@ it('keeps titles out of actual provider requests, greeting substitution and API 
     mock.setMode('hold');
     expect((await cmd(`/chats/${chatId}/turns`, { revision: store.snapshot(chatId).revision, requestId: randomUUID(), text: 'Hello.' })).statusCode).toBe(202);
     await expect.poll(() => mock.requests.length).toBe(1);
-    expect(mock.requests[0]?.body.messages).toContainEqual({ role: 'system', content: 'Alice' });
-    expect(mock.requests[0]?.body.messages).toContainEqual({ role: 'system', content: 'Alice meets You.' });
+    expect(mock.requests[0]?.body.messages).toContainEqual({ role: 'system', content: 'Character profile: Alice\nAlice meets You.\n\nPersonality:\nPatient' });
     expect(JSON.stringify(mock.requests[0]?.body)).not.toContain('University version');
     expect((await cmd(`/library/${id}`, command(store, 'Blocked title'), 'PUT')).statusCode).toBe(409);
     mock.finishAll();

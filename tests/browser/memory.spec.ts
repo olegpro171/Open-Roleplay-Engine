@@ -1,6 +1,9 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openChatTool } from './chat-tools';
 import { test, expect, devices, type Page } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
+import type { ContextJobDetails, ContextHistory } from '../../src/shared/context';
+import type { InspectorHistoryPage } from '../../src/shared/request-history';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { createCompactPrompt } from './compact-prompt';
 
@@ -16,7 +19,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/'); await page.getByLabel('Owner password').fill(password);
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const behaviorUrl = '/api/application/chat-behavior';
   const initialBehavior = await page.request.get(behaviorUrl).then(response => response.json());
   await page.request.put(behaviorUrl, { headers: { Origin: 'http://127.0.0.1:4173' }, data: { revision: initialBehavior.revision, settings: { ...initialBehavior.settings, autoRetryMemory: true, memoryMaxRetries: 10 } } });
@@ -29,15 +32,16 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const roleplay = await post('/api/library', { revision: (await libraries()).revision, kind: 'connections', data: connection, apiKey: 'memory-story-secret' });
   const summary = await post('/api/library', { revision: (await libraries()).revision, kind: 'connections', data: { ...connection, name: 'Memory summaries', model: 'synthetic-summary' }, apiKey: 'memory-summary-secret' });
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
-  await page.getByRole('button', { name: 'Context presets', exact: true }).click();
-  await page.getByRole('button', { name: 'New context preset', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
+  await page.getByRole('button', { name: 'Memory presets', exact: true }).click();
+  await page.getByRole('button', { name: 'New memory preset', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Summarization Connection', exact: true })).toContainText('Same as current chat connection');
   await page.getByRole('combobox', { name: 'Summarization Connection', exact: true }).click();
   await expect(page.getByRole('option', { name: 'Select a Connection', exact: true })).toHaveCount(0);
   await page.getByRole('option', { name: 'Same as current chat connection', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Imported story memory');
   await choose(page, 'Summarization Connection', 'Memory summaries · synthetic-summary');
+  await page.getByRole('checkbox', { name: 'Measure verbatim history in tokens' }).uncheck();
   await page.getByLabel('Minimum verbatim turns').fill('2'); await page.getByLabel('Turns per batch').fill('2');
   await page.getByLabel('Summaries per promotion').fill('2'); await page.getByLabel('Retain summaries per level').fill('1');
   await page.getByRole('tab', { name: 'Prompts', exact: true }).click();
@@ -52,7 +56,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const original = await post('/api/chats', { title: 'Imported compaction proof', targetInputTokens: 700, connectionId: roleplay.id, promptId, characterId: null, personaId: null, contextPresetId: contextId });
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Imported compaction proof', exact: true }) }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat branches');
   const messages = Array.from({ length: 48 }, (_, i) => [
     { is_user: true, mes: `Mira offers Leon her brass key. Turn ${i + 1}. ${'The room is quiet. '.repeat(10)}` },
@@ -86,6 +90,19 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect(failedSteps.steps.every((step: { status: string }) => step.status === 'failed')).toBe(true);
   await page.getByRole('checkbox', { name: 'Auto retry failed or refused requests' }).uncheck();
   await expect(page.getByLabel('Maximum retries', { exact: true })).toHaveCount(0);
+  await request.post('/__test/mode', { data: { mode: 429 } });
+  await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
+  await expect(page.locator('.memory-failure')).toContainText('429');
+  const beforeInspect = await request.get('/__test/requests').then(r => r.json());
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).first().click();
+  await openChatTool(page, 'Request inspector');
+  const failedInspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await failedInspector.getByRole('button', { name: 'Inspect request', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /failed/ }).click();
+  await expect(failedInspector.getByRole('status').filter({ hasText: '429' })).toBeVisible();
+  expect(await request.get('/__test/requests').then(r => r.json())).toEqual(beforeInspect);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).first().click();
+  await openChatTool(page, 'Inspect memory');
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
   await expect(page.getByTestId('memory-status')).toContainText('Current input fits.', { timeout: 15_000 });
@@ -111,13 +128,44 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(page.getByText('Read-only history.')).toBeVisible();
   expect((await state()).context.selected).toEqual(saved.context.selected);
   await page.screenshot({ path: 'test-results/desktop-memory-history.png', fullPage: true });
+  await expect(page.getByText('Summary requests and step outcomes', { exact: true })).toHaveCount(0);
+  const preparation = saved.context.jobs.find(job => job.mode === 'prepare' && job.status === 'succeeded')!;
+  const rawDetails: ContextJobDetails = await page.request.get(`/api/context/jobs/${preparation.id}`).then(r => r.json());
+  const framesResponse = await page.request.get(`/api/chats/${chat.id}/context/jobs/${preparation.id}/frames`);
+  const frames: ContextHistory = await framesResponse.json();
+  expect(frames.steps).toHaveLength(rawDetails.steps.length);
+  expect(frames.steps.every(step => !('request' in step))).toBe(true);
+  expect((await page.request.get(`/api/chats/${original.id}/context/jobs/${preparation.id}/frames`)).status()).toBe(404);
+  const lastRequest = rawDetails.steps.slice().reverse().find(step => step.request)!;
+  expect((await page.request.get(`/api/chats/${original.id}/requests/memory/${lastRequest.id}`)).status()).toBe(404);
+  const savedRequests: InspectorHistoryPage = await page.request.get(`/api/chats/${chat.id}/requests?page=1&limit=50`).then(r => r.json());
+  expect(savedRequests.items.filter(step => step.status === 'failed')).toHaveLength(1);
+  for (const step of failedSteps.steps) {
+    expect(savedRequests.items.find(attempt => attempt.requestId === step.id)).toMatchObject({ status: 'succeeded', error: null });
+  }
+  expect(savedRequests.items.some(step => step.kind === 'promote')).toBe(true);
+  expect(savedRequests.items.every(step => step.requestAvailable && !('request' in step))).toBe(true);
+  const providerCalls = await request.get('/__test/requests').then(r => r.json());
+  await page.getByRole('button', { name: 'Open in Request inspector', exact: true }).click();
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  const sizes = inspector.locator('.prompt-message .message-size');
+  await expect(sizes).toHaveCount(lastRequest.request!.body.messages.length);
+  for (const size of await sizes.all()) await expect(size).toHaveText(/\d/);
+  await inspector.getByRole('tab', { name: 'Request JSON', exact: true }).click();
+  await expect(inspector.getByTestId('request-body')).toContainText('synthetic-summary');
+  expect(JSON.parse(await inspector.getByTestId('request-body').innerText())).toEqual(lastRequest.request!.body);
+  await expect(inspector.getByRole('tab', { name: 'Compare', exact: true })).toHaveCount(0);
+  expect(await request.get('/__test/requests').then(r => r.json())).toEqual(providerCalls);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).first().click();
+  await openChatTool(page, 'Inspect memory');
+
 
   const phoneContext = await browser.newContext({ ...devices['iPhone 13'] });
   const phone = await phoneContext.newPage(); await phone.goto('/');
   await phone.getByLabel('Owner password').fill(password); await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await phone.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(phone, 'Libraries');
   await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Imported compaction proof', exact: true }) }).click();
-  await phone.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Chat branches');
   await phone.getByRole('dialog', { name: 'Chat branches' }).getByRole('button', { name: 'synthetic-roleplay', exact: true }).click();
   await expect(phone.getByRole('region', { name: 'Conversation' })).toContainText('Turn 48.');
@@ -155,6 +203,8 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
   expect((await state()).context.selected).toEqual(saved.context.selected);
   expect(await request.get('/__test/requests').then(response => response.json())).toEqual(callsBeforePrepare);
+  const afterReuse: InspectorHistoryPage = await phone.request.get(`/api/chats/${chat.id}/requests?page=1&limit=50`).then(r => r.json());
+  expect(afterReuse.items.map(item => item.id)).toEqual(savedRequests.items.map(item => item.id));
   await phone.screenshot({ path: 'test-results/phone-memory-prepare.png', fullPage: true });
   await phone.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await phone.getByRole('option', { name: /prepare · succeeded/ }).last().click();
@@ -162,7 +212,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect((await state()).context.selected).toEqual(saved.context.selected);
   await choose(phone, 'Saved preparation', 'Current committed selection');
   await phone.reload();
-  await phone.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Inspect memory');
   await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -199,7 +249,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await phone.locator('.memory-chart').scrollIntoViewIfNeeded();
   await phone.screenshot({ path: 'test-results/phone-memory-manual.png', fullPage: true });
   await page.reload();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByRole('button', { name: /summary, turns .*active, manually edited/ }).last()).toBeVisible();
   await page.locator('.memory-chart').scrollIntoViewIfNeeded();
@@ -239,7 +289,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect(afterDelete.context.selected).toEqual([]);
   expect(afterDelete.context.jobs).toEqual(beforeDelete.context.jobs);
   await page.reload();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.locator(`[data-summary-id="${deleteTarget.id}"]`)).toHaveCount(0);
   const currentBehavior = await page.request.get(behaviorUrl).then(response => response.json());

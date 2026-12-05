@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { addChatCharacter, chooseNewChatCharacter, openNewChatSettings, openChatCreation } from './chat-tools';
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
@@ -14,7 +15,7 @@ for (const width of [1440, 390]) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     const name = `Persona Alex ${width}`;
     const university = `${name} · University version`;
     const medieval = `${name} · Medieval version`;
@@ -81,13 +82,13 @@ for (const width of [1440, 390]) {
     await expect(page.locator('.part.user .part-heading strong')).toHaveText(name);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Personas');
     await page.getByRole('article').filter({ has: page.getByRole('heading', { name: university, exact: true }) }).getByRole('heading').getByRole('button').click();
     await page.getByLabel('Title / comment', { exact: true }).fill('');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Story', exact: true }).click();
+    await navigateWorkspace(page, 'Story');
     await expect(page.locator('.part.user .part-heading strong')).toHaveText(name);
   });
 }

@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { openNewChatSettings, openBlankChatFixture } from './chat-tools';
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
@@ -7,7 +8,7 @@ import { englishPack, languagePackSchema, languageStatusSchema, validateTranslat
 import { selectLibraryCategory } from './library-card-helpers';
 
 const russian = { formatVersion: 1, locale: 'ru', nativeName: 'Русский', direction: 'ltr', messages: {
-  'language.heading': 'Язык', 'language.select': 'Язык интерфейса',
+  'application_settings.interface': 'Интерфейс', 'language.heading': 'Язык', 'language.select': 'Язык интерфейса',
   'app.story': 'История', 'app.libraries': 'Библиотеки', 'app.settings': 'Настройки',
   'libraries.chat_title': 'Название истории',
   'editor_actions.save': 'Сохранить',
@@ -20,8 +21,8 @@ const russian = { formatVersion: 1, locale: 'ru', nativeName: 'Русский', 
 for (const width of [1440, 390, 320]) test(`imports partial packs with actionable reports and retains incompatible entries at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
   await signIn(page);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   const key = 'repair_review.approved_unchanged_after_model_check_reused_without';
   const source = { ...russian, messages: { ...russian.messages,
     [key]: '{{value}} одобрено {{value2}} {{value3}}{{value4}}{{value5}}',
@@ -65,8 +66,8 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
   await report.screenshot({ path: testInfo.outputPath(`partial-language-report-${width}.png`) });
   await page.keyboard.press('Escape');
   await page.reload();
-  await page.getByRole('button', { name: 'Настройки', exact: true }).click();
-  await page.getByRole('button', { name: 'Язык', exact: true }).click();
+  await navigateWorkspace(page, 'Настройки');
+  await page.getByRole('button', { name: 'Интерфейс', exact: true }).click();
   await expect(review).toBeVisible();
   await page.getByLabel('Import language file', { exact: true }).setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{bad JSON') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
@@ -92,8 +93,8 @@ test('paginates large incompatibility reports without losing entries', async ({ 
     data: { pack: russian, expectedRevision: null },
   });
   expect(installed.ok(), await installed.text()).toBe(true);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   const keys = Object.keys(englishPack.messages).slice(0, 25);
   const pack = { ...russian, messages: Object.fromEntries(keys.map(key => [key, '{{unexpected}}'])) };
   await page.getByLabel('Import language file', { exact: true }).setInputFiles({ name: 'ru.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(pack)) });
@@ -115,7 +116,7 @@ async function signIn(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 
 async function openLanguageActions(page: Page) {
@@ -139,7 +140,7 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
     expect(created.ok()).toBe(true);
     await page.reload();
   }
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await openBlankChatFixture(page);
   await openNewChatSettings(page);
   await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
@@ -154,12 +155,12 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   const inputBefore = await preview();
   await expect(page.locator('.topbar').getByRole('combobox')).toHaveCount(0);
   if (width <= 800) {
-    await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+    await page.getByRole('button', { name: /Chat details$/ }).click();
     await expect(page.getByRole('combobox', { name: /interface language/i })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+    await page.getByRole('button', { name: /Chat details$/ }).click();
   }
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await openLanguageActions(page);
   await expect(page.getByRole('menuitem', { name: 'Download extended translation', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
@@ -196,11 +197,11 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   await replace.click();
   await expect(page.getByRole('status').filter({ hasText: 'Language file saved.' })).toBeVisible();
   expect(await page.request.get('/api/localization/ru').then(response => response.json())).toEqual(extended);
-  await page.getByRole('button', { name: 'История', exact: true }).click();
+  await navigateWorkspace(page, 'История');
   await expect(page.getByLabel('Your next turn')).toHaveValue('Keep this composer draft exactly.');
   expect(await page.request.get(`/api/chats/${chatId}`).then(response => response.json())).toEqual(savedBefore);
   expect(await preview()).toEqual(inputBefore);
-  await page.getByRole('button', { name: 'Библиотеки', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотеки');
   await selectLibraryCategory(page, 'Characters');
   const sorting = page.getByRole('combobox', { name: 'Sort characters', exact: true });
   await expect(sorting).toHaveText('Добавлены: сначала самые новые записи');
@@ -217,7 +218,6 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   const editorSave = page.getByRole('button', { name: 'Сохранить', exact: true });
   await expect(editorSave).toBeInViewport();
   await expect(editorSave).toHaveAttribute('title', 'Сохранить');
-  await page.getByRole('button', { name: 'Set color', exact: true }).click();
   await page.getByRole('button', { name: 'Speech color', exact: true }).click();
   const colorPicker = page.getByRole('dialog', { name: 'Выбор цвета', exact: true });
   await expect(colorPicker.getByRole('slider', { name: 'Оттенок', exact: true })).toBeVisible();
@@ -226,11 +226,11 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   await page.screenshot({ path: testInfo.outputPath(`localized-${width}.png`) });
   page.once('dialog', dialog => dialog.accept());
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Библиотеки', exact: true })).toBeVisible();
+  await expectCurrentWorkspace(page, 'Библиотеки');
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Unsaved persona name');
-  await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+  await navigateWorkspace(page, 'Настройки');
   await page.getByRole('dialog', { name: 'Leave editor?', exact: true }).getByRole('button', { name: 'Leave editor', exact: true }).click();
-  await page.getByRole('button', { name: 'Язык', exact: true }).click();
+  await page.getByRole('button', { name: 'Интерфейс', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Язык интерфейса', exact: true })).toHaveText('Русский');
   await chooseLanguage(page, 'Язык интерфейса', 'English');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -239,7 +239,7 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
 test('failed language requests preserve the previous selection and stored errors translate when the language changes', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await page.route('**/api/localization/ru', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }), { times: 1 });
   await chooseLanguage(page, 'Interface language', 'Русский');
   await expect(page.getByRole('alert')).toContainText('Languages could not be loaded');

@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { z } from 'zod';
-import { authorNoteSchema, authorNoteStatusSchema, defaultAuthorNote, type AuthorNote, type AuthorNoteStatus } from '../shared/author-note';
+import { authorNoteSchema, authorNoteStatusSchema, defaultAuthorNote, type AuthorNoteStatus } from '../shared/author-note';
 import type { StorySnapshot } from '../shared/transcript';
 import { api, datasetChanged, datasetEpoch } from './api';
 import { LocalizedError, message } from './localization';
 import { SettingsAutosave } from './settings-autosave';
 
-const storedNoteSchema = z.object({ changes: authorNoteSchema.partial() }).strict();
+const draftSchema = authorNoteSchema.extend({ session: z.uuid().optional() });
+export type NoteDraft = z.infer<typeof draftSchema>;
+const storedNoteSchema = z.object({ changes: draftSchema.partial() }).strict();
 type Entry = {
-  editor: SettingsAutosave<AuthorNote, AuthorNoteStatus>;
-  restored: Partial<AuthorNote> | null;
+  editor: SettingsAutosave<NoteDraft, AuthorNoteStatus>;
+  restored: Partial<NoteDraft> | null;
   storageError: boolean;
   unsubscribe: (() => void) | null;
   persist: () => void;
 };
 
 /** A timed-out write may have committed; SettingsAutosave reconciles before Retry. */
-export async function authorNoteRequest(path: string, body?: AuthorNoteStatus): Promise<AuthorNoteStatus> {
+export async function authorNoteRequest(path: string, body?: AuthorNoteStatus & { session?: string }): Promise<AuthorNoteStatus> {
   if (datasetChanged()) throw new LocalizedError(message('app.application_data_was_imported_or_wiped_in'));
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 15_000);
@@ -35,7 +37,7 @@ export function useAuthorNote(snapshot: StorySnapshot | null, locked: boolean, c
   const callback = useRef(committed);
   callback.current = committed;
   const [, render] = useState(0);
-  const [empty] = useState(() => new SettingsAutosave<AuthorNote, AuthorNoteStatus>(null, {
+  const [empty] = useState(() => new SettingsAutosave<NoteDraft, AuthorNoteStatus>(null, {
     read: async () => { throw new Error('No selected chat.'); },
     write: async () => { throw new Error('No selected chat.'); },
     committed: () => {},
@@ -45,7 +47,7 @@ export function useAuthorNote(snapshot: StorySnapshot | null, locked: boolean, c
   if (id && snapshot && !entry) {
     const key = `ore-author-note:${datasetEpoch()}:${id}`;
     const initial = { revision: snapshot.revision, settings: snapshot.settings.authorNote ?? defaultAuthorNote };
-    let restored: Partial<AuthorNote> | null = null;
+    let restored: Partial<NoteDraft> | null = null;
     let storageError = false;
     try {
       const raw = localStorage.getItem(key);
@@ -56,9 +58,10 @@ export function useAuthorNote(snapshot: StorySnapshot | null, locked: boolean, c
       }
     } catch { storageError = true; }
     const path = `/chats/${id}/author-note`;
-    const editor = new SettingsAutosave<AuthorNote, AuthorNoteStatus>(initial, {
-      read: () => authorNoteRequest(path), write: value => authorNoteRequest(path, value),
-      committed: value => callback.current(id, value),
+    const editor = new SettingsAutosave<NoteDraft, AuthorNoteStatus>(initial, {
+      read: () => authorNoteRequest(path),
+      write: ({ revision, settings: { session, ...settings } }) => authorNoteRequest(path, { revision, settings, session }),
+      committed: status => callback.current(id, status),
     });
     const created: Entry = { editor, restored, storageError, unsubscribe: null, persist: () => {} };
     created.persist = () => {

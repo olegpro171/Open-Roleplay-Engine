@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openChatTool } from './chat-tools';
 import { test, expect } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -5,6 +6,7 @@ import type { ContextJobDetails } from '../../src/shared/context';
 import { defaultContextPreset } from '../../src/shared/context';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { createCompactPrompt } from './compact-prompt';
+import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 
 test('reviews a repair queue with source diffs, regeneration and dismissal on desktop and phone layouts', async ({ page, request }, testInfo) => {
   test.setTimeout(60_000);
@@ -15,7 +17,7 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -36,10 +38,10 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await command(`/api/chats/${chat.id}/context/summaries/${firstSummary.id}`, { revision: (await state()).revision, summaryRevision: firstSummary.revision, text: comparisonText }, 'PATCH');
   await command(`/api/chats/${chat.id}/turns/${(await state()).turns[0].id}/user`, { revision: (await state()).revision, text: 'Mira kept the key. Leon never received it.' }, 'PATCH');
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Continuous repair proof', exact: true }) }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await request.post('/__test/mode', { data: { mode: 'hold-first-token' } });
   const repair = page.getByRole('button', { name: 'Repair summaries', exact: true });
@@ -94,12 +96,51 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await expect(dialog.getByLabel('Current sources', { exact: true })).toContainText('Mira kept the key');
   await expect(dialog.getByLabel('Previous sources', { exact: true })).toContainText('Mira gives Leon');
   await dialog.screenshot({ path: testInfo.outputPath('repair-desktop.png') });
+  // A concurrent edit can make Regenerate replace a discarded candidate at the same summary revision.
+  await command(`/api/chats/${chat.id}/turns/${(await state()).turns[0].id}/user`, { revision: (await state()).revision, text: 'Mira kept the key in her coat.' }, 'PATCH');
+  await expect(dialog.getByRole('button', { name: 'Approve & Next' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Approve & Next' })).toBeEnabled();
+  const regenerated = (await state()).context.summaries.find(node => !node.approved)!;
+  await proposal().press('ControlOrMeta+End');
+  await expect(proposal()).toContainText(regenerated.text.split('\n').at(-1)!);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(repair).not.toBeFocused();
   expect((await state()).context.summaries.filter(node => !node.approved)).toEqual([]);
   const calls = (await requests()).length;
+  const jobDetails = /\/api\/context\/jobs\/[^/?]+$/;
+  await page.route(jobDetails, route => route.abort());
   await page.getByRole('button', { name: 'Repair summaries', exact: true }).click();
+  const retryRead = dialog.getByRole('button', { name: 'Retry loading' });
+  await expect(retryRead).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Regenerate', exact: true })).toBeDisabled();
+  await expect.poll(async () => (await state()).context.jobs[0].status).toBe('awaiting_review');
+  const savedCandidate = (await state()).context.summaries.find(node => !node.approved)!;
+  const appearance = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
+  const initialTheme = (await appearance()).settings.theme;
+  const initialSize = page.viewportSize()!;
+  try {
+    for (const theme of themeSchema.options) {
+      const { revision, settings } = await appearance();
+      await command('/api/application/appearance', { revision, settings: { ...settings, theme } }, 'PUT');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await retryRead.click({ trial: true });
+        expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await dialog.screenshot({ path: testInfo.outputPath(`retry-read-${theme}-${width}.png`) });
+      }
+    }
+  } finally {
+    const { revision, settings } = await appearance();
+    await command('/api/application/appearance', { revision, settings: { ...settings, theme: initialTheme } }, 'PUT');
+    await page.setViewportSize(initialSize);
+  }
+  await page.unroute(jobDetails);
+  await retryRead.click();
+  await proposal().press('ControlOrMeta+End');
+  await expect(proposal()).toContainText(savedCandidate.text.split('\n').at(-1)!);
   await expect(proposal()).toHaveAttribute('contenteditable', 'true');
   await expect(proposal()).not.toContainText('This draft must be discarded');
   expect((await requests()).length).toBe(calls + 1);
@@ -176,8 +217,15 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   expect(autoDetails.steps.every(step => step.status === 'saved' && step.repairOutcome)).toBe(true);
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await page.getByRole('option', { name: /repair · succeeded/ }).first().click();
-  await page.getByText('Summary requests and step outcomes', { exact: true }).click();
-  await expect(page.getByText(/model checked · unchanged/).first()).toBeVisible();
+  // A model check is an ordinary successful request even when its output changed nothing.
+  const lastModelCheck = autoDetails.steps.filter(step => step.request).at(-1);
+  expect(lastModelCheck?.repairOutcome).toBe('model_unchanged');
+  await page.getByRole('button', { name: 'Open in Request inspector', exact: true }).click();
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await expect(inspector.getByRole('button', { name: 'Inspect request', exact: true }))
+    .toHaveAttribute('aria-description', /Repair summary.*succeeded/i);
+  await inspector.getByRole('tab', { name: 'Request JSON', exact: true }).click();
+  expect(JSON.parse(await inspector.getByTestId('request-body').innerText())).toEqual(lastModelCheck!.request!.body);
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   expect(securityErrors).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import { builtinCatalogToken } from '../src/persistence/builtin-presets.js';
 import { openStoryStore } from './support/story-fixture.js';
 import { seedTranscript } from './support/transcript-fixture.js';
 import { compactPrompt } from './support/compact-prompt.js';
@@ -15,7 +16,7 @@ import { Store } from '../src/persistence/store.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import type { Provider } from '../src/provider/openai.js';
 import type { RequestPreview } from '../src/shared/contracts.js';
-import { defaultContextPreset, preparationRunLimit, refKey, type ContextJob, type SummaryRetry, type SummaryNode } from '../src/shared/context.js';
+import { defaultContextPreset, refKey, type ContextJob, type SummaryRetry, type SummaryNode } from '../src/shared/context.js';
 import { contextPlan, summaryRequest } from '../src/core/context-plan.js';
 import { repairInputs } from '../src/core/context-repair.js';
 import { repairQueue, selectedContext, sourceOf } from '../src/core/context.js';
@@ -28,7 +29,7 @@ import { defaultChatBehavior } from '../src/shared/chat-behavior.js';
 const uniformSummary = 'Mira entrusted Leon with the brass key.';
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const dispose of cleanup.splice(0)) await dispose(); });
-function fixture(count = 48, target = 500, builtInContext = false, openingGreeting?: string) {
+function fixture(count = 48, target = 500, builtInContext = false, openingGreeting?: string, extraTurnText = '') {
   const directory = mkdtempSync(join(tmpdir(), 'roleplay-context-'));
   const filename = join(directory, 'chat.sqlite');
   let store = openStoryStore(filename);
@@ -59,7 +60,7 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
   const summaryId = store.saveLibrary(store.libraries().revision, 'connections', { ...connection, name: 'Summary', model: 'summary-model' }, undefined, 'summary-secret');
   const contextId = store.saveLibrary(store.libraries().revision, 'contexts', { ...defaultContextPreset, connectionId: summaryId, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 }, builtInContext ? 'default-context' : undefined);
   const chatId = store.createChat({ title: 'Imported', targetInputTokens: target, connectionId, promptId: 'default', characterId: null, personaId: null, contextPresetId: contextId });
-  const imported = Array.from({ length: count }, (_, i) => ({ user: `Turn ${i + 1}: Mira offers Leon the brass key, but warns him about the cellar. ${'Atmospheric detail. '.repeat(8)}`, assistant: `Leon promises not to enter the cellar. ${'The room remains quiet. '.repeat(7)}`, complete: true }));
+  const imported = Array.from({ length: count }, (_, i) => ({ user: `Turn ${i + 1}: Mira offers Leon the brass key, but warns him about the cellar. ${'Atmospheric detail. '.repeat(8)}${extraTurnText}`, assistant: `Leon promises not to enter the cellar. ${'The room remains quiet. '.repeat(7)}`, complete: true }));
   if (openingGreeting) imported[0] = { user: '', assistant: openingGreeting, complete: true };
   seedTranscript(store, store.snapshot(chatId).revision, chatId, imported);
   const behavior = { ...defaultChatBehavior };
@@ -78,6 +79,119 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
     setMode(value: typeof mode) { mode = value; }, holdNext(offset = 1) { holdAt = calls.length + offset; }, release() { release?.(); release = null; holdAt = -1; },
   };
 }
+
+it('restores a memory preset across committed old batch boundaries and prepares the remaining turns exactly once', async () => {
+  // Nine of these completed turns are below the 2,000-token floor; ten reach it.
+  const f = fixture(24, 32_000, true, undefined, 'lantern '.repeat(130));
+  const old = f.state();
+  const copy = f.store.saveLibrary(f.store.libraryRevision(), 'prompts', compactPrompt);
+  f.store.updateChat(old.revision, f.chatId, { ...old.settings, promptId: copy, connectionId: f.connectionId,
+    characterId: null, personaId: null, memoryMode: 'maximum' });
+  expect((await f.idle(f.start('step'))).status).toBe('succeeded');
+  const first = f.state();
+  expect(first.context.archivedTurnIds).toEqual(first.turns.slice(0, 2).map(turn => turn.id));
+  const historicalText = first.context.summaries[0].text;
+  const calls = f.calls.length;
+  f.store.applyBuiltinPresets(f.store.libraryRevision(), builtinCatalogToken);
+  const restored = f.state();
+  expect(f.calls).toHaveLength(calls);
+  expect(restored.context.summaries).toEqual(first.context.summaries);
+  expect(restored.context.selected).toEqual(first.context.selected);
+  expect(restored.context.archivedTurnIds).toEqual(first.context.archivedTurnIds);
+  expect(restored.context.preset).toMatchObject({ batchSize: 3, minTailTokens: 2_000 });
+  const prepared = await f.idle(f.start());
+  expect(prepared.status, prepared.error ?? undefined).toBe('succeeded');
+  const final = f.state();
+  const archived = [...first.turns.slice(0, 14)].map(turn => turn.id);
+  // 2 committed + four new 3-turn batches. Ten turns remain in the protected tail.
+  expect(final.context.archivedTurnIds).toEqual(archived);
+  expect(final.context.summaries.find(node => node.id === first.context.summaries[0].id)?.text).toBe(historicalText);
+  const spans = final.context.selected.flatMap(ref => final.context.summaries.find(node => node.id === ref.id && node.revision === ref.revision)!.turns.map(turn => turn.turnId));
+  expect(spans).toEqual(archived);
+  const composed = assembleRequest(restored.connection!, final.settings, final.turns, final.sources, final.context);
+  expect(composed.history?.verbatimTurnIds).toEqual(first.turns.slice(14).map(turn => turn.id));
+});
+
+it('uses English for extraction and promotion, and keeps the existing language when repairing mixed-language sources', async () => {
+  const f = fixture(24, 32_000);
+  const old = f.state();
+  const summaryConnection = f.store.libraries().connections.find(connection => connection.model === 'summary-model')!;
+  f.store.updateChat(old.revision, f.chatId, { ...old.settings, promptId: 'default-en', connectionId: summaryConnection.id,
+    contextPresetId: 'default-context-en', characterId: null, personaId: null, memoryMode: 'maximum' });
+  f.store.editPart(f.state().revision, old.turns[0].id, 'user', 'Мира принесла латунный ключ.', f.chatId);
+  const prepared = await f.idle(f.start());
+  expect(prepared.status).toBe('succeeded');
+  const steps = f.store.contexts.details(prepared.id).steps;
+  for (const [level, expected] of [[1, 'complete summary in English'], [2, 'compressed replacement in English']] as const) {
+    const step = steps.find(step => step.operation.level === level)!;
+    const body = step.request?.body;
+    expect(body?.messages[0]).toMatchObject({ role: 'system', content: expect.stringContaining(expected) });
+    expect(body?.messages[0].content).not.toContain('in Russian');
+    expect(f.calls.some(call => call.request.body.messages[0].content === body?.messages[0].content)).toBe(true);
+    if (level === 1) expect(body?.messages.at(-1)?.content).toContain('Мира принесла латунный ключ.');
+  }
+
+  f.store.editPart(f.state().revision, old.turns[0].id, 'user', 'Мира оставила ключ дома.', f.chatId);
+  const repair = await f.idle(f.start('repair'));
+  expect(repair.status).toBe('awaiting_review');
+  const request = f.calls.at(-1)!.request;
+  expect(request.body.messages[0].content).toContain('Preserve all unaffected wording, sentence order, formatting, language');
+  expect(JSON.parse(request.body.messages.at(-1)!.content)).toMatchObject({
+    previous_summary: expect.stringContaining('Mira entrusted Leon'), changes: expect.arrayContaining([
+      expect.objectContaining({ before: 'Мира принесла латунный ключ.', after: 'Мира оставила ключ дома.' }),
+    ]),
+  });
+  expect(JSON.stringify(request.body)).not.toContain('summary-secret');
+});
+
+it('pages Story and memory attempts together without showing reused steps or loading bodies', async () => {
+  const f = fixture(8);
+  await f.idle(f.start('step'));
+  const step = f.store.contexts.details(f.state().context.jobs[0].id).steps[0];
+  const previous = f.state();
+  f.store.updateChat(previous.revision, f.chatId, { ...previous.settings, connectionId: f.connectionId,
+    promptId: 'default', characterId: null, personaId: null, targetInputTokens: 2_500 });
+  const story = f.coordinator.start(f.state().revision, randomUUID(), 'Mira turns toward the door.', f.chatId);
+  await expect.poll(() => f.store.generation(story.generationId)?.status).toBe('succeeded');
+  const first = f.store.requestHistory(f.chatId, { page: 1, limit: 1, selected: `memory:${step.id}` });
+  expect(first).toMatchObject({
+    totalPages: expect.any(Number),
+    items: [{ source: 'generation', kind: 'response', requestAvailable: true }],
+    selected: { requestId: step.id, kind: 'extract', status: 'succeeded' },
+  });
+  const second = f.store.requestHistory(f.chatId, { page: 2, limit: 1 });
+  expect(second.items).toMatchObject([{ id: `memory:${step.id}`, source: 'memory' }]);
+  expect(second.items[0]).not.toHaveProperty('request');
+  const unrelated = f.store.requestHistory('main', { page: 1, limit: 20, selected: `memory:${step.id}` });
+  expect(unrelated.selected).toBeNull();
+  const before = f.calls.length;
+  f.store.contexts.history(f.chatId, step.jobId);
+  expect(f.calls).toHaveLength(before);
+});
+
+it.each([['placeholder', 'succeeded'], ['huge', 'succeeded'], ['transport', 'failed'], ['length', 'failed']] as const)(
+  'reports the request result for %s independently of whether a summary was saved', async (mode, status) => {
+    const f = fixture(8);
+    f.setMode(mode);
+    const id = f.start('step');
+    expect((await f.idle(id)).status).toBe('failed');
+    const before = f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items;
+    expect(before).toMatchObject([{ status, error: status === 'succeeded' ? null : expect.any(String) }]);
+    expect(JSON.stringify(before)).not.toContain('private-upstream-body');
+    await f.resume();
+    expect(f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items).toEqual(before);
+  });
+
+it('records a completed suggested-turn request even if the answer exceeds the editor limit', async () => {
+  const f = fixture(1, 2_500);
+  f.setStoryReply('long response '.repeat(8_000));
+  const { generationId } = f.coordinator.impersonate(f.state().revision, randomUUID(), f.chatId, randomUUID(), '');
+  await expect.poll(() => f.store.generation(generationId)?.status).toBe('failed');
+  expect(f.calls).toHaveLength(1);
+  expect(f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items).toMatchObject([
+    { requestId: generationId, kind: 'impersonate', status: 'succeeded', error: null },
+  ]);
+});
 
 it('retains refused repair output for inspection without creating or selecting a candidate', async () => {
   const f = fixture(8);
@@ -719,6 +833,8 @@ describe('durable imported-session preparation', () => {
     f.coordinator.context.cancel(id); f.release();
     await f.idle(id);
     expect(f.state().context.selected).toEqual(saved.selected);
+    expect(f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items.map(step => step.status))
+      .toEqual(['cancelled', 'succeeded']);
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(f.state().context.summaries).toHaveLength(1);
     expect((await f.idle(f.start())).status).toBe('succeeded');
@@ -926,7 +1042,7 @@ describe('durable imported-session preparation', () => {
     expect(f.calls).toHaveLength(3);
   });
 
-  it('restores verbatim turns after a raised minimum and retains an earlier correction', async () => {
+  it.each([{ minTail: 6 }, { minTailTokens: 6_000 }])('restores verbatim turns after raising the minimum to %j and retains an earlier correction', async minimum => {
     const f = fixture(24);
     await f.idle(f.start());
     const child = f.state().context.summaries.find(node => node.level === 1 && node.turns[0].turnId === f.state().turns[4].id)!;
@@ -935,7 +1051,7 @@ describe('durable imported-session preparation', () => {
     expect((await f.idle(f.start('repair'))).status).toBe('succeeded');
     expect(contextPlan(f.state()).stale).toEqual([]);
     const { id: presetId, revision: _, ...preset } = f.state().context.preset!;
-    f.store.saveLibrary(f.store.libraries().revision, 'contexts', { ...preset, minTail: 6, connectionId: null }, presetId);
+    f.store.saveLibrary(f.store.libraries().revision, 'contexts', { ...preset, ...minimum, connectionId: null }, presetId);
     const current = f.state();
     f.store.updateChat(current.revision, f.chatId, { title: current.settings.title, targetInputTokens: 50_000, connectionId: current.settings.connectionId!, promptId: 'default', characterId: null, personaId: null, contextPresetId: f.contextId });
     const before = f.state(), calls = f.calls.length;
@@ -1329,6 +1445,12 @@ describe('targeted repair with review', () => {
     expect(f.store.contexts.job(id).status).toBe('cancelled');
     expect(f.state().context.summaries.filter(node => !node.approved)).toEqual([]);
     expect(f.state().context.selected).toEqual(selection);
+    const discarded = f.store.contexts.steps(id).filter(step => step.status === 'discarded');
+    expect(discarded).toHaveLength(2);
+    const requests = f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items;
+    for (const step of discarded) {
+      expect(requests.find(request => request.requestId === step.id)).toMatchObject({ status: 'succeeded', error: null });
+    }
     const calls = f.calls.length;
     const reopened = f.start('repair'); await f.idle(reopened);
     expect(f.calls.length).toBe(calls + 1);
@@ -1469,11 +1591,58 @@ describe('targeted repair with review', () => {
     expect(() => f.store.contexts.editSummary(f.chatId, f.state().revision, child, 'Overwriting an old revision.')).toThrow('current approved');
   });
 
+  it('shows the earlier memory supplied when reconstructing a refused summary', async () => {
+    const f = fixture(24); await f.idle(f.start());
+    const node = legacyRefusal(f, f.state().context.summaries.find(node => node.level === 1 && node.prior.length > 0)!);
+    f.store.contexts.resolveRefusals(f.chatId, f.state().revision, summaryRefusalFilterVersion, [node], 'regenerate');
+    const id = f.start('repair'); await f.idle(id);
+    const details = f.store.contexts.details(id);
+    const input = JSON.parse(details.steps[0].request!.body.messages.at(-1)!.content);
+    expect(input.earlier_memory.length).toBeGreaterThan(0);
+    for (const prior of input.earlier_memory) expect(details.repair?.currentPrior).toContain(prior.text);
+    expect(details.repair?.previousPrior).toBe(details.repair?.currentPrior);
+  });
+
+  it('revalidates a display-image edit locally but sends a later prose edit to the model', async () => {
+    const f = fixture(8);
+    const turn = f.state().turns[0];
+    const edit = (text: string) => f.store.editPart(f.state().revision, turn.id, 'user', text, f.chatId);
+    edit(turn.user.text + '\n\n![scene](one.png)');
+    await f.idle(f.start('step'));
+    const calls = f.calls.length;
+    edit(turn.user.text + '\n\n![scene](two.png)');
+    expect(await f.idle(f.start('repair'))).toMatchObject({ status: 'succeeded', revalidatedCount: 1 });
+    expect(f.calls).toHaveLength(calls);
+    edit('Mira keeps the key.\n\n![scene](three.png)');
+    const id = f.start('repair'); await f.idle(id);
+    const changes = JSON.parse(f.store.contexts.steps(id)[0].request!.body.messages.at(-1)!.content).changes;
+    expect(changes).toEqual([expect.objectContaining({ before: turn.user.text, after: 'Mira keeps the key.' })]);
+    expect(f.calls).toHaveLength(calls + 1);
+  });
+
+  it('revalidates child and earlier-memory consumers locally after adding a display image to a summary', async () => {
+    const f = fixture(24); await f.idle(f.start());
+    const source = f.state().context.summaries.find(node => node.level === 1)!;
+    f.store.contexts.editSummary(f.chatId, f.state().revision, source, source.text + '\n\n![scene](tower.png)');
+    const queued = repairQueue(f.state().turns, f.state().context);
+    expect(queued.some(operation => operation.level === 1)).toBe(true);
+    expect(queued.some(operation => operation.level > 1)).toBe(true);
+    const calls = f.calls.length;
+    expect(await f.idle(f.start('repair'))).toMatchObject({ status: 'succeeded', revalidatedCount: queued.length });
+    expect(f.calls).toHaveLength(calls);
+    expect(repairQueue(f.state().turns, f.state().context)).toEqual([]);
+  });
+
   it('reviews deleted source coverage without calling the model for an empty batch', async () => {
     const f = fixture(8); await f.idle(f.start('step'));
+    const replacement = 'Mira hides the key behind the painting.';
+    f.store.editPart(f.state().revision, f.state().turns[0].id, 'user', replacement, f.chatId);
+    const first = f.start('repair'); await f.idle(first);
+    f.store.contexts.review(first, f.state().revision, true);
     for (const id of [...f.state().context.archivedTurnIds]) f.store.deleteTurn(f.state().revision, id, f.chatId);
     const calls = f.calls.length, id = f.start('repair'); await f.idle(id);
     expect(f.calls).toHaveLength(calls);
+    expect(f.store.contexts.details(id).repair?.previousSources).toContain(replacement);
     f.store.contexts.review(id, f.state().revision, true);
     expect(f.state().context.selected).toEqual([]); expect(f.state().context.archivedTurnIds).toEqual([]);
   });
@@ -1481,31 +1650,34 @@ describe('targeted repair with review', () => {
 
 
 describe('opt-in summary request retries', () => {
-  it.each([true, false])('checks whether the final allowed paid attempt fits: %s', async fits => {
-    const f = fixture((preparationRunLimit + 2) * 2 + 2);
+  it('finishes over 100 model attempts in one preparation, including a retry on attempt 101', async () => {
+    const batches = 101;
+    const f = fixture((batches + 2) * 2 + 2);
     f.setMode('uniform');
+    f.setNextModes([...Array<'uniform'>(99).fill('uniform'), 'refusal', 'uniform']);
     const before = f.state();
-    const summaries = Array.from({ length: preparationRunLimit }, (_, index): SummaryNode => ({
+    const summaries = Array.from({ length: batches }, (_, index): SummaryNode => ({
       id: randomUUID(), revision: 0, level: 1, approved: true, manual: false, createdAt: '2026-10-20T00:00:00Z',
       text: uniformSummary, turns: before.turns.slice(index * 2, index * 2 + 2).map(sourceOf), children: [], prior: [],
     }));
     const archivedTurnIds = summaries.flatMap(node => node.turns.map(turn => turn.turnId));
     const anticipated = { ...before.context, summaries, archivedTurnIds, selected: summaries };
     const input = assembleRequest(before.connection!, before.settings, before.turns, before.sources, anticipated, { validateLimits: false }).budget.inputTokens;
-    f.store.updateChat(before.revision, f.chatId, { ...before.settings, connectionId: before.settings.connectionId ?? null, promptId: before.settings.promptId ?? 'default', characterId: null, personaId: null, targetInputTokens: input - Number(!fits) });
-    const job = await f.idle(f.start(), 20_000);
-    expect(job).toMatchObject({ status: fits ? 'succeeded' : 'failed', stepCount: preparationRunLimit, reusedCount: 0, generatedCount: preparationRunLimit,
-      working: { inputTokens: input, operation: fits ? null : { level: 1 } } });
-    if (!fits) expect(job.errorMessage).toMatchObject({ key: 'memory.preparation_run_limit', params: { limit: preparationRunLimit } });
+    f.store.updateChat(before.revision, f.chatId, { ...before.settings, connectionId: before.settings.connectionId ?? null, promptId: before.settings.promptId ?? 'default', characterId: null, personaId: null, targetInputTokens: input });
+    const job = await f.idle(f.start('prepare', { maxRetries: 1 }), 20_000);
+    expect(job).toMatchObject({ status: 'succeeded', stepCount: batches + 1, reusedCount: 0, generatedCount: batches,
+      working: { inputTokens: input, operation: null } });
     const steps = f.store.contexts.steps(job.id);
-    expect(steps).toHaveLength(preparationRunLimit);
+    expect(steps).toHaveLength(batches + 1);
+    expect(steps[99].status).toBe('failed');
+    expect(steps[100].operation).toEqual(steps[99].operation);
     expect(steps.at(-1)?.after?.archivedTurnIds).toEqual(archivedTurnIds);
     expect(f.state().context.archivedTurnIds).toEqual(archivedTurnIds);
-    expect(f.state().context.summaries).toHaveLength(preparationRunLimit);
-    expect(f.calls).toHaveLength(preparationRunLimit);
+    expect(f.state().context.summaries).toHaveLength(batches);
+    expect(f.calls).toHaveLength(batches + 1);
   }, 22_000);
 
-  it('replays a long saved history without consuming the paid attempt limit or rewriting an unchanged selection', async () => {
+  it('replays a long saved history without making paid requests or rewriting an unchanged selection', async () => {
     const batches = 500;
     const f = fixture(batches * 2 + 2);
     const before = f.state();

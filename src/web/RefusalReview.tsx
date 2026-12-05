@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../shared/contracts';
 import { refKey, type SummaryRef } from '../shared/context';
@@ -52,7 +53,7 @@ export function RefusalReview({ snapshot, locked, run }: {
       const range = node.turns.flatMap(source => positions.get(source.turnId) ?? []);
       const current = needed.has(refKey(node));
       return <details key={refKey(node)} open={opened === refKey(node)} onToggle={event => { if (event.currentTarget.open) setOpened(refKey(node)); else setOpened(previous => previous === refKey(node) ? '' : previous); }}>
-        <summary>{t('refusals.range', { level: node.level, first: range[0] ?? '—', last: range.at(-1) ?? '—', state: current ? t('refusals.selected') : t('refusals.retained') })}</summary>
+        <DisclosureSummary>{t('refusals.range', { level: node.level, first: range[0] ?? '—', last: range.at(-1) ?? '—', state: current ? t('refusals.selected') : t('refusals.retained') })}</DisclosureSummary>
         {opened === refKey(node) && <><div className="prose">{node.text}</div>
           {node.regeneration === 'refusal' && <p role="status">{t('refusals.repair_pending')}</p>}
           <div className="actions">

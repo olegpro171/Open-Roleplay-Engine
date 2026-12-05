@@ -2,7 +2,7 @@ import { expect, type Locator } from '@playwright/test';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
-import { openChatTool } from './chat-tools';
+import { openSidebarPromptPeek } from './chat-tools';
 import { test } from './isolated-app';
 
 function copyButtonLayout(button: Locator) {
@@ -51,14 +51,12 @@ test('copies the whole assembled prompt and offers selection when the browser de
   await page.evaluate(id => localStorage.setItem('roleplay-chat', id), chatId);
   await page.reload();
   await page.getByLabel('Your next turn').fill('I follow the light.');
-  await openChatTool(page, 'Request inspector');
-  const openPeek = () => page.getByRole('region', { name: 'Request inspector' }).getByRole('button', { name: 'Prompt peek' }).click();
   const peek = page.getByRole('dialog', { name: 'Prompt peek' });
   const copy = peek.getByRole('button', { name: 'Copy prompt', exact: true });
   const copiedButton = peek.getByRole('button', { name: 'Copied', exact: true });
   const closePeek = () => peek.getByRole('button', { name: 'Close peek' }).click();
   const copied = '[system]\nKeep the line breaks.\n\n  A literal <tag>.\n\n[user]\nI open the gate.\n\n[assistant]\nThe gate creaks.\nA light flickers.\n\n[user]\nI follow the light.';
-  await openPeek();
+  await openSidebarPromptPeek(page);
   await copy.click();
   await expect(copiedButton).toBeVisible();
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
@@ -82,7 +80,7 @@ test('copies the whole assembled prompt and offers selection when the browser de
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     for (const width of [1280, 801, 800, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      await openPeek();
+      await openSidebarPromptPeek(page);
       await copy.scrollIntoViewIfNeeded();
       await expect(copy).toBeInViewport();
       const initialLayout = await copyButtonLayout(copy);
@@ -99,7 +97,7 @@ test('copies the whole assembled prompt and offers selection when the browser de
   }
 
   await page.evaluate(() => { document.execCommand = () => false; });
-  await openPeek();
+  await openSidebarPromptPeek(page);
   await copy.click();
   const manual = peek.getByRole('textbox', { name: /Copy the selected prompt text manually/ });
   await expect(manual).toHaveValue(copied);

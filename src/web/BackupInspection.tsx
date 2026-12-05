@@ -1,8 +1,9 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { useEffect, useState, type ReactNode } from 'react';
 import { backupLimits, backupTables, type BackupTable, type BackupReview, type BackupPage, type BackupLeaf } from '../shared/backups';
 import type { MessageKey } from '../shared/localization';
 import { BackupFileSummary, type BackupFileInfo } from './BackupFileSummary';
-import { errorText, locale, t, useLocale, useTextState } from './localization';
+import { errorText, formatMessage, locale, t, useLocale, useTextState } from './localization';
 import { Dropdown } from './Controls';
 import { Icon } from './Icon';
 import { api } from './api';
@@ -12,7 +13,10 @@ const labels = {
   connections: 'labels.library.connections',
   tags: 'character_editor.tags',
   library: 'backup.table.library',
+  builtin_presets: 'backup.table.builtin_presets',
   chats: 'backup.table.chats',
+  guidance_operations: 'guidance.operations',
+  guidance_versions: 'guidance.history',
   turns: 'backup.table.turns',
   response_variants: 'backup.table.response_variants',
   generations: 'backup.table.generations',
@@ -54,7 +58,7 @@ export function BackupInspection({ review, file, offset, loading, disabled, feed
       {review.totalEffects > 0 && <div><dt>{t('backup.retained')}</dt><dd>{review.totalEffects.toLocaleString(locale())}</dd></div>}
     </dl>
     {review.overlaps > 0 && <div className="backup-overwrite-note"><Icon name="ErrorOutline" /><p>{t('application_settings.overlapping_chats_are_replaced_completely_removing_their')}</p></div>}
-    {review.blockers.map((blocker, index) => <p role="alert" key={index}>{blocker}</p>)}
+    {review.blockers.map((blocker, index) => <p role="alert" key={index}>{formatMessage(index === 0 ? review.blockerMessage ?? blocker : blocker)}</p>)}
     {feedback}
     <div className="backup-review-actions actions">
       <button disabled={disabled || review.blockers.length > 0} onClick={commit}>{t('application_settings.import_entire_backup')}</button>
@@ -62,7 +66,7 @@ export function BackupInspection({ review, file, offset, loading, disabled, feed
       <button className="quiet" disabled={disabled} onClick={() => refresh()}><Icon name="Refresh" />{t('application_settings.refresh_import_review')}</button>
     </div>
     <details className="backup-disclosure">
-      <summary>{t('backup.changes')}</summary>
+      <DisclosureSummary>{t('backup.changes')}</DisclosureSummary>
       <p className="small muted">{t('backup.matching')}</p>
       {pages === 0 && <p>{t('backup.no_changes')}</p>}
       {pages > 1 && <div className="backup-pager">
@@ -77,7 +81,7 @@ export function BackupInspection({ review, file, offset, loading, disabled, feed
           <div><strong>{unit.name}</strong><small>{t(unitKinds[unit.kind])} · <code>{unit.id}</code></small>
             {unit.children > 0 && <small>{t('application_settings.current_dependent_records_in_the_replaced_chat', { children: unit.children })}</small>}
           </div>
-          <span className={unit.overlap ? 'backup-overwrite' : ''}>{t(unit.overlap ? 'application_settings.overwrite' : 'application_settings.add')}</span>
+          <span className={unit.overlap ? 'backup-overwrite' : ''}>{t(unit.deletion ? 'backup.delete_preset' : unit.overlap ? 'application_settings.overwrite' : 'application_settings.add')}</span>
         </div>)}
         {review.effects.length > 0 && <section><h4>{t('application_settings.retained_chats_using_incoming_shared_records', { totalEffects: review.totalEffects })}</h4>
           <p className="small muted">{t('backup.retained_help')}</p><ul>{review.effects.map(effect => <li key={effect.id}>{effect.title}</li>)}</ul>
@@ -85,7 +89,7 @@ export function BackupInspection({ review, file, offset, loading, disabled, feed
       </div>
       {review.overlaps > 0 && <p className="small muted">{t('application_settings.to_preserve_another_copy_cancel_and_use')}<a href="#" onClick={event => { event.preventDefault(); openLibraries(); }}>{t('app.libraries')}</a>{t('application_settings.or_save_backup_first_library_copies_may')}</p>}
     </details>
-    <details className="backup-disclosure"><summary>{t('backup.browse')}</summary>
+    <details className="backup-disclosure"><DisclosureSummary>{t('backup.browse')}</DisclosureSummary>
       <p className="small muted">{review.metadata ? t('application_settings.ore_schema', {
         build: review.metadata.build, schema: review.metadata.schema, value: new Date(review.metadata.createdAt).toLocaleString(locale()),
       }) : t('application_settings.ore_database_no_backup_creation_metadata')}</p>
@@ -107,7 +111,7 @@ function BackupBranch({ stageId,table,chat }: { stageId: string; table: BackupTa
     api<BackupPage>(`/data/stages/${stageId}/records/${table}?offset=${offset}${chat ? `&chat=${encodeURIComponent(chat)}` : ''}`,'GET',undefined,controller.signal).then(setPage).catch(error => { if (!controller.signal.aborted) setError(errorText(error)); });
     return () => controller.abort();
   },[open,offset,attempt,stageId,table,chat]);
-  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{t(labels[table])}</summary>{open && <>
+  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}><DisclosureSummary>{t(labels[table])}</DisclosureSummary>{open && <>
     {error ? <p role="alert">{error} <button onClick={() => setAttempt(value => value+1)}>{t("application_settings.retry_branch")}</button></p> : !page ? <p role="status">{t("application_settings.loading_records")}</p> : <>
       {page.total === 0 && <p>{t("application_settings.no_saved_records")}</p>}{page.items.map(item => <BackupRecord key={item.key} stageId={stageId} table={table} item={item} />)}
       {page.total > backupLimits.page && <div className="actions"><button className="secondary" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0,value-backupLimits.page))}>{t("application_settings.previous_records")}</button><span>{t("application_settings.records_page", { total: page.total, value: Math.floor(offset/backupLimits.page)+1 })}</span><button className="secondary" disabled={offset+backupLimits.page >= page.total} onClick={() => setOffset(value => value+backupLimits.page)}>{t("application_settings.next_records")}</button></div>}
@@ -124,9 +128,9 @@ function BackupRecord({ stageId,table,item }: { stageId: string; table: BackupTa
     api<BackupLeaf>(`/data/stages/${stageId}/records/${table}/${item.key}?offset=${offset}${field ? `&field=${encodeURIComponent(field)}` : ''}`,'GET',undefined,controller.signal).then(setLeaf).catch(error => { if (!controller.signal.aborted) setError(errorText(error)); });
     return () => controller.abort();
   },[open,offset,attempt,stageId,table,item.key,field]);
-  return <details className="backup-record" open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{item.label}</summary>{open && <>
+  return <details className="backup-record" open={open} onToggle={event => setOpen(event.currentTarget.open)}><DisclosureSummary>{item.label}</DisclosureSummary>{open && <>
     {error ? <p role="alert">{error} <button onClick={() => setAttempt(value => value+1)}>{t("application_settings.retry_record")}</button></p> : !leaf ? <p role="status">{t("application_settings.loading_record")}</p> : <>
-      {item.chatId && <div className="backup-chat-children">{(['turns','response_variants','generations','context_states','summaries','context_jobs','context_steps','lore_epochs','lore_states','lore_operations'] as const).map(child => <BackupBranch key={child} stageId={stageId} table={child} chat={item.chatId} />)}</div>}
+      {item.chatId && <div className="backup-chat-children">{(['turns','response_variants','generations','guidance_versions','guidance_operations','context_states','summaries','context_jobs','context_steps','lore_epochs','lore_states','lore_operations'] as const).map(child => <BackupBranch key={child} stageId={stageId} table={child} chat={item.chatId} />)}</div>}
       {leaf.imageUrl && <img src={leaf.imageUrl} alt={t("application_settings.saved_picture")} loading="lazy" />}
       <dl>{leaf.fields.map(field => <div key={field.name}><dt>{field.name}</dt><dd>{field.value}</dd></div>)}</dl>
       {leaf.textFields && leaf.textFields.length > 0 && <label>{t("application_settings.record_text_field")}<Dropdown aria-label={t("application_settings.record_text_field")} value={leaf.field ?? ''} onChange={value => { setOffset(0); setField(value); }} options={leaf.textFields.map(name => ({ value: name,label: name }))} /></label>}

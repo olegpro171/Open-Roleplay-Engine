@@ -58,6 +58,79 @@ async function setup(page: Page, origin: string, theme: Theme) {
 const device = devices['iPhone 13'];
 test.use({ userAgent: device.userAgent, viewport: device.viewport, isMobile: true, hasTouch: true, locale: 'en-US' });
 
+for (const [theme, width] of [['light', 390], ['porcelain', 844]] as const) {
+  test(`WebKit keeps the tapped draft line anchored during keyboard reflow at ${width}px`, async ({ browserApp }) => {
+    const browser = await webkit.launch();
+    try {
+      const page = await browser.newPage({ ...device, baseURL: browserApp.url, viewport: { width, height: 700 } });
+      await setup(page, browserApp.url, theme);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const draft = page.getByLabel('Your next turn');
+      const composer = page.locator('form.composer');
+      const scroller = composer.locator('.composer-scrollport');
+      const lines = Array.from({ length: 44 }, (_, i) =>
+        `— ${i + 1} ${'lantern '.repeat(5 + i % 9).trimEnd()}`);
+      await draft.fill(lines.join('\n'));
+      await draft.blur();
+      const geometry = (index: number | 'caret', scrollTo?: number) => draft.evaluate((node, { index, scrollTo }) => {
+        const input = node as HTMLTextAreaElement;
+        const port = input.closest('.composer-scrollport')!;
+        const text = port.querySelector('.composer-speech-text')!;
+        const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+        let offset = index === 'caret' ? input.selectionStart : index;
+        let part = walker.nextNode();
+        while (part && offset >= part.textContent!.length) {
+          offset -= part.textContent!.length;
+          part = walker.nextNode();
+        }
+        if (!part) throw new Error('Expected measurable draft text');
+        const range = document.createRange();
+        range.setStart(part, offset);
+        range.setEnd(part, offset + 1);
+        const point = () => {
+          const { left, top, width, height } = range.getBoundingClientRect();
+          return { x: left + width * 0.25, y: top + height / 2 };
+        };
+        const top = port.getBoundingClientRect().top;
+        if (scrollTo !== undefined) port.scrollTop += point().y - top - scrollTo;
+        const { x, y } = point();
+        return { x, y, localY: y - top, width: input.clientWidth, height: port.clientHeight, caret: input.selectionStart };
+      }, { index, scrollTo });
+      // Tap a line close to the top of an already-scrolled, wrapped draft.
+      const offset = lines.slice(0, 25).join('\n').length + 9;
+      const tap = await geometry(offset, 30);
+      await page.touchscreen.tap(tap.x, tap.y);
+      const before = await geometry('caret');
+      expect(Math.abs(before.localY - tap.localY)).toBeLessThan(3);
+      const keyboardLoss = (loss: number) => page.evaluate(loss => {
+        window.dispatchEvent(new CustomEvent('test-keyboard-loss', { detail: loss }));
+      }, loss);
+      await keyboardLoss(320);
+      await expect(composer).toHaveAttribute('data-keyboard-visible', 'true');
+      const opened = await geometry('caret');
+      expect(opened.width).toBeGreaterThan(before.width);
+      expect(opened.caret).toBe(before.caret);
+      expect(Math.abs(opened.localY - before.localY)).toBeLessThan(3);
+      await keyboardLoss(0);
+      await expect(composer).not.toHaveAttribute('data-keyboard-visible', 'true');
+      const closed = await geometry('caret');
+      expect(closed.width).toBe(before.width);
+      expect(closed.caret).toBe(before.caret);
+      expect(Math.abs(closed.localY - before.localY)).toBeLessThan(3);
+      await expect(scroller).toBeVisible();
+    } finally { await browser.close(); }
+  });
+}
+
+async function enableAutomaticGuidance(page: Page, id: string) {
+  const path = `/api/chats/${id}/author-note`;
+  const note = await page.request.get(path).then(response => response.json());
+  const enabled = await page.request.put(path, { headers: { Origin: new URL(page.url()).origin }, data: {
+    revision: note.revision, settings: { ...note.settings, automaticGuidanceEnabled: true },
+  } });
+  expect(enabled.ok()).toBe(true);
+}
+
 for (const theme of ['dark', 'light', 'midnight-black'] as const) {
   test(`keyboard-open taps submit once and preserve recovery in ${theme}`, async ({ page, browserApp, browserName }, testInfo) => {
     const id = await setup(page, browserApp.url, theme);
@@ -101,7 +174,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
 
     await tap(.5);
     await expect(input).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
     expect(commands).toHaveLength(1);
     const saved: unknown = await page.request.get(`/api/chats/${id}`).then(r => r.json());
     expect(saved).toMatchObject({ turns: [{ user: { text: 'I open the tower door.' }, complete: true }] });
@@ -133,7 +206,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await expect(input).toHaveValue('Keep the next draft.');
     await expect.poll(async () => page.request.get('/__test/requests').then(r => r.json())).toHaveLength(2);
     await page.request.post('/__test/finish');
-    await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
 
     // Explicit keyboard focus and native button activation remain available.
     await page.request.post('/__test/mode', { data: { mode: 'normal' } });
@@ -143,7 +216,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await page.screenshot({ path: testInfo.outputPath('phone-keyboard-focused-send.png') });
     await send.press('Space');
     await expect(input).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
     expect(commands).toHaveLength(4);
     const final: unknown = await page.request.get(`/api/chats/${id}`).then(r => r.json());
     expect(final).toMatchObject({ turns: [
@@ -241,6 +314,7 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
       revision, turns: [{ user: 'I lift the lantern.', assistant: text, complete: true }],
     } });
     expect(seeded.ok()).toBe(true);
+    await enableAutomaticGuidance(page, id);
     const draft = page.getByLabel('Your next turn');
     const draftText = 'I follow the path.\n'.repeat(24);
     await draft.fill(draftText);
@@ -276,7 +350,10 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
     const field = page.getByLabel('Edit assistant text');
     const save = page.getByRole('button', { name: 'Save edit', exact: true });
     const cancel = page.getByRole('button', { name: 'Cancel edit', exact: true });
-    for (const action of [cancel, save]) {
+    const skip = page.getByRole('button', { name: 'Skip this time', exact: true });
+    const update = page.getByRole('button', { name: 'Update on save', exact: true });
+    for (const [action, width] of [[cancel, device.viewport.width], [save, 320]] as const) {
+      await page.setViewportSize({ ...device.viewport, width });
       await edit.tap();
       await expect(field).toBeFocused();
       expect(await field.evaluate((node, initial) => node === initial, composerNode)).toBe(true);
@@ -288,6 +365,16 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
       await expect(field).toBeFocused();
       await field.tap();
       await openKeyboard();
+      await page.locator('.transcript').evaluate(node => { node.scrollTop -= 800; });
+      await page.getByRole('button', { name: 'Latest turn', exact: true }).tap();
+      await expect.poll(bottomGap).toBeLessThan(2);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(text);
+      const linkBounds = await skip.boundingBox();
+      if (!linkBounds) throw new Error('The guidance link must be visible');
+      await page.touchscreen.tap(linkBounds.x + linkBounds.width / 2, linkBounds.y + linkBounds.height + 4);
+      await expect(update).toBeVisible();
+      await expect(field).toBeFocused();
       await expect.poll(bottomGap).toBeLessThan(2);
       await expect.poll(() => page.locator('.composer-scrollport').evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
       const more = page.getByRole('button', { name: 'Composer actions' });
@@ -299,7 +386,7 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
       await field.press('Escape');
       await expect(impersonate).toBeHidden();
       await expect(field).toHaveValue(text);
-      for (const button of [more, cancel, save]) {
+      for (const button of [more, cancel, save, update]) {
         const box = await button.boundingBox();
         if (!box) throw new Error('Edit action must be visible');
         expect(box.y).toBeGreaterThan(0);
@@ -319,5 +406,53 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
     }
     await expect(page.getByRole('article').getByText('The keeper waves.')).toBeVisible();
     expect(await page.request.get('/__test/requests').then(response => response.json())).toHaveLength(0);
+  } finally { await browser.close(); }
+});
+
+test('WebKit keeps a visible draft line and tappable edit controls above a short landscape keyboard', async ({ browserApp }) => {
+  const browser = await webkit.launch();
+  try {
+    const page = await browser.newPage({ ...device, baseURL: browserApp.url, viewport: { width: 844, height: 390 } });
+    const id = await setup(page, browserApp.url, 'porcelain');
+    const { revision } = await page.request.get('/api/chats/' + id).then(response => response.json());
+    const seeded = await page.request.put('/api/__test/transcripts/' + id, { headers: { Origin: browserApp.url },
+      data: { revision, turns: [{ user: 'I wait.', assistant: 'The keeper waves.', complete: true }] } });
+    expect(seeded.ok()).toBe(true);
+    await enableAutomaticGuidance(page, id);
+    const draft = page.getByLabel('Your next turn');
+    const text = 'The first paragraph.\n\nThe last paragraph.';
+    await draft.fill(text);
+    const resizeKeyboard = (height: number) => page.evaluate(height => {
+      window.dispatchEvent(new CustomEvent('test-keyboard-loss', { detail: innerHeight - height }));
+    }, height);
+    const port = page.locator('.composer-scrollport');
+    for (const width of [320, 667, 844]) {
+      await page.setViewportSize({ width, height: 390 });
+      await draft.focus();
+      await resizeKeyboard(160);
+      await expect(page.locator('.composer')).toHaveAttribute('data-keyboard-visible', 'true');
+      await expect.poll(() => port.evaluate(node => node.clientHeight >= parseFloat(getComputedStyle(node).lineHeight) + 8)).toBe(true);
+      await resizeKeyboard(390);
+      await expect(page.locator('.composer')).not.toHaveAttribute('data-keyboard-visible', 'true');
+      await page.getByRole('button', { name: 'Edit response', exact: true }).tap();
+      const editor = page.getByLabel('Edit assistant text');
+      await editor.fill('The keeper waves again.');
+      await resizeKeyboard(160);
+      const cancel = page.getByRole('button', { name: 'Cancel edit', exact: true });
+      const save = page.getByRole('button', { name: 'Save edit', exact: true });
+      const skip = page.getByRole('button', { name: 'Skip this time', exact: true });
+      for (const control of [port, cancel, save, skip]) {
+        await expect.poll(() => control.evaluate(node => {
+          const box = node.getBoundingClientRect();
+          return box.height > 0 && box.top >= 0 && box.bottom <= window.visualViewport!.height;
+        })).toBe(true);
+      }
+      await skip.tap();
+      await expect(page.getByRole('button', { name: 'Update on save', exact: true })).toBeVisible();
+      await (width === 844 ? save : cancel).tap();
+      await expect(draft).toHaveValue(text);
+      await resizeKeyboard(390);
+    }
+    await expect(page.getByRole('article').getByText('The keeper waves again.', { exact: true })).toBeVisible();
   } finally { await browser.close(); }
 });

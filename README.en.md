@@ -27,7 +27,7 @@ Next, install **Open Roleplay Engine**.
 
 After ORE starts, open the displayed address and create the owner password. You’ll need this password to access the app from other devices on your local network.
 
-If the app starts in a different language than you want, go to **Settings → Language → Interface language**.
+If the app starts in a different language than you want, go to **Settings → Interface → Interface language**.
 
 On the **New chat** page, click **Create** in the **Connection** panel.
 
@@ -65,7 +65,7 @@ The guiding principle of this project is simplicity. I prefer to add only featur
 
 To keep a long story within the input budget, ORE summarizes older turns and sends recent turns to the model verbatim. As the story grows, ORE combines groups of summaries into more compact summaries at the next level.
 
-In **Chat settings → Context**, choose **Fit input target** or **Maximum compression**. Maximum compression keeps the newest protected turns and summarizes older history as soon as complete groups become available. The first Send waits for any outstanding compression. In the context preset, you can set the minimum number of verbatim turns, group sizes, and summarization prompts. Under **Inspect memory**, you can read a summary, check it against the original turns, and make corrections.
+In **Chat settings → Context**, choose **Fit input target** or **Maximum compression**. Maximum compression keeps the newest protected turns and summarizes older history as soon as complete groups become available. The first Send waits for any outstanding compression. In the memory preset, you can set the minimum number of verbatim turns, group sizes, and summarization prompts. Under **Inspect memory**, you can read a summary, check it against the original turns, and make corrections.
 
 How well the system works depends on the AI model’s ability to extract facts from text and compress earlier summaries while keeping important facts and dropping unnecessary details.
 
@@ -85,6 +85,8 @@ In **Launcher settings**, choose what opens once ORE is ready. The default is yo
 
 To stay on a particular version, use the arrow keys to choose **Manage versions**. Select an installed build or choose **Browse releases**, then confirm **Use this version**. Both lists show the title published on GitHub. Opening Manage versions refreshes titles and keeps them available offline. The launcher checks the build against your database before switching. A fixed version starts offline and pauses automatic updates. Choose **Latest release · Automatic updates** to resume them. Press **Esc** to go back.
 
+If installed program files are missing or damaged, choose **Manage versions → Browse releases**, select the installed release, then choose **Repair installed files**. Repair needs an internet connection and can be retried after an interruption. Your chats and version choice stay in place.
+
 If an older launcher can’t update ORE, download the new launcher from [Releases](https://github.com/olegpro171/Open-Roleplay-Engine/releases), stop the app, replace `ORE-launcher.bat` beside the existing `ORE-internal/` folder, and double-click it.
 
 The `ORE-internal/` folder contains the app’s data. Deleting it will remove your saved data.
@@ -93,7 +95,7 @@ On Windows x64, the launcher uses the built-in 64-bit Windows PowerShell 5.1 and
 
 ### Running from a source checkout
 
-On macOS or glibc Linux, install Git, then run:
+The macOS and glibc Linux source launchers require Git and system Perl 5 with its core modules. You can check them with `git --version` and `perl -v`. From a terminal, run:
 
 ```sh
 git clone https://github.com/olegpro171/Open-Roleplay-Engine.git
@@ -125,7 +127,11 @@ On macOS or Linux, run `./recover.command --list` from the portable installation
 
 ## Phone access
 
-Enable access under **Settings → Phone / LAN access** on the server computer. On a phone connected to the same local network, open the recommended hostname address. If it fails, try the local IPv4 address shown alongside it. This address is available even if ORE can’t find the hostname. Switching addresses may require signing in again. The IPv4 address can change, so check Settings for the current address. The computer must stay on and awake.
+Enable access under **Settings → Access → Phone / LAN access** on the server computer. Connect your phone to the same trusted local network, open the recommended hostname address, and bookmark it. Keep the computer awake and ORE running.
+
+On Windows, ORE publishes its own `.local` name on the selected network. You can keep the bookmark when the router assigns a new IPv4 address or you rename the computer. If you have an older Windows bookmark that opens only intermittently, replace it with the address now shown in Settings. On macOS, keep using the Mac’s Bonjour name.
+
+If the hostname fails, open the local IPv4 address shown alongside it. Switching addresses may require signing in again. If IPv4 works, check whether Wi-Fi, a VPN or Windows Firewall blocks multicast DNS (UDP port 5353) on your trusted private network. If both addresses fail, check that ORE selected the network your phone uses. On Windows, check that the firewall allows incoming connections to ORE’s `node.exe` on that private network. The Windows launcher uses the copy under `ORE-internal/runtime/`. Settings shows the current IPv4 address while LAN access is listening.
 
 ## Data and backups
 
@@ -139,13 +145,13 @@ ORE sends request content to the model endpoint you configure. That service’s 
 
 You can move ORE to another folder. Your chats, settings, and other data move with the `ORE-internal/` folder.
 
-1. Save a backup from **Settings → Data backup** outside the installation folder. Press **Ctrl+C** in the launcher window and wait for ORE to stop.
+1. Save a backup from **Settings → Data → Data backup** outside the installation folder. Press **Ctrl+C** in the launcher window and wait for ORE to stop.
 2. Move `ORE-launcher.bat` and the `ORE-internal/` folder to a writable local folder with no existing ORE installation. Keep the launcher next to the folder and keep the `ORE-internal` name.
 3. Run `ORE-launcher.bat` from the new folder and check that your saved chats open.
 
 ## Uninstalling ORE
 
-1. To keep your chats, memory, libraries, and Connections, create a backup in **Settings → Data backup** and save it outside the folder you plan to delete. Copy any custom language packs you want to keep separately. See [what a backup contains](docs/DATA.md#content-backups).
+1. To keep your chats, memory, libraries, and Connections, create a backup in **Settings → Data → Data backup** and save it outside the folder you plan to delete. Copy any custom language packs you want to keep separately. See [what a backup contains](docs/DATA.md#content-backups).
 2. Press **Ctrl+C** in the terminal or launcher window where ORE is running and wait for it to stop. Closing the browser tab leaves the server running.
 3. **Windows.** Delete `ORE-launcher.bat` and the `ORE-internal/` folder. This deletes the app and its saved data. **If you ran ORE from source**, delete the repository folder.
 

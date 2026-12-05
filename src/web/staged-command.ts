@@ -5,7 +5,7 @@ const uncertain = new Map<string, unknown>();
 
 // An ambiguous acknowledgement keeps the original body and command identity.
 // Only a user action enters this function, including after a reload.
-export async function stagedCommand<T extends { requestId: string }>(action: string, chatId: string, schema: z.ZodType<T>, create: () => T, send: (command: T) => Promise<unknown>, canReplay: (command: T) => boolean = () => true) {
+export async function stagedCommand<T extends { requestId: string }, Result>(action: string, chatId: string, schema: z.ZodType<T>, create: () => T, send: (command: T) => Promise<Result>, canReplay: (command: T) => boolean = () => true): Promise<Result> {
   const key = `ore-${action}:${datasetEpoch()}:${chatId}`;
   let saved = uncertain.get(key);
   if (!saved) {
@@ -19,7 +19,11 @@ export async function stagedCommand<T extends { requestId: string }>(action: str
     uncertain.delete(key);
     try { sessionStorage.removeItem(key); } catch { /* Browser storage is optional. */ }
   };
-  try { await send(command); clear(); }
+  try {
+    const result = await send(command);
+    clear();
+    return result;
+  }
   catch (error) {
     if (error instanceof ApiError && error.status < 500) clear();
     throw error;

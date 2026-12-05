@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -13,7 +14,7 @@ import type { StorySnapshot } from '../../src/shared/transcript';
 test('forks, remembers the branch in the Chats library, and exports its transcript', async ({ page, browserApp }, testInfo) => {
   async function openBranches() {
     const button = page.getByRole('button', { name: 'Chat branches', exact: true });
-    if (!(await button.isVisible())) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+    if (!(await button.isVisible())) await page.getByRole('button', { name: /Chat details$/ }).click();
     await button.click();
   }
   await page.goto('/');
@@ -65,7 +66,7 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
     targetInputTokens: 32000, characterId: null, personaId: null, connectionId: null } });
   expect(other.ok(), await other.text()).toBe(true);
   async function openChats() {
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
   }
   const chatCard = (title: string) => page.getByRole('article').filter({
@@ -273,7 +274,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account' }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
   const { id: connectionId } = await command('/api/library', {
     revision: (await library()).revision, kind: 'connections',
@@ -289,7 +290,14 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
     revision: (await library()).revision, kind: 'contexts',
     data: { ...defaultContextPreset, name: 'Import archive', batchSize: 2, minTail: 1, summaryTokens: 100 },
   });
-  const settings = { title: 'Lighthouse archive', targetInputTokens: 32_000, connectionId, promptId, contextPresetId, characterId: null, personaId: null };
+  const { id: characterId } = await command('/api/library', {
+    revision: (await library()).revision, kind: 'characters',
+    data: { name: 'Keeper', description: '', personality: '', scenario: '', first_mes: '', mes_example: '' },
+  });
+  const { id: personaId } = await command('/api/library', {
+    revision: (await library()).revision, kind: 'personas', data: { name: 'Traveler', titleComment: 'At sea', description: '' },
+  });
+  const settings = { title: 'Lighthouse archive', targetInputTokens: 32_000, connectionId, promptId, contextPresetId, characterId, personaId };
   const { id: sourceId } = await command('/api/chats', settings);
   const turns = [
     { user: '', assistant: 'Привет, путешественник 🌙\r\n\r\nEnter the lighthouse.', complete: true },
@@ -314,7 +322,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   const plainTurns = (snapshot: ChatSnapshot) => snapshot.turns.map(turn => ({ user: turn.user.text, assistant: turn.assistant.text, complete: turn.complete }));
   const before = (await providerRequests()).length;
   const openChats = async () => {
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
   };
   await openChats();
@@ -364,7 +372,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   const appearanceUrl = '/api/application/appearance';
   async function checkReviewSizes(kind: 'branch' | 'chat') {
     const importButton = importButtonFor(kind);
-    for (const theme of ['dark', 'light', 'midnight-black'] as const) {
+    for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
       const current = appearanceStatusSchema.parse(await page.request.get(appearanceUrl).then(response => response.json()));
       await command(appearanceUrl, { revision: current.revision, settings: { ...current.settings, theme } }, 'PUT');
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -378,6 +386,12 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
           await expect(importButton).toBeFocused();
         }
         const review = await chooseDownload(kind, width === 1280 ? testInfo.outputPath(`picker-${kind}-${theme}.png`) : undefined);
+        if (kind === 'chat') {
+          await expect(review.getByRole('combobox', { name: 'Character' }).getByText('Keeper', { exact: true })).toBeVisible();
+          await expect(review.getByRole('combobox', { name: 'Persona' })).toHaveText('Traveler · At sea');
+        } else {
+          await expect(review.getByRole('combobox')).toHaveCount(0);
+        }
         await expect(review.getByRole('heading')).toBeFocused();
         await expect(review.getByRole('button', { name: 'Import', exact: true })).toBeInViewport();
         expect(await review.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -446,9 +460,11 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   const savedChats = (await library()).chats.filter(branch => branch.title === 'A new lighthouse');
   expect(savedChats).toHaveLength(1);
   expect(savedChats[0]).toMatchObject({ groupId: savedChats[0].id, branchName: null });
-  expect(plainTurns(await state(savedChats[0].id))).toEqual(plainTurns(source));
+  const standalone = await state(savedChats[0].id);
+  expect(standalone.settings).toMatchObject({ characterId, personaId });
+  expect(plainTurns(standalone)).toEqual(plainTurns(source));
   expect(await providerRequests()).toHaveLength(before);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.getByLabel('Your next turn').fill('I open the shutters.');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(async () => (await state(savedChats[0].id)).turns.at(-1)?.complete).toBe(true);

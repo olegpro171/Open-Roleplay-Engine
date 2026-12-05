@@ -1,9 +1,13 @@
+import { builtinCatalogToken } from '../persistence/builtin-presets.js';
+import { inspectedUtility } from '../persistence/request-history.js';
+import { inspectorHistoryQuery, inspectorSourceSchema } from '../shared/request-history.js';
 import { Readable } from 'node:stream';
 import { diagnosticMessage, message } from '../shared/localization.js';
+import { editedPartSchema, turnEditCommandSchema } from '../shared/guidance.js';
 import { authorNoteStatusSchema } from '../shared/author-note.js';
 import { copyBranchSchema, deleteChatSchema, renameBranchSchema } from '../shared/branches.js';
 import { refreshContext } from '../core/context-refresh.js';
-import { contextPresetSchema, defaultContextPreset, summaryRetrySchema } from '../shared/context.js';
+import { contextPresetSchema, summaryRetrySchema } from '../shared/context.js';
 import { memoryImpactTokenSchema } from '../shared/memory-cleanup.js';
 import { buildInfo } from './installation.js';
 import { BackupService } from './backups.js';
@@ -28,24 +32,25 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { ServerOptions } from 'node:https';
 import { importPersonas, exportCharacter, exportPersona } from '../core/cards.js';
-import { tagIdsSchema, tagNameSchema, tagPolicySchema } from '../shared/tags.js';
-import { hasPromptMarker, defaultPrompt, libraryCommandSchema, libraryKindSchema, selectionsSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
-import { defaultChatInputTarget } from '../shared/chat-defaults.js';
+import { catalogDeletionIdsSchema, tagIdsSchema, tagNameSchema, tagPolicySchema } from '../shared/tags.js';
+import { hasPromptMarker, libraryCommandSchema, libraryKindSchema, editSelectionsSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
 import { libraryDeletionCommandSchema, libraryDeletionQuerySchema } from '../shared/library-deletion.js';
 import { ChatDefaultsSettings } from './chat-defaults.js';
 import { readCardFile, readCharacterCardFile, readCharacterCardUpload } from './card-import.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { AppError, BackupValidationError } from '../core/errors.js';
-import { assembleRequest, withDraftInput } from '../core/prompt.js';
-import { countText } from '../core/tokens.js';
+import { assembleRequest, estimatePromptTextTokens, withDraftInput } from '../core/prompt.js';
+import { estimateCharacterTextTokens } from '../core/character-prompt.js';
+import { modelText } from '../core/model-text.js';
+import { countNonblankText, countText, withRequestMessageTokens } from '../core/tokens.js';
 import type { SummaryTokenCount } from '../shared/context.js';
 import { continuationTarget } from '../core/continuation.js';
 import { isOpeningTurn } from '../core/opening.js';
 import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
-import { turnPinSchema, transcriptQuerySchema } from '../shared/transcript.js';
+import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
 import { fetchModels, OpenAICompatibleProvider, type Provider } from '../provider/openai.js';
-import { connectionSchema, editSchema, impersonateSchema, passwordSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
+import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
 import { trimBoundaryNewlines } from '../shared/text.js';
@@ -56,6 +61,7 @@ import { inspectPreparation, replayChangesSelection } from '../core/context-repl
 import { importLorebook, exportLorebook } from '../core/lorebook-formats.js';
 import { resolveRequestLore } from './lore-resolution.js';
 import { LanAccess } from './lan.js';
+import type { PublishLanHostname } from './lan-publication.js';
 import { isLoopback } from './lan-policy.js';
 import type { LanInterface } from '../shared/lan.js';
 import { AppearanceSettings } from './appearance.js';
@@ -92,9 +98,9 @@ const characterSaveRequestLimit = characterCardLimits.recordBytes + pictureBase6
 export async function createApp(options: {
   database: string; databaseMustExist?: boolean; staticDirectory?: string; migrationsDirectory?: string; languagesDirectory?: string;
   provider?: Provider; https?: ServerOptions;
-  lan?: { interfaces?: () => LanInterface[]; hostname?: () => Promise<string>; settingsFile?: string };
+  listen?: { host: string; port: number; signal: AbortSignal; onBound: () => void };
+  lan?: { interfaces?: () => LanInterface[]; hostname?: () => Promise<string>; publishHostname?: PublishLanHostname | null; settingsFile?: string };
 }) {
-  const store = new Store(options.database, options.migrationsDirectory, { mustExist: options.databaseMustExist });
   const pictures = new PictureProcessor();
   const cardUploadShutdown = new AbortController();
   let processingCard = false;
@@ -106,10 +112,25 @@ export async function createApp(options: {
   }
   const provider = options.provider ?? new OpenAICompatibleProvider();
   const chatBehavior = new ChatBehaviorSettings(`${options.database}.chat-behavior.json`);
-  const coordinator = new GenerationCoordinator(store, provider, () => chatBehavior.status().settings);
+  const chatDefaults = new ChatDefaultsSettings(`${options.database}.chat-defaults.json`);
+  function openDatabaseServices() {
+    const store = new Store(options.database, options.migrationsDirectory, { mustExist: options.databaseMustExist });
+    try {
+      chatDefaults.recoverReplacement(store, true);
+      return {
+        store, storyReader: new StoryReader(store), auth: new Auth(store),
+        coordinator: new GenerationCoordinator(store, provider, () => chatBehavior.status().settings),
+        backups: new BackupService(store, options.database, options.migrationsDirectory, () => {
+          const { prompts, contexts } = chatDefaults.status().settings;
+          return [prompts, contexts].filter((id): id is string => typeof id === 'string');
+        }),
+      };
+    } catch (error) { store.close(); throw error; }
+  }
+  let services: ReturnType<typeof openDatabaseServices> | undefined;
   function publicSnapshot(id: string): ChatSnapshot {
     const { loreState: _state, loreResolution: _resolution, ...snapshot } = store.snapshot(id);
-    return { ...snapshot, promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings.authorNote, snapshot.turns.some(turn => turn.pinned)), sources: { ...snapshot.sources, lorebook: undefined }, generations: snapshot.generations.map(generation => ({ ...generation,
+    return { ...snapshot, promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings, snapshot.turns.some(turn => turn.pinned)), sources: { ...snapshot.sources, lorebook: undefined }, generations: snapshot.generations.map(generation => ({ ...generation,
       ...(generation.status === 'running' ? { partialText: coordinator.partialText(generation.id), reasoningText: coordinator.reasoningText(generation.id).slice(-2000), reasoningLength: coordinator.reasoningText(generation.id).length } : {}),
       request: generation.request?.lore ? { ...generation.request, lore: { ...generation.request.lore, detailsAvailable: true, outcomes: [], diagnostics: [], scan: [], stateBefore: {}, stateDelta: {} } } : generation.request,
     })) };
@@ -122,20 +143,25 @@ export async function createApp(options: {
       ? { ok: true, revision: store.chatHeader(id).revision }
       : publicSnapshot(id);
   }
-  const storyReader = new StoryReader(store);
   const appearance = new AppearanceSettings(`${options.database}.appearance.json`);
-  const chatDefaults = new ChatDefaultsSettings(`${options.database}.chat-defaults.json`);
   const languages = new Languages(options.languagesDirectory ?? join(dirname(options.database), 'languages'));
-  const auth = new Auth(store);
   const secure = Boolean(options.https);
   const app = Fastify({ logger: false, bodyLimit: 1_000_000, ...(options.https ? { https: options.https } : {}) });
   const lan = new LanAccess(options.lan?.settingsFile ?? `${options.database}.lan.json`, (request, response) => app.routing(request, response), {
-    interfaces: options.lan?.interfaces, hostname: options.lan?.hostname,
+    interfaces: options.lan?.interfaces, hostname: options.lan?.hostname, publishHostname: options.lan?.publishHostname,
     unavailable: secure ? 'HTTP LAN settings are unavailable while legacy HTTPS startup is configured.' : undefined,
   });
-  app.addHook('onReady', async () => { await lan.start(); });
+  // The actual listener stays bound through migration. Early HTTP requests must
+  // never reach a route (including session setup) before its services are ready.
+  let acceptingRequests = false;
+  app.addHook('onRequest', async (_request, reply) => {
+    if (!acceptingRequests) return reply.header('Cache-Control', 'no-store').code(503).send();
+    chatDefaults.recoverReplacement(store);
+  });
+  // Embedded callers start Fastify after createApp returns. The server entry
+  // starts LAN explicitly after binding the local port and opening the Store.
+  app.addHook('onReady', async () => { if (acceptingRequests) await lan.start(); });
   await app.register(cookie);
-  const backups = new BackupService(store, options.database, options.migrationsDirectory);
   const downloads = new Downloads();
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
   const mutations = new Set<string>();
@@ -167,6 +193,7 @@ export async function createApp(options: {
     const handler = route.handler;
     route.handler = async function(request,reply) {
       if (!isMutation(request)) return handler.call(this,request,reply);
+      chatDefaults.recoverReplacement(store);
       // Recheck after body parsing/prehandlers, including interrupted ingress.
       checkEpoch(request);
       executingMutations.add(request.id);
@@ -416,11 +443,22 @@ export async function createApp(options: {
     return { ...diagnosticMessage(message('libraries.connection_test_completed')), request: preview, response, usage: completion?.usage ?? null };
   });
   app.get('/api/library', async request => {
-    const { knownRevision, includeLorebookUses } = z.object({
+    const { knownRevision, knownBuiltinCatalog, includeLorebookUses } = z.object({
       knownRevision: z.coerce.number().int().nonnegative().optional(),
+      knownBuiltinCatalog: z.string().regex(/^[0-9a-f]{64}$/).optional(),
       includeLorebookUses: z.enum(['true', 'false']).optional(),
     }).strict().parse(request.query);
-    return store.libraryUpdate(knownRevision, includeLorebookUses !== 'false');
+    const catalogChanged = knownBuiltinCatalog !== undefined && knownBuiltinCatalog !== builtinCatalogToken;
+    const snapshot = store.libraryUpdate(catalogChanged ? undefined : knownRevision, includeLorebookUses !== 'false');
+    if ('unchanged' in snapshot) return snapshot;
+    return {
+      ...snapshot,
+      promptTextTokens: Object.fromEntries(snapshot.prompts.map(preset => [preset.id, estimatePromptTextTokens(preset)])),
+      participantTextTokens: Object.fromEntries([
+        ...snapshot.characters.map(card => [card.id, estimateCharacterTextTokens(card)] as const),
+        ...snapshot.personas.map(persona => [persona.id, countNonblankText(modelText(persona.name)) + countNonblankText(modelText(persona.description))] as const),
+      ]),
+    };
   });
   async function saveLibrary(request: FastifyRequest, id?: string) {
     const input = libraryCommandSchema.parse(request.body);
@@ -447,11 +485,11 @@ export async function createApp(options: {
     return store.saveCharacter(input, id, prepared);
   }
   app.post('/api/library', { bodyLimit: librarySaveRequestLimit }, async request => {
-    const result = await saveLibrary(request); coordinator.changed({ kind: 'library' }); return result;
+    const result = await saveLibrary(request); coordinator.changed({ kind: 'library' }); return { ...result, libraryRevision: store.libraryRevision() };
   });
   app.put('/api/library/:id', { bodyLimit: characterSaveRequestLimit }, async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
-    const result = await saveLibrary(request, id); coordinator.changed({ kind: 'library' }); return result;
+    const result = await saveLibrary(request, id); coordinator.changed({ kind: 'library' }); return { ...result, libraryRevision: store.libraryRevision() };
   });
   app.post('/api/library/contexts/import', { bodyLimit: librarySaveRequestLimit }, async request => {
     const { revision, data } = z.object({ revision: revisionSchema, data: contextPresetSchema }).strict().parse(request.body);
@@ -493,33 +531,54 @@ export async function createApp(options: {
   app.delete('/api/library/:id', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
     const input = z.object({ revision: revisionSchema, kind: libraryKindSchema }).strict().parse(request.body);
-    store.deleteLibrary(input.revision, input.kind, id); coordinator.changed({ kind: 'library' }); return { ok: true };
+    requireExclusive(request.id);
+    store.deleteLibrary(input.revision, input.kind, id, () => chatDefaults.status().settings); coordinator.changed({ kind: 'library' }); return { ok: true };
   });
   app.get('/api/library/:id/deletion', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
-    const { kind, replacementId, deleteLorebookId } = libraryDeletionQuerySchema.parse(request.query);
+    const { kind, replacementId, deleteLorebookId, interfaceLocale } = libraryDeletionQuerySchema.parse(request.query);
     const choice = replacementId === undefined ? { mode: 'clear' as const } : { mode: 'replace' as const, replacementId };
     return store.reviewLibraryDeletion(kind, id, { ...choice, ...(deleteLorebookId && { deleteLorebookId }) },
-      () => chatDefaults.status().settings, coordinator.hasActiveWork());
+      () => chatDefaults.status().settings, coordinator.hasActiveWork(), interfaceLocale);
   });
   app.post('/api/library/:id/deletion', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
     const command = libraryDeletionCommandSchema.parse(request.body);
-    const { result, affectedBranches } = store.commitLibraryDeletion(id, command, () => chatDefaults.status().settings, () => coordinator.hasActiveWork());
+    const { result, affectedBranches } = store.commitLibraryDeletion(id, command, () => chatDefaults.status().settings, () => coordinator.hasActiveWork(),
+      (kind, replacement, fingerprint) => chatDefaults.stageReplacement(kind, replacement, command.requestId, fingerprint));
+    chatDefaults.recoverReplacement(store);
+    coordinator.changed({ kind: 'settings', setting: 'chat-defaults' });
     coordinator.changed({ kind: 'library' });
     for (const chatId of affectedBranches) coordinator.changed({ kind: 'chat', chatId, detail: 'state' });
     return result;
   });
+  app.post('/api/library/builtin/:id/update', async request => {
+    const { id } = z.object({ id: identity }).parse(request.params);
+    const { revision, catalog, confirmModified } = z.object({ revision: revisionSchema, catalog: z.string().length(64), confirmModified: z.boolean() }).strict().parse(request.body);
+    requireExclusive(request.id);
+    store.applyBuiltinPresets(revision, catalog, { id, confirmModified });
+    coordinator.changed({ kind: 'library' });
+    return { ok: true };
+  });
+  app.post('/api/library/builtin/restore', async request => {
+    const { revision, catalog } = z.object({ revision: revisionSchema, catalog: z.string().length(64) }).strict().parse(request.body);
+    requireExclusive(request.id);
+    store.applyBuiltinPresets(revision, catalog);
+    coordinator.changed({ kind: 'library' });
+    return { ok: true };
+  });
   app.post('/api/library/default/restore', async request => {
     const { revision } = z.object({ revision: revisionSchema }).strict().parse(request.body);
-    // Restore replaces the instruction even if a future factory preset omits it.
-    store.saveLibrary(revision, 'prompts', { ...defaultPrompt, impersonateInstruction: defaultPrompt.impersonateInstruction }, 'default');
+    requireExclusive(request.id);
+    store.applyBuiltinPresets(revision, builtinCatalogToken, { id: 'default', legacyReset: true });
     coordinator.changed({ kind: 'library' });
     return { ok: true };
   });
   app.post('/api/library/default-context/reset', async request => {
-    const { revision, memoryImpactToken } = z.object({ revision: revisionSchema, memoryImpactToken: memoryImpactTokenSchema.optional() }).strict().parse(request.body);
-    store.saveLibrary(revision, 'contexts', defaultContextPreset, 'default-context', undefined, undefined, memoryImpactToken); coordinator.changed({ kind: 'library' }); return { ok: true };
+    const { revision } = z.object({ revision: revisionSchema, memoryImpactToken: memoryImpactTokenSchema.optional() }).strict().parse(request.body);
+    requireExclusive(request.id);
+    store.applyBuiltinPresets(revision, builtinCatalogToken, { id: 'default-context', legacyReset: true });
+    coordinator.changed({ kind: 'library' }); return { ok: true };
   });
   async function importCharacterCard(input: z.infer<typeof characterImportCommand> & { pictureMode?: z.infer<typeof pictureModeSchema> }, parsed: ReturnType<typeof readCharacterCardFile> & { digest?: string }) {
     const requestId = input.requestId ?? randomUUID();
@@ -587,6 +646,11 @@ export async function createApp(options: {
     const { id } = z.object({ id: identity }).parse(request.params);
     const input = z.object({ revision: revisionSchema, name: tagNameSchema }).strict().parse(request.body);
     store.tags.rename(input.revision, id, input.name); coordinator.changed({ kind: 'library' }); return { revision: store.libraryRevision() };
+  });
+  app.post('/api/library/tags/delete', async request => {
+    const { revision, tagIds } = z.object({ revision: revisionSchema, tagIds: catalogDeletionIdsSchema }).strict().parse(request.body);
+    store.tags.deleteMany(revision, tagIds); coordinator.changed({ kind: 'library' });
+    return { revision: store.libraryRevision() };
   });
   app.delete('/api/library/tags/:id', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
@@ -667,11 +731,15 @@ export async function createApp(options: {
     if (kind === 'personas') return exportPersona(data as Parameters<typeof exportPersona>[0]);
     return data;
   });
-  function newChatSettings(input: z.infer<typeof createChatSchema>) {
-    const defaults = store.newChatDefaults(chatDefaults.status().settings);
+  function newChatSettings({ interfaceLocale, ...input }: z.infer<typeof createChatSchema>) {
+    const defaults = store.newChatDefaults(chatDefaults.status().settings, interfaceLocale);
+    const promptId = input.promptId ?? defaults.promptId;
+    if (!promptId) throw new AppError(409, 'new_chat_prompt_required', message('new_chat.prompt_required'));
     return {
       ...input,
-      promptId: input.promptId ?? defaults.promptId,
+      targetInputTokens: input.targetInputTokens ?? defaults.targetInputTokens,
+      memoryMode: input.memoryMode ?? (defaults.memoryMode === 'maximum' ? 'maximum' as const : undefined),
+      promptId,
       connectionId: input.connectionId === undefined ? defaults.connectionId : input.connectionId,
       contextPresetId: input.contextPresetId === undefined ? defaults.contextPresetId : input.contextPresetId,
     };
@@ -692,8 +760,8 @@ export async function createApp(options: {
   });
   app.post('/api/chats/import', { bodyLimit: transcriptRequestLimit }, async request => {
     const input = importChatSchema.parse(request.body);
-    const { title, characterId, personaId } = input;
-    const result = store.importChat(input, () => newChatSettings({ title, characterId, personaId, targetInputTokens: defaultChatInputTarget }));
+    const { title, characterId, personaId, interfaceLocale } = input;
+    const result = store.importChat(input, () => newChatSettings({ title, characterId, personaId, interfaceLocale }));
     if (result.created) coordinator.changed({ kind: 'library' });
     return { id: result.id };
   });
@@ -704,7 +772,7 @@ export async function createApp(options: {
     return { id: result.id };
   });
   app.put('/api/chats/:chatId/selections', async request => {
-    const input = z.object({ revision: revisionSchema, settings: selectionsSchema, memoryImpactToken: memoryImpactTokenSchema.optional() }).strict().parse(request.body);
+    const input = z.object({ revision: revisionSchema, settings: editSelectionsSchema, memoryImpactToken: memoryImpactTokenSchema.optional() }).strict().parse(request.body);
     store.updateChat(input.revision, chatId(request.params), input.settings, input.memoryImpactToken); coordinator.changed({ kind: 'library' }); return mutationSnapshot(request);
   });
   app.post('/api/chats/:chatId/settings/memory-impact', async request => {
@@ -712,15 +780,38 @@ export async function createApp(options: {
     return { impact: store.contextSelectionMemoryImpact(input.revision, chatId(request.params), input.contextPresetId) };
   });
   app.post('/api/chats/:chatId/prompt-diagnostics', async request => {
-    const input = z.object({ revision: revisionSchema, settings: selectionsSchema }).strict().parse(request.body);
+    const input = z.object({ revision: revisionSchema, settings: editSelectionsSchema }).strict().parse(request.body);
     const id = chatId(request.params);
     store.checkRevision(input.revision, id);
-    return promptDiagnostics(store.promptSources(input.settings), store.authorNote(id).settings, store.pinCount(id) > 0);
+    return promptDiagnostics(store.promptSources(id, input.settings), { authorNote: store.authorNote(id).settings }, store.pinCount(id) > 0);
+  });
+  app.post('/api/chats/:chatId/turns/:id/guidance', async (request, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    return reply.code(202).send(coordinator.guidance.editTurn(chatId(request.params), id, 'assistant', turnEditCommandSchema.parse(request.body)));
+  });
+  app.post('/api/chats/:chatId/guidance/:id/cancel', async request => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    coordinator.guidance.cancel(chatId(request.params), id);
+    return { ok: true };
+  });
+  app.get('/api/chats/:chatId/guidance/versions', async request => {
+    const { before } = z.object({ before: z.coerce.number().int().positive().default(Number.MAX_SAFE_INTEGER) }).strict().parse(request.query);
+    return store.guidance.history(chatId(request.params), before);
+  });
+  const guideVersionParams = z.object({ version: z.coerce.number().int().nonnegative() });
+  app.get('/api/chats/:chatId/guidance/versions/:version', async request =>
+    store.guidance.compare(chatId(request.params), guideVersionParams.parse(request.params).version));
+  app.post('/api/chats/:chatId/guidance/versions/:version/restore', async request => {
+    const id = chatId(request.params);
+    const { revision } = z.strictObject({ revision: revisionSchema }).parse(request.body);
+    const result = store.guidance.restore(id, revision, guideVersionParams.parse(request.params).version);
+    coordinator.changed({ kind: 'chat', chatId: id, detail: 'state' });
+    return result;
   });
   app.get('/api/chats/:chatId/author-note', async request => store.authorNote(chatId(request.params)));
   app.put('/api/chats/:chatId/author-note', async request => {
-    const input = authorNoteStatusSchema.parse(request.body);
-    const result = store.saveAuthorNote(chatId(request.params), input);
+    const input = authorNoteStatusSchema.extend({ session: z.uuid().optional() }).parse(request.body);
+    const result = store.saveAuthorNote(chatId(request.params), input, input.session);
     coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' });
     return result;
   });
@@ -767,8 +858,8 @@ export async function createApp(options: {
     const file = backups.exportTranscript(chatId(request.params), revision);
     return downloads.add(owner(request.cookies.session), file.filename, file.source);
   });
-  app.get('/api/chats/:chatId/story', async request => {
-    const snapshot = storyReader.read(chatId(request.params), transcriptQuerySchema.parse(request.query));
+  function readStory(id: string, query: unknown) {
+    const snapshot = storyReader.read(id, transcriptQuerySchema.parse(query));
     const live = (generation: NonNullable<typeof snapshot.latestGeneration>) => generation.status === 'running'
       ? { ...generation, partialText: coordinator.partialText(generation.id), reasoningText: coordinator.reasoningText(generation.id).slice(-2000), reasoningLength: coordinator.reasoningText(generation.id).length }
       : generation;
@@ -777,7 +868,8 @@ export async function createApp(options: {
       : snapshot.preparation;
     return { ...snapshot, preparation, latestGeneration: snapshot.latestGeneration ? live(snapshot.latestGeneration) : null,
       page: { ...snapshot.page, generations: snapshot.page.generations.map(generation => live(generation)) } };
-  });
+  }
+  app.get('/api/chats/:chatId/story', async request => readStory(chatId(request.params), request.query));
   app.get('/api/chats/:chatId/suggestions/:sessionId', async request => {
     const { sessionId } = z.object({ sessionId: z.string().uuid() }).parse(request.params);
     const { selected, version } = z.object({
@@ -817,10 +909,28 @@ export async function createApp(options: {
     }
     const { loreState: _state, loreResolution: _resolution, ...snapshot } = store.engineSnapshot(id);
     return { ...snapshot, sources: { ...snapshot.sources, lorebook: undefined },
-      promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings.authorNote, snapshot.turns.some(turn => turn.pinned)),
+      promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings, snapshot.turns.some(turn => turn.pinned)),
       generating: store.generationRunning(snapshot.id) };
   });
-  app.get('/api/chats/:chatId/generations', async request => store.generationPage(chatId(request.params), generationPageSchema.parse(request.query)));
+  app.get('/api/chats/:chatId/generations', async request => {
+    const id = chatId(request.params);
+    const input = generationPageSchema.parse(request.query);
+    return input.page === undefined ? store.generationPage(id, input) : store.numberedGenerationPage(id, { ...input, page: input.page });
+  });
+  app.get('/api/chats/:chatId/requests', async request => {
+    const chat = chatId(request.params);
+    return store.requestHistory(chat, inspectorHistoryQuery.parse(request.query));
+  });
+  app.get('/api/chats/:chatId/requests/:source/:id', async request => {
+    const { source, id } = z.object({ source: inspectorSourceSchema.exclude(['generation']), id: generationIdentitySchema }).parse(request.params);
+    const saved = inspectedUtility(store.sqlite, chatId(request.params), source, id);
+    if (!saved) throw new AppError(404, 'request_not_found', message('errors.saved_response_request_not_found'));
+    return { ...saved, request: withRequestMessageTokens(saved.request) };
+  });
+  app.get('/api/chats/:chatId/context/jobs/:id/frames', async request => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    return store.contexts.history(chatId(request.params), id);
+  });
   app.get('/api/chats/:chatId/context/plan', async request => {
     const snapshot = store.engineSnapshot(chatId(request.params));
     const loreResolution = await resolveRequestLore(snapshot, coordinator.loreRegex);
@@ -837,7 +947,7 @@ export async function createApp(options: {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);
     const generation = store.generation(id);
     if (!generation || generation.chatId !== chatId(request.params)) throw new AppError(404, 'generation_not_found', message("errors.saved_response_request_not_found"));
-    return generation.request;
+    return generation.request ? withRequestMessageTokens(generation.request) : null;
   });
   app.get('/api/chats/:chatId/generations/:id/reasoning', async request => {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);
@@ -984,8 +1094,10 @@ export async function createApp(options: {
       } finally { request.raw.removeListener('aborted', disconnect); reply.raw.removeListener('close', disconnect); }
     });
     app.post(prefix + '/turns', async (request, reply) => {
-      const input = submissionSchema.parse(request.body);
-      return reply.code(202).send(coordinator.start(input.revision, input.requestId, input.text, chatId(request.params), input.draft, input.dismissSuggestionId));
+      const input = submissionSchema.extend({ includeStory: z.boolean().optional() }).parse(request.body);
+      const id = chatId(request.params);
+      const accepted = coordinator.start(input.revision, input.requestId, input.text, id, input.draft, input.dismissSuggestionId);
+      return reply.code(202).send(input.includeStory ? { ...accepted, story: readStory(id, {}) } : accepted);
     });
     app.post(prefix + '/impersonate', async (request, reply) => {
       const input = impersonateSchema.parse(request.body);
@@ -1001,8 +1113,8 @@ export async function createApp(options: {
     });
     app.post(prefix + '/turns/:id/regenerate', async (request, reply) => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-      const input = retrySchema.parse(request.body);
-      return reply.code(202).send(coordinator.regenerate(input.revision, input.requestId, id, chatId(request.params)));
+      const { revision, requestId, ...options } = regenerateSchema.parse(request.body);
+      return reply.code(202).send(coordinator.regenerate(revision, requestId, id, chatId(request.params), options));
     });
     app.post(prefix + '/turns/:id/continue', async (request, reply) => {
       const { id } = z.object({ id: identity }).parse(request.params);
@@ -1017,9 +1129,20 @@ export async function createApp(options: {
       return mutationSnapshot(request);
     });
     app.patch(prefix + '/turns/:id/:part', async request => {
-      const { id, part } = z.object({ id: z.string().uuid(), part: z.enum(['user', 'assistant']) }).parse(request.params);
-      const input = editSchema.parse(request.body);
-      store.editPart(input.revision, id, part, input.text, chatId(request.params)); coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' }); return mutationSnapshot(request);
+      const { id, part } = z.object({ id: z.uuid(), part: editedPartSchema }).parse(request.params);
+      const { storyWindow, ...input } = turnEditCommandSchema.partial({ requestId: true })
+        .extend({ storyWindow: storyWindowSchema.optional() }).parse(request.body);
+      const branch = chatId(request.params);
+      coordinator.guidance.editTurn(branch, id, part, { ...input, requestId: input.requestId ?? randomUUID() });
+      if (storyWindow) {
+        try { return readStory(branch, storyWindow); }
+        catch (error) {
+          // A replay can succeed after the original window's first turn was removed.
+          if (!(error instanceof AppError) || error.code !== 'transcript_changed') throw error;
+          return readStory(branch, { knownDraftRevision: storyWindow.knownDraftRevision });
+        }
+      }
+      return mutationSnapshot(request);
     });
     app.post(prefix + '/turns/:id/deletion-impact', async request => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
@@ -1089,7 +1212,23 @@ export async function createApp(options: {
     app.get('/index.html', async (_request, reply) => sendIndex(reply));
     app.setNotFoundHandler((request, reply) => request.url.startsWith('/api/') ? reply.code(404).send({ message: 'Not found.' }) : sendIndex(reply));
   }
-  app.addHook('preClose', async () => { cardUploadShutdown.abort(); await lan.close(); await pictures.close(); await coordinator.shutdown(); });
-  app.addHook('onClose', async () => { try { downloads.close(); await backups.close(); } finally { store.close(); } });
+  app.addHook('preClose', async () => { cardUploadShutdown.abort(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
+  app.addHook('onClose', async () => { try { downloads.close(); await services?.backups.close(); } finally { services?.store.close(); } });
+  try {
+    if (options.listen) {
+      const { host, port, signal, onBound } = options.listen;
+      signal.throwIfAborted();
+      await app.listen({ host, port });
+      signal.throwIfAborted();
+      onBound();
+    }
+    services = openDatabaseServices();
+    if (options.listen) await lan.start();
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+  const { store, storyReader, auth, coordinator, backups } = services;
+  acceptingRequests = true;
   return { app, store, coordinator, lan };
 }

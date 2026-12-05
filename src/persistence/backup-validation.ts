@@ -1,3 +1,4 @@
+import { validBuiltinRecords } from './builtin-presets.js';
 import { memoryModeSchema } from '../shared/memory-mode.js';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -9,6 +10,8 @@ import { summaryRefusalCheckSchema, summaryRetrySchema, contextPresetSchema, typ
 import { lorebookSchema, loreDiagnosticSchema, lorePlacements, loreRoleSchema } from '../shared/lorebook.js';
 import { canonicalTagName, tagNameSchema } from '../shared/tags.js';
 import { cropPixels, cropSchema, pictureLimits } from '../shared/pictures.js';
+import { guideVersionSchema, guideTextSchema, guidanceOutcomeSchema } from '../shared/guidance.js';
+import { authorNoteSettingsSchema } from '../shared/author-note.js';
 import { backupLimits, backupTables, type BackupTable, type ReportBackupProgress } from '../shared/backups.js';
 import { localizedMessageSchema } from '../shared/localization.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
@@ -111,6 +114,9 @@ const loreResolution = z.object({
 });
 const usageSchema = z.object({ inputTokens: integer, outputTokens: integer, totalTokens: integer });
 export const requestSchema = z.object({
+  recordedAt: z.iso.datetime().optional(),
+  messageTokens: z.array(integer).optional(),
+  responseReceived: z.literal(true).optional(), requestError: localizedMessageSchema.optional(),
   layout: z.array(z.object({ messageIndex: integer, kind: z.enum(promptEntryKinds), pinnedSources: z.array(pinnedSourceSchema).max(backupLimits.rows).optional(), label: z.string(), labelMessage: localizedMessageSchema.optional(), tokens: integer, group: z.object({ id: z.string(), label: z.string() }).optional() })).optional(),
   warnings: z.array(z.string()).optional(), warningMessages: z.array(localizedMessageSchema).optional(), context: selection.optional(), history: z.object({ mode: z.enum(['managed','recent']), verbatimTurnIds: z.array(id) }).optional(),
   lore: loreResolution.nullable().optional(), summarySources: z.array(z.object({ turnId: id, user: z.string(), assistant: z.string() })).optional(),
@@ -121,7 +127,7 @@ export const requestSchema = z.object({
 const operation = z.object({ level: integer.positive(), turnIds: z.array(id), children: refs, repair: ref.optional(), reconcile: refs.optional() });
 const refreshSchema = z.object({ before: selection, after: selection, inputBefore: integer, inputAfter: integer, verbatimBefore: integer, verbatimAfter: integer, changed: z.boolean(), protectedSummaries: integer, limited: z.boolean(), limitation: z.string().optional(), limitationMessage: localizedMessageSchema.optional() });
 export const jobSchema = z.object({ automatic: z.literal(true).optional(), errorMessage: localizedMessageSchema.optional(), retry: summaryRetrySchema.optional(), refresh: refreshSchema.optional(), finalRefresh: refreshSchema.optional(), repairCommands: z.record(z.string(),z.string()).optional(), outcome: z.object({ inputTokens: integer, verbatimTurns: integer }).optional(), working: z.object({ inputTokens: integer, targetInputTokens: integer.positive(), operation: operation.pick({ level: true }).nullable() }).optional(), reusedCount: integer.optional(), generatedCount: integer.optional(), reviewedCount: integer.optional(), unchangedCount: integer.optional(), revalidatedCount: integer.optional(), id, chatId: id, status: z.enum(['running','awaiting_review','succeeded','failed','cancelled','interrupted']), mode: z.enum(['prepare','step','repair','refresh']), generationId: id.nullable(), sourceRevision: integer, config: contextPresetSchema.extend({ id, revision: integer }), stepCount: integer, error: z.string().nullable(), historyTurnIds: z.array(id), createdAt: z.string(), updatedAt: z.string() }) satisfies z.ZodType<ContextJob>;
-export const stepSchema = z.object({ rejectedText: z.string().max(4_000_000).optional(), errorMessage: localizedMessageSchema.optional(), resultDeleted: z.literal(true).optional(), reused: z.boolean().optional(), repairOutcome: z.enum(['model_unchanged','inputs_unchanged']).optional(), id, jobId: id, status: z.enum(['running','saved','candidate','discarded','failed','interrupted']), operation, request: requestSchema.nullable(), result: ref.nullable(), before: selection, after: selection.nullable(), inputBefore: integer, inputAfter: integer.nullable(), error: z.string().nullable(), createdAt: z.string() }) satisfies z.ZodType<ContextStep>;
+export const stepSchema = z.object({ requestStatus: z.enum(['succeeded', 'cancelled']).optional(), rejectedText: z.string().max(4_000_000).optional(), errorMessage: localizedMessageSchema.optional(), resultDeleted: z.literal(true).optional(), reused: z.boolean().optional(), repairOutcome: z.enum(['model_unchanged','inputs_unchanged']).optional(), id, jobId: id, status: z.enum(['running','saved','candidate','discarded','failed','interrupted']), operation, request: requestSchema.nullable(), result: ref.nullable(), before: selection, after: selection.nullable(), inputBefore: integer, inputAfter: integer.nullable(), error: z.string().nullable(), createdAt: z.string() }) satisfies z.ZodType<ContextStep>;
 
 function validateRendition(bytes: Buffer, edge: number) {
   const signature = Buffer.from([137,80,78,71,13,10,26,10]);
@@ -170,6 +176,7 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
   }
   report?.(referencesPhase);
   if (z.array(z.unknown()).parse(db.prepare('SELECT 1 FROM pragma_foreign_key_check LIMIT 1').all()).length || db.pragma('quick_check', { simple: true }) !== 'ok') throw invalidBackup('SQLite integrity or foreign-key check failed.');
+  if (!validBuiltinRecords(db)) throw invalidBackup('Standard preset metadata does not match the saved library.');
   const libraryKind = db.prepare('SELECT kind FROM library WHERE id = ?').pluck();
   const connection = db.prepare('SELECT 1 FROM connections WHERE id = ?');
   const requireLibrary = (value: string | null | undefined, kind: string) => { if (value && libraryKind.get(value) !== kind) throw invalidBackup('A library reference is missing or has the wrong kind.'); };
@@ -355,8 +362,28 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
   for (const row of rows(db, 'chats')) {
     id.parse(row.id); num(row, 'revision'); id.parse(row.group_id);
     z.string().trim().min(1).max(100).nullable().parse(row.branch_name);
-    parseRecord(chatSettingsSchema.pick({ authorNote: true }),row,'chats','settings');
+    parseRecord(z.strictObject({ authorNote: authorNoteSettingsSchema.optional() }),row,'chats','settings');
     if (earlierPending.get(row.id, row.id)) throw invalidBackup('A pending turn occurs before the latest turn.');
+  }
+  for (const row of rows(db,'guidance_versions')) {
+    guideVersionSchema.parse({ version: row.version, kind: row.kind, source: row.source, updatedAt: row.updated_at });
+    guideTextSchema.parse(row.text);
+    z.uuid().nullable().parse(row.session);
+  }
+  if (db.prepare('SELECT 1 FROM guidance_versions GROUP BY chat_id HAVING COUNT(*) != MAX(version) LIMIT 1').get()) {
+    throw invalidBackup('Guidance version history is incomplete.');
+  }
+  for (const row of rows(db,'guidance_operations')) {
+    const outcome = guidanceOutcomeSchema.parse({ id: row.id, status: row.status, resultVersion: row.result_version });
+    z.string().regex(/^[0-9a-f]{64}$/).parse(row.fingerprint);
+    id.parse(row.turn_id); integer.positive().parse(row.ordinal); integer.parse(row.source_revision); integer.parse(row.guide_version);
+    if ((outcome.status === 'updated') !== (outcome.resultVersion !== null)
+      || (row.guide_version && !db.prepare('SELECT 1 FROM guidance_versions WHERE chat_id=? AND version=?').get(row.chat_id,row.guide_version))
+      || (outcome.resultVersion && !db.prepare("SELECT 1 FROM guidance_versions WHERE chat_id=? AND version=? AND kind='edit' AND source=?").get(row.chat_id,outcome.resultVersion,row.ordinal))) {
+      throw invalidBackup('Guidance update references an unavailable version.');
+    }
+    if (row.request !== null) parseRecord(requestSchema,row,'guidance_operations','request');
+    if (row.usage !== null) parseRecord(usageSchema,row,'guidance_operations','usage');
   }
   for (const row of rows(db, 'lore_states')) {
     requireLibrary(str(row, 'book_id'), 'lorebooks'); num(row, 'epoch');

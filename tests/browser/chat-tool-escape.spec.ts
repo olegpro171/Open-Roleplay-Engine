@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
-import { openChatTool } from './chat-tools';
+import { openChatTool, openSidebarPromptPeek } from './chat-tools';
 import { test } from './isolated-app';
 
 for (const width of [1280, 390]) {
@@ -58,7 +58,7 @@ for (const width of [1280, 390]) {
     await openChatTool(page, 'Inspect memory');
     await expect(memory).toBeVisible();
     if (width <= 800) {
-      const details = page.getByRole('button', { name: 'Chat details', exact: true });
+      const details = page.getByRole('button', { name: /Chat details$/ });
       await details.press('Enter');
       await expect(details).toHaveAttribute('aria-expanded', 'true');
       await page.keyboard.press('Escape');
@@ -70,15 +70,20 @@ for (const width of [1280, 390]) {
 
     await openChatTool(page, 'Request inspector');
     const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
-    const peek = inspector.getByRole('button', { name: 'Prompt peek', exact: true });
-    await peek.click();
+    await openSidebarPromptPeek(page);
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    if (width <= 800) {
+      const details = page.getByRole('button', { name: /Chat details$/ });
+      await expect(details).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape');
+      await expect(details).toHaveAttribute('aria-expanded', 'false');
+    }
     await expect(inspector).toBeVisible();
-    const requests = inspector.getByRole('combobox', { name: 'Inspect request', exact: true });
-    await requests.press('ArrowDown');
+    const requests = inspector.getByRole('button', { name: 'Inspect request', exact: true });
+    await requests.press('Enter');
     await expect(requests).toHaveAttribute('aria-expanded', 'true');
     await page.keyboard.press('Escape');
     await expect(requests).toHaveAttribute('aria-expanded', 'false');

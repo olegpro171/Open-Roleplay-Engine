@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { fork, spawnSync } from 'node:child_process';
+import { fork, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { releaseServer } from './support/release-server.js';
+import { createInterface } from 'node:readline';
+import { createHistoricalStory, releaseServer } from './support/release-server.js';
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
-function fixture(homeName = 'home') {
+function fixture(homeName = 'home', includeSqlite = false) {
   const root = mkdtempSync(join(tmpdir(), 'ORE artifact-история-')); directories.push(root);
   const work = join(root, 'work'), home = join(root, homeName), notices = join(root, 'notices');
   mkdirSync(home); mkdirSync(join(home, 'cache')); mkdirSync(join(home, 'app')); mkdirSync(notices); writeFileSync(join(notices, 'LICENSE'), 'Synthetic notice');
@@ -22,6 +24,7 @@ function fixture(homeName = 'home') {
   writeFileSync(join(work, 'docs/RELEASES.md'), 'Synthetic current startup and recovery instructions');
   writeFileSync(join(work, 'LICENSE'), 'Synthetic project license');
   writeFileSync(join(work, 'node_modules/pkg/bin.js'), '');
+  if (includeSqlite) cpSync(resolve('node_modules/better-sqlite3'), join(work, 'node_modules/better-sqlite3'), { recursive: true });
   if (process.platform !== 'win32') symlinkSync('../pkg/bin.js', join(work, 'node_modules/.bin/example'));
   for (const directory of ['data', 'languages', 'tests']) { mkdirSync(join(work, directory)); writeFileSync(join(work, directory, 'PRIVATE'), 'synthetic private fixture'); }
   writeFileSync(join(work, '.env'), 'synthetic private environment');
@@ -80,7 +83,7 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     expect(readFileSync(join(f.home, 'current'), 'utf8')).not.toBe(previous);
     expect(existsSync(join(f.home, 'recover.command'))).toBe(true);
   });
-  it('replaces local development history only after a successful build', () => {
+  it('keeps the last live working build through replacement and removes superseded untried builds', () => {
     const f = fixture(), first = readFileSync(join(f.home, 'current'), 'utf8');
     writeFileSync(join(f.home, 'working'), first);
     expect(f.install('b'.repeat(40)).status).toBe(0);
@@ -90,9 +93,11 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     expect(result.status, result.stdout + result.stderr).toBe(0);
     const selected = readFileSync(join(f.home, 'current'), 'utf8');
     const id = selected.split('\n')[0];
-    expect(readdirSync(join(f.home, 'app'))).toEqual([id]);
+    const firstId = first.split('\n')[0];
+    expect(readdirSync(join(f.home, 'app')).sort()).toEqual([firstId, id].sort());
     expect(readdirSync(join(f.home, 'recovery')).sort()).toEqual(['current', id]);
-    expect(existsSync(join(f.home, 'previous'))).toBe(false);
+    expect(readFileSync(join(f.home, 'previous'), 'utf8')).toBe(first);
+    expect(readFileSync(join(f.home, 'working'), 'utf8')).toBe(first);
     expect(readFileSync(join(f.home, 'data/PRIVATE'), 'utf8')).toBe('synthetic installed private data');
 
     writeFileSync(join(f.work, 'dist/server/server/main.js'), 'throw new Error("Synthetic dev startup failure");');
@@ -100,8 +105,70 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     expect(failed.status).not.toBe(0);
     expect(failed.stderr).toContain('Synthetic dev startup failure');
     expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(selected);
-    expect(readdirSync(join(f.home, 'app'))).toEqual([id]);
+    expect(readdirSync(join(f.home, 'app')).sort()).toEqual([firstId, id].sort());
   });
+  it('preserves databases created inside old application directories by earlier installed launchers', () => {
+    const f = fixture();
+    const unexpected = join(f.application, 'external', 'my roleplay');
+    mkdirSync(join(f.application, 'external'));
+    createHistoricalStory(unexpected, 'Chat stored inside legacy payload');
+    const before = readFileSync(unexpected);
+    const result = f.install('d'.repeat(40), '--local-development');
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(unexpected)).toBe(true);
+    expect(readFileSync(unexpected).equals(before)).toBe(true);
+  });
+  it('can explicitly return to the last working build after a staged replacement fails only on live startup', async () => {
+    const f = fixture('home', true), saved = join(f.home, 'data/roleplay.sqlite');
+    createHistoricalStory(saved, 'Keep this chat after the failed update');
+    const before = readFileSync(saved);
+    const first = readFileSync(join(f.home, 'current'), 'utf8');
+    const location = { version: 1, default: { kind: 'installation' }, established: [{ kind: 'installation' }] };
+    writeFileSync(join(f.home, 'database-location.json'), JSON.stringify(location, null, 2)+'\n');
+    const runtimeBin = join(f.home, 'runtime', first.trim().split('\n')[1], 'bin');
+    mkdirSync(runtimeBin); symlinkSync(process.execPath, join(runtimeBin, 'node'));
+    const env = { ...process.env, ROLEPLAY_DATABASE: saved, ORE_OPEN_BROWSER: '0', ROLEPLAY_PORT: '0' };
+    async function startWorkingBuild() {
+      const child = spawn(join(f.home, 'start.command'), [], { env, timeout: 8000, stdio: ['ignore', 'pipe', 'pipe'] });
+      const stopped = once(child, 'close');
+      let errors = '';
+      child.stderr.on('data', chunk => { errors += chunk; });
+      try {
+        for await (const line of createInterface({ input: child.stdout })) {
+          const url = /http:\/\/127\.0\.0\.1:(\d+)/u.exec(line);
+          if (url) {
+            const response = await fetch(url[0] + '/api/session');
+            expect(response.status).toBe(200);
+            expect(await response.json()).toMatchObject({ setupRequired: true });
+            return url[1];
+          }
+        }
+        throw new Error('Installed app exited before readiness. ' + errors);
+      } finally {
+        child.kill('SIGTERM');
+        await stopped;
+      }
+    }
+    env.ROLEPLAY_PORT = await startWorkingBuild();
+    expect(readFileSync(join(f.home, 'working'), 'utf8')).toBe(first);
+    writeFileSync(join(f.work, 'dist/server/server/main.js'), `import { existsSync } from 'node:fs';\nif (existsSync(process.env.ROLEPLAY_DATABASE)) throw new Error('Failure against established story');\n${releaseServer}`);
+    const update = f.install('c'.repeat(40), '--local-development');
+    expect(update.status, update.stderr).toBe(0);
+    const candidate = readFileSync(join(f.home, 'current'), 'utf8');
+    expect(candidate).not.toBe(first);
+    const start = spawnSync(join(f.home, 'start.command'), [], { env, encoding: 'utf8', timeout: 10000 });
+    expect(start.status, start.stderr + start.stdout).toBe(1);
+    const reports = readdirSync(join(f.home, 'logs')).map(name => readFileSync(join(f.home, 'logs', name), 'utf8')).join('\n');
+    expect(reports).toContain('Failure against established story');
+    expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(candidate);
+    expect(readFileSync(join(f.home, 'working'), 'utf8')).toBe(first);
+    const recover = spawnSync(join(f.home, 'recover.command'), ['--previous'], { env, encoding: 'utf8', timeout: 10000 });
+    expect(recover.status, recover.stdout + recover.stderr).toBe(0);
+    expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(first);
+    expect(existsSync(join(f.home, 'updates-paused'))).toBe(true);
+    expect(await startWorkingBuild()).toBe(env.ROLEPLAY_PORT);
+    expect(readFileSync(saved).equals(before)).toBe(true);
+  }, 20000);
   it('moves disposable dependencies into a verified replacement and retains the selected app on a later failure', () => {
     const f = fixture();
     const previous = readFileSync(join(f.home, 'current'), 'utf8');
@@ -162,6 +229,29 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     }
     expect(readFileSync(join(f.application, 'node_modules/.bin/example'), 'utf8')).toBe('');
     expect(readFileSync(join(payload, 'app', readFileSync(join(f.home, 'current'), 'utf8').split('\n')[0], 'node_modules/.bin/example'), 'utf8')).toBe('');
+  });
+  it('packages an installation without a root supervisor and recovers using its exported toolkit', () => {
+    const f = fixture();
+    // Historical exporters carried both root entries and the active recovery
+    // toolkit. They didn't know about the independent lease helper at the root.
+    rmSync(join(f.home, 'source-lease.pl'));
+    const output = join(f.root, 'legacy-layout-output');
+    const packaged = spawnSync(process.execPath, [resolve('scripts/release/package-portable.mjs'), f.home, output], { encoding: 'utf8' });
+    expect(packaged.status, packaged.stderr).toBe(0);
+    const archive = readdirSync(output).find(name => name.endsWith('.tar.gz'))!;
+    const extracted = join(f.root, 'legacy-layout');
+    mkdirSync(extracted);
+    expect(spawnSync('tar', ['-xzf', join(output, archive), '-C', extracted]).status).toBe(0);
+    const payload = join(extracted, readdirSync(extracted)[0]);
+    const runtime = readFileSync(join(payload, 'current'), 'utf8').trim().split('\n')[1];
+    const bin = join(payload, 'runtime', runtime, 'bin');
+    mkdirSync(bin, { recursive: true });
+    symlinkSync(process.execPath, join(bin, 'node'));
+    writeFileSync(join(payload, 'updates-paused'), 'recovery pin');
+    const result = spawnSync(join(payload, 'recover.command'), ['--resume-updates'], { encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(join(payload, 'updates-paused'))).toBe(false);
+    expect(existsSync(join(payload, 'cache/build.lock'))).toBe(false);
   });
   it('prints the selected installed commit at launch without npm package identity', async () => {
     const f = fixture();

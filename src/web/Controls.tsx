@@ -4,14 +4,14 @@ import { capturePopupScroll, popupInput, restorePopupFocusAfterEscape, type Popu
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
-type Option = { value: string; label: string; disabled?: boolean; leading?: ReactNode };
+type Option = { value: string; label: string; disabled?: boolean; description?: ReactNode; leading?: ReactNode; trailing?: ReactNode };
 type DropdownProps = {
   value: string; onChange: (value: string) => void; options: Option[];
   'aria-label'?: string; 'aria-describedby'?: string; disabled?: boolean; editable?: boolean; required?: boolean; minMenuWidth?: number;
-  presentation?: 'heading'; fadeLabel?: boolean; triggerRef?: RefObject<HTMLButtonElement | null>;
+  presentation?: 'heading'; triggerRef?: RefObject<HTMLButtonElement | null>;
 };
 
-export function Dropdown({ value, onChange, options, disabled, editable, required, minMenuWidth, presentation, fadeLabel, triggerRef, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
+export function Dropdown({ value, onChange, options, disabled, editable, required, minMenuWidth, presentation, triggerRef, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
   useLocale();
   const heading = presentation === 'heading';
   const Anchor = heading ? 'span' : 'div';
@@ -143,7 +143,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
   };
   return <Anchor className={heading ? 'dropdown heading-dropdown' : 'dropdown'} ref={element => { anchor.current = element; }}>
     {editable ? <input {...props} required={required} autoComplete="off" value={value} onFocus={show} onClick={show} onChange={event => { onChange(event.target.value); setActive(0); setOpen(true); }} />
-      : <button {...props} ref={triggerRef} type="button" className="select-trigger" onClick={event => {
+      : <button {...props} aria-description={selected?.trailing && typeof selected.description === 'string' ? selected.description : undefined} ref={triggerRef} type="button" className="select-trigger" onClick={event => {
         if (expanded) setOpen(false);
         else {
           // WebKit can leave a pointer-activated button unfocused. The
@@ -152,8 +152,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
           show();
         }
       }}>
-        {fadeLabel ? <FadingSelectLabel label={selectedLabel} /> :
-          <span className="select-label"><OptionLabel label={selectedLabel} leading={heading ? undefined : selected?.leading} /></span>}
+        <OptionLabel label={selectedLabel} leading={heading ? undefined : selected?.leading} trailing={selected?.trailing} inTrigger />
         <Icon name="ArrowShortBottom" />
       </button>}
     {expanded && heading && createPortal(<div className="heading-select-backdrop" aria-hidden="true"
@@ -164,18 +163,20 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
     {expanded && createPortal(<div ref={popup} id={id} role="listbox" aria-label={label} className={heading ? 'select-menu heading-select-menu' : 'select-menu'} style={position}
       onMouseDown={event => event.preventDefault()}>
       {visible.map((option, index) => <div role="option" id={`${id}-${index}`} key={option.value} aria-selected={option.value === value}
+        aria-label={option.description ? option.label : undefined} aria-describedby={option.description ? `${id}-detail-${index}` : undefined}
         aria-disabled={option.disabled || undefined} data-active={index === activeIndex}
         onPointerMove={event => {
           // Changing the active option can scroll the list, so leave touch scrolling to the browser.
           if (event.pointerType !== 'touch') setActive(index);
         }} onClick={() => choose(option)}>
-        <OptionLabel label={option.label} leading={option.leading} />{option.value === value && <Icon name="Check" />}
+        {option.description ? <span className="select-option-detail"><OptionLabel {...option} />
+          <small id={`${id}-detail-${index}`}>{option.description}</small></span> : <OptionLabel {...option} />}{option.value === value && <Icon name="Check" />}
       </div>)}
     </div>, portalTarget)}
   </Anchor>;
 }
 
-export function FadingSelectLabel({ label }: { label: string }) {
+export function FadingLabel({ label, className, id }: { label: string; className: string; id?: string }) {
   const clipped = useRef<HTMLSpanElement>(null);
   const [overflows, setOverflows] = useState(false);
   useLayoutEffect(() => {
@@ -187,13 +188,19 @@ export function FadingSelectLabel({ label }: { label: string }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, [label]);
-  return <span className="select-label fading-select-label" ref={clipped} data-overflows={overflows || undefined}
+  return <span id={id} className={`${className} fading-label`} ref={clipped} data-overflows={overflows || undefined}
     title={overflows ? label : undefined}>{label}</span>;
 }
 
-function OptionLabel({ label, leading }: Pick<Option, 'label' | 'leading'>) {
-  if (!leading) return label;
-  return <span className="select-option-content"><span className="select-option-leading" aria-hidden="true">{leading}</span><span className="select-option-text">{label}</span></span>;
+function OptionLabel({ label, leading, trailing, inTrigger }: Pick<Option, 'label' | 'leading' | 'trailing'> & { inTrigger?: boolean }) {
+  const text = inTrigger ? <FadingLabel className="select-label select-option-text" label={label} />
+    : <span className="select-option-text">{label}</span>;
+  const markedText = trailing ? <span className="label-with-indicator">{text}{trailing}</span> : text;
+  if (!leading) return markedText;
+  return <span className="select-option-content">
+    <span className="select-option-leading" aria-hidden="true">{leading}</span>
+    {markedText}
+  </span>;
 }
 
 export const NumberDraftContext = createContext<{

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, test, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -12,7 +13,7 @@ test('opens chat cards by pointer and keyboard, keeps deletion separate and show
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   async function command(url: string, data: unknown, method = 'POST') {
     const response = await page.request.fetch(`/api${url}`, { method, data, headers: { Origin: 'http://127.0.0.1:4173' } });
@@ -42,7 +43,7 @@ test('opens chat cards by pointer and keyboard, keeps deletion separate and show
   if (!portrait || !unavailable) throw new Error('Missing synthetic portraits');
   await page.route(`**${unavailable.thumbnailUrl}`, route => route.abort());
   async function browse() {
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
     await page.getByRole('searchbox', { name: 'Search chats', exact: true }).fill('Chat card');
     await expect(row(page, titles[0])).toBeVisible();
@@ -104,7 +105,7 @@ test('opens chat cards by pointer and keyboard, keeps deletion separate and show
   await page.keyboard.press('Escape');
   for (const width of [1280, 801, 800, 390, 320]) {
     await page.setViewportSize({ width, height: 850 });
-    if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+    if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
     const avatar = sidebar.locator('.character-avatar');
     await expect.poll(() => avatar.locator('img').evaluate(image => image instanceof HTMLImageElement && image.naturalWidth > 0)).toBe(true);
     const bounds = await avatar.boundingBox();
@@ -151,14 +152,14 @@ test('opens chat cards by pointer and keyboard, keeps deletion separate and show
     await openPicture.click();
     await viewer.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(openPicture).toBeFocused();
-    if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+    if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
   }
   await page.setViewportSize({ width: 1280, height: 850 });
   const touchContext = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 390, height: 850 }, isMobile: true, hasTouch: true });
   try {
     const phone = await touchContext.newPage();
     await phone.goto('/');
-    await phone.getByRole('button', { name: 'Chat details', exact: true }).tap();
+    await phone.getByRole('button', { name: /Chat details$/ }).tap();
     await phone.getByRole('button', { name: 'View original picture', exact: true }).tap();
     const viewer = phone.getByRole('dialog', { name: 'Original character picture', exact: true });
     await expect(viewer.getByRole('status')).toHaveCount(0);

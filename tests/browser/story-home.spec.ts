@@ -1,6 +1,9 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
+import { englishPrompt } from '../../src/shared/default-prompt-en';
+import { englishContextPreset } from '../../src/shared/default-context-preset';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { quadrantPicture } from '../support/pictures';
@@ -13,16 +16,22 @@ const home = (page: Page) => page.getByRole('main', { name: 'New chat' });
 const library = async (page: Page): Promise<LibrarySnapshot> => (await page.request.get('/api/library')).json();
 const intro = 'Welcome to ORE. Choose a Character and an optional Persona to start a chat.';
 
-async function expectChatsShortcutBesideHeading(setup: Locator, label: string) {
-  const shortcut = setup.getByRole('button', { name: label, exact: true });
-  await expect(shortcut).toBeInViewport({ ratio: 1 });
-  await expect(shortcut).toHaveCSS('text-decoration-line', 'none');
-  const [heading, action] = await Promise.all([setup.getByRole('heading', { level: 1 }).boundingBox(), shortcut.boundingBox()]);
-  if (!heading || !action) throw new Error('Missing New chat heading or All chats action');
-  expect(action.x).toBeGreaterThan(heading.x + heading.width);
-  expect(action.y + action.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0);
-  expect(action.height).toBeGreaterThanOrEqual(44);
-  expect(action.width).toBeGreaterThanOrEqual(44);
+async function expectHeaderActions(setup: Locator, importLabel: string, chatsLabel: string) {
+  const heading = await setup.getByRole('heading', { level: 1 }).boundingBox();
+  if (!heading) throw new Error('Missing New chat heading');
+  let right = heading.x + heading.width;
+  for (const label of [importLabel, chatsLabel]) {
+    const shortcut = setup.getByRole('button', { name: label, exact: true });
+    await expect(shortcut).toBeInViewport({ ratio: 1 });
+    await expect(shortcut).toHaveCSS('text-decoration-line', 'none');
+    const action = await shortcut.boundingBox();
+    if (!action) throw new Error(`Missing ${label}`);
+    expect(action.x).toBeGreaterThan(right);
+    expect(action.y + action.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0);
+    expect(action.height).toBeGreaterThanOrEqual(44);
+    expect(action.width).toBeGreaterThanOrEqual(44);
+    right = action.x + action.width;
+  }
 }
 
 async function expectActionAtPanelBottom(panel: Locator, label: string) {
@@ -67,8 +76,64 @@ async function signIn(page: Page) {
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await button(page, 'Create owner account').click();
   await expect(home(page)).toBeVisible();
-  await expect(button(page, 'New chat')).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'New chat');
 }
+
+async function setAppTheme(page: Page, origin: string, theme: typeof themeSchema.options[number]) {
+  const state = appearanceStatusSchema.parse(await (await page.request.get('/api/application/appearance')).json());
+  const response = await page.request.put('/api/application/appearance', { headers: { Origin: origin },
+    data: { revision: state.revision, settings: { ...state.settings, theme } } });
+  expect(response.ok(), await response.text()).toBe(true);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+}
+
+test('chat import fits participant names and fades only overflowing selections', async ({ page, browserApp }, testInfo) => {
+  const name = 'Greta Van Der Meer';
+  const longName = 'Alexandra of the Northern Isles and the Distant Harbor';
+  await signIn(page);
+  await addCharacter(page, browserApp.url, name, '', true);
+  await addCharacter(page, browserApp.url, longName, '', true);
+  await page.reload();
+  const review = page.getByRole('dialog', { name: 'Import chat from JSONL' });
+  const chooser = page.waitForEvent('filechooser');
+  await home(page).getByRole('button', { name: 'Import chat', exact: true }).click();
+  await review.getByRole('button', { name: 'Drop file here or click to browse' }).click();
+  await (await chooser).setFiles({ name: 'Harbor.jsonl', mimeType: 'application/jsonl',
+    buffer: Buffer.from('{"is_user":false,"mes":"Welcome."}') });
+  const character = review.getByRole('combobox', { name: 'Character' });
+  const persona = review.getByRole('combobox', { name: 'Persona' });
+  await character.click();
+  await review.getByRole('option', { name, exact: true }).click();
+  const selected = character.getByText(name, { exact: true });
+  await expect(selected).toBeVisible();
+  expect(await selected.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await character.evaluate(node => node.clientHeight)).toBe(await persona.evaluate(node => node.clientHeight));
+  await character.click();
+  await review.getByRole('option', { name: longName, exact: true }).click();
+  const text = character.getByText(longName, { exact: true });
+  for (const theme of themeSchema.options) {
+    await setAppTheme(page, browserApp.url, theme);
+    for (const width of [1090, 801, 800, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(review).toBeInViewport({ ratio: 1 });
+      await expect(character.locator('img')).toBeInViewport({ ratio: 1 });
+      await expect(text).toHaveCSS('white-space', 'nowrap');
+      if (width === 800) await expect(text).toHaveCSS('mask-image', 'none');
+      else await expect(text).toHaveCSS('mask-image', /linear-gradient/);
+      await expect(persona.getByText('None selected')).toHaveCSS('mask-image', 'none');
+      if (width === 1090 || width === 390) {
+        await review.screenshot({ path: testInfo.outputPath(`chat-import-${theme}-${width}.png`) });
+      }
+    }
+  }
+  await character.press('ArrowDown');
+  const option = review.getByRole('option', { name: longName, exact: true });
+  await expect(option).toHaveAttribute('aria-selected', 'true');
+  const optionText = option.getByText(longName);
+  expect(await optionText.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
+  await character.press('Escape');
+  await expect(character).toBeFocused();
+});
 
 async function addConnection(page: Page) {
   const endpoint = (await (await page.request.get('/__test/endpoint')).json()).endpoint;
@@ -80,6 +145,38 @@ async function addConnection(page: Page) {
   await button(page, 'Submit').click();
   await button(page, 'Save').click();
   await expect(home(page).getByRole('region', { name: 'Connection' })).toContainText('First model');
+}
+
+for (const width of [1440, 390]) {
+  test(`imports the first chat from a file on New chat at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page);
+    await expect(button(page, 'Start chat')).toBeDisabled();
+    const trigger = home(page).getByRole('button', { name: 'Import chat', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Import chat from JSONL', exact: true });
+    async function selectFile() {
+      const chooser = page.waitForEvent('filechooser');
+      await trigger.click();
+      if (width > 800) await dialog.getByRole('button', { name: 'Drop file here or click to browse' }).click();
+      await (await chooser).setFiles({ name: 'Harbor.jsonl', mimeType: 'application/jsonl',
+        buffer: Buffer.from('{"is_user":false,"mes":"The harbor bell rings."}') });
+      await expect(dialog.getByLabel('Chat title')).toHaveValue('Harbor');
+    }
+    await selectFile();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(trigger).toBeFocused();
+    expect((await library(page)).chats).toHaveLength(0);
+    await selectFile();
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(button(page, 'Return without saving')).toBeVisible();
+    await expect(page.getByLabel('Chat title')).toHaveValue('Harbor');
+    await expect(page.getByRole('combobox', { name: 'Prompt preset', exact: true })).toContainText(englishPrompt.name);
+    await expect(page.getByRole('combobox', { name: 'Memory preset', exact: true })).toContainText(englishContextPreset.name);
+    expect((await library(page)).chats.map(chat => chat.title)).toEqual(['Harbor']);
+    await page.reload();
+    await expect(page.getByLabel('Conversation')).toContainText('The harbor bell rings.');
+  });
 }
 
 test('first run guides setup, preserves a closed chat and lets an in-flight reply finish', async ({ page, browserApp }) => {
@@ -177,7 +274,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await button(page, 'Start chat').dblclick();
   const conversation = page.getByRole('region', { name: 'Conversation' });
   await expect(conversation).toContainText('Welcome, Visitor. The tower is open.');
-  await expect(button(page, 'Story')).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'Story');
   const [chat] = (await library(page)).chats;
   expect((await library(page)).chats).toHaveLength(1);
   expect(chat?.title).toBe('Keeper');
@@ -199,8 +296,10 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await expect(home(page)).toBeVisible();
   await page.reload();
   await expect(home(page)).toBeVisible();
-  await expect(button(page, 'New chat')).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'New chat');
   await expect(home(page).getByRole('heading', { level: 1 })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(button(page, 'Import chat')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(button(page, 'All chats')).toBeFocused();
   await page.keyboard.press('Enter');
@@ -213,7 +312,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await button(page, 'Edit response').first().click();
   const turnEdit = page.getByLabel('Edit assistant text', { exact: true });
   await turnEdit.fill('Unsaved greeting edit.');
-  await button(page, 'Libraries').click();
+  await navigateWorkspace(page, 'Libraries');
   await openChatCreation(page);
   await expect(home(page)).toBeVisible();
   await homeCharacter.click();
@@ -221,6 +320,10 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await button(page, 'Start chat').click();
   const startConfirm = page.getByRole('dialog', { name: 'Start chat', exact: true });
   await startConfirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await button(page, 'Import chat').click();
+  const importConfirm = page.getByRole('dialog', { name: 'Import chat', exact: true });
+  await expect(importConfirm).toContainText('unsaved turn edit');
+  await importConfirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await library(page)).chats.map(item => item.id)).toEqual([chat.id]);
   await button(page, 'All chats').click();
   await button(page, 'Keeper').click();
@@ -247,7 +350,7 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   expect((await library(page)).characters).toEqual([]);
   await button(page, 'Import').click();
   await expect(characters.getByRole('button', { name: 'Imported guide', exact: true })).toBeVisible();
-  await button(page, 'New chat').click();
+  await navigateWorkspace(page, 'New chat');
   await expect(home(page)).toContainText('Imported guide');
   await expect(button(page, 'Create Connection')).toBeVisible();
   await expect(button(page, 'Start chat')).toBeDisabled();
@@ -269,16 +372,16 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   await page.getByRole('combobox', { name: 'Sort connections', exact: true }).click();
   await page.getByRole('option', { name: 'Name A–Z', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Connections', exact: true }).getByRole('heading', { level: 2 }).first()).toHaveText('A second model');
-  await button(page, 'New chat').click();
+  await navigateWorkspace(page, 'New chat');
   await expect(panel).toContainText('First model');
   await button(page, 'Connections').click();
   await button(page, 'Set A second model as default').click();
   await expect(button(page, 'Clear A second model as default')).toBeVisible();
-  await button(page, 'New chat').click();
+  await navigateWorkspace(page, 'New chat');
   await expect(panel).toContainText('A second model');
 
   const promptPanel = home(page).getByRole('region', { name: 'Prompt', exact: true });
-  await expect(promptPanel.getByRole('status')).toContainText(defaultPrompt.name);
+  await expect(promptPanel.getByRole('combobox', { name: 'Prompt' })).toContainText(englishPrompt.name);
   const promptName = 'Grove stories for travellers, wandering storytellers, and the keepers of the old forest';
   const addedPrompt = await page.request.post('/api/library', { headers, data: {
     kind: 'prompts', revision: (await library(page)).revision, data: { ...defaultPrompt, name: promptName },
@@ -287,7 +390,7 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   await button(page, 'Prompts').click();
   await button(page, `Set ${promptName} as default`).click();
   await expect(button(page, `Clear ${promptName} as default`)).toBeVisible();
-  await button(page, 'New chat').click();
+  await navigateWorkspace(page, 'New chat');
   await expect(promptPanel.getByRole('combobox', { name: 'Prompt', exact: true })).toContainText(promptName);
   await page.setViewportSize({ width: 801, height: 844 });
   await expectActionAtPanelBottom(panel, 'Connections');
@@ -300,14 +403,14 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   const snapshot: ChatSnapshot = await (await page.request.get(`/api/chats/${chat.id}`)).json();
   expect(snapshot.settings.connectionId).toBe((await added.json()).id);
   expect(snapshot.settings.promptId).toBe((await addedPrompt.json()).id);
-  await button(page, 'Chat details').click();
+  await page.getByRole('button', { name: /Chat details$/ }).click();
   await button(page, 'Close chat').click();
   await expect(home(page)).toBeVisible();
   await button(page, 'Prompts').click();
   await button(page, `Clear ${promptName} as default`).click();
   await expect(button(page, `Set ${promptName} as default`)).toBeVisible();
-  await button(page, 'New chat').click();
-  await expect(promptPanel.getByRole('combobox', { name: 'Prompt', exact: true })).toContainText(defaultPrompt.name);
+  await navigateWorkspace(page, 'New chat');
+  await expect(promptPanel.getByRole('combobox', { name: 'Prompt', exact: true })).toContainText(englishPrompt.name);
 });
 
 test('edits selected cards from New chat and returns there after saving and recovering a draft', async ({ page, browserApp }) => {
@@ -360,7 +463,7 @@ test('edits selected cards from New chat and returns there after saving and reco
     // The pointer can hover the card as it mounts, then leave a background transition running.
     await expect(card).toHaveCSS('background-color', await resolvedPaletteColor(card, '--surface'));
     const libraryStyle = await renderedStyle(card);
-    await button(page, 'New chat').click();
+    await navigateWorkspace(page, 'New chat');
     await page.mouse.move(0, 0);
     // The pictureless New chat Persona preview retains its roomier phone line spacing.
     const { descriptionLineHeight: _, ...participantCardStyle } = libraryStyle;
@@ -453,13 +556,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
   const emptyCharacterLayout = new Map<number, Awaited<ReturnType<typeof characterPreviewLayout>>>();
   const emptyConnectionLayout = new Map<number, { height: number; leftInset: number; topInset: number }>();
   const themes = themeSchema.options;
-  const setTheme = async (theme: typeof themes[number]) => {
-    const state = appearanceStatusSchema.parse(await (await page.request.get('/api/application/appearance')).json());
-    const response = await page.request.put('/api/application/appearance', { headers: { Origin: browserApp.url },
-      data: { revision: state.revision, settings: { ...state.settings, theme } } });
-    expect(response.ok(), await response.text()).toBe(true);
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-  };
+  const setTheme = (theme: typeof themes[number]) => setAppTheme(page, browserApp.url, theme);
   for (const theme of themes) {
     await setTheme(theme);
     await expectPanelBorder(connectionPanel, '--danger-border');
@@ -554,7 +651,13 @@ test('New chat fits desktop and phone in each theme and updates when switched to
       }
       if (theme === 'dark' && (width === 1440 || width === 390)) {
         await welcome.focus();
+        await page.keyboard.press('Tab');
+        await expect(button(page, 'Import chat')).toBeFocused();
         for (const label of compact ? compactActions : desktopActions) {
+          if (label === 'Prompts') {
+            await page.keyboard.press('Tab');
+            await expect(promptPanel.getByRole('combobox')).toBeFocused();
+          }
           await page.keyboard.press('Tab');
           await expect(button(page, label)).toBeFocused();
         }
@@ -567,10 +670,11 @@ test('New chat fits desktop and phone in each theme and updates when switched to
   await expect(optionalPersona).toHaveCount(0);
   for (const panel of [connectionPanel, promptPanel]) {
     const [title, selection, action] = await Promise.all([
-      panel.getByRole('heading').boundingBox(), panel.getByRole('status').boundingBox(), panel.getByRole('button').boundingBox(),
+      panel.getByRole('heading').boundingBox(), panel.locator('[role=status], .story-home-picker').boundingBox(), panel.getByRole('button').boundingBox(),
     ]);
     if (!title || !selection || !action) throw new Error('Missing summary panel content');
-    expect(selection.y - (title.y + title.height)).toBe(action.y - (selection.y + selection.height));
+    // A taller neighboring picker can leave a fractional pixel to distribute between the two gaps.
+    expect(selection.y - (title.y + title.height)).toBeCloseTo(action.y - (selection.y + selection.height), 1);
     await expect(panel).not.toContainText('Used for new chats');
   }
   await addCharacter(page, browserApp.url, 'Forest guide', 'Welcome to the forest.', true);
@@ -590,7 +694,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
     await setTheme(theme);
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      if (width <= 800) await button(page, 'Chat details').click();
+      if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
       await expect(button(page, 'Close chat')).toBeInViewport();
       expect(await page.getByRole('heading', { name: 'Forest guide', level: 1 }).evaluate(element => getComputedStyle(element).fontFamily)).toBe(welcomeFont);
       await button(page, 'Close chat').click();
@@ -600,7 +704,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
         const compact = actionWidth <= 800;
         await expect(optionalPersona).toHaveCount(compact ? 1 : 0);
         await expect(home(page).getByText(intro, { exact: true })).toHaveCount(0);
-        await expectChatsShortcutBesideHeading(home(page), 'All chats');
+        await expectHeaderActions(home(page), 'Import chat', 'All chats');
         const start = await button(page, 'Start chat').boundingBox();
         const lastPanel = await (compact ? promptPanel : personaPanel).boundingBox();
         if (!start || !lastPanel) throw new Error('Missing Start chat action or final setup panel');
@@ -643,7 +747,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
       await expect(button(page, 'Create Connection')).toHaveCount(0);
       if (width <= 800) {
         for (const summaryPanel of [connectionPanel, promptPanel]) {
-          const bottomInset = await summaryPanel.getByRole('status').evaluate(summary => {
+          const bottomInset = await summaryPanel.locator('[role=status], .story-home-picker').evaluate(summary => {
             const section = summary.closest('section');
             if (!section) throw new Error('Missing summary panel');
             return section.getBoundingClientRect().bottom - summary.getBoundingClientRect().bottom
@@ -676,26 +780,26 @@ test('New chat fits desktop and phone in each theme and updates when switched to
       await expect(page.getByRole('region', { name: 'Conversation' })).toContainText('Welcome to the forest.');
     }
   }
-  await button(page, 'Chat details').click();
+  await page.getByRole('button', { name: /Chat details$/ }).click();
   await button(page, 'Close chat').click();
-  await button(page, 'Settings').click();
-  await button(page, 'Language').click();
+  await navigateWorkspace(page, 'Settings');
+  await button(page, 'Interface').click();
   await page.getByRole('combobox', { name: 'Interface language' }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
-  await button(page, 'Новый чат').click();
-  await expect(button(page, 'Новый чат')).toHaveAttribute('aria-current', 'page');
+  await navigateWorkspace(page, 'Новый чат');
+  await expectCurrentWorkspace(page, 'Новый чат');
   await expect(page.getByRole('heading', { name: 'Новый чат' })).toBeVisible();
   await expect(button(page, 'Начать чат')).toBeDisabled();
   const russianHome = page.getByRole('main', { name: 'Новый чат', exact: true });
   const russianPrompt = russianHome.getByRole('region', { name: 'Промпт', exact: true });
-  await expect(russianPrompt.getByRole('status').getByText(defaultPrompt.name, { exact: true })).toBeVisible();
+  await expect(russianPrompt.getByRole('combobox', { name: 'Промпт' })).toContainText(defaultPrompt.name);
   const categories = ['Персонажи', 'Персоны', 'Подключения', 'Промпты'];
   for (const category of categories) {
     await russianHome.getByRole('button', { name: category, exact: true }).click();
     const destination = page.getByRole('region', { name: category, exact: true });
     await expect(destination.getByRole('heading', { level: 1, name: category, exact: true })).toBeVisible();
     if (category === 'Персонажи') await expect(destination.getByRole('button', { name: 'Импортировать персонажа', exact: true })).toBeVisible();
-    await button(page, 'Новый чат').click();
+    await navigateWorkspace(page, 'Новый чат');
   }
   for (const [name, editor] of [['Создать персонажа', 'Персонаж: Создать'], ['Создать персону', 'Новая персона']]) {
     await expect(button(page, name)).toContainText('Создать');
@@ -710,8 +814,9 @@ test('New chat fits desktop and phone in each theme and updates when switched to
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await russianHome.evaluate(panel => { panel.scrollTop = 0; });
+      await expect(russianHome.getByText('По желанию', { exact: true })).toHaveCount(width <= 800 ? 1 : 0);
       await expect(russianHome.getByText('Добро пожаловать в ORE.', { exact: false })).toHaveCount(0);
-      await expectChatsShortcutBesideHeading(russianHome, 'Все чаты');
+      await expectHeaderActions(russianHome, 'Импорт чата', 'Все чаты');
       expect(await russianHome.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
       for (const label of ['Создать персонажа', 'Создать персону', ...categories]) {
         const action = russianHome.getByRole('button', { name: label, exact: true });
@@ -744,5 +849,5 @@ test('New chat fits desktop and phone in each theme and updates when switched to
 
   await button(page, 'Все чаты').click();
   await button(page, 'Forest guide').click();
-  await expect(button(page, 'История')).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'История');
 });

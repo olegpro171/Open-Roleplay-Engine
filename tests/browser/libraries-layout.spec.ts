@@ -1,19 +1,21 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openNewChatSettings, openBlankChatFixture } from './chat-tools';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { defaultPrompt, type LibraryKind, type LibrarySnapshot } from '../../src/shared/library';
 import { defaultContextPreset } from '../../src/shared/context';
+import { russianContextPreset } from '../../src/shared/default-context-preset';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 
-const categoryNames = ['Chats', 'Characters', 'Personas', 'Lorebooks', 'Prompts', 'Connections', 'Context presets'];
+const categoryNames = ['Chats', 'Characters', 'Personas', 'Lorebooks', 'Prompts', 'Connections', 'Memory presets'];
 
 async function login(page: Page) {
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
 }
 
 async function library(page: Page): Promise<LibrarySnapshot> {
@@ -166,16 +168,16 @@ test('Libraries reopens the last category and new Connections reserve 8,196 outp
   await openBlankChatFixture(page);
   await openNewChatSettings(page);
   await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Connections', exact: true }).click();
   await page.getByRole('button', { name: 'New Connection', exact: true }).click();
   await expect(page.getByLabel('Reserved output tokens', { exact: true })).toHaveValue('8196');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
+  await navigateWorkspace(page, 'Libraries');
   await expect(page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await expect(page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -190,7 +192,7 @@ for (const width of [1280, 820, 800, 390, 320]) {
       { kind: 'lorebooks', category: 'Lorebooks', data: newLorebook() },
       { kind: 'prompts', category: 'Prompts', data: defaultPrompt },
       { kind: 'connections', category: 'Connections', data: { endpoint, model: 'mock', contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {} } },
-      { kind: 'contexts', category: 'Context presets', data: defaultContextPreset },
+      { kind: 'contexts', category: 'Memory presets', data: defaultContextPreset },
     ];
     for (const fixture of fixtures) {
       const name = `Sidebar editor ${fixture.kind} ${width}`;
@@ -290,7 +292,7 @@ test('preserves an editor draft across layout changes and submits from the keybo
     await expect(page.getByRole('group', { name: 'Editor actions', exact: true })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();
   }
-  await page.getByLabel('Name', { exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   expect((await library(page)).personas.find(record => record.name === name)?.description).toBe('This draft survives changing the layout.');
 });
@@ -320,15 +322,16 @@ test('fits loaded multiline text, preserves manual sizing while typing and remea
     if (!name || !title) throw new Error('Missing character identity fields');
     if (width > 800) expect(title.y).toBe(name.y);
     const pictureEditor = page.getByRole('region', { name: 'Character picture', exact: true });
-    const picture = await pictureEditor.locator('.picture-editor-square').boundingBox();
+    const picture = await pictureEditor.locator('.picture-square').boundingBox();
     const choosePicture = await pictureEditor.getByRole('button', { name: 'Choose picture', exact: true }).boundingBox();
-    const pictureControls = await pictureEditor.locator(width > 800 ? '.picture-editor-controls' : '.picture-editor-controls > .actions').boundingBox();
-    if (!picture || !choosePicture || !pictureControls) throw new Error('Missing picture controls');
-    expect(choosePicture.x).toBeGreaterThan(picture.x + picture.width);
-    const alignment = width > 800
-      ? (pictureControls.y + pictureControls.height / 2) - (picture.y + picture.height / 2)
-      : pictureControls.y - picture.y;
-    expect(Math.abs(alignment)).toBeLessThanOrEqual(1);
+    const help = await pictureEditor.getByText(/PNG, JPEG or WebP/).boundingBox();
+    if (!picture || !choosePicture || !help) throw new Error('Missing picture controls');
+    expect(picture.width).toBe(144);
+    expect(picture.height).toBe(picture.width);
+    expect(help.x).toBeGreaterThan(picture.x + picture.width);
+    if (width === 390) expect(choosePicture.y).toBeGreaterThan(picture.y + picture.height);
+    else expect(choosePicture.x).toBe(help.x);
+    expect(choosePicture.y).toBeGreaterThanOrEqual(help.y + help.height);
     await page.getByRole('tab', { name: 'Greetings', exact: true }).click();
     const greetingGroup = page.getByRole('group', { name: 'Alternate greetings', exact: true });
     const groupBounds = await greetingGroup.boundingBox();
@@ -389,7 +392,7 @@ test('keeps vertical library navigation beside a scrolling list and preserves fa
   await page.setViewportSize({ width: 1280, height: 800 });
   await login(page);
   const categories = page.getByRole('navigation', { name: 'Library categories' });
-  const actions = ['New chat', 'New character', 'New persona', 'New lorebook', 'New prompt', 'New Connection', 'New context preset'];
+  const actions = ['New chat', 'New character', 'New persona', 'New lorebook', 'New prompt', 'New Connection', 'New memory preset'];
   await expect(categories.getByRole('button')).toHaveText(categoryNames);
   const positions = await categories.getByRole('button').evaluateAll(buttons => buttons.map(button => {
     const { x, y, width, height } = button.getBoundingClientRect();
@@ -446,7 +449,7 @@ test('keeps vertical library navigation beside a scrolling list and preserves fa
     }
   }
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await categories.getByRole('button', { name: 'Personas', exact: true }).click();
   const panel = await content.boundingBox(), navigation = await categories.boundingBox();
   if (!panel || !navigation) throw new Error('Missing library workspace');
@@ -455,7 +458,7 @@ test('keeps vertical library navigation beside a scrolling list and preserves fa
   await page.screenshot({ path: testInfo.outputPath('libraries-desktop.png'), animations: 'disabled' });
   await content.getByRole('article').last().scrollIntoViewIfNeeded();
   await expect(categories.getByRole('button', { name: 'Chats', exact: true })).toBeInViewport();
-  await expect(categories.getByRole('button', { name: 'Context presets', exact: true })).toBeInViewport();
+  await expect(categories.getByRole('button', { name: 'Memory presets', exact: true })).toBeInViewport();
   await categories.getByRole('button', { name: 'Characters', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Characters', exact: true }).getByRole('heading', { level: 1, name: 'Characters', exact: true })).toBeInViewport();
   await categories.getByRole('button', { name: 'Chats', exact: true }).click();
@@ -501,7 +504,7 @@ test('fits library editors within their forms at desktop and phone widths', asyn
   await login(page);
   for (const width of [1024, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [name, action] of [['Prompts', 'New prompt'], ['Connections', 'New Connection'], ['Context presets', 'New context preset'], ['Characters', 'New character'], ['Lorebooks', 'New lorebook']]) {
+    for (const [name, action] of [['Prompts', 'New prompt'], ['Connections', 'New Connection'], ['Memory presets', 'New memory preset'], ['Characters', 'New character'], ['Lorebooks', 'New lorebook']]) {
       await selectLibraryCategory(page, name);
       const content = page.getByRole('region', { name, exact: true });
       await content.getByRole('button', { name: action, exact: true }).click();
@@ -519,7 +522,8 @@ test('opens the phone category picker over the list in every theme', async ({ pa
   await login(page);
   const picker = await selectLibraryCategory(page, 'Prompts');
   const list = page.getByRole('listbox', { name: 'Library categories' });
-  const firstRecord = page.getByRole('button', { name: defaultPrompt.name, exact: true });
+  const firstRecord = page.getByRole('region', { name: 'Prompts', exact: true })
+    .getByRole('article').first().getByRole('heading').getByRole('button');
   const path = '/api/application/appearance';
   const readAppearance = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
   const initial = await readAppearance();
@@ -543,7 +547,7 @@ test('opens the phone category picker over the list in every theme', async ({ pa
       await page.screenshot({ path: testInfo.outputPath(`library-picker-closed-${theme}.png`), animations: 'disabled' });
       const recordPosition = await firstRecord.boundingBox();
       await picker.click();
-      await expect(list.getByRole('option', { name: 'Context presets' })).toBeInViewport({ ratio: 1 });
+      await expect(list.getByRole('option', { name: 'Memory presets' })).toBeInViewport({ ratio: 1 });
       expect(await firstRecord.boundingBox()).toEqual(recordPosition);
       const bounds = await list.boundingBox();
       if (!bounds) throw new Error('Missing category list');
@@ -576,18 +580,18 @@ test('supports keyboard selection, short viewports and category restoration on p
 
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('End');
-  const contexts = list.getByRole('option', { name: 'Context presets' });
+  const contexts = list.getByRole('option', { name: 'Memory presets' });
   await expect(contexts).toBeInViewport({ ratio: 1 });
   expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   await page.keyboard.press('Enter');
   await expect(list).toBeHidden();
-  await expect(picker).toHaveText('Context presets');
+  await expect(picker).toHaveText('Memory presets');
   await expect(picker).toBeFocused();
-  await expect(page.getByRole('searchbox', { name: 'Search context presets' })).toBeInViewport();
+  await expect(page.getByRole('searchbox', { name: 'Search memory presets' })).toBeInViewport();
 
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
-  await expect(picker).toHaveText('Context presets');
+  await navigateWorkspace(page, 'Libraries');
+  await expect(picker).toHaveText('Memory presets');
   await picker.click();
   await expect(list).toBeVisible();
   await page.setViewportSize({ width: 801, height: 620 });
@@ -635,7 +639,7 @@ test('restores the prompt list position after saving or discarding edits', async
 });
 
 
-test('sizes Restore and Delete consistently in prompt action menus at desktop and phone widths', async ({ page }, testInfo) => {
+test('sizes Delete consistently for standard and custom prompt cards at desktop and phone widths', async ({ page }, testInfo) => {
   await login(page);
   await addRecord(page, 'prompts', { ...defaultPrompt, name: 'Aligned prompt actions' });
   await page.getByRole('button', { name: 'Prompts', exact: true }).click();
@@ -644,12 +648,12 @@ test('sizes Restore and Delete consistently in prompt action menus at desktop an
   const custom = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Aligned prompt actions', exact: true }) });
   for (const width of [1440, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
-    const restore = (await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Restore', exact: true });
-    const restoreSize = await restore.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
+    const standardDelete = (await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Delete', exact: true });
+    const standardSize = await standardDelete.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
     await page.keyboard.press('Escape');
     const remove = (await openLibraryActions(page, custom)).getByRole('menuitem', { name: 'Delete', exact: true });
     const deleteSize = await remove.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
-    expect(restoreSize).toEqual(deleteSize);
+    expect(standardSize).toEqual(deleteSize);
     await page.keyboard.press('Escape');
     expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await builtIn.screenshot({ path: testInfo.outputPath(`default-prompt-${width}.png`) });
@@ -658,7 +662,7 @@ test('sizes Restore and Delete consistently in prompt action menus at desktop an
 });
 
 
-test('resets the built-in context and matches the Delete menu action width on desktop and phone', async ({ page }, testInfo) => {
+test('restores a customized standard memory preset from Settings and preserves a custom preset', async ({ page }, testInfo) => {
   await login(page);
   await addRecord(page, 'contexts', { ...defaultContextPreset, name: 'Independent context actions' });
   const saved = (await library(page)).contexts.find(item => item.id === 'default-context');
@@ -668,12 +672,10 @@ test('resets the built-in context and matches the Delete menu action width on de
     data: { kind: 'contexts', revision: (await library(page)).revision, data: { ...defaultContextPreset, name: 'Customized context', minTail: 23 } },
   });
   expect(update.ok()).toBe(true);
-  await page.getByRole('button', { name: 'Context presets', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'Context presets', exact: true });
+  await page.getByRole('button', { name: 'Memory presets', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Memory presets', exact: true });
   const builtIn = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Customized context', exact: true }) });
   const custom = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Independent context actions', exact: true }) });
-  await expect((await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Delete', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     const size = async (card: typeof builtIn, name: string) => {
@@ -685,29 +687,33 @@ test('resets the built-in context and matches the Delete menu action width on de
       await page.keyboard.press('Escape');
       return measured;
     };
-    expect(await size(builtIn, 'Reset')).toEqual(await size(custom, 'Delete'));
+    expect(await size(builtIn, 'Delete')).toEqual(await size(custom, 'Delete'));
     expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await builtIn.screenshot({ path: testInfo.outputPath(`context-reset-${width}.png`) });
   }
-  await (await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Reset', exact: true }).click();
-  await expect(page.getByRole('dialog').getByText(`Reset this context preset to ${defaultContextPreset.name}?`, { exact: false })).toBeVisible();
+  await navigateWorkspace(page, 'Settings');
+  const restore = page.getByRole('button', { name: 'Restore standard presets', exact: true });
+  await restore.click();
+  await expect(page.getByRole('dialog')).toContainText('Edits to standard presets will be lost');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await library(page)).contexts.find(item => item.id === 'default-context')?.minTail).toBe(23);
-  await (await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Reset', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Reset', exact: true }).click();
+  await restore.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(page.getByText('Standard presets restored.', { exact: true })).toBeVisible();
+  await navigateWorkspace(page, 'Libraries');
   await expect(panel.getByRole('heading', { name: defaultContextPreset.name, exact: true })).toBeVisible();
   const reset = (await library(page)).contexts.find(item => item.id === 'default-context');
-  expect(reset).toEqual({ ...defaultContextPreset, id: 'default-context', revision: reset?.revision });
+  expect(reset).toEqual({ ...russianContextPreset, id: 'default-context', revision: reset?.revision });
   await expect(custom).toBeVisible();
 });
 
-test('keeps both context preset tabs readable across themes and panel widths', async ({ page }, testInfo) => {
+test('keeps both memory preset tabs readable across themes and panel widths', async ({ page }, testInfo) => {
   await page.addInitScript(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.goto('/');
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.getByLabel('Пароль владельца').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Создать учётную запись владельца' : 'Войти', exact: true }).click();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   const presetName = 'Эпистемика 1.5-RU · Макет';
   const connectionName = 'Long-form narrative continuity editor';
   const modelName = 'synthetic-summary-with-an-extended-model-identifier';
@@ -716,9 +722,10 @@ test('keeps both context preset tabs readable across themes and panel widths', a
     name: connectionName, model: modelName, endpoint, contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {},
   });
   await addRecord(page, 'contexts', { ...defaultContextPreset, name: presetName });
-  await page.getByRole('button', { name: 'Пресеты контекста', exact: true }).click();
+  await page.getByRole('button', { name: 'Пресеты памяти', exact: true }).click();
   await page.getByRole('button', { name: presetName, exact: true }).click();
   const memory = page.getByRole('tab', { name: 'Настройки памяти', exact: true });
+  const settings = page.getByRole('tabpanel', { name: 'Настройки памяти', exact: true });
   const prompts = page.getByRole('tab', { name: 'Промпты', exact: true });
   const name = page.getByRole('textbox', { name: 'Имя', exact: true });
   const connection = page.getByRole('combobox', { name: 'Подключение для сводок', exact: true });
@@ -743,9 +750,10 @@ test('keeps both context preset tabs readable across themes and panel widths', a
       for (const width of [1440, 801, 800, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await memory.click();
-        await expect(page.getByRole('tabpanel', { name: 'Настройки памяти' }).getByRole('textbox')).toHaveCount(5);
+        await expect(settings.getByRole('textbox')).toHaveCount(4);
+        await expect(settings.getByRole('slider')).toHaveCount(2);
         const title = await name.boundingBox(), model = await connection.boundingBox();
-        if (!title || !model) throw new Error('Missing context preset identity');
+        if (!title || !model) throw new Error('Missing memory preset identity');
         if (width >= 1440) expect(model.x).toBeGreaterThanOrEqual(title.x + title.width);
         if (width <= 390) expect(model.y).toBeGreaterThanOrEqual(title.y + title.height);
         const form = page.locator('form').filter({ has: memory });

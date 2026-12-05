@@ -9,6 +9,8 @@ import { contextPlan, summaryRequest } from '../src/core/context-plan.js';
 import { inspectPreparation } from '../src/core/context-replay.js';
 import { assembleRequest } from '../src/core/prompt.js';
 
+import { minimumVerbatimTurns } from '../src/core/memory-tail.js';
+
 function fixture(): ChatSnapshot {
   const turns: Turn[] = Array.from({ length: 64 }, (_, i) => ({ id: `t${i}`, position: i, complete: true,
     user: { id: `u${i}`, revision: 0, text: `Turn ${i}. Mira asks about the brass key. ` + 'The rain falls outside. '.repeat(12) },
@@ -40,12 +42,50 @@ function fixture(): ChatSnapshot {
 const measure = (snapshot: ChatSnapshot) => assembleRequest(snapshot.connection!, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context, { validateLimits: false }).budget.inputTokens;
 const apply = (snapshot: ChatSnapshot, state: ReturnType<typeof refreshContext>['state']): ChatSnapshot => ({ ...snapshot, context: { ...snapshot.context, ...state } });
 
+it('rounds the token tail up across blank turns and excludes display images and pending input', () => {
+  const turns = fixture().turns.slice(0, 4);
+  for (const turn of turns) turn.assistant.text = '';
+  turns[0].user.text = ' key'.repeat(30);
+  turns[1].user.text = ' door'.repeat(10);
+  turns[2].user.text = '![map](https://example.test/hidden)';
+  turns[3].user.text = ' pending'.repeat(1000);
+  turns[3].complete = false;
+  const minimum = (tokens: number) => minimumVerbatimTurns({ ...defaultContextPreset, minTailTokens: tokens }, turns);
+  expect(minimum(0)).toBe(1);
+  expect(minimum(10)).toBe(2);
+  expect(minimum(11)).toBe(3);
+  expect(minimum(9999)).toBe(3);
+  expect(minimumVerbatimTurns({ ...defaultContextPreset, minTailTokens: 0 }, turns.slice(-1))).toBe(0);
+  expect(minimumVerbatimTurns({ ...defaultContextPreset, minTail: 0 }, turns.slice(0, 2),
+    { kind: 'continuation', turnId: turns[1].id })).toBe(1);
+});
+
+it('uses the size of the edited summary for a custom repair macro and source size for a fresh extraction', () => {
+  const snapshot = fixture();
+  const leaf = snapshot.context.summaries[0];
+  leaf.text = ' key'.repeat(70);
+  const preset = snapshot.context.preset!;
+  preset.summaryPercent = { extraction: 10, promotion: 80 };
+  preset.repairPrompt = 'Keep the existing wording. Length {{target_tokens}}.';
+  preset.extractionPrompt = 'Extract the events.';
+  const op = { level: 1, children: [], turnIds: leaf.turns.map(source => source.turnId) };
+  for (const turn of snapshot.turns.slice(0, 2)) {
+    turn.user.text = '![map](https://example.test/hidden)';
+    turn.assistant.text = ' door'.repeat(100);
+  }
+  expect(summaryRequest(snapshot, op, snapshot.connection!).request.body.messages[0].content)
+    .toBe('Extract the events.\n\nAim for roughly 20 tokens.');
+  const repair = summaryRequest(snapshot, { ...op, repair: leaf }, snapshot.connection!).request;
+  expect(repair.body.messages[0].content).toBe('Keep the existing wording. Length 70.');
+  expect(JSON.parse(repair.body.messages.at(-1)!.content).previous_summary).toBe(leaf.text);
+});
+
 describe('separate continuity summary requests', () => {
   it.each([1, 2, 3])('uses the level %i template with exact sources and reference-only earlier memory', level => {
     const snapshot = fixture();
     const leaves = snapshot.context.summaries.filter(node => node.level === 1);
     snapshot.context.selected = leaves.slice(0, 4).map(({ id, revision }) => ({ id, revision }));
-    snapshot.context.preset = { ...defaultContextPreset, id: 'preset', revision: 0, summaryTokens: 321 };
+    snapshot.context.preset = { ...defaultContextPreset, id: 'preset', revision: 0, summaryPercent: undefined, summaryTokens: 321 };
     const sourceNodes = leaves.slice(2, 4).map(node => ({ ...node, level: level - 1 }));
     if (level > 1) snapshot.context.summaries = [...snapshot.context.summaries.filter(node => !sourceNodes.some(source => source.id === node.id)), ...sourceNodes];
     const turns = snapshot.turns.slice(4, level === 1 ? 6 : 8);

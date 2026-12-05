@@ -1,9 +1,10 @@
 import { MemoryModeField } from './MemoryModeField';
 import { hasPromptMarker } from '../shared/library';
+import { roleplayConnectionId } from '../shared/chat-defaults';
 import { usesMaximumCompression } from '../shared/memory-mode';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { StorySnapshot } from '../shared/transcript';
-import type { LibraryKind, LibrarySnapshot, selectionsSchema } from '../shared/library';
+import type { LibraryKind, LibrarySnapshot, editSelectionsSchema } from '../shared/library';
 import type { PromptDiagnostic } from '../shared/prompt-diagnostics';
 import { api } from './api';
 import { characterDropdownOptions, personaDropdownOptions } from './ChatParticipants';
@@ -17,8 +18,10 @@ import { sortLibraryRecords } from './library-sorting';
 import { errorText, formatMessage, message as msg, t, useLocale, type MessageText } from './localization';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { WarningDetails } from './WarningDialog';
+import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
+import { finishEditorFieldOnEnter } from './editor-field-keys';
 
-type Selection = ReturnType<typeof selectionsSchema.parse>;
+type Selection = ReturnType<typeof editSelectionsSchema.parse>;
 type SelectionKey = Exclude<keyof Selection, 'title' | 'targetInputTokens' | 'memoryMode'>;
 
 function selection(snapshot: StorySnapshot): Selection {
@@ -27,8 +30,8 @@ function selection(snapshot: StorySnapshot): Selection {
     title: settings.title,
     memoryMode: settings.memoryMode ?? 'target',
     targetInputTokens: settings.targetInputTokens,
-    connectionId: settings.connectionId ?? null,
-    promptId: settings.promptId ?? 'default',
+    connectionId: settings.connectionId,
+    promptId: settings.promptId,
     characterId: settings.characterId ?? null,
     personaId: settings.personaId ?? null,
     contextPresetId: settings.contextPresetId ?? null,
@@ -58,9 +61,9 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   leaveGuard: ReturnType<typeof useEditorLeaveGuard>;
 }) {
   useLocale();
-  const [baseline] = useState(() => selection(snapshot));
+  const [baseline, setBaseline] = useState(() => selection(snapshot));
   const [value, setValue] = useState(baseline);
-  const [revision] = useState(snapshot.revision);
+  const [revision, setRevision] = useState(snapshot.revision);
   const numberDraft = useNumberDraft();
   const dirty = numberDraft.dirty || !sameDraftValue(value, baseline);
   useWarnOnEditorLeave(leaveGuard, dirty);
@@ -95,21 +98,36 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   const fieldsDisabled = leavingDisabled || working;
   const saveDisabled = fieldsDisabled || revision !== snapshot.revision;
   const leaveForStory = (returnFocus?: HTMLElement) => leaveGuard.leave(returnToChat, { returnFocus });
-  const model = library.connections.find(connection => connection.id === value.connectionId)?.model;
+  const connectionId = roleplayConnectionId(value.connectionId);
+  const model = library.connections.find(connection => connection.id === connectionId)?.model;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saveDisabled || submitting.current) return;
+    const keepOpen = savesInPlace(event);
+    if (keepOpen && !dirty) return;
     submitting.current = true;
     setSaving(true);
     try {
-      const commit = (memoryImpactToken?: string) => api(`/chats/${snapshot.id}/selections`, 'PUT', { revision, settings: value, memoryImpactToken });
+      let acceptedRevision: number | undefined;
+      const commit = async (memoryImpactToken?: string) => {
+        const accepted = await api<{ revision: number }>(`/chats/${snapshot.id}/selections`, 'PUT', { revision, settings: value, memoryImpactToken });
+        acceptedRevision = accepted.revision;
+      };
+      const saved = () => {
+        if (!mounted.current) return;
+        if (!keepOpen) returnToChat();
+        else if (acceptedRevision !== undefined) {
+          setBaseline(value);
+          setRevision(acceptedRevision);
+        }
+      };
       if (value.contextPresetId !== (snapshot.settings.contextPresetId ?? null)) {
         await reviewMemoryCleanup({
           path: `/chats/${snapshot.id}/settings/memory-impact`, body: { revision, contextPresetId: value.contextPresetId },
-          copy: saveMemoryCleanupCopy(), commit, saved: returnToChat,
+          copy: saveMemoryCleanupCopy(), commit, saved,
         });
-      } else if (await run(() => commit()) && mounted.current) returnToChat();
+      } else if (await run(() => commit())) saved();
     } finally {
       submitting.current = false;
       if (mounted.current) setSaving(false);
@@ -117,8 +135,9 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   }
 
   function selector(key: SelectionKey, label: string, options: ReturnType<typeof libraryDropdownOptions>, describedBy?: string) {
-    return <label>{label}<Dropdown aria-label={label} aria-describedby={describedBy} disabled={fieldsDisabled} value={value[key] ?? ''} onChange={selected => {
-      setValue(previous => ({ ...previous, [key]: key === 'promptId' ? selected : selected || null }));
+    const current = key === 'connectionId' ? connectionId : value[key];
+    return <label>{label}<Dropdown aria-label={label} aria-describedby={describedBy} disabled={fieldsDisabled} value={current ?? ''} onChange={selected => {
+      setValue(previous => ({ ...previous, [key]: key === 'promptId' ? selected || undefined : selected || null }));
     }} options={options} /></label>;
   }
 
@@ -130,19 +149,20 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
           <button type="button" className="secondary" onClick={() => setDiagnosticsRetry(value => value + 1)}>{t('libraries.check_again')}</button>
         </>}
       </section>
-    : diagnostics.warnings.length > 0 && <WarningDetails key={diagnosticsKey} triggerRef={warningTrigger} label={diagnosticsLabel} title={diagnosticsLabel}>{close => (
+    : diagnostics.warnings.length > 0 && <WarningDetails key={diagnosticsKey} quiet triggerRef={warningTrigger}
+        label={t('counts.warnings', { count: diagnostics.warnings.length })} title={diagnosticsLabel}>{close => (
         <ul className="warning-messages">{diagnostics.warnings.map(warning => <li key={warning.code}>
           <p>{formatMessage(warning.localized ?? warning.message)}</p>
-          <button type="button" className="secondary" disabled={leavingDisabled} onClick={() => {
+          {(warning.target !== 'prompts' || value.promptId) && <button type="button" className="secondary" disabled={leavingDisabled} onClick={() => {
             close();
             leaveGuard.leave(() => openLibraryItem({ kind: warning.target, id: warning.itemId }), { returnFocus: warningTrigger.current ?? undefined });
           }}>
             <Icon name="EditOutline" />{t('libraries.edit', { value: warning.target === 'prompts' ? t('interface.prompt_preset') : warning.target === 'characters' ? t('app.character') : t('libraries.lorebook') })}
-          </button>
+          </button>}
         </li>)}</ul>
       )}</WarningDetails>;
 
-  return <ChatWorkspace sidebar={sidebar} returnToChat={leavingDisabled ? undefined : () => leaveForStory()} actions={<>
+  return <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={leavingDisabled ? undefined : () => leaveForStory()} actions={<>
     <button type="submit" form={formId} disabled={saveDisabled} aria-label={t('libraries.save_and_return')} title={t('libraries.save_and_return')}><Icon name="SaveOutline" /><span>{t('libraries.save_and_return')}</span></button>
     <button type="button" className="secondary" disabled={leavingDisabled} onClick={event => leaveForStory(event.currentTarget)} aria-label={t('libraries.return_without_saving')} title={t('libraries.return_without_saving')}><Icon name="Close" /><span>{t('libraries.return_without_saving')}</span></button>
   </>}>
@@ -152,7 +172,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
         <p>{t('chat_setup.scope', { title: snapshot.settings.title })}</p>
         <p role="status">{dirty ? t('chat_setup.unsaved_changes') : ''}</p>
       </div>
-      <form id={formId} onSubmit={save}>
+      <SaveInPlaceShortcut formId={formId} enabled={!saveDisabled && dirty} />
+      <form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={save}>
         {revision !== snapshot.revision && <p role="status">{t('libraries.this_chat_changed_reopen_chat_settings_to')}</p>}
         <section className="chat-settings-group" aria-labelledby={`${formId}-story`}>
           <h2 id={`${formId}-story`}>{t('app.story')}</h2>
@@ -174,7 +195,10 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
               }}>{t('story_home.add_connection')}</button>}
             </div>
             <div className="chat-settings-field">
-              {selector('promptId', t('libraries.prompt_preset'), libraryDropdownOptions(library, 'prompts'))}
+              {selector('promptId', t('libraries.prompt_preset'), [
+                ...(snapshot.settings.promptId === undefined ? [{ value: '', label: t('chat_setup.inline_prompt') }] : []),
+                ...libraryDropdownOptions(library, 'prompts'),
+              ])}
               {promptWarnings}
             </div>
           </div>

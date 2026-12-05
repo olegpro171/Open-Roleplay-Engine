@@ -4,15 +4,17 @@ import { defaultPrompt, hasPromptMarker, type PromptSources } from '../shared/li
 import { cardInstructionFields, cardInstructionLabels, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions.js';
 import type { PromptDiagnostic } from '../shared/prompt-diagnostics.js';
 import { loreDestinationResolver, loreEntryLayout } from './lorebook.js';
-import type { AuthorNote } from '../shared/author-note.js';
+import type { ChatSettings } from '../shared/contracts.js';
+import { activeAutomaticGuidance } from '../shared/author-note.js';
 
 /** Structural availability only: no keyword scanning, model calls or activation changes. */
-export function promptDiagnostics(sources: PromptSources, authorNote?: AuthorNote, hasPins = false): PromptDiagnostic[] {
+export function promptDiagnostics(sources: PromptSources, settings: Partial<Pick<ChatSettings, 'authorNote' | 'character'>> = {}, hasPins = false): PromptDiagnostic[] {
+  const { authorNote } = settings;
   const diagnostics: PromptDiagnostic[] = [];
   const preset = sources.prompt ?? defaultPrompt;
   const promptId = sources.prompt?.id ?? 'default';
   const card = sources.character;
-  if (authorNote?.prompt.trim() && !hasPromptMarker(preset, 'messages')) {
+  if ((authorNote?.prompt.trim() || activeAutomaticGuidance(authorNote).trim()) && !hasPromptMarker(preset, 'messages')) {
     diagnostics.push({ code: 'author_note_messages_missing', target: 'prompts', itemId: promptId,
       ...diagnosticMessage(message('author_note.messages_missing')) });
   }
@@ -36,7 +38,7 @@ export function promptDiagnostics(sources: PromptSources, authorNote?: AuthorNot
     }
   }
   if (sources.lorebook) {
-    const destination = loreDestinationResolver(sources);
+    const destination = loreDestinationResolver(sources, settings.character);
     const unavailable = sources.lorebook.entries.filter(entry => {
       if (!entry.enabled) return false;
       const layout = loreEntryLayout(entry, destination);

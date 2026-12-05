@@ -1,8 +1,8 @@
 // Package activation changes code selection only; saved data is owned by application-start.
-import { existsSync, lstatSync, readFileSync, readdirSync, renameSync, mkdirSync, copyFileSync, cpSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, mkdirSync, copyFileSync, cpSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inventory } from './stage.mjs';
 import { parseSelection, readSelection, writeSelection, publishRename } from './selection.mjs';
 import { verifyApplication } from './application-assets.mjs';
@@ -55,14 +55,14 @@ function publishDirectory(source, destination, copy = false) {
     if (!lstatSync(destination).isDirectory() || JSON.stringify(inventory(source)) !== JSON.stringify(inventory(destination))) throw new Error('Existing immutable payload differs from package.');
     return;
   }
-  if (!copy) { renameSync(source, destination); return; }
+  if (!copy) { publishRename(source, destination); return; }
   // The installer runs with the extracted Node executable. Windows must not
   // rename that running executable's directory; publish a complete copy instead.
   const temporary = `${destination}-${randomUUID()}.tmp`;
   try {
     cpSync(source, temporary, { recursive: true });
     if (JSON.stringify(inventory(source)) !== JSON.stringify(inventory(temporary))) throw new Error('Runtime copy verification failed.');
-    renameSync(temporary, destination);
+    publishRename(temporary, destination);
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 }
 
@@ -73,6 +73,11 @@ function publishPayload(directory, home, selected) {
   publishDirectory(join(directory, 'recovery', selected.id), join(home, 'recovery', selected.id));
 }
 
+function selectApplication(home, selected, previous) {
+  if (previous && previous.id !== selected.id) writeSelection(home, 'previous', previous);
+  writeSelection(home, 'current', selected);
+}
+
 function activateSelection(directory, home, selected) {
   const previous = readSelection(home, 'working');
   for (const name of rootFiles) {
@@ -81,10 +86,9 @@ function activateSelection(directory, home, selected) {
     publishRename(temporary, join(home, name));
   }
   writeSelection(join(home, 'recovery'), 'current', selected);
-  if (previous && previous.id !== selected.id) writeSelection(home, 'previous', previous);
   // The committed selection changes last. Interrupted publication leaves the
   // previous app usable and immutable orphan payloads reusable by a later run.
-  writeSelection(home, 'current', selected);
+  selectApplication(home, selected, previous);
   removeRetiredStartBatch(home);
   return selected;
 }
@@ -159,16 +163,27 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     activatePreparedWindowsPackage(resolve(home), { id, runtime }, parseLauncherVersion(launcherVersion));
   } else {
     const prepare = args[0] === '--prepare';
-    const [directory, home, commit, minimumLauncherVersion] = prepare ? args.slice(1) : args;
+    const pin = args[0] === '--pin-application';
+    const [directory, home, commit, minimumLauncherVersion] = prepare || pin ? args.slice(1) : args;
     if (!directory || !home || !commit) throw new Error('Expected package directory, installation and commit.');
     // Runtime-dependent preflight belongs at the executable boundary. The file
     // publication routines are platform-independent and execute no payload code.
-    const selected = verifyWindowsPackage(resolve(directory), commit);
+    // Historical packages can have a different inventory of root wrappers.
+    // Their verified installer knows that format; this toolkit owns publication.
+    let verify = verifyWindowsPackage;
+    if (pin) {
+      const candidate = readSelection(resolve(directory));
+      if (!candidate) throw new Error('Missing archived selection.');
+      const installer = join(resolve(directory), 'app', candidate.id, 'scripts/release/windows-package-install.mjs');
+      ({ verifyWindowsPackage: verify } = await import(pathToFileURL(installer).href));
+    }
+    const selected = verify(resolve(directory), commit);
     verifyApplication(join(resolve(directory), 'app', selected.id));
     if (prepare) prepareSelection(resolve(directory), resolve(home), selected, parseLauncherVersion(minimumLauncherVersion));
     else {
       publishPayload(resolve(directory), resolve(home), selected);
-      activateSelection(resolve(directory), resolve(home), selected);
+      if (pin) selectApplication(resolve(home), selected, readSelection(resolve(home), 'working'));
+      else activateSelection(resolve(directory), resolve(home), selected);
     }
   }
 }

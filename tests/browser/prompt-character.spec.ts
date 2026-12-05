@@ -1,4 +1,7 @@
-import { test, expect, type Page } from '@playwright/test';
+import { navigateWorkspace } from './workspace-navigation';
+import { expect, type Page } from '@playwright/test';
+import { themeSchema } from '../../src/shared/appearance';
+import { test } from './appearance-test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot, PromptPreset } from '../../src/shared/library';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
@@ -10,12 +13,12 @@ async function choose(page: Page, label: string, value: string) {
   await page.getByRole('option', { name: value, exact: true }).click();
 }
 
-test('selects Character fields, inspects a flat prompt with remembered lore disclosure and sends exact lore placement', async ({ page }) => {
+test('selects Character fields, inspects a flat prompt with remembered lore disclosure and sends exact lore placement', async ({ page, setAppearance }, testInfo) => {
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown) => {
     const response = await page.request.post(url, { headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -32,7 +35,7 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
     { ...newLoreEntry('personality'), name: 'Absent personality lore', constant: true, placement: 'personality', content: 'MUST NOT INSERT' },
     { ...newLoreEntry('history'), name: 'History lore', constant: true, placement: 'history', content: 'The moon is rising.' },
   ] } });
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Selectable fields proof');
@@ -48,10 +51,16 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
   await page.getByRole('combobox', { name: 'Marker source for block 3', exact: true }).click();
   await expect(page.getByRole('option', { name: /Lore/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.screenshot({ path: 'test-results/character-fields-desktop.png', fullPage: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: 'test-results/character-fields-phone.png', fullPage: true });
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(fields.getByRole('checkbox', { name: 'Description', exact: true })).toBeChecked();
+      expect(await fields.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await fields.screenshot({ path: testInfo.outputPath(`character-fields-${theme}-${width}.png`) });
+    }
+  }
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const saved = (await library()).prompts.find(prompt => prompt.name === 'Selectable fields proof');
   expect(saved?.blocks.find(block => block.kind === 'marker' && block.marker === 'character')).toMatchObject({ fields: ['description', 'scenario'], role: 'user' });
@@ -128,15 +137,18 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
   const preview: RequestPreview = await command(`/api/chats/${chat.id}/preview`, { revision: (await state()).revision, text: 'I enter the tower.' });
   expect(preview.body.messages).toEqual([
     { role: 'system', content: 'Keep the tower scene going.' },
-    { role: 'user', content: 'Mira keeps the key.' }, { role: 'system', content: 'The key opens the northern vault.' },
-    { role: 'user', content: 'A quiet tower.' }, { role: 'system', content: 'A visiting scholar.' },
+    { role: 'user', content: 'Character profile:\nMira keeps the key.' }, { role: 'system', content: 'The key opens the northern vault.' },
+    { role: 'user', content: 'Character profile:\nScenario:\nA quiet tower.' }, { role: 'system', content: 'Player persona: Leon\nA visiting scholar.' },
     { role: 'user', content: 'I enter the tower.' }, { role: 'system', content: 'The moon is rising.' },
   ]);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
   const requests: { body: object }[] = await page.request.get('/__test/requests').then(response => response.json());
   expect(requests.at(-1)?.body).toEqual(preview.body);
-  expect((await state()).generations[0]?.request?.layout?.filter(part => part.group)).toEqual(preview.layout?.filter(part => part.group));
+  const retained = (await state()).generations[0]?.request;
+  expect(retained?.body).toEqual(preview.body);
+  expect(retained?.budget).toEqual(preview.budget);
+  expect(retained?.layout?.filter(part => part.group)).toEqual(preview.layout?.filter(part => part.group));
 });
 
 test('imports older prompt exports with retired lore controls as selectable fields', async ({ page }) => {

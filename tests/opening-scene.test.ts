@@ -9,7 +9,7 @@ import { Store } from '../src/persistence/store.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import type { Provider } from '../src/provider/openai.js';
 import type { RequestPreview } from '../src/shared/contracts.js';
-import { defaultOpeningInstruction } from '../src/shared/default-prompt.js';
+import { defaultOpeningInstruction, defaultRegenerationInstructions as framing } from '../src/shared/default-prompt.js';
 import { defaultContextPreset } from '../src/shared/context.js';
 import { compactPrompt } from './support/compact-prompt.js';
 
@@ -85,9 +85,10 @@ test.each(['', '  '])('regenerates a sole greeting with blank user text %j and k
   const before = f.state();
   const id = f.coordinator.regenerate(before.revision, randomUUID(), before.turns[0].id, f.chatId).generationId;
   const request = await f.settle(id, 'succeeded');
-  expect(request?.body.messages.at(-2)).toMatchObject({ role: 'user', content: expect.stringContaining('Write the opening scene for this roleplay.') });
+  expect(request?.body.messages.at(-3)).toMatchObject({ role: 'user', content: expect.stringContaining('Write the opening scene for this roleplay.') });
   expect(request?.body.messages.at(-1)).toEqual({ role: 'system', content: 'Write in past tense.' });
-  expect(request?.body.messages.filter(part => part.role === 'user')).toHaveLength(1);
+  expect(request?.body.messages.filter(part => part.role === 'user')).toHaveLength(2);
+  expect(request?.body.messages.at(-2)).toEqual({ role: 'user', content: [framing.before, '1. ' + originalGreeting, '2. ' + alternateGreeting, framing.after].join('\n\n') });
   expect(request?.body.messages.map(part => part.content)).not.toContain(originalGreeting);
   const [turn] = f.state().turns;
   expect(turn).toMatchObject({ id: before.turns[0].id, complete: true, user: before.turns[0].user, assistant: { text: newOpening } });
@@ -96,6 +97,15 @@ test.each(['', '  '])('regenerates a sole greeting with blank user text %j and k
   f.fail(true);
   await f.settle(f.coordinator.regenerate(f.state().revision, randomUUID(), turn.id, f.chatId).generationId, 'failed');
   expect(f.state().turns).toEqual([turn]);
+});
+
+test('keeps the opening cue when regeneration excludes previous swipes', async () => {
+  const f = fixture({ greeting: originalGreeting, custom: openingCue });
+  const before = f.state(), turn = before.turns[0];
+  const attempt = f.coordinator.regenerate(before.revision, randomUUID(), turn.id, f.chatId, { includePreviousSwipes: false });
+  const request = await f.settle(attempt.generationId, 'succeeded');
+  expect(request?.body.messages.filter(part => part.role !== 'system')).toEqual([resolvedCue]);
+  expect(f.state().turns[0].variants?.map(variant => variant.text)).toEqual([originalGreeting, alternateGreeting, newOpening]);
 });
 
 test('reuses a failed opening turn, rejects competing commands and preserves ordinary sends', async () => {

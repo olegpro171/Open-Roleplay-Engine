@@ -17,11 +17,11 @@ export function ChatBehaviorSettings({ autosave }: { autosave: SettingsAutosave<
   ];
 
   return <section className="settings-section" aria-labelledby="chat-behavior-heading">
-    <h2 id="chat-behavior-heading" tabIndex={-1}>{t('chat_behavior.heading')}</h2>
+    <h3 id="chat-behavior-heading">{t('chat_behavior.heading')}</h3>
     <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />
     <div className="settings-rows">
       <fieldset className="settings-row chat-behavior-options" disabled={!draft} aria-labelledby="enter-key-heading">
-        <h3 id="enter-key-heading">{t('chat_behavior.enter_key')}</h3>
+        <h4 id="enter-key-heading">{t('chat_behavior.enter_key')}</h4>
         {options.map(option => <label className="radio-option" key={option.value}>
           <input type="radio" name="enter-key-behavior" value={option.value} checked={draft?.enterKeyBehavior === option.value}
             onChange={() => autosave.update({ enterKeyBehavior: option.value })} />
@@ -29,7 +29,7 @@ export function ChatBehaviorSettings({ autosave }: { autosave: SettingsAutosave<
         </label>)}
       </fieldset>
       <fieldset disabled={!draft} className="settings-row" aria-labelledby="input-target-heading">
-        <h3 id="input-target-heading">{t('chat_behavior.input_target')}</h3>
+        <h4 id="input-target-heading">{t('chat_behavior.input_target')}</h4>
         <label className="checkbox"><input type="checkbox" checked={draft?.allowInputOvershoot ?? true}
           onChange={event => autosave.update({ allowInputOvershoot: event.target.checked })} />{t('chat_behavior.allow_input_overshoot')}</label>
         <label>{t('chat_behavior.maximum_overshoot_tokens')}<NumberInput className="settings-number" required min={0} max={Number.MAX_SAFE_INTEGER}

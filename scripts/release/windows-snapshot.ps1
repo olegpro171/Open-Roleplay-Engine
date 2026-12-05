@@ -175,6 +175,7 @@ public static class OreLongPaths {
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)] static extern bool FindNextFileW(IntPtr handle,out FindData data);
     [DllImport("kernel32.dll",SetLastError=true)] static extern bool FindClose(IntPtr handle);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)] static extern bool DeleteFileW(string path);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)] static extern bool MoveFileExW(string source,string destination,uint flags);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)] static extern bool RemoveDirectoryW(string path);
     static string Normalize(string path) {
         path=path.Replace('/','\\');
@@ -239,6 +240,18 @@ public static class OreLongPaths {
             if (stream.Length!=bytes) return false;
             using(var sha=SHA256.Create()) return String.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-",""),hash,StringComparison.OrdinalIgnoreCase);
         }
+    }
+    // Both paths are inside the same leased installation. A successful atomic
+    // rename only replaces the damaged directory entry, including for hard links.
+    public static void RestoreFile(string sourceRoot,string root,string relative,long bytes,string hash) {
+        string source=Assert(sourceRoot,sourceRoot+"\\"+relative);
+        string destination=Assert(root,root+"\\"+relative);
+        uint attributes=Attributes(destination);
+        if ((attributes&DirectoryFlag)!=0) throw new IOException("Package file collides with a directory.");
+        if (attributes!=0 && Matches(root,destination,bytes,hash)) return;
+        if (!Matches(sourceRoot,source,bytes,hash)) throw new IOException("Repair source differs from the verified inventory.");
+        CreateDirectory(root,Parent(destination));
+        if (!MoveFileExW(Native(source),Native(destination),0x1|0x8)) throw new Win32Exception();
     }
     static List<FindData> Entries(string root,string directory) {
         directory=Assert(root,directory);

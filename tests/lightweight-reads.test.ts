@@ -9,6 +9,8 @@ import { changeSchema, type Change } from '../src/shared/changes.js';
 import { compactPrompt } from './support/compact-prompt.js';
 
 const cleanup: (() => Promise<void>)[] = [];
+// o200k_base content tokens for the historical message in fixture().
+const historicalMessageTokens = 20_006;
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const dispose of cleanup.splice(0)) await dispose();
@@ -72,24 +74,51 @@ it('keeps tools and paged descriptors independent of request size and preserves 
     before = page.nextBefore;
   } while (before);
   expect(visited.size).toBe(55);
+  const last = await f.app.inject({ url: '/api/chats/main/generations?page=3', headers: f.headers });
+  expect(last.json()).toMatchObject({ page: 3, totalPages: 3, nextBefore: null });
+  expect(last.json<GenerationPage>().items.map(item => item.id)).toEqual([...visited].slice(40));
+  expect(last.body).not.toContain('historical-request-prose-');
+  const clamped = await f.app.inject({ url: '/api/chats/main/generations?page=99', headers: f.headers });
+  expect(clamped.json()).toEqual(last.json());
   const pinned = await f.app.inject({ url: `/api/chats/main/generations?selected=${f.attempt.id}`, headers: f.headers });
   expect(pinned.json<GenerationPage>().items).toHaveLength(20);
   expect(pinned.json<GenerationPage>().selected).toMatchObject({ id: f.attempt.id, requestAvailable: true });
   expect(parse.mock.calls.filter(([text]) => typeof text === 'string' && text.includes('historical-request-prose-'))).toHaveLength(0);
   parse.mockRestore();
   const saved = await f.app.inject({ url: `/api/chats/main/generations/${f.attempt.id}/request`, headers: f.headers });
-  expect(saved.json()).toEqual(f.request);
+  expect(saved.statusCode).toBe(200);
+  expect(saved.json()).toEqual({ ...f.request, messageTokens: [historicalMessageTokens] });
+  expect(f.store.generation(f.attempt.id)?.request).toEqual(f.request);
   expect(f.store.sqlite.prepare('SELECT count(*) AS n FROM generations').get()).toEqual({ n: 55 });
+});
+
+it('labels attempts with the current Story turn number within their own branch', async () => {
+  const { store, attempt } = await fixture();
+  const first = store.snapshot().turns[0];
+  const second = store.begin(store.chatHeader('main').revision, randomUUID(), 'Second crossing.');
+  store.finish(second.id, 'succeeded', 'We arrive.');
+  const other = store.createChat({ title: 'Other branch', targetInputTokens: 32_000, connectionId: 'main', promptId: 'default', characterId: null, personaId: null, contextPresetId: null });
+  const unrelated = store.begin(store.chatHeader(other).revision, randomUUID(), 'Another shore.', other);
+  store.finish(unrelated.id, 'succeeded', 'Another arrival.');
+  const firstPage = store.generationPage('main', { limit: 1, selected: attempt.id });
+  expect(firstPage.items[0]).toMatchObject({ id: second.id, turnOrdinal: 2 });
+  expect(firstPage.selected).toMatchObject({ id: attempt.id, turnOrdinal: 1 });
+  store.deleteTurn(store.chatHeader('main').revision, first.id);
+  expect(store.generationPage('main', { limit: 1 }).items[0]).toMatchObject({ id: second.id, turnOrdinal: 1 });
+  store.beginImpersonation(store.chatHeader(other).revision, randomUUID(), other, randomUUID(), '');
+  expect(store.generationPage(other, { limit: 1 }).items[0].turnOrdinal).toBeNull();
 });
 
 it('validates and scopes request pages and individual requests', async () => {
   const f = await fixture();
   expect((await f.app.inject('/api/chats/main/generations')).statusCode).toBe(401);
   expect((await f.app.inject('/api/chats/main/tools')).statusCode).toBe(401);
-  for (const query of ['limit=51', 'limit=0', 'before=', 'extra=1']) {
+  for (const query of ['limit=51', 'limit=0', 'before=', 'extra=1', 'page=0', 'page=1.5', 'page=2&before=foo']) {
     expect((await f.app.inject({ url: `/api/chats/main/generations?${query}`, headers: f.headers })).statusCode).toBe(400);
   }
   const other = f.store.createChat({ title: 'Other', targetInputTokens: 32_000, connectionId: null, promptId: 'default', characterId: null, personaId: null, contextPresetId: null });
+  const empty = await f.app.inject({ url: `/api/chats/${other}/generations?page=9&selected=${f.attempt.id}`, headers: f.headers });
+  expect(empty.json()).toMatchObject({ totalPages: 1, page: 1, items: [], selected: null });
   expect((await f.app.inject({ url: `/api/chats/${other}/generations?before=${f.attempt.id}`, headers: f.headers })).statusCode).toBe(404);
   expect((await f.app.inject({ url: `/api/chats/${other}/generations/${f.attempt.id}/request`, headers: f.headers })).statusCode).toBe(404);
   expect((await f.app.inject({ url: `/api/chats/${other}/generations?selected=${f.attempt.id}`, headers: f.headers })).json<GenerationPage>().selected).toBeNull();
@@ -107,7 +136,7 @@ it('pages and inspects preserved opaque generation identities', async () => {
   expect(older.json<GenerationPage>().items.map(item => item.id)).toEqual([f.attempt.id]);
   const request = await f.app.inject({ url: `/api/chats/main/generations/${encodeURIComponent(id)}/request`, headers: f.headers });
   expect(request.statusCode).toBe(200);
-  expect(request.json()).toEqual(f.request);
+  expect(request.json()).toEqual({ ...f.request, messageTokens: [historicalMessageTokens] });
 });
 
 it('announces individual settings and shared Connection edits with their actual scopes', async () => {

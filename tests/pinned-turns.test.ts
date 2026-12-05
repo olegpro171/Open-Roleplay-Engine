@@ -14,6 +14,7 @@ import { createApp } from '../src/server/app.js';
 import { BackupService } from '../src/server/backups.js';
 import { defaultContextPreset, type ContextPlan, type SummaryNode } from '../src/shared/context.js';
 import type { RequestEstimate, RequestPreview } from '../src/shared/contracts.js';
+import { defaultRegenerationInstructions as framing } from '../src/shared/default-prompt.js';
 import { defaultPrompt } from '../src/shared/library.js';
 import type { PinList, StorySnapshot } from '../src/shared/transcript.js';
 import { startMockProvider } from './support/mock-provider.js';
@@ -103,6 +104,7 @@ test('measures and sends exact grouped excerpts through the mock endpoint, prese
     { role: 'user', content: fixtures[1].user },
     { role: 'assistant', content: 'The keeper agreed.' },
     { role: 'user', content: fixtures[2].user },
+    { role: 'user', content: [framing.before, '1. ' + fixtures[2].assistant, framing.after].join('\n\n') },
   ]);
   const savedRegeneration = f.store.snapshot(f.id).generations[0];
   expect(savedRegeneration.status).toBe('succeeded');

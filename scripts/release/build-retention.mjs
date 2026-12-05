@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, rmSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readSelection } from './selection.mjs';
 
@@ -24,17 +24,39 @@ function selection(home, name) {
   return readSelection(home, name);
 }
 
-function prune(directory, pattern, keep) {
+// Earlier installed entries could resolve a relative database override inside
+// the application. Its filename is arbitrary, and copied metadata can still
+// point at the old checkout. Only remove a payload whose files we installed.
+function containsOnlyInstalledFiles(application) {
+  const manifest = JSON.parse(readFileSync(join(application, 'manifest.json'), 'utf8'));
+  const installed = new Set(manifest.files.map(file => file.path));
+  installed.add('manifest.json');
+  function check(relative) {
+    for (const item of readdirSync(join(application, relative), { withFileTypes: true })) {
+      const path = relative ? `${relative}/${item.name}` : item.name;
+      if (item.isDirectory() ? !check(path) : !installed.has(path)) return false;
+    }
+    return true;
+  }
+  return check('');
+}
+
+function prune(directory, pattern, keep, checkApplication = false) {
   if (!isManagedDirectory(directory)) return;
   for (const item of readdirSync(directory, { withFileTypes: true })) {
     if (item.isDirectory() && pattern.test(item.name) && !keep.has(item.name)) {
-      rmSync(join(directory, item.name), { recursive: true, force: true, maxRetries: 2, retryDelay: 100 });
+      const path = join(directory, item.name);
+      if (checkApplication && !containsOnlyInstalledFiles(path)) {
+        console.warn(`Keeping ${path}: it contains files outside its build manifest. Check for saved data before removing it.`);
+        continue;
+      }
+      rmSync(path, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 });
     }
   }
 }
 
-function prunePayloads(home, applications, toolkits) {
-  prune(join(home, 'app'), buildId, new Set(applications.map(build => build.id)));
+function prunePayloads(home, applications, toolkits, checkApplication = false) {
+  prune(join(home, 'app'), buildId, new Set(applications.map(build => build.id)), checkApplication);
   prune(join(home, 'recovery'), buildId, new Set(toolkits.map(build => build.id)));
   prune(join(home, 'runtime'), runtimeId, new Set([...applications, ...toolkits].map(build => build.runtime)));
 }
@@ -59,6 +81,12 @@ export function pruneWindowsBuilds(home) {
 
 // The development builder holds the installation lock and has committed current.
 export function pruneDevelopmentBuilds(home, current, dependencies) {
+  if (process.platform !== 'win32') {
+    const previous = selection(home, 'previous');
+    const working = selection(home, 'working');
+    prunePayloads(home, [current, previous, working].filter(Boolean), [current], true);
+    return;
+  }
   for (const name of ['previous', 'working']) {
     if (selection(home, name)?.id !== current.id) rmSync(join(home, name), { force: true });
   }

@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { expect, webkit, type Locator } from '@playwright/test';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { test } from './isolated-app';
@@ -15,8 +16,8 @@ for (const [engine, input, width] of [['chromium', 'mouse', 800], ['chromium', '
         await page.goto('/');
         await page.getByLabel('Owner password').fill('browser-synthetic-password');
         await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-        const libraries = page.getByRole('button', { name: 'Libraries', exact: true });
-        await expect(libraries).toBeVisible();
+        const nav = page.getByRole('navigation', { name: 'Workspace', exact: true });
+        await expect(nav).toBeVisible();
         // Place the built-in prompt below the expanded picker.
         for (let index = 1; index <= 5; index++) {
           const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
@@ -27,11 +28,10 @@ for (const [engine, input, width] of [['chromium', 'mouse', 800], ['chromium', '
           });
           expect(saved.ok(), await saved.text()).toBe(true);
         }
-        await libraries.click();
+        await navigateWorkspace(page, 'Libraries');
         const picker = await selectLibraryCategory(page, 'Prompts');
         const list = page.getByRole('listbox', { name: 'Library categories' });
         const card = page.getByRole('button', { name: defaultPrompt.name, exact: true });
-        const settings = page.getByRole('button', { name: 'Settings', exact: true });
 
         async function dismissOver(target: Locator, withFingerMovement = false) {
           await expect(target).toBeInViewport();
@@ -102,16 +102,20 @@ for (const [engine, input, width] of [['chromium', 'mouse', 800], ['chromium', '
             await session.detach();
           }
           await expect(list).toBeHidden();
-          await expect(libraries).toHaveAttribute('aria-current', 'page');
+          await expectCurrentWorkspace(page, 'Libraries');
           await expect(picker).toHaveText('Prompts');
           await expect(editor).toBeHidden();
         }
 
-        const openSettings = await dismissOver(settings);
-        await expect(libraries).toHaveAttribute('aria-current', 'page');
+        const menuTrigger = nav.getByRole('button', { name: 'Workspace', exact: true });
+        const viaMenu = await menuTrigger.isVisible();
+        const openWorkspace = await dismissOver(viaMenu ? menuTrigger : nav.getByRole('button', { name: 'Settings', exact: true }));
+        await expectCurrentWorkspace(page, 'Libraries');
         await expect(picker).toHaveText('Prompts');
-        await openSettings();
-        await expect(settings).toHaveAttribute('aria-current', 'page');
+        if (viaMenu) await expect(menuTrigger).toHaveAttribute('aria-expanded', 'false');
+        await openWorkspace();
+        if (viaMenu) await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+        await expectCurrentWorkspace(page, 'Settings');
       } finally {
         await page.close();
       }

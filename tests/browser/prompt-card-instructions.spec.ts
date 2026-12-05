@@ -1,4 +1,5 @@
-import { selectLibraryCategory } from './library-card-helpers';
+import { navigateWorkspace } from './workspace-navigation';
+import { chooseNewMarker, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool } from './chat-tools';
 import { expect, test, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
@@ -17,7 +18,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: new URL(page.url()).origin }, data });
@@ -37,14 +38,15 @@ test('edits card instructions, enables preset injection, explains unavailable so
   const chat = await command('/api/chats', { title: 'Card instructions story', targetInputTokens: 5000, characterId: character.id, connectionId: connection.id, promptId: prompt.id, personaId: null, lorebookId: lorebook.id });
   const state = () => page.request.get(`/api/chats/${chat.id}`).then(response => response.json() as Promise<ChatSnapshot>);
   await command(`/api/__test/transcripts/${chat.id}`, { revision: (await state()).revision, turns: [{ user: 'Old input', assistant: 'Old response', complete: true }] }, 'PUT');
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Chats');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Card instructions story', exact: true }) }).click();
   await expect(page.getByRole('button', { name: 'Chat settings', exact: true })).toHaveText('Chat settings (4)');
   await openChatTool(page, 'Chat settings');
   const review = page.getByRole('region', { name: 'Generation', exact: true })
-    .getByRole('button', { name: 'Prompt configuration warnings', exact: true });
+    .getByRole('button', { name: /^\d+ warnings?$/ });
   const warnings = page.getByRole('dialog', { name: 'Prompt configuration warnings', exact: true });
+  await expect(review).toHaveText('4 warnings');
   await review.click();
   await expect(warnings.getByRole('listitem')).toHaveCount(4);
   await expect(warnings).toContainText('Missing personality');
@@ -52,6 +54,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await expect(review).not.toBeFocused();
   // A selection change updates structural diagnostics without saving the chat.
   await choose(page, 'Character', 'None selected');
+  await expect(review).toHaveText('1 warning');
   await review.click();
   await expect(warnings.getByRole('listitem')).toHaveCount(1);
   await warnings.getByRole('button', { name: 'Edit Lorebook', exact: true }).click();
@@ -61,7 +64,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await expect(review).toBeFocused();
   await expect(page.getByRole('combobox', { name: 'Character', exact: true })).toHaveText('None selected');
   await choose(page, 'Character', 'Instruction Mira');
-  await review.click();
+  await review.press('Enter');
   await expect(warnings.getByRole('listitem')).toHaveCount(4);
   await page.screenshot({ path: 'test-results/card-warnings-desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -74,23 +77,24 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await expect(page.getByLabel('Allow character depth prompt injection')).not.toBeChecked();
   await page.getByLabel('Allow character depth prompt injection').check();
   await page.getByRole('button', { name: 'Add marker', exact: true }).click();
-  await page.getByRole('button', { name: /\bExpand block 6$/ }).click();
-  await choose(page, 'Marker source for block 6', 'Card system prompt — card text or fallback');
+  await chooseNewMarker(page, 'Card system prompt — card text or fallback');
+  await expect(page.getByRole('combobox', { name: 'Marker source for block 6', exact: true })).toBeFocused();
   await page.getByLabel('Fallback text').fill('Base {{char}}.');
   for (let index = 6; index > 1; index--) await page.getByRole('button', { name: `Move block ${index} up`, exact: true }).click();
   await page.getByRole('button', { name: 'Add marker', exact: true }).click();
-  await page.getByRole('button', { name: /\bExpand block 7$/ }).click();
-  await choose(page, 'Marker source for block 7', 'Card post-history instructions — card text or fallback');
+  await chooseNewMarker(page, 'Card post-history instructions — card text or fallback');
+  await expect(page.getByRole('combobox', { name: 'Marker source for block 7', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
-  await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Main prompt', exact: true })).toBeHidden();
+  await navigateWorkspace(page, 'Story');
+  await page.getByRole('button', { name: /Chat details$/ }).click();
   await expect(page.getByRole('button', { name: 'Chat settings', exact: true })).toHaveText('Chat settings (1)');
   await openChatTool(page, 'Chat settings');
   await review.click();
   await expect(warnings.getByRole('listitem')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Instruction Mira', exact: true }) }).getByRole('button', { name: 'Instruction Mira', exact: true }).click();
   await page.getByText('Card instructions', { exact: true }).click();
@@ -111,7 +115,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await expect(page.getByRole('heading', { name: 'Instruction Mira', exact: true })).toBeVisible();
   const exported = await page.request.get(`/api/library/characters/${character.id}/export`).then(response => response.json());
   expect(exported.data.extensions).toMatchObject({ custom: 'Preserved', depth_prompt: { prompt: 'Keep the key secret, {{char}}.', depth: 1, role: 'assistant' } });
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.getByLabel('Your next turn').fill('Continue now.');
   await page.locator('.context-dropdown > summary').click();
   await page.getByRole('button', { name: 'Prompt peek', exact: true }).click();
@@ -124,7 +128,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   expect(preview.body.messages).toEqual([
     { role: 'system', content: 'Base Instruction Mira. Narrate Instruction Mira.' },
     { role: 'system', content: 'Write the next response in this roleplay. Stay consistent with the established story.' },
-    { role: 'system', content: 'Instruction Mira' }, { role: 'system', content: 'Keeps the key.' },
+    { role: 'system', content: 'Character profile: Instruction Mira\nKeeps the key.' },
     { role: 'user', content: 'Old input' }, { role: 'assistant', content: 'Old response' },
     { role: 'system', content: 'Lore at depth one.' }, { role: 'assistant', content: 'Keep the key secret, Instruction Mira.' },
     { role: 'user', content: 'Continue now.' }, { role: 'system', content: 'End with dialogue.' },

@@ -16,7 +16,7 @@ export function About() {
       .catch(error => { if (!controller.signal.aborted) setError(errorText(error, msg("about.build_information_could_not_be_loaded"))); });
     return () => controller.abort();
   }, [attempt]);
-  return <section className="settings-section" aria-labelledby="about-heading">
+  return <section className="settings-section settings-about" aria-labelledby="about-heading">
     <h2 id="about-heading" tabIndex={-1}>{t("about.about_ore")}</h2>
     {error ? <p role="alert">{error} <button onClick={() => setAttempt(value => value + 1)}>{t("about.retry_build_information")}</button></p>
       : !info ? <p role="status">{t("about.loading_build_information")}</p> : <dl className="about-version">

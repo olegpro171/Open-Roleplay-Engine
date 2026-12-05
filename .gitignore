@@ -15,6 +15,7 @@ data/
 *.pfx
 *.log
 *.lan.json
+*.lan.json.bookmark
 *.appearance.json*
 *.chat-defaults.json*
 *.chat-behavior.json*

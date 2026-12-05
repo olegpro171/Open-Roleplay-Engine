@@ -1,6 +1,6 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { useId } from 'react';
 import { numericConnectionParameters, reasoningEffortSchema, stopSequenceLimit, stopSequenceMaxLength, type NumericConnectionParameter } from '../shared/connection-parameters';
-import { Icon } from './Icon';
 import { Dropdown } from './Controls';
 import { ConnectionJsonEditor } from './ConnectionJsonEditor';
 import { EditorTextarea } from './EditorTextarea';
@@ -60,7 +60,7 @@ export function ConnectionParameters({ draft, change, disabled, fieldError, clea
       {numericField('top_p', t('connection_parameters.top_p'))}
     </section>
     <details className="editor-disclosure library-editor-disclosure connection-advanced">
-      <summary>{t('connection_parameters.advanced')}<Icon name="ArrowShortBottom" /></summary>
+      <DisclosureSummary>{t('connection_parameters.advanced')}</DisclosureSummary>
       <div className="connection-advanced-fields">
         {numericField('presence_penalty', t('connection_parameters.presence_penalty'))}
         {numericField('frequency_penalty', t('connection_parameters.frequency_penalty'))}

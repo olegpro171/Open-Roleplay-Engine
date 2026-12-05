@@ -1,8 +1,8 @@
 {
   "darkAdditions": {
-    "--palette-speech": "#a8c9f0",
-    "--speech-character": "var(--palette-speech)",
-    "--speech-persona": "var(--speech-character)",
+    "--palette-speech-blue": "#a8c9f0",
+    "--speech-character": "var(--accent)",
+    "--speech-persona": "var(--palette-speech-blue)",
     "--on-retained": "var(--text-secondary)"
   },
   "lightOverrides": {
@@ -46,7 +46,7 @@
     "--highlight-faint": "color-mix(in srgb, var(--palette-black) 2%, transparent)",
     "--highlight-soft": "color-mix(in srgb, var(--palette-black) 7%, transparent)",
     "--swatch-border": "color-mix(in srgb, var(--palette-black) 25%, transparent)",
-    "--palette-speech": "#343a42",
+    "--speech-character": "#805638",
     "--text-faint": "var(--muted)",
     "--on-retained": "var(--palette-black)",
     "--accent": "color-mix(in srgb, var(--palette-accent) 58%, var(--palette-black))",
@@ -55,7 +55,7 @@
     "--success-text": "color-mix(in srgb, var(--success) 20%, var(--text))",
     "--warning-icon": "#855d00",
     "--warning-text": "color-mix(in srgb, var(--warning) 30%, var(--text))",
-    "--speech-persona": "#562a0a"
+    "--speech-persona": "#405e78"
   },
   "midnightBlackOverrides": {
     "--palette-page": "var(--palette-black)",
@@ -67,7 +67,8 @@
     "--palette-text": "#e8e8e8",
     "--palette-muted": "#a8a8a8",
     "--palette-accent": "#d6d6d6",
-    "--palette-speech": "#e8e8e8",
+    "--speech-character": "var(--text)",
+    "--speech-persona": "var(--text)",
     "--surface-hover": "var(--accent-tint)",
     "--link": "var(--text)",
     "--tooltip-bg": "var(--surface)",
@@ -95,7 +96,6 @@
     "--palette-gold": "#d2b56d",
     "--palette-teal": "#6fb7bf",
     "--palette-pink": "#cf99b4",
-    "--palette-speech": "var(--palette-accent)",
     "--speech-persona": "var(--palette-text)",
     "--text-faint": "var(--muted)",
     "--header-highlight": "var(--accent)",

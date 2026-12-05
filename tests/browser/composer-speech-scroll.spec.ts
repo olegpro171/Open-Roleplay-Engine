@@ -1,6 +1,8 @@
 import { devices, expect, type Locator } from '@playwright/test';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
 import { test } from './isolated-app';
+import { setupScene } from './scene-fixture';
+import { openChatTool } from './chat-tools';
 
 const { userAgent, viewport, isMobile, hasTouch, deviceScaleFactor } = devices['iPhone 13 Pro Max'];
 test.use({ browserName: 'webkit' });
@@ -113,6 +115,47 @@ for (const mode of ['native timeline', 'fallback'] as const) {
 
 test.describe('iPhone composer', () => {
   test.use({ userAgent, viewport, isMobile, hasTouch, deviceScaleFactor });
+  for (const sizing of ['native', 'fallback'] as const) test(`keeps both paragraphs visible after deleting a character with ${sizing} sizing`, async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel('Owner password').fill('browser-synthetic-password');
+    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
+    const draft = page.getByRole('textbox', { name: 'Your next turn' });
+    const text = 'I walked over to the empty shelf and looked at the little gray lamp testtt\n\nTesting test test test test and she said it';
+    const changed = text.replace('testtt', 'testt');
+    if (sizing === 'fallback') {
+      await draft.evaluate(node => node.style.setProperty('field-sizing', 'fixed'));
+      await page.evaluate(changed => {
+        const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')!;
+        // Model a stale copy reporting one fewer wrapped line than the editable control.
+        Object.defineProperty(Element.prototype, 'scrollHeight', {
+          ...original,
+          get() {
+            const size = original.get!.call(this);
+            return this instanceof HTMLTextAreaElement && this.getAttribute('aria-hidden') === 'true'
+              && this.value === changed ? size - 22 : size;
+          },
+        });
+      }, changed);
+    }
+    await draft.fill(text);
+    const start = text.indexOf('\n');
+    await draft.evaluate((node: HTMLTextAreaElement, offset) => node.setSelectionRange(offset, offset), start);
+    const geometry = () => draft.evaluate((node: HTMLTextAreaElement) => {
+      const port = node.closest('.composer-scrollport')!;
+      return { height: port.clientHeight, hidden: node.scrollHeight - node.clientHeight,
+        offset: node.selectionStart, scrollTop: node.scrollTop };
+    });
+    const before = await geometry();
+    await draft.press('Backspace');
+    await expect(draft).toHaveValue(changed);
+    await expect(draft).toBeFocused();
+    expect(await geometry()).toEqual({ height: before.height, hidden: 0, offset: start - 1, scrollTop: 0 });
+    // Resize while a native selection is active. Highlighting and sizing must not replace the field or collapse selection.
+    await draft.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(2, 8));
+    await page.setViewportSize({ width: 375, height: 812 });
+    expect(await draft.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd])).toEqual([2, 8]);
+  });
+
   test('scrolls the native editor and highlighted lines together and keeps typing in view', async ({ page }) => {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
@@ -161,5 +204,82 @@ test.describe('iPhone composer', () => {
     }, ending), { message: 'The newly typed text is visible in the composer scrollport' }).toBeLessThanOrEqual(1);
     await expect(draft).toBeFocused();
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+});
+
+test.describe('iPhone native text editing', () => {
+  test.use({ userAgent, viewport, isMobile, hasTouch, deviceScaleFactor });
+
+  test('restores a draft selection and scroll after visiting chat settings during an edit', async ({ page }) => {
+    await setupScene(page, 'The keeper waits.');
+    const draft = page.getByLabel('Your next turn');
+    const text = 'I hold the lantern.\n'.repeat(60);
+    await draft.fill(text);
+    await draft.evaluate((field: HTMLTextAreaElement) => {
+      field.focus();
+      field.setSelectionRange(70, 76, 'backward');
+      field.closest('.composer-scrollport')!.scrollTop = 90;
+    });
+    const position = () => draft.evaluate((field: HTMLTextAreaElement) => [
+      field.selectionStart, field.selectionEnd, field.selectionDirection, field.closest('.composer-scrollport')!.scrollTop,
+    ]);
+    await expect.poll(position).toEqual([70, 76, 'backward', 90]);
+    await page.getByRole('button', { name: 'Edit response', exact: true }).tap();
+    await openChatTool(page, 'Chat settings');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Cancel edit', exact: true }).tap();
+    await expect(draft).toHaveValue(text);
+    await expect.poll(position).toEqual([70, 76, 'backward', 90]);
+  });
+
+  test('undo restores the word replaced by a typed em dash in both composer modes', async ({ page }) => {
+    const original = 'Before. After.';
+    await setupScene(page, original);
+    const draft = page.getByLabel('Your next turn');
+    await draft.fill(original);
+    await page.reload();
+    for (const mode of ['draft', 'edit'] as const) {
+      if (mode === 'edit') await page.getByRole('button', { name: 'Edit response', exact: true }).tap();
+      const field = mode === 'edit' ? page.getByLabel('Edit assistant text') : draft;
+      await expect(field).toHaveValue(original);
+      await field.focus();
+      await field.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(8, 13));
+      await field.pressSequentially('--');
+      await expect(field).toHaveValue('Before. —.');
+      await field.press('Meta+z');
+      await expect(field).toHaveValue(original);
+      expect(await field.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd])).toEqual([8, 13]);
+      await field.press('Meta+Shift+z');
+      await expect(field).toHaveValue('Before. —.');
+    }
+  });
+
+  test('paints mixed-direction paragraphs at the native glyph positions', async ({ page }) => {
+    await setupScene(page);
+    const field = page.getByLabel('Your next turn');
+    for (const [direction, paragraph] of [['ltr', '12. סוף. ABC'], ['rtl', 'They waited.']]) {
+      await page.evaluate(dir => { document.documentElement.dir = dir; }, direction);
+      await field.fill('"Go."\n\n' + paragraph);
+      await field.blur();
+      const bounds = await field.boundingBox();
+      if (!bounds) throw new Error('Expected the multiline composer');
+      const lineHeight = await field.evaluate(node => parseFloat(getComputedStyle(node).lineHeight));
+      // Compare the uncolored last line with the real textarea, including neutral punctuation.
+      const clip = { x: bounds.x, y: bounds.y + bounds.height - lineHeight - 4, width: bounds.width, height: lineHeight };
+      const layer = page.locator('.composer-speech');
+      await expect(layer).toContainText(paragraph);
+      const painted = await page.screenshot({ clip, scale: 'css' });
+      await field.evaluate(node => {
+        const overlay = node.parentElement!.querySelector<HTMLElement>('.composer-speech')!;
+        node.style.color = getComputedStyle(overlay).color;
+        overlay.style.visibility = 'hidden';
+      });
+      const native = await page.screenshot({ clip, scale: 'css' });
+      expect(painted.equals(native), 'Native and highlighted paragraph glyphs coincide').toBe(true);
+      await field.evaluate(node => {
+        node.style.removeProperty('color');
+        node.parentElement!.querySelector<HTMLElement>('.composer-speech')!.style.removeProperty('visibility');
+      });
+    }
   });
 });

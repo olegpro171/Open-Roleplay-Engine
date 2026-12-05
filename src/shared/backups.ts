@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { localizedMessageSchema } from './localization.js';
 
 export const backupLimits = { rows: 100_000, textBytes: 16 * 1024 * 1024, page: 40, ttlMs: 30 * 60_000 } as const;
-export const backupTables = ['connections', 'library', 'tags', 'chat_groups', 'chats', 'turns', 'generations', 'response_variants', 'context_states', 'summaries', 'context_jobs', 'context_steps', 'lore_epochs', 'lore_states', 'lore_operations', 'character_tags', 'picture_assets', 'character_pictures', 'credentials'] as const;
+export const backupTables = ['connections', 'library', 'builtin_presets', 'tags', 'chat_groups', 'chats', 'guidance_versions', 'guidance_operations', 'turns', 'generations', 'response_variants', 'context_states', 'summaries', 'context_jobs', 'context_steps', 'lore_epochs', 'lore_states', 'lore_operations', 'character_tags', 'picture_assets', 'character_pictures', 'credentials'] as const;
 export type BackupTable = typeof backupTables[number];
 export const backupTableSchema = z.enum(backupTables);
 export const backupMetadataSchema = z.object({
@@ -11,14 +12,15 @@ export const backupMetadataSchema = z.object({
 export type BackupMetadata = z.infer<typeof backupMetadataSchema>;
 const unitSchema = z.object({
   kind: z.enum(['chats', 'connections', 'library', 'tags']), id: z.string(), name: z.string(),
-  overlap: z.boolean(), children: z.number().int().nonnegative(),
+  deletion: z.literal(true).optional(), overlap: z.boolean(), children: z.number().int().nonnegative(),
 });
 export type BackupUnit = z.infer<typeof unitSchema>;
 const effectSchema = z.object({ id: z.string(), title: z.string(), reason: z.string() });
 export const backupPlanSchema = z.object({
   token: z.string().length(64), units: z.array(unitSchema).max(backupLimits.rows),
-  overlaps: z.number().int().nonnegative(), effects: z.array(effectSchema).max(backupLimits.rows), blockers: z.array(z.string()),
+  overlaps: z.number().int().nonnegative(), effects: z.array(effectSchema).max(backupLimits.rows), blockers: z.array(z.string()), blockerMessage: localizedMessageSchema.optional(),
 });
+export type BackupPlan = z.infer<typeof backupPlanSchema>;
 export const backupProgressSchema = z.object({
   phase: z.enum(['snapshot', 'sanitize', 'validate', 'references', 'compact', 'encrypt', 'decrypt', 'reconstruct', 'compare', 'merge', 'validateClean', 'referencesClean', 'validateMerged', 'referencesMerged']),
   done: z.number().int().nonnegative().optional(), total: z.number().int().nonnegative().optional(),
@@ -31,7 +33,7 @@ export const backupReviewSchema = z.object({
   additions: z.number().int().nonnegative(), overlaps: z.number().int().nonnegative(),
   units: z.array(unitSchema).max(backupLimits.page), totalUnits: z.number().int().nonnegative(),
   effects: z.array(effectSchema).max(backupLimits.page),
-  totalEffects: z.number().int().nonnegative(), blockers: z.array(z.string()),
+  totalEffects: z.number().int().nonnegative(), blockers: z.array(z.string()), blockerMessage: localizedMessageSchema.optional(),
 });
 export type BackupReview = z.infer<typeof backupReviewSchema>;
 export type BackupPage = { table: BackupTable; offset: number; total: number; items: { key: number; label: string; chatId?: string }[] };

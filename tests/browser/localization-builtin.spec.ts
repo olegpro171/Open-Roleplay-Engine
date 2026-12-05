@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { expect, test, type Page } from '@playwright/test';
 import { languageStatusSchema } from '../../src/shared/localization';
 import { z } from 'zod';
@@ -5,7 +6,7 @@ import { defaultPrompt } from '../../src/shared/library';
 import { selectLibraryCategory } from './library-card-helpers';
 
 async function openTool(page: Page, name: string) {
-  const toggle = page.getByRole('button', { name: 'О чате', exact: true });
+  const toggle = page.getByRole('button', { name: /О чате$/ });
   if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
   await page.getByRole('button', { name, exact: true }).click();
 }
@@ -16,7 +17,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const status = languageStatusSchema.parse(await page.request.get('/api/localization').then(response => response.json()));
   expect(status.languages.find(pack => pack.locale === 'ru')).toMatchObject({ custom: false, translationIssues: [] });
   const library = z.object({ revision: z.number().int() }).parse(await page.request.get('/api/library').then(response => response.json()));
@@ -59,7 +60,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   };
   const before = await preview();
   expect(before.body.messages.length).toBeGreaterThan(0);
-  if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+  if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
   await page.locator('.context-dropdown > summary').click();
   await page.getByRole('button', { name: 'Prompt peek', exact: true }).click();
   await expect(page.locator('.prompt-message.draft > summary')).toContainText('Unsent input');
@@ -67,14 +68,14 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
     /Turn 1 · response/, /Turn 2 · input/, /Turn 2 · response/,
   ]);
   await page.getByRole('button', { name: 'Close peek', exact: true }).click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.getByRole('heading', { name: 'Язык', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Язык', exact: true })).toContainText(`Переведено ${status.languages[0].total} из ${status.languages[0].total}`);
-  await expect(page.getByRole('slider', { name: 'Масштаб текста — 100%', exact: true })).toHaveAttribute('aria-valuetext', '100%');
+  await expect(page.getByRole('slider', { name: 'Размер текста чата', exact: true })).toHaveAttribute('aria-valuetext', '100%');
   const appearancePreview = page.getByRole('region', { name: 'Предпросмотр текста чата', exact: true });
   await expect(appearancePreview.locator('.part.user .direct-speech')).toHaveText('— Куда дальше?');
   await expect(appearancePreview.locator('.part.assistant .direct-speech')).toHaveText('— Наверх. Смотри под ноги.');
@@ -87,20 +88,21 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await expect(pickerPreview.locator('.part.assistant .direct-speech')).toHaveText('— Наверх. Смотри под ноги.');
   await picker.getByRole('button', { name: 'Закрыть', exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByRole('button', { name: 'История', exact: true }).click();
+  await navigateWorkspace(page, 'История');
   await expect(page.getByLabel('Ваш следующий ход')).toHaveValue(draft);
   expect((await preview()).body).toEqual(before.body);
   await page.screenshot({ path: testInfo.outputPath(`russian-story-${width}.png`) });
-  if (width <= 800) await page.getByRole('button', { name: 'О чате', exact: true }).click();
+  if (width <= 800) await page.getByRole('button', { name: /О чате$/ }).click();
   await page.getByRole('button', { name: 'Просмотр промпта', exact: true }).click();
   const peek = page.getByRole('dialog', { name: 'Просмотр промпта', exact: true });
   await expect(peek.locator('.prompt-message.history > summary')).toHaveText([
     /Ход 1 · ответ/, /Ход 2 · ввод/, /Ход 2 · ответ/,
   ]);
   await expect(peek.locator('.prompt-message.draft > summary')).toContainText('Неотправленный текст');
-  await expect(peek.locator('.prompt-message.character > summary')).toHaveText([
-    /Имя/, /Описание/, /Личность/, /Сценарий/, /Пример диалога/,
-  ]);
+  const profile = peek.locator('.prompt-message.character');
+  await expect(profile.locator('summary')).toHaveText([/Персонаж/]);
+  await profile.locator('summary').click();
+  await expect(profile.locator('.prose')).toHaveText('Character profile: Literal character\nLiteral description\n\nPersonality:\nLiteral personality\n\nScenario:\nLiteral scenario\n\nExample dialogue:\nLiteral examples');
   await expect(peek.locator('.prompt-message.prompt > summary').first()).toContainText('Turn 2 · input');
   await peek.locator('.prompt-message.draft > summary').click();
   await expect(peek.locator('.prompt-message.draft .prose')).toHaveText(draft);
@@ -116,9 +118,9 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Вернуться в чат', exact: true }).click();
   await openTool(page, 'Инспектор запросов');
-  await expect(page.getByRole('heading', { name: 'Посмотрите, что получает модель.', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
-  for (const category of ['Чаты', 'Персонажи', 'Лорбуки', 'Промпты', 'Подключения', 'Пресеты контекста', 'Персоны']) {
+  await expect(page.getByRole('heading', { name: 'Инспектор запросов', exact: true, level: 1 })).toBeVisible();
+  await navigateWorkspace(page, 'Библиотека');
+  for (const category of ['Чаты', 'Персонажи', 'Лорбуки', 'Промпты', 'Подключения', 'Пресеты памяти', 'Персоны']) {
     await selectLibraryCategory(page, category, 'Разделы библиотеки');
     await expect(page.getByRole('searchbox')).toBeVisible();
     if (category === 'Промпты') await page.screenshot({ path: testInfo.outputPath(`russian-library-prompts-${width}.png`) });
@@ -130,9 +132,9 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await page.screenshot({ path: testInfo.outputPath(`russian-editor-${width}.png`) });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Библиотека', exact: true })).toBeVisible();
+  await expectCurrentWorkspace(page, 'Библиотека');
   await expect(page.getByLabel('Имя', { exact: true })).toHaveValue('Literal persona name');
-  await page.getByRole('button', { name: 'История', exact: true }).click();
+  await navigateWorkspace(page, 'История');
   await page.getByRole('dialog', { name: 'Выйти из редактора?', exact: true })
     .getByRole('button', { name: 'Выйти из редактора', exact: true }).click();
   await expect(page.getByLabel('Ваш следующий ход')).toHaveValue(draft);

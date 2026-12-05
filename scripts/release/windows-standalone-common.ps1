@@ -48,14 +48,56 @@ function Assert-OreStandaloneHome([string]$Path) {
     }
     return $full
 }
+function Get-OreFirstInstallStage([string]$Destination) {
+    # Resume only a marker-only stage. Even a coincidentally named empty
+    # directory is somebody else's until this launcher creates its marker.
+    $markerText = "ORE-installation:1`n"
+    for ($index=0; ; $index++) {
+        $staging = $Destination+'.setup-'+$index
+        $marker = Join-Path $staging '.ore-installation'
+        try { Assert-OrePath $staging $marker | Out-Null }
+        catch { if ($_.Exception.Message -eq 'Reparse point in managed path.') { continue }; throw }
+        if ([IO.File]::Exists($staging)) { continue }
+        if ([IO.Directory]::Exists($staging)) {
+            try {
+                $entries = @([IO.Directory]::EnumerateFileSystemEntries($staging) | Select-Object -First 2)
+                if ($entries.Count -eq 1 -and $entries[0] -ceq $marker -and
+                    (New-Object IO.FileInfo $marker).Length -eq $markerText.Length -and
+                    [IO.File]::ReadAllText($marker) -ceq $markerText) { return $staging }
+            } catch { } # Missing, unreadable or concurrently moved.
+            continue
+        }
+        try { New-Item -ItemType Directory -Path $staging -ErrorAction Stop | Out-Null }
+        catch [IO.IOException] {
+            if ([IO.Directory]::Exists($staging) -or [IO.File]::Exists($staging)) { continue }
+            throw
+        }
+        $stream = [IO.File]::Open($marker,[IO.FileMode]::CreateNew)
+        try {
+            $bytes = [Text.Encoding]::ASCII.GetBytes($markerText)
+            $stream.Write($bytes,0,$bytes.Length)
+        } finally { $stream.Dispose() }
+        return $staging
+    }
+}
 function Initialize-OreStandaloneHome([string]$Path) {
     $full = Assert-OreStandaloneHome $Path
     if (![IO.Directory]::Exists($full)) {
-        New-Item -ItemType Directory -Path $full -ErrorAction Stop | Out-Null
-        Set-OrePrivate $full
-        # CreateNew prevents another first start from replacing the ownership marker.
-        $stream = [IO.File]::Open((Join-Path $full '.ore-installation'),[IO.FileMode]::CreateNew)
-        try { $bytes = [Text.Encoding]::ASCII.GetBytes("ORE-installation:1`n"); $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
+        $staging = Get-OreFirstInstallStage $full
+        try {
+            Set-OrePrivate $staging
+            [IO.Directory]::Move($staging,$full)
+        } catch {
+            if (![IO.Directory]::Exists($full)) { throw }
+            # Another first launch may have published while we were staging.
+            Assert-OreStandaloneHome $full | Out-Null
+        } finally {
+            if ([IO.Directory]::Exists($full) -and [IO.Directory]::Exists($staging)) {
+                $marker = Assert-OrePath $staging (Join-Path $staging '.ore-installation')
+                [IO.File]::Delete($marker)
+                [IO.Directory]::Delete($staging)
+            }
+        }
     } else { Set-OrePrivate $full }
     foreach ($name in @('cache','logs','app','runtime','recovery','data','languages')) { [IO.Directory]::CreateDirectory((Join-Path $full $name)) | Out-Null }
     return $full
@@ -65,8 +107,9 @@ function Clear-OreInjection {
         if ($entry.Name -match '^(NODE_.*|NPM_.*|npm_config_.*|GYP_.*|SHARP_.*|ORE_LAUNCH_.*|ORE_SNAPSHOT_.*|ORE_DATABASE_.*|ORE_WINDOWS_BUILD_EVENTS|ORE_PACKAGE_LEASE_HOME)$') { [Environment]::SetEnvironmentVariable($entry.Name,$null,'Process') }
     }
 }
-function Import-OreStandaloneEnvironment([string]$Path) {
+function Import-OreStandaloneEnvironment([string]$Path, [string]$ReadSetting, [hashtable]$SettingLines) {
     $number = 0
+    $setting = $null
     foreach ($raw in [IO.File]::ReadAllLines($Path,[Text.Encoding]::UTF8)) {
         $number++
         $line = $raw.Trim()
@@ -76,11 +119,20 @@ function Import-OreStandaloneEnvironment([string]$Path) {
         $key = $Matches[1]; $value = $Matches[2]
         if ($key -match '^(?i:ore_.*|PATH|PATHEXT|COMSPEC|SYSTEMROOT|WINDIR|TEMP|TMP|PSMODULEPATH|PSHOME|__PS.*)$' -and $key -notmatch '^(?i:ORE_SKIP_UPDATE|ORE_OPEN_BROWSER|ORE_NO_PAUSE)$') { throw 'invalidEnv' }
         if ($value.Length -ge 2 -and (($value.StartsWith('"') -and $value.EndsWith('"')) -or ($value.StartsWith("'") -and $value.EndsWith("'")))) { $value = $value.Substring(1,$value.Length-2) }
-        if (!(Test-Path -LiteralPath ('Env:'+$key))) {
-            if ($key -ieq 'ROLEPLAY_DATABASE' -and [string]::IsNullOrWhiteSpace($value)) { throw 'invalidEnv' }
+        if ($ReadSetting) {
+            if ($key -ieq $ReadSetting -and !$setting) { $setting=$value }
+        } elseif (!(Test-Path -LiteralPath ('Env:'+$key))) {
+            if ($key -ieq 'ROLEPLAY_DATABASE' -and [string]::IsNullOrWhiteSpace($value)) {
+                $script:OreEnvSetting='ROLEPLAY_DATABASE'; $script:OreFailure='invalidFileSetting'
+                throw 'ROLEPLAY_DATABASE must name a database file.'
+            }
             [Environment]::SetEnvironmentVariable($key,$value,'Process')
+            if ($null -ne $SettingLines -and $key -in @('ORE_SKIP_UPDATE','ROLEPLAY_DATABASE','ROLEPLAY_TLS_CERT','ROLEPLAY_TLS_KEY')) {
+                $SettingLines[$key]=$number
+            }
         }
     }
+    if ($ReadSetting) { return $setting }
 }
 function Get-OreSelection([string]$HomePath, [string]$Pointer = 'current') {
     $path = Assert-OrePath $HomePath (Join-Path $HomePath $Pointer)
@@ -92,9 +144,10 @@ function Get-OreSelection([string]$HomePath, [string]$Pointer = 'current') {
     $node = Assert-OrePath $HomePath (Join-Path $HomePath ('runtime/'+$lines[1]+'/node.exe'))
     return @{Id=$lines[0]; Runtime=$lines[1]; Application=$application; Node=$node}
 }
-function Get-OreHttps([string]$Url, [string]$Output, [int]$Seconds = 60) {
-    # HttpClient bounds the whole transfer (including headers/body); redirects
-    # are followed explicitly and may only stay on the expected HTTPS hosts.
+function Get-OreHttps([string]$Url, [string]$Output, [int]$Seconds = 60, [long]$ArchiveBytes = 0) {
+    # Metadata has a total deadline. A size-verified archive may take longer
+    # while making progress; headers and each body read still have deadlines.
+    if ($ArchiveBytes -lt 0 -or $ArchiveBytes -gt 512MB) { throw 'Invalid archive size.' }
     Add-Type -AssemblyName System.Net.Http
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $handler = New-Object Net.Http.HttpClientHandler
@@ -120,23 +173,48 @@ function Get-OreHttps([string]$Url, [string]$Output, [int]$Seconds = 60) {
                 continue
             }
             $response.EnsureSuccessStatusCode() | Out-Null
-            $limit = if ($uri.Host -eq 'api.github.com') { 1MB } else { 512MB }
+            $limit = if ($ArchiveBytes) { $ArchiveBytes } elseif ($uri.Host -eq 'api.github.com') { 1MB } else { 512MB }
             if ($response.Content.Headers.ContentLength -gt $limit) {
                 throw ('Download bound exceeded for '+[IO.Path]::GetFileName($Output)+': announced '+$response.Content.Headers.ContentLength+' bytes; limit '+$limit+'.')
             }
+            if ($ArchiveBytes -and $null -ne $response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -ne $ArchiveBytes) { throw 'Archive length differs from its release descriptor.' }
             $inputStream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
             $outputStream = [IO.File]::Open($Output,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
             try {
                 $buffer = New-Object byte[] 65536
                 [long]$total = 0
-                while (($count = $inputStream.ReadAsync($buffer,0,$buffer.Length,$token).GetAwaiter().GetResult()) -gt 0) {
+                if ($ArchiveBytes) {
+                    $cancel.CancelAfter([Threading.Timeout]::Infinite)
+                    $progress = [Diagnostics.Stopwatch]::StartNew()
+                    $lastPercent = -1
+                }
+                while ($true) {
+                    $read = $inputStream.ReadAsync($buffer,0,$buffer.Length,$token)
+                    if ($ArchiveBytes -and !$read.Wait([int]($Seconds*1000),$token)) {
+                        $cancel.Cancel()
+                        throw 'Archive download timed out waiting for more bytes.'
+                    }
+                    $count = $read.GetAwaiter().GetResult()
+                    if (!$count) { break }
                     $total += $count
                     if ($total -gt $limit) {
                         throw ('Download bound exceeded for '+[IO.Path]::GetFileName($Output)+': received at least '+$total+' bytes; limit '+$limit+'.')
                     }
                     $outputStream.Write($buffer,0,$count)
+                    if ($ArchiveBytes -and $progress.Elapsed.TotalSeconds -ge 3) {
+                        $percent = [int][Math]::Floor(100.0*$total/$ArchiveBytes)
+                        if ($percent -lt 100 -and $percent -gt $lastPercent) {
+                            Show-OreMessage 'downloadProgress' @{percent=$percent}
+                            $lastPercent = $percent
+                            $progress.Restart()
+                        }
+                    }
                 }
                 if ($null -ne $response.Content.Headers.ContentLength -and $total -ne $response.Content.Headers.ContentLength) { throw 'Truncated download.' }
+                if ($ArchiveBytes) {
+                    if ($total -ne $ArchiveBytes) { throw 'Archive length differs from its release descriptor.' }
+                    Show-OreMessage 'downloadProgress' @{percent=100}
+                }
             } finally { $outputStream.Dispose(); $inputStream.Dispose() }
             return
         }

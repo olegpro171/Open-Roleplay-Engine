@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { appearanceStatusSchema, themeSchema, type AppearanceStatus } from '../../src/shared/appearance';
@@ -14,8 +15,8 @@ for (const width of [1440, 390]) test(`settings save feedback stays quiet until 
   const path = '/api/application/appearance';
   const read = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
   const initial = await read();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
   const section = page.getByRole('region', { name: 'Chat appearance', exact: true });
   const checkbox = section.getByRole('checkbox', { name: 'Display character picture in chat.', exact: true });
   await expect(checkbox).toBeEnabled();
@@ -95,17 +96,17 @@ for (const width of [1440, 801, 800, 390, 320]) {
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     const navigation = page.getByRole('navigation', { name: 'Workspace' });
-    await navigation.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     const librarySidebar = width > 800 ? await page.locator('.library-sidebar').boundingBox() : null;
     const libraryContent = await page.locator('.library-panel').boundingBox();
-    await navigation.getByRole('button', { name: 'Settings', exact: true }).click();
-    await expect(navigation.getByRole('button', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+    await navigateWorkspace(page, 'Settings');
+    await expectCurrentWorkspace(page, 'Settings');
     await expect(page.getByRole('heading', { name: 'Data backup', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /^(Save (chat|LAN)|Reload )/ })).toHaveCount(0);
     const categories = page.getByRole('navigation', { name: 'Settings categories' });
     const content = page.locator('.settings-panel');
     const currentCategory = categories.locator('[aria-current="location"]');
-    await expect(currentCategory).toHaveText('Language');
+    await expect(currentCategory).toHaveText('Interface');
     const sidebarBox = await page.locator('.library-sidebar').boundingBox();
     const contentBox = await content.boundingBox();
     if (!libraryContent || !sidebarBox || !contentBox) throw new Error('Missing workspace bounds');
@@ -142,16 +143,22 @@ for (const width of [1440, 801, 800, 390, 320]) {
           revision: current.revision, settings: { ...current.settings, theme },
         } })).ok()).toBe(true);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        for (const category of ['Chat appearance', 'Chat behavior', 'Phone / LAN access']) {
+        for (const category of ['Interface', 'Chats & presets', 'Data', 'Access']) {
           await categories.getByRole('button', { name: category, exact: true }).click();
-          if (category === 'Chat appearance') await expect(page.getByLabel('Default character speech color', { exact: true })).toBeVisible();
+          if (category === 'Chats & presets') await expect(page.getByLabel('Default character speech color', { exact: true })).toBeVisible();
           const section = page.getByRole('region', { name: category, exact: true });
           await expect(section.getByRole('heading', { name: category, exact: true })).toBeInViewport();
           await expect(currentCategory).toHaveText(category);
           await expect(currentCategory).toBeInViewport({ ratio: 0.95 });
           expect(await content.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
           await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`settings-${category}-${theme}-${width}.png`) });
-          if (category === 'Chat appearance') {
+          if (category === 'Chats & presets') {
+            const slider = page.getByRole('slider', { name: 'Chat text size', exact: true });
+            const size = section.locator('.settings-row').filter({ has: slider });
+            await expect(section.getByRole('heading', { name: 'Chat text size', exact: true })).toHaveCount(0);
+            await expect(size.getByText(/^Chat text size · \d+%$/)).toBeVisible();
+            await expect(slider).toHaveAccessibleDescription(/Default: 100%/);
+            await size.screenshot({ path: testInfo.outputPath(`text-size-${theme}-${width}.png`) });
             const preview = section.getByRole('region', { name: 'Chat text preview', exact: true });
             await preview.screenshot({ path: testInfo.outputPath(`chat-preview-${theme}-${width}.png`) });
             await expect(preview).toBeInViewport({ ratio: 0.99 });
@@ -169,42 +176,40 @@ for (const width of [1440, 801, 800, 390, 320]) {
     }
 
     const pageNode = await content.elementHandle();
-    await categories.getByRole('button', { name: 'Wipe application data', exact: true }).click();
-    const wipeHeading = page.getByRole('heading', { name: 'Wipe application data', exact: true });
-    await expect(wipeHeading).toBeFocused();
-    await expect(wipeHeading).toBeInViewport();
-    await expect(currentCategory).toHaveText('Wipe application data');
-    await expect(page.getByRole('region', { name: 'Data backup', exact: true })).toHaveCount(1);
+    await expect(categories.getByRole('button')).toHaveText(['Interface', 'Chats & presets', 'Data', 'Access']);
+    await categories.getByRole('button', { name: 'Data', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Data', exact: true })).toBeFocused();
+    const dataGroup = page.getByRole('region', { name: 'Data', exact: true });
+    await expect(dataGroup.getByRole('button', { name: 'Wipe application data', exact: true })).toBeVisible();
     expect(await pageNode?.evaluate(node => node.isConnected)).toBe(true);
     await expect(navigation).toBeInViewport();
-    await categories.getByRole('button', { name: 'About ORE', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'About ORE', exact: true })).toBeFocused();
-    await expect(currentCategory).toHaveText('About ORE');
+    await content.evaluate(panel => { panel.scrollTop = panel.scrollHeight; });
+    await expect(page.getByRole('heading', { name: 'About ORE', exact: true })).toBeInViewport();
     await expect(page.getByText(commit, { exact: true })).toBeVisible();
     await expect(page.locator('.about-version dt')).toHaveText(['Commit', 'Database schema', 'Node runtime', 'Platform']);
     expect(await content.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`about-${width}.png`) });
-    const backupCategory = categories.getByRole('button', { name: 'Data backup', exact: true });
+    const backupCategory = categories.getByRole('button', { name: 'Data', exact: true });
     await backupCategory.focus();
     await backupCategory.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Data backup', exact: true })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Data', exact: true })).toBeFocused();
     await expect(page.getByRole('button', { name: 'Save...', exact: true })).toBeInViewport();
-    await expect(currentCategory).toHaveText('Data backup');
+    await expect(currentCategory).toHaveText('Data');
     const sidebarBeforeScroll = await categories.boundingBox();
     await content.evaluate(panel => { panel.scrollTop = 0; });
-    await expect(currentCategory).toHaveText('Language');
+    await expect(currentCategory).toHaveText('Interface');
     await expect(currentCategory).toBeInViewport({ ratio: 0.95 });
     expect(await categories.boundingBox()).toEqual(sidebarBeforeScroll);
     await page.getByRole('heading', { name: 'Chat behavior', exact: true }).evaluate(heading => heading.scrollIntoView({ block: 'start' }));
-    await expect(currentCategory).toHaveText('Chat behavior');
+    await expect(currentCategory).toHaveText('Chats & presets');
     await expect(navigation).toBeInViewport();
     await content.evaluate(panel => { panel.scrollTop = panel.scrollHeight; });
-    await expect(currentCategory).toHaveText('About ORE');
+    await expect(currentCategory).toHaveText('Access');
     await expect(currentCategory).toBeInViewport({ ratio: 0.95 });
     if (width === 801) {
       await page.setViewportSize({ width, height: 430 });
       await content.evaluate(panel => { panel.scrollTop = panel.scrollHeight; });
-      await expect(currentCategory).toHaveText('About ORE');
+      await expect(currentCategory).toHaveText('Access');
       await expect(currentCategory).toBeInViewport({ ratio: 0.95 });
     }
   });
@@ -224,7 +229,7 @@ test('rapid settings edits survive delayed saves and leaving or reopening Settin
   await navigation.getByRole('button', { name: 'Settings', exact: true }).click();
   const section = page.getByRole('region', { name: 'Chat appearance', exact: true });
   const checkbox = section.getByRole('checkbox', { name: 'Display character picture in chat.', exact: true });
-  const slider = section.getByRole('slider', { name: 'Text scale' });
+  const slider = section.getByRole('slider', { name: 'Chat text size', exact: true });
   const scale = initial.settings.chatTextScale === 120 ? 90 : 120;
   let release: () => void = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -273,12 +278,12 @@ for (const width of [1440, 390]) test(`app color choices save while the picker i
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await expect(page.getByRole('region', { name: 'Chats', exact: true }).getByRole('button', { name: 'New chat', exact: true })).toBeVisible();
   const path = '/api/application/appearance';
   const appearance = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
   const initial = await appearance();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const writes: AppearanceStatus[] = [];
   page.on('request', request => {
     if (request.url().endsWith(path) && request.method() === 'PUT') writes.push(appearanceStatusSchema.parse(request.postDataJSON()));

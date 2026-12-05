@@ -1,10 +1,10 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { lorePlacements, type LoreEntry } from '../shared/lorebook';
 import { validationMessage } from '../shared/localization-validation';
 import { Dropdown, NumberDraftContext, NumberInput } from './Controls';
 import { EditorTextarea } from './EditorTextarea';
-import { Icon } from './Icon';
 import { placementLabel, stateLabel } from './localization-labels';
 import { formatMessage, t, useLocale } from './localization';
 
@@ -42,7 +42,7 @@ export function LoreEntryFields({ entry, update, issues }: { entry: LoreEntry; u
       <label className="full">{t("lorebook_editor.lore_content")}<EditorTextarea aria-label={t("lorebook_editor.lore_content")} className="lore-content" maxLength={100_000} value={entry.content} onChange={event => update({ content: event.target.value })} /><small>{t("lorebook_editor.inserted_prose_supports_and_v3_decorator_lines", { value: '{{user}}', value2: '{{char}}' })}</small>{errors('content')}</label>
     </div>
     <details className="editor-disclosure library-editor-disclosure" open>
-      <summary>{t('lorebook_editor.activation')}<Icon name="ArrowShortBottom" /></summary>
+      <DisclosureSummary>{t('lorebook_editor.activation')}</DisclosureSummary>
       <div className="form-grid lore-section-fields">
         <label className="checkbox"><input type="checkbox" checked={entry.constant} onChange={event => update({ constant: event.target.checked })} />{t("lorebook_editor.constant_activation")}</label>
         <label className="checkbox"><input type="checkbox" checked={entry.caseSensitive} onChange={event => update({ caseSensitive: event.target.checked })} />{t("lorebook_editor.case_sensitive_matching")}</label>
@@ -63,7 +63,7 @@ export function LoreEntryFields({ entry, update, issues }: { entry: LoreEntry; u
       </div>
     </details>
     <details className="editor-disclosure library-editor-disclosure">
-      <summary>{t('lorebook_editor.insertion')}<Icon name="ArrowShortBottom" /></summary>
+      <DisclosureSummary>{t('lorebook_editor.insertion')}</DisclosureSummary>
       <div className="form-grid lore-section-fields">
         <label className="library-editor-setting full"><span>{t("lorebook_editor.admission_priority")}</span><input ref={priorityInput} required type="text" inputMode="decimal" value={priority}
           onChange={event => {
@@ -90,7 +90,7 @@ export function LoreEntryFields({ entry, update, issues }: { entry: LoreEntry; u
       </div>
     </details>
     <details className="editor-disclosure library-editor-disclosure">
-      <summary>{t('lorebook_editor.entry_comment')}<Icon name="ArrowShortBottom" /></summary>
+      <DisclosureSummary>{t('lorebook_editor.entry_comment')}</DisclosureSummary>
       <div className="lore-section-fields"><EditorTextarea aria-label={t('lorebook_editor.entry_comment')} maxLength={100_000} value={entry.comment}
         onChange={event => update({ comment: event.target.value })} /><small>{t('lorebook_editor.for_you_never_inserted_into_the_prompt')}</small>{errors('comment')}</div>
     </details>

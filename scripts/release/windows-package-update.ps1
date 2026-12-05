@@ -30,6 +30,7 @@ function Use-OrePreparedUpdate([hashtable]$Current, [string]$Prepared, [int]$Lau
             throw 'Prepared update no longer applies to this selection.'
         }
         $minimum = Read-OrePreparedMinimumLauncherVersion $Prepared
+        $minimum = [Math]::Max($minimum,(Read-OreInstalledMinimum $Installation $candidate.Application))
         if (!(Test-OreLauncherAllowsUpdate $LauncherVersion $minimum)) { $retain = $true; return }
         $helper = Get-OrePackageHelper $Installation @('cache/prepared-update/current')
         if (!$helper) { throw 'Prepared update is missing its startup helper.' }
@@ -81,8 +82,15 @@ function Invoke-OreUpdateCheck([string]$Installation, [string]$Commit, [int]$Lau
 function Invoke-OreBuildCleanup([string]$Installation, [hashtable]$Selection) {
     try {
         if (Test-OreCancellation) { return }
+        $node = $Selection.Node
         $installer = Assert-OrePath $Installation (Join-Path $Selection.Application 'scripts/release/windows-package-install.mjs')
-        if ((Invoke-OreProcess $Selection.Node @($installer,'--prune',$Installation) $script:OreReport) -ne 0) {
+        $recovery = Get-OreSelection $Installation 'recovery/current'
+        if ($recovery) {
+            # Recent toolkits carry their own installer and runtime after a manual pin.
+            $retained = Assert-OrePath $Installation (Join-Path $Installation ('recovery/'+$recovery.Id+'/windows-package-install.mjs'))
+            if ([IO.File]::Exists($retained)) { $installer = $retained; $node = $recovery.Node }
+        }
+        if ((Invoke-OreProcess $node @($installer,'--prune',$Installation) $script:OreReport) -ne 0) {
             throw 'Old build cleanup did not complete.'
         }
     } catch {

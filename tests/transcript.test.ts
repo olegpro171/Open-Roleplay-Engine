@@ -58,10 +58,39 @@ it('reads bounded whole-turn windows without loading a full engine snapshot or c
   expect(f.store.snapshot()).toEqual(before);
 });
 
+it('includes the branch draft in a requested Story window only when its saved revision differs', async () => {
+  const f = await fixture(1);
+  expect(f.read({ knownDraftRevision: -1 }).composerDraft).toEqual({ revision: 0, sentRevision: 0, text: '', edit: null });
+  expect(f.read({ knownDraftRevision: 0 })).not.toHaveProperty('composerDraft');
+  const saved = f.store.drafts.save('main', { baseRevision: 0, edit: { editorId: randomUUID(), sequence: 1 }, text: 'Across devices.' }).draft;
+  expect(f.read({ knownDraftRevision: 0 }).composerDraft).toEqual(saved);
+  expect(f.read({ knownDraftRevision: saved.revision })).not.toHaveProperty('composerDraft');
+  expect(f.read()).not.toHaveProperty('composerDraft');
+  expect(f.calls).toEqual([]);
+});
+
+it('validates the requested edit window before saving and confirms the edit if its anchor is gone', async () => {
+  const f = await fixture(30);
+  const { revision, page } = f.read();
+  const turn = page.turns.at(-1)!;
+  const patch = (storyWindow: object) => f.app.inject({ method: 'PATCH', url: `/api/chats/main/turns/${turn.id}/assistant`,
+    headers: f.headers, payload: { revision, requestId: randomUUID(), text: 'I can see the ferry.', storyWindow } });
+  expect((await patch({ limit: 121 })).statusCode).toBe(400);
+  expect(f.read().revision).toBe(revision);
+  const response = await patch({ anchor: 'no-longer-present', knownDraftRevision: -1 });
+  expect(response.statusCode).toBe(200);
+  const story = response.json<StorySnapshot>();
+  expect(story.page.turns).toHaveLength(15);
+  expect(story.page.turns.at(-1)?.assistant.text).toBe('I can see the ferry.');
+  expect(story.composerDraft?.text).toBe('');
+  expect(story.revision).toBe(f.read().revision);
+  expect(f.calls).toEqual([]);
+});
+
 it('validates cursors, bounds, authentication and stale revisions without returning other chats', async () => {
   const f = await fixture(80);
   expect((await f.app.inject('/api/chats/main/story')).statusCode).toBe(401);
-  for (const query of ['limit=121', 'limit=-1', 'shift=-41', 'shift=-40', 'revision=NaN', 'extra=1']) {
+  for (const query of ['limit=121', 'limit=-1', 'shift=-41', 'shift=-40', 'revision=NaN', 'knownDraftRevision=-2', 'extra=1']) {
     expect((await f.app.inject({ url: `/api/chats/main/story?${query}`, headers: f.headers })).statusCode).toBe(400);
   }
   const initial = f.read();
@@ -75,6 +104,21 @@ it('validates cursors, bounds, authentication and stale revisions without return
   expect(fresh.totalTurns).toBe(79);
   expect(fresh.page.turns[0]?.ordinal).toBe(65);
   expect(fresh.page.turns.at(-1)?.ordinal).toBe(79);
+});
+
+it('distinguishes an off-page edit target from a deleted turn or a turn in another branch', async () => {
+  const f = await fixture(30);
+  const turn = f.store.snapshot().turns[0]!;
+  const query = { editingTurnId: turn.id };
+  const latest = f.read(query);
+  expect(latest.page.turns).toHaveLength(15);
+  expect(latest.page.turns.some(visible => visible.id === turn.id)).toBe(false);
+  expect(latest.existingEditTurnId).toBe(turn.id);
+  const other = f.store.createChat({ title: 'Other story', targetInputTokens: 32_000,
+    connectionId: null, promptId: 'default', characterId: null, personaId: null });
+  expect(new StoryReader(f.store).read(other, transcriptQuerySchema.parse(query)).existingEditTurnId).toBeUndefined();
+  f.store.deleteTurn(latest.revision, turn.id);
+  expect(f.read(query).existingEditTurnId).toBeUndefined();
 });
 
 it('derives archived/stale status from all source revisions even when those turns are outside the page', async () => {

@@ -1,30 +1,33 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { requestInputLimit, usesMaximumCompression } from '../shared/memory-mode';
+import { WorkspaceNavigation, type WorkspaceDestination } from './WorkspaceNavigation';
+import { useBrowserBooleanPreference } from './useBrowserBooleanPreference';
 import { ActionMenu } from './ActionMenu';
-import { impersonate, sendSuggestion, SuggestionPanel } from './Impersonation';
+import { impersonate, SuggestionPanel, type SendableSuggestion } from './Impersonation';
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
 import { ChatBranches } from './ChatBranches';
 import { chatGroupId, preferredBranch, readBranchSelections, storeBranchSelection } from './chat-selection';
 import { applyInstallIcon, applyTheme, brandMarkUrl, useTheme } from './theme';
+import { faviconLinks } from '../shared/favicon';
 import { stateLabel } from './localization-labels';
 import type { MessageText } from './localization';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from './localization';
 import { chatBehaviorStatusSchema, type ChatBehaviorStatus } from '../shared/chat-behavior';
-import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet } from './composer-shortcuts';
+import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet, workspaceShortcut } from './composer-shortcuts';
 import { appearanceStatusSchema, defaultAppearance, type AppearanceStatus } from '../shared/appearance';
 import { roleplayConnectionId, chatDefaultsStatusSchema, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults';
 import { newId } from './uuid';
 import { Icon } from './Icon';
-import { PersonaIcon } from './PersonaIcon';
 import { ApplicationSettings } from './ApplicationSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react';
-import type { MemorySnapshot, RequestPreview } from '../shared/contracts';
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import type { MemorySnapshot } from '../shared/contracts';
 import { api, ApiError, datasetChanged } from './api';
 import { changeSchema } from '../shared/changes';
 import { observeServerEvents } from './server-events';
 import { RefreshQueue, fullRefresh, mergeRefreshRequests, scopeForChange, workspaceRefresh, type RefreshRequest, type RefreshScope, type ResumeRefresh } from './refresh-queue';
 import { useRequestPreview } from './useRequestPreview';
-import { useGenerationHistory } from './useGenerationHistory';
+import { RequestInspector, type InspectorView } from './RequestInspector';
 import { hasPromptMarker, type LibrarySnapshot, type UnchangedLibrary } from '../shared/library';
 import { ChatSetup } from './ChatSetup';
 import { Libraries, type LibraryDestination } from './Libraries';
@@ -32,36 +35,40 @@ import { emptyNewChatSelections, NewChatPage, type NewChatSelections } from './N
 import { useConfirmation } from './Confirmation';
 import { LibraryDraftContext, useLibraryLeaveGuard } from './LibraryDraft';
 import { useEditorLeaveGuard } from './EditorLeaveGuard';
-import { Dropdown } from './Controls';
+import { FadingLabel } from './Controls';
 import { appendContinuation, trimBoundaryNewlines } from '../shared/text';
 import { Memory } from './Memory';
 import { PreparationStatus, TranscriptNotices } from './PreparationStatus';
-import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot } from '../shared/transcript';
-import { BudgetBreakdown, InputMeter, RequestInputGauge, PromptPeek, LoreInspection, requestWarnings } from './PromptPeek';
+import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot, type StorySuggestion } from '../shared/transcript';
+import { BudgetBreakdown, InputMeter, PromptPeek } from './PromptPeek';
 import { WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
 import { useTranscriptScroll } from './useTranscriptScroll';
 import { TranscriptScrollBoundary } from './TranscriptScrollBoundary';
 import { useChatDraft } from './useChatDraft';
 import { ComposerNoticePanel, useComposerNotices, type ComposerNotice } from './ComposerNotices';
 import { composerDraftSchema } from '../shared/composer-draft';
+import { regenerateResponse, usePreviousSwipesPreference } from './regenerate-response';
 import { continueResponse } from './continue-response';
 import { TurnControls } from './TurnControls';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { ChatMessage } from './ChatMessage';
 import { ChatMarkdown } from './ChatMarkdown';
-import { ChatTextarea } from './ChatTextarea';
+import { ChatTextarea, focusComposerAtEnd, readComposerPosition, restoreComposerPosition } from './ChatTextarea';
 import { ChatDetailsTarget, ChatWorkspace, useEscapeAction } from './ChatWorkspace';
 import { ChatCharacterPortrait } from './Pictures';
 import { useComposerKeyboard } from './useComposerKeyboard';
 import { useTouchScrollGuard } from './useTouchScrollGuard';
 import { useSettingsAutosave } from './useSettingsAutosave';
+import { stagedCommand } from './staged-command';
+import { turnEditCommandSchema } from '../shared/guidance';
 import { useAuthorNote } from './useAuthorNote';
 import { AuthorNoteDialog, useAuthorNoteSaveNotice } from './AuthorNote';
 import { lanStatusSchema, type LanSettings, type LanStatus } from '../shared/lan';
 
 type Session = { setupRequired: boolean; authenticated: boolean };
 type TranscriptJump = { chatId: string; turnId: string; revision: number };
-type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number };
+type PageRequest = { controller: AbortController; latest: boolean };
+type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number; partRevision: number; skipGuidance: boolean };
 type AppFailure =
   | { kind: 'loading'; message: MessageText; timedOut?: string[] }
   | { kind: 'action'; message: MessageText };
@@ -69,6 +76,11 @@ const serverUnavailable = msg("app.cannot_reach_the_server_check_that_it");
 // iPadOS can advertise a Mac when requesting desktop sites.
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function keepComposerKeyboard(event: MouseEvent) {
+  // Keep the touch target above the keyboard until its click lands.
+  if (isPhoneOrTablet(navigator) && event.button === 0 && event.target instanceof Element
+    && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
+}
 function lastChat() {
   try { return (localStorage.getItem('roleplay-chat') ?? 'main') || null; }
   catch { return 'main'; }
@@ -107,23 +119,36 @@ export function App() {
     status: chatBehavior, path: '/application/chat-behavior', parse: value => chatBehaviorStatusSchema.parse(value),
     committed: value => { setChatBehavior(current => !current || value.revision >= current.revision ? value : current); setChatBehaviorError(null); },
   });
+  const chatDefaultsEditor = useSettingsAutosave<ChatDefaultsStatus['settings'], ChatDefaultsStatus>({
+    status: chatDefaults, path: '/application/chat-defaults', parse: value => chatDefaultsStatusSchema.parse(value),
+    body: ({ revision, settings: { targetInputTokens, memoryMode } }) => ({ revision, policy: { targetInputTokens, memoryMode } }),
+    committed: value => setChatDefaults(current => value.revision >= current.revision ? value : current),
+  });
   const lanEditor = useSettingsAutosave<LanSettings, LanStatus>({
     status: null, path: '/application/lan', parse: value => lanStatusSchema.parse(value),
     body: ({ revision, settings }) => ({ revision, ...settings }),
   });
   const sendInFlight = useRef(false);
+  const pendingDraftSend = useRef<string | null>(null);
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
   const libraryCache = useRef<LibrarySnapshot | null>(null);
-  const [snapshot, setSnapshot] = useState<StorySnapshot | null>(null);
-  const snapshotRef = useRef(snapshot);
-  snapshotRef.current = snapshot;
+  const [liveStory, setSnapshot] = useState<StorySnapshot | null>(null);
+  const snapshotRef = useRef(liveStory);
+  snapshotRef.current = liveStory;
+  const [storyBeforeCommand, setStoryBeforeCommand] = useState<StorySnapshot | null>(null);
   const [toolSnapshot, setToolSnapshot] = useState<MemorySnapshot | null>(null);
   const [toolError, setToolError] = useTextState('');
+  const swipePreference = usePreviousSwipesPreference();
+  const [storySidebarVisible, setStorySidebarVisible] = useBrowserBooleanPreference('ore-story-sidebar-visible', true);
   const [toolRetry, setToolRetry] = useState(0);
   const [toolRefresh, setToolRefresh] = useState(0);
-  const [pageLoading, setPageLoading] = useState(false);
-  const pageBusy = useRef(false);
-  const pageRequest = useRef<AbortController | null>(null);
+  const [loadingPage, setLoadingPage] = useState<PageRequest | null>(null);
+  const pageRequest = useRef<PageRequest | null>(null);
+  const pageLoading = Boolean(loadingPage);
+  function trackPageRequest(request: PageRequest | null) {
+    pageRequest.current = request;
+    setLoadingPage(request);
+  }
   const refreshPending = useRef(false);
   const deferredRefresh = useRef<RefreshRequest | null>(null);
   const forceLatest = useRef(false);
@@ -148,6 +173,9 @@ export function App() {
   });
   const workspaceView = chatId === null || newChatRequested ? 'new-chat' : 'story';
   const view = tab === 'story' ? workspaceView : tab;
+  // Keep the edit or submitted draft paired with its original transcript until confirmation.
+  const snapshot = view === 'story' && liveStory?.id === chatId && storyBeforeCommand?.id === chatId
+    ? storyBeforeCommand : liveStory;
   const chatSettingsLeave = useEditorLeaveGuard(session?.authenticated && tab === 'settings' ? snapshot?.id ?? null : null);
   const leaveEditor = tab === 'settings' ? chatSettingsLeave.leave : libraryLeave.leave;
   const visibleView = useRef(view);
@@ -157,25 +185,65 @@ export function App() {
   const [libraryTarget, setLibraryTarget] = useState<LibraryDestination | null>(null);
   const [homeSelections, setHomeSelections] = useState(emptyNewChatSelections);
   const reviewMemoryCleanup = useMemoryCleanup(command, `${chatId}:${tab}:${session?.authenticated}`);
-  const drafts = useChatDraft(chatId, view === 'story' && snapshot?.id === chatId ? chatId : null, session?.authenticated === true && !dataChanged);
-  const draft = drafts.text;
+  const refreshReader = useRef<(request: RefreshRequest) => Promise<void>>(async () => {});
+  const [refreshQueue] = useState(() => new RefreshQueue(request => refreshReader.current(request)));
+  const refresh = useCallback((scope: RefreshScope = fullRefresh, resume?: ResumeRefresh) => refreshQueue.request(scope, resume), [refreshQueue]);
+  const refreshWithStory = useCallback((id: string, sent: boolean) => {
+    const story = snapshotRef.current;
+    if (visibleView.current !== 'story' || story?.id !== id || (!story.suggestion && !sent)) return false;
+    void refresh({ story: true });
+    return true;
+  }, [refresh]);
+  const drafts = useChatDraft(chatId, view === 'story' && snapshot?.id === chatId ? chatId : null,
+    session?.authenticated === true && !dataChanged, refreshWithStory);
+  const [sendableSuggestion, setSendableSuggestion] = useState<SendableSuggestion | null>(null);
+  const [applyingSuggestion, setApplyingSuggestion] = useState<{ chatId: string; attempt: StorySuggestion; draft: string; localEditId: string } | null>(null);
+  const [appliedSuggestionId, setAppliedSuggestionId] = useState<string>();
+  const savingSuggestion = applyingSuggestion?.chatId === chatId ? applyingSuggestion : null;
+  // Draft and Story notifications can arrive in either order before the PUT returns.
+  // Keep the previous display through acknowledgement, unless the player types a newer edit.
+  const draft = savingSuggestion && savingSuggestion.localEditId === drafts.localEditId ? savingSuggestion.draft : drafts.text;
   const refreshDraft = drafts.refresh;
   const [busy, setBusy] = useState(false);
-  const [awaitingSend, setAwaitingSend] = useState<string | null>(null);
+  const [awaitingSend, setAwaitingSend] = useState<{ chatId: string; showNotice: boolean } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const composerForm = useRef<HTMLFormElement>(null);
-  const editingComposer = useRef<HTMLFormElement | null>(null);
+  const suggestionFocus = useRef<{ field: HTMLTextAreaElement; localEditId: string } | null>(null);
+  useLayoutEffect(() => {
+    const request = suggestionFocus.current;
+    suggestionFocus.current = null;
+    if (!request || request.localEditId !== drafts.localEditId) return;
+    const { field } = request;
+    if (!field.isConnected || field.form !== composerForm.current) return;
+    focusComposerAtEnd(field);
+  }, [appliedSuggestionId, drafts.localEditId]);
+  const observeEditHeader = useCallback((header: HTMLDivElement | null) => {
+    const field = header?.parentElement;
+    if (!header || !field) return;
+    const measure = () => field.style.setProperty('--composer-edit-header-height', `${header.offsetHeight}px`);
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      field.style.removeProperty('--composer-edit-header-height');
+    };
+  }, []);
+  const draftPosition = useRef<{ chatId: string; position: ReturnType<typeof readComposerPosition> } | null>(null);
   const editSaveInFlight = useRef(false);
   const [peek, setPeek] = useState(false);
   const [pinnedChat, setPinnedChat] = useState<string | null>(null);
   const [jumpTarget, setJumpTarget] = useState<TranscriptJump | null>(null);
   const [branchDialog, setBranchDialog] = useState<{ through?: { id: string; ordinal: number } } | null>(null);
+  const [viewGuideVersion, setViewGuideVersion] = useState<number | null>(null);
   const [authorNoteOpen, setAuthorNoteOpen] = useState(false);
   useEffect(() => { setAuthorNoteOpen(false); setBranchDialog(null); }, [chatId, tab]);
   const [contextExpanded, setContextExpanded] = useState(false);
   const [chatDetailsTarget, setChatDetailsTarget] = useState<HTMLDivElement | null>(null);
-  const [generationId, setGenerationId] = useState('');
-  const returnToChat = useCallback(() => { setTab('story'); setPeek(false); setGenerationId(''); }, []);
+  const [inspectorRequestId, setInspectorRequestId] = useState('');
+  const [inspectorView, setInspectorView] = useState<InspectorView>('messages');
+  useEffect(() => { if (tab !== 'request') setInspectorView('messages'); }, [tab]);
+  const returnToChat = useCallback(() => { setTab('story'); setPeek(false); setInspectorRequestId(''); }, []);
   const chatToolsLoading = tab === 'settings' && chatId !== null && !snapshot
     || tab === 'memory' && snapshot && toolSnapshot?.id !== snapshot.id;
   useEscapeAction(session?.authenticated && library && chatToolsLoading ? returnToChat : undefined);
@@ -186,21 +254,35 @@ export function App() {
   const transcriptFrame = useRef<HTMLDivElement>(null);
   const { transcript, awayFromLatest, scrollToLatest, preservePosition, followingLatest, jumpToTurn, captureScroll, restoreScroll } =
     useTranscriptScroll(view === 'story' ? snapshot?.id ?? null : null, snapshot);
+  const scrollAfterSend = useRef<string | null>(null);
   useLayoutEffect(() => {
+    if (scrollAfterSend.current && view === 'story' && snapshot?.id === scrollAfterSend.current) scrollToLatest();
+    scrollAfterSend.current = null;
+  });
+  useLayoutEffect(() => {
+    if (!edit) return;
+    const field = composerForm.current?.elements.namedItem('turn-input');
+    if (field instanceof HTMLTextAreaElement) focusComposerAtEnd(field);
+  }, [edit?.turnId, edit?.part]);
+  useLayoutEffect(() => {
+    const saved = draftPosition.current;
+    if (!saved || edit) return;
+    if (saved.chatId !== chatId) {
+      draftPosition.current = null;
+      return;
+    }
+    // A save can finish in another view. Consume the position when this
+    // branch's draft is actually back in the composer.
     const form = composerForm.current;
     const field = form?.elements.namedItem('turn-input');
-    const closingHere = form && form === editingComposer.current;
-    editingComposer.current = edit ? form : null;
-    if (!(field instanceof HTMLTextAreaElement)) return;
-    if (edit) {
-      field.setSelectionRange(field.value.length, field.value.length);
-    } else if (closingHere) {
-      if (isPhoneOrTablet(navigator)) field.blur();
-      else if (document.activeElement === document.body || form.contains(document.activeElement)) {
-        field.focus({ preventScroll: true });
-      }
+    if (!form || !(field instanceof HTMLTextAreaElement)) return;
+    draftPosition.current = null;
+    if (isPhoneOrTablet(navigator)) field.blur();
+    else if (document.activeElement === document.body || form.contains(document.activeElement)) {
+      field.focus({ preventScroll: true });
     }
-  }, [edit?.turnId, edit?.part]);
+    restoreComposerPosition(field, saved.position);
+  }, [Boolean(edit), chatId, view, snapshot?.id]);
   const reportServerError = useCallback(() => setConnectionWarning(current => current ?? 'visible'), []);
   const clearServerError = useCallback(() => setConnectionWarning(null), []);
   const sessionRead = useRef<Promise<boolean> | null>(null);
@@ -231,9 +313,25 @@ export function App() {
   }, [drafts.syncError, refreshSession]);
   const editRef = useRef(edit);
   editRef.current = edit;
-  const refreshReader = useRef<(request: RefreshRequest) => Promise<void>>(async () => {});
-  const [refreshQueue] = useState(() => new RefreshQueue(request => refreshReader.current(request)));
-  const refresh = useCallback((scope: RefreshScope = fullRefresh, resume?: ResumeRefresh) => refreshQueue.request(scope, resume), [refreshQueue]);
+  function publishStory(state: StorySnapshot | null) {
+    if (state?.composerDraft) drafts.acceptStoryDraft(state.id, state.composerDraft);
+    snapshotRef.current = state;
+    setSnapshot(state);
+  }
+  function showConfirmedStory(state: StorySnapshot, latest: boolean) {
+    if (selectedChat.current !== state.id || visibleView.current !== 'story' || datasetChanged()) return;
+    const current = snapshotRef.current;
+    // Keep newer stream output if a notification already reached the displayed window.
+    if (current?.id === state.id && (current.revision > state.revision
+      || (current.revision === state.revision && !(latest && current.page.hasNewer)))) return;
+    preservePosition(!latest && Boolean(current?.page.hasNewer));
+    loadId.current++;
+    pageRequest.current?.controller.abort();
+    trackPageRequest(null);
+    publishStory(state);
+    const deferred = takeDeferredRefresh();
+    if (deferred) void refresh(deferred.scope, deferred.resume);
+  }
   function takeDeferredRefresh() {
     const deferred = deferredRefresh.current;
     deferredRefresh.current = null;
@@ -242,7 +340,7 @@ export function App() {
   }
   refreshReader.current = async request => {
     const { scope: requested, resume } = request;
-    if (pageBusy.current) {
+    if (pageRequest.current) {
       refreshPending.current = true;
       deferredRefresh.current = mergeRefreshRequests(deferredRefresh.current, request);
       return;
@@ -262,8 +360,13 @@ export function App() {
       };
       const cached = libraryCache.current;
       const scope = cached ? requested : fullRefresh;
+      const libraryQuery = new URLSearchParams({ includeLorebookUses: 'false' });
+      if (cached?.builtinPresetCatalog) {
+        libraryQuery.set('knownRevision', String(cached.revision));
+        libraryQuery.set('knownBuiltinCatalog', cached.builtinPresetCatalog);
+      }
       const [update, appearanceResult, defaults, behaviorResult] = await Promise.all([
-        scope.library ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?includeLorebookUses=false${cached ? `&knownRevision=${cached.revision}` : ''}`) : null,
+        scope.library ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?${libraryQuery}`) : null,
         scope.appearance ? read<unknown>('/application/appearance')
           .then(value => ({ value: appearanceStatusSchema.parse(value), error: null }))
           .catch(error => ({ value: null, error: errorText(error, msg("app.chat_appearance_could_not_be_loaded")) })) : null,
@@ -292,9 +395,12 @@ export function App() {
           selected = preferredBranch(branches, branchSelections.get(groupId))?.id ?? null;
         }
       }
-      const current = forceLatest.current ? null : snapshotRef.current;
+      // Reconcile streamed replies at the destination of a pending Send, even from an older page.
+      const current = forceLatest.current || (selected && pendingDraftSend.current === selected) ? null : snapshotRef.current;
       const keepWindow = current?.id === selected && (current.page.hasNewer || !followingLatest() || Boolean(editRef.current));
       const parameters = new URLSearchParams({ limit: String(current?.id === selected ? Math.max(transcriptInitialSize, current.page.turns.length) : transcriptInitialSize) });
+      if (selected) parameters.set('knownDraftRevision', String(drafts.knownRevision(selected)));
+      if (editRef.current && selected === requestedChat) parameters.set('editingTurnId', editRef.current.turnId);
       const first = current?.page.turns[0];
       if (keepWindow && first) parameters.set('anchor', first.id);
       const storyPath = selected ? `/chats/${selected}/story` : null;
@@ -305,7 +411,9 @@ export function App() {
       catch (error) {
         if (id !== loadId.current) return;
         if (!(error instanceof ApiError) || error.status !== 409 || !storyPath) throw error;
-        state = await readRequired<StorySnapshot>(storyPath);
+        parameters.delete('anchor');
+        parameters.delete('limit');
+        state = await readRequired<StorySnapshot>(storyPath, `?${parameters}`);
         windowReset = true;
       }
       if (id === loadId.current && requestedChat === selectedChat.current && !datasetChanged()) {
@@ -318,8 +426,7 @@ export function App() {
         }
         if (readStory) {
           const selectionChanged = snapshotRef.current?.id !== state?.id;
-          snapshotRef.current = state;
-          setSnapshot(state);
+          publishStory(state);
           if (state && selectionChanged) {
             const groupId = state.groupId ?? state.id;
             if (branchSelections.get(groupId) !== state.id) {
@@ -345,7 +452,7 @@ export function App() {
         }
         if (behaviorResult) setChatBehaviorError(behaviorResult.error);
         if (selected !== requestedChat) {
-          setChatId(selected); setEdit(null); setPeek(false); setGenerationId('');
+          setChatId(selected); setEdit(null); setPeek(false); setInspectorRequestId('');
           if (!selected) rememberChat(null);
         }
         if (!selected) setTab(current => current === 'library' || current === 'data' ? current : 'story');
@@ -473,7 +580,7 @@ export function App() {
     }
   }, [view, session?.authenticated, refresh]);
 
-  useEffect(() => { setPeek(false); setGenerationId(''); }, [snapshot?.id]);
+  useEffect(() => { setPeek(false); setInspectorRequestId(''); }, [snapshot?.id]);
   useEffect(() => {
     if (!snapshot || tab !== 'memory') {
       setToolSnapshot(null);
@@ -489,9 +596,9 @@ export function App() {
   }, [tab, snapshot?.id, snapshot?.revision, snapshot?.memory.revision, toolRefresh, toolRetry]);
 
   useEffect(() => {
-    return () => { pageRequest.current?.abort(); };
+    return () => { pageRequest.current?.controller.abort(); };
   }, [chatId, view, session?.authenticated]);
-  useEffect(() => { if (dataChanged) pageRequest.current?.abort(); }, [dataChanged]);
+  useEffect(() => { if (dataChanged) pageRequest.current?.controller.abort(); }, [dataChanged]);
 
   useLayoutEffect(() => {
     if (!jumpTarget) return;
@@ -502,7 +609,15 @@ export function App() {
   async function moveTranscript(direction: 'older' | 'newer' | 'latest' | TranscriptJump, automatic = false) {
     const jump = typeof direction === 'object' ? direction : null;
     const current = snapshotRef.current;
-    if (!current || pageBusy.current || editRef.current || datasetChanged() || (jump && current.id !== jump.chatId)) {
+    const toLatest = direction === 'latest';
+    const editTurnId = editRef.current?.turnId;
+    if (toLatest && current && !current.page.hasNewer) {
+      pageRequest.current?.controller.abort();
+      scrollToLatest();
+      return;
+    }
+    if (!current || datasetChanged() || (jump && current.id !== jump.chatId)
+      || (pageRequest.current && (!toLatest || pageRequest.current.latest)) || (editTurnId && !toLatest)) {
       if (jump) throw new LocalizedError(msg('pins.jump_failed'));
       return;
     }
@@ -512,6 +627,8 @@ export function App() {
     if (automatic && (focusedTurn() || document.querySelector('dialog[open]'))) return;
     if (direction === 'older' && !current.page.hasOlder || direction === 'newer' && !current.page.hasNewer) return;
     const parameters = new URLSearchParams();
+    if (editTurnId) parameters.set('editingTurnId', editTurnId);
+    parameters.set('knownDraftRevision', String(drafts.knownRevision(current.id)));
     if (jump) {
       parameters.set('anchor', jump.turnId);
       parameters.set('revision', String(jump.revision));
@@ -525,9 +642,8 @@ export function App() {
     }
     const id = ++loadId.current;
     const controller = new AbortController();
-    pageRequest.current = controller;
-    pageBusy.current = true;
-    setPageLoading(true);
+    pageRequest.current?.controller.abort();
+    trackPageRequest({ controller, latest: toLatest });
     setPageError('');
     try {
       let state = await api<StorySnapshot>(`/chats/${current.id}/story?${parameters}`, 'GET', undefined, controller.signal);
@@ -537,7 +653,9 @@ export function App() {
       if (refreshPending.current && direction !== 'latest') {
         state = await api<StorySnapshot>(`/chats/${current.id}/story?${parameters}`, 'GET', undefined, controller.signal);
       }
-      if (id !== loadId.current || controller.signal.aborted || datasetChanged() || editRef.current) {
+      const activeEdit = editRef.current;
+      if (id !== loadId.current || controller.signal.aborted || datasetChanged()
+        || (activeEdit && (!toLatest || activeEdit.turnId !== editTurnId))) {
         if (jump) throw new LocalizedError(msg('pins.jump_failed'));
         return;
       }
@@ -546,11 +664,10 @@ export function App() {
         if (!state.page.turns.some(turn => turn.id === jump.turnId)) throw new LocalizedError(msg('pins.jump_failed'));
         setPinnedChat(null);
         setJumpTarget(jump);
-      } else if (document.querySelector('dialog[open]') || (focusedTurnId && !state.page.turns.some(turn => turn.id === focusedTurnId))) return;
+      } else if (document.querySelector('dialog[open]') || (!toLatest && focusedTurnId && !state.page.turns.some(turn => turn.id === focusedTurnId))) return;
       preservePosition(direction !== 'latest');
       if (direction === 'latest') scrollToLatest();
-      snapshotRef.current = state;
-      setSnapshot(state);
+      publishStory(state);
     } catch (error) {
       if (id === loadId.current && !controller.signal.aborted) {
         if (error instanceof ApiError && error.status === 409) refreshPending.current = true;
@@ -559,9 +676,8 @@ export function App() {
       }
       if (jump) throw new LocalizedError(msg('pins.jump_failed'));
     } finally {
-      if (id === loadId.current) {
-        pageBusy.current = false;
-        setPageLoading(false);
+      if (pageRequest.current?.controller === controller) {
+        trackPageRequest(null);
         if (refreshPending.current) {
           const deferred = takeDeferredRefresh();
           void latestRefresh.current(deferred?.scope, deferred?.resume);
@@ -588,16 +704,16 @@ export function App() {
   const preparation = snapshot?.preparation;
   const preparing = preparation?.status === 'running' ? preparation : undefined;
   const regenerationPreparation = active?.kind === 'regeneration' && preparing?.generationId === active.id;
-  const working = Boolean(active || preparing);
+  const guidance = snapshot?.guidance;
+  const learning = guidance?.status === 'running';
+  const working = Boolean(active || preparing || learning);
   const authorNote = useAuthorNote(snapshot, working || busy || dataChanged, (id, status) => {
     const current = snapshotRef.current;
     if (current?.id !== id || status.revision < current.revision) return;
-    // Retire pagination together with its read identity; its old finally block
-    // can no longer release the loading flag after that identity changes.
+    // Retire pagination before applying the acknowledged settings revision.
     loadId.current++;
-    pageRequest.current?.abort();
-    pageBusy.current = false;
-    setPageLoading(false);
+    pageRequest.current?.controller.abort();
+    trackPageRequest(null);
     const deferred = takeDeferredRefresh();
     const next = { ...current, revision: status.revision, settings: { ...current.settings, authorNote: status.settings } };
     snapshotRef.current = next;
@@ -611,11 +727,13 @@ export function App() {
   const impersonateMemoryStale = impersonateUsesSummary && memoryNeedsReview;
   const pending = snapshot?.latestTurn?.complete === false;
   const latest = snapshot?.latestGeneration;
-  const suggestion = snapshot?.suggestion;
-  const recoveredEdit = edit && snapshot && !snapshot.page.turns.some(turn => turn.id === edit.turnId) ? edit : null;
+  const suggestion = savingSuggestion?.attempt ?? (snapshot?.suggestion?.id === appliedSuggestionId ? undefined : snapshot?.suggestion);
+  const recoveredEdit = edit && snapshot && snapshot.existingEditTurnId !== edit.turnId
+    && !snapshot.page.turns.some(turn => turn.id === edit.turnId) ? edit : null;
   const composerEdit = recoveredEdit ? null : edit;
   const hasDraft = Boolean(draft.trim());
-  const continuationTarget = !hasDraft && snapshot?.latestTurn?.complete ? snapshot.latestTurn : null;
+  const hasSuggestionPanel = Boolean(suggestion?.sessionId);
+  const continuationTarget = !hasSuggestionPanel && !drafts.unconfirmedSubmission && !hasDraft && snapshot?.latestTurn?.complete ? snapshot.latestTurn : null;
   const continuationBlocked = continuationTarget?.continuationBlocked;
   const continuationPreview = !continuationBlocked && (!working || active?.kind === 'continuation') && !drafts.recovery
     ? continuationTarget?.id : undefined;
@@ -624,45 +742,14 @@ export function App() {
   const interruption = preparation?.status === 'interrupted' && preparation.generationId === latest?.id
     ? preparation.errorMessage ?? preparation.error : null;
   const latestError = interruption ?? latest?.errorMessage ?? latest?.error;
-  const history = useGenerationHistory(snapshot?.id ?? null, tab === 'request', `${toolRefresh}:${snapshot?.latestGeneration?.id}:${snapshot?.latestGeneration?.status}:${snapshot?.latestGeneration?.requestAvailable}`, generationId);
-  useEffect(() => {
-    if (tab === 'request' && history.missingSelected && !history.loading && !history.error && generationId) setGenerationId('');
-  }, [tab, history.missingSelected, history.loading, history.error, generationId]);
-  const shownGeneration = history.items.find(generation => generation.id === generationId)
-    ?? (history.selected?.id === generationId ? history.selected : null);
-  const requestOptions = shownGeneration && !history.items.some(item => item.id === shownGeneration.id)
-    ? [shownGeneration, ...history.items] : history.items;
-  const savedRequestOptions = requestOptions.map(generation => {
-    const date = new Date(generation.createdAt).toLocaleString(locale());
-    const status = stateLabel(generation.status);
-    const action = generation.kind === 'impersonate' ? 'impersonate.attempt_label'
-      : generation.kind === 'continuation' ? 'continue.attempt_label' : null;
-    return { value: generation.id, label: action ? t(action, { date, status }) : `${date} · ${status}` };
-  });
   const preview = useRequestPreview(snapshot, tab === 'settings' || preparing?.mode === 'prepare' || regenerationPreparation ? '' : draft,
-    view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && !generationId || peek,
+    view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && (!inspectorRequestId || inspectorView === 'compare') || peek,
     tab === 'memory' || tab === 'settings' ? undefined
       : openingPreview ? { kind: 'opening' }
       : continuationPreview ? { kind: 'continuation', turnId: continuationPreview } : undefined);
   const currentRequest = snapshot?.connection && (tab !== 'settings' || preview.estimateCurrent) ? preview.estimate : null;
   const inspectionCurrent = preview.current;
   const inspectionError = formatMessage(preview.error) || (!currentRequest && snapshot?.connection ? t('app.counting_current_input') : '');
-  const [savedInspection, setSavedInspection] = useState<{ chatId: string; generationId: string; request: RequestPreview | null; error: MessageText } | null>(null);
-  const [savedInspectionRetry, setSavedInspectionRetry] = useState(0);
-  const savedRequestPresent = Boolean(shownGeneration?.requestAvailable);
-  useEffect(() => {
-    if (tab !== 'request' || !snapshot || !generationId || !savedRequestPresent) {
-      setSavedInspection(null);
-      return;
-    }
-    const controller = new AbortController();
-    api<RequestPreview | null>(`/chats/${snapshot.id}/generations/${encodeURIComponent(generationId)}/request`, 'GET', undefined, controller.signal).then(request => {
-      if (!controller.signal.aborted) setSavedInspection({ chatId: snapshot.id, generationId, request, error: '' });
-    }).catch(error => { if (!controller.signal.aborted) setSavedInspection({ chatId: snapshot.id, generationId, request: null, error: errorText(error) }); });
-    return () => controller.abort();
-  }, [tab, snapshot?.id, generationId, savedRequestPresent, savedInspectionRetry]);
-  const matchingSavedInspection = savedInspection?.chatId === snapshot?.id && savedInspection?.generationId === generationId ? savedInspection : null;
-  const shownRequest = generationId ? matchingSavedInspection?.request : preview.request;
   const savedConnection = library?.connections.find(item => item.id === roleplayConnectionId(snapshot?.settings.connectionId));
   const sidebarBudget = currentRequest?.budget ?? (snapshot && savedConnection ? {
     memoryMode: usesMaximumCompression(snapshot.settings.memoryMode, summariesEnabled, Boolean(snapshot.settings.contextPresetId)) ? 'maximum' as const : undefined,
@@ -704,14 +791,43 @@ export function App() {
       return !datasetChanged() && story?.id === id && story.revision >= revision && Boolean(branch && branch.revision >= revision);
     });
   }
+  async function editSuggestion(text: string) {
+    const { savedRevision: base, localEditId } = drafts;
+    if (!snapshot || !suggestion || base === null || !localEditId || busy) return;
+    const id = snapshot.id;
+    const field = composerForm.current?.elements.namedItem('turn-input');
+    setApplyingSuggestion({ chatId: id, attempt: suggestion, draft, localEditId });
+    setBusy(true);
+    setFailure(null);
+    try {
+      await drafts.replace(id, text, base, suggestion.id);
+      if (datasetChanged()) return;
+      if (selectedChat.current === id && field instanceof HTMLTextAreaElement) suggestionFocus.current = { field, localEditId };
+      setAppliedSuggestionId(suggestion.id);
+    } catch (error) {
+      if (selectedChat.current === id) setFailure({ kind: 'action', message: errorText(error) });
+    } finally {
+      setApplyingSuggestion(null);
+      setBusy(false);
+      void refresh(workspaceRefresh);
+    }
+  }
   const canStartAction = Boolean(snapshot?.connection && !connectionWarning && !busy && !working
     && !authorNote.pending && !dataChanged && drafts.ready && !drafts.recovery && !edit);
   const canSendTurn = canStartAction && !pending && !memoryStale;
-  const canSubmit = canSendTurn && (hasDraft || Boolean(continuationTarget && !continuationBlocked));
-  const canSendSuggestion = canSendTurn && !drafts.unconfirmedRequestId;
+  const chosenSuggestion = hasSuggestionPanel && sendableSuggestion?.chatId === snapshot?.id
+    && sendableSuggestion?.attemptId === suggestion?.id ? sendableSuggestion : null;
+  const unconfirmed = drafts.unconfirmedSubmission;
+  const canSendSuggestion = canSendTurn && Boolean(chosenSuggestion && (!unconfirmed
+    || (unconfirmed.dismissSuggestionId === chosenSuggestion.attemptId
+      && unconfirmed.text === trimBoundaryNewlines(chosenSuggestion.text))));
+  const canSubmit = hasSuggestionPanel ? canSendSuggestion
+    : canSendTurn && (Boolean(unconfirmed) || hasDraft || Boolean(continuationTarget && !continuationBlocked));
   const canGenerateOpening = canStartAction && !memoryStale && snapshot?.totalTurns === 0;
   const canImpersonate = canStartAction && !impersonateMemoryStale && !pending && !drafts.unconfirmedRequestId;
-  const canSaveEdit = Boolean(composerEdit && snapshot?.id === chatId && !busy && !working && !dataChanged);
+  const automaticGuidanceEnabled = snapshot?.settings.authorNote?.automaticGuidanceEnabled === true;
+  const guidanceSavePending = authorNote.pending && (automaticGuidanceEnabled || authorNote.draft?.automaticGuidanceEnabled);
+  const canSaveEdit = Boolean(composerEdit && snapshot?.id === chatId && !busy && !working && !dataChanged && !guidanceSavePending);
   const enterKeyBehavior = chatBehaviorError ? 'button-only' : chatBehavior?.settings.enterKeyBehavior ?? 'button-only';
   const mobileKeyboard = isPhoneOrTablet(navigator);
   const macKeyboard = isMacKeyboard(navigator);
@@ -721,8 +837,30 @@ export function App() {
         : enterKeyBehavior === 'enter' && !mobileKeyboard ? t('continue.shortcut_enter') : t('continue.action'))
       : enterKeyBehavior === 'ctrl-enter' ? t(macKeyboard ? 'chat_behavior.send_ctrl_mac' : 'chat_behavior.send_ctrl')
         : enterKeyBehavior === 'enter' && !mobileKeyboard ? t('chat_behavior.send_enter') : t('app.send');
-  const saveEditTitle = enterKeyBehavior === 'ctrl-enter' ? t(macKeyboard ? 'chat_behavior.save_edit_ctrl_mac' : 'chat_behavior.save_edit_ctrl')
+  const saveEditTitle = guidanceSavePending ? t('author_note.pending') : enterKeyBehavior === 'ctrl-enter' ? t(macKeyboard ? 'chat_behavior.save_edit_ctrl_mac' : 'chat_behavior.save_edit_ctrl')
     : enterKeyBehavior === 'enter' && !mobileKeyboard ? t('chat_behavior.save_edit_enter') : t('app.save_edit');
+
+  function requestImpersonation() {
+    if (!snapshot || !canImpersonate || sendInFlight.current || authorNote.editor.getSnapshot().pending) return;
+    void command(() => impersonate(snapshot.id, snapshot.revision, draft, undefined, suggestion?.requestId));
+  }
+
+  const handleImpersonateShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (!canImpersonate || !workspaceShortcut(event, 'KeyI')
+      || document.querySelector('dialog[open], [role="menu"], [role="listbox"]')) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && target !== composerForm.current?.elements.namedItem('turn-input')
+      && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], [role="combobox"]'))) return;
+    event.preventDefault();
+    if (!event.repeat) requestImpersonation();
+  });
+  const storyShortcutActive = view === 'story' && session?.authenticated === true && Boolean(snapshot && library);
+  useEffect(() => {
+    if (!storyShortcutActive) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => handleImpersonateShortcut(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [storyShortcutActive]);
 
   function submitWithChatShortcut(event: KeyboardEvent<HTMLTextAreaElement>, allowed: boolean) {
     if (!isComposerSendKey(event.nativeEvent, enterKeyBehavior, mobileKeyboard, macKeyboard)) return;
@@ -730,24 +868,36 @@ export function App() {
     if (!event.repeat && allowed) event.currentTarget.form?.requestSubmit();
   }
 
-  async function send(suggested?: { text: string; attemptId: string }) {
-    if (!snapshot || !(suggested ? canSendSuggestion : canSubmit) || authorNote.editor.getSnapshot().pending || sendInFlight.current) return;
+  async function send() {
+    if (!snapshot || !canSubmit || authorNote.editor.getSnapshot().pending || sendInFlight.current) return;
     const id = snapshot.id;
-    const sent = suggested || continuationTarget ? null : drafts.stage(id, snapshot.revision, suggestion?.id);
+    const sent = continuationTarget ? null : drafts.stage(id, snapshot.revision, chosenSuggestion ?? undefined);
+    if (sent) {
+      pendingDraftSend.current = id;
+      setStoryBeforeCommand(snapshot);
+    }
     sendInFlight.current = true;
-    setAwaitingSend(id);
+    setAwaitingSend({ chatId: id, showNotice: false });
+    const noticeTimer = window.setTimeout(() => setAwaitingSend({ chatId: id, showNotice: true }), 1_000);
     setBusy(true); setFailure(null);
     let accepted = false;
     const deadline = AbortSignal.timeout(8_000);
     try {
-      if (suggested) await sendSuggestion(id, snapshot.revision, suggested.attemptId, suggested.text, deadline);
-      else if (continuationTarget) await continueResponse(id, continuationTarget.id, snapshot.revision, deadline);
+      if (continuationTarget) await continueResponse(id, continuationTarget.id, snapshot.revision, deadline);
       else if (sent) {
-        const result = await api<{ draft?: unknown }>(`/chats/${id}/turns`, 'POST', sent.submission, deadline);
+        const result = await api<{ draft?: unknown; story: StorySnapshot }>(`/chats/${id}/turns`, 'POST',
+          { ...sent.submission, includeStory: true }, deadline);
+        if (datasetChanged()) return;
+        showConfirmedStory(result.story, true);
         drafts.acknowledge(id, sent, composerDraftSchema.optional().parse(result.draft));
       }
       accepted = true;
-      if (selectedChat.current === id) { setPeek(false); scrollToLatest(); forceLatest.current = true; }
+      if (selectedChat.current === id) {
+        setPeek(false);
+        if (sent) scrollAfterSend.current = id;
+        else scrollToLatest();
+        forceLatest.current = true;
+      }
     } catch (error) {
       // A server rejection is definite; a lost response is ambiguous, so retain its request identity.
       if (sent && error instanceof ApiError && error.status < 500) drafts.reject(id, sent);
@@ -756,9 +906,14 @@ export function App() {
         setFailure({ kind: 'action', message: deadline.aborted ? msg('composer_draft.unconfirmed') : errorText(error) });
       }
     } finally {
+      window.clearTimeout(noticeTimer);
       setAwaitingSend(null);
+      if (sent) {
+        pendingDraftSend.current = null;
+        setStoryBeforeCommand(null);
+      }
       // An uncertain send may be retried with its saved identity even when a read is stalled.
-      if (accepted) await refreshQueue.requestBatch(workspaceRefresh);
+      if (accepted && !sent) await refreshQueue.requestBatch(workspaceRefresh);
       else void latestRefresh.current(workspaceRefresh);
       sendInFlight.current = false;
       setBusy(false);
@@ -777,15 +932,33 @@ export function App() {
     }
   }
 
-  async function saveEdit(event: FormEvent) {
-    event.preventDefault();
+  async function saveEdit() {
     if (!snapshot || !edit || !canSaveEdit || editSaveInFlight.current) return;
+    const { skipGuidance } = edit;
     editSaveInFlight.current = true;
+    setStoryBeforeCommand(snapshot);
+    setBusy(true);
+    setFailure(null);
     try {
-      const saved = await branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/turns/${edit.turnId}/${edit.part}`, 'PATCH', { revision: edit.revision, text: edit.text }));
-      if (saved) setEdit(current => current === edit ? null : current);
+      // Separate save choices while retaining the existing identities for ordinary saves.
+      const action = skipGuidance ? `edit-no-guidance-${edit.part}-${edit.turnId}`
+        : (edit.part === 'assistant' ? 'learn-' : 'edit-input-') + edit.turnId;
+      const storyWindow = { anchor: snapshot.page.turns[0]?.id, limit: Math.max(transcriptInitialSize, snapshot.page.turns.length),
+        knownDraftRevision: drafts.knownRevision(snapshot.id) };
+      const story = await stagedCommand(action, snapshot.id, turnEditCommandSchema,
+        () => ({ requestId: newId(), revision: edit.revision, partRevision: edit.partRevision, text: edit.text, ...(skipGuidance && { skipGuidance: true as const }) }),
+        body => api<StorySnapshot>(`/chats/${snapshot.id}/turns/${edit.turnId}/${edit.part}`, 'PATCH',
+          { ...body, storyWindow }, AbortSignal.timeout(15_000)),
+        body => body.revision === edit.revision && body.partRevision === edit.partRevision && body.text === edit.text && Boolean(body.skipGuidance) === skipGuidance);
+      showConfirmedStory(story, false);
+      if (!datasetChanged()) setEdit(current => current === edit ? null : current);
+    } catch (error) {
+      if (selectedChat.current === snapshot.id) setFailure({ kind: 'action', message: errorText(error, msg('app.the_request_failed')) });
     } finally {
+      setStoryBeforeCommand(null);
       editSaveInFlight.current = false;
+      setBusy(false);
+      void refresh(workspaceRefresh);
     }
   }
 
@@ -793,6 +966,14 @@ export function App() {
     close={() => setConnectionWarning(current => current === 'visible' ? 'dismissed' : current)} />;
   const noteSaveNotice = useAuthorNoteSaveNotice(!authorNoteOpen && authorNote.saving, authorNote.error);
   const notices: ComposerNotice[] = [];
+  if (guidance && snapshot && !learning && guidance.status !== 'cancelled' && guidance.status !== 'unchanged') notices.push({
+    id: 'guidance', kind: 'outcome', occurrence: guidance.id, role: 'status',
+    message: t(`guidance.${guidance.status}`),
+    tone: guidance.status === 'failed' || guidance.status === 'stale' || guidance.status === 'interrupted' ? 'warning' : undefined,
+    action: automaticGuidanceEnabled && authorNote.draft?.automaticGuidanceEnabled !== false && guidance.resultVersion !== null && <span className="guidance-notice-action"><span aria-hidden="true">·</span> <button type="button" className="quiet" onClick={() => {
+      setViewGuideVersion(guidance.resultVersion); setAuthorNoteOpen(true);
+    }}>{t('guidance.view')}</button></span>,
+  });
   if (recoveredEdit) notices.push({
     id: 'turn-edit', occurrence: `${recoveredEdit.turnId}:${recoveredEdit.part}`, role: 'alert', kind: 'warning', message: t('app.the_edited_turn_was_removed_or_replaced'),
     detail: messageId => <>
@@ -817,8 +998,9 @@ export function App() {
     action: <button type="button" onClick={drafts.review}>{t('app.use_recovered_draft')}</button>,
   });
   if (drafts.storage === 'failed') notices.push({ id: 'draft-storage', role: 'alert', kind: 'warning', message: t('app.draft_could_not_be_saved_in_this') });
-  if (awaitingSend === snapshot?.id) notices.push({ id: 'awaiting-send', role: 'status', kind: 'progress', message: t('composer_draft.waiting') });
-  else {
+  if (awaitingSend && awaitingSend.chatId === snapshot?.id) {
+    if (awaitingSend.showNotice) notices.push({ id: 'awaiting-send', role: 'status', kind: 'progress', message: t('composer_draft.waiting') });
+  } else {
     if (connectionWarning) notices.push({ id: 'offline', role: 'status', kind: 'warning', message: t('composer_draft.offline') });
     if (drafts.unconfirmedRequestId && !drafts.recovery) notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
   }
@@ -862,9 +1044,8 @@ export function App() {
   if (!session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
   function selectChat(id: string | null, destination: 'story' | 'settings') {
     loadId.current++;
-    pageRequest.current?.abort();
-    pageBusy.current = false;
-    setPageLoading(false);
+    pageRequest.current?.controller.abort();
+    trackPageRequest(null);
     setPageError('');
     selectedChat.current = id;
     const deferred = takeDeferredRefresh();
@@ -873,12 +1054,13 @@ export function App() {
     setChatId(id);
     setNewChatRequested(false);
     setTab(destination);
+    setStoryBeforeCommand(null);
     setEdit(null);
     setPeek(false);
     setBranchDialog(null);
     setPinnedChat(null);
     setJumpTarget(null);
-    setGenerationId('');
+    setInspectorRequestId('');
     if (snapshotRef.current?.id !== id) {
       snapshotRef.current = null;
       setSnapshot(null);
@@ -886,9 +1068,10 @@ export function App() {
     }
   }
   function openChat(id: string, destination: 'story' | 'settings' = 'story') {
-    if (newChatRequested && id === chatId && destination === 'story') {
+    if (id === selectedChat.current) {
       setNewChatRequested(false);
-      setTab('story');
+      setBranchDialog(null);
+      setTab(destination);
       return;
     }
     selectChat(id, destination);
@@ -954,8 +1137,8 @@ export function App() {
         </dd></div>
     </dl>
     <details className="context-dropdown" open={contextExpanded} onToggle={event => setContextExpanded(event.currentTarget.open)}>
-      <summary>{t('app.context')}<span>{!summariesEnabled ? t('app.summaries_are_disabled')
-        : snapshot.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history')}</span></summary>
+      <DisclosureSummary><span>{t('app.context')}<small>{!summariesEnabled ? t('app.summaries_are_disabled')
+        : snapshot.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history')}</small></span></DisclosureSummary>
       {currentRequest && sidebarLimit ? <>
         <InputMeter input={currentRequest.budget.inputTokens} {...sidebarLimit} />
         <BudgetBreakdown request={currentRequest} />
@@ -963,8 +1146,20 @@ export function App() {
       </> : <p className="small muted">{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
     </details>
   </>;
-  function signOut(returnFocus: HTMLElement) {
-    leaveEditor(() => void command(async () => {
+  const currentWorkspace = tab === 'library' || tab === 'data' ? tab : 'story';
+  const workspaceLabels = {
+    story: t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story'),
+    library: t('app.libraries'), data: t('app.settings'),
+  };
+  function navigateWorkspace(destination: WorkspaceDestination, returnFocus: HTMLButtonElement) {
+    if (destination === 'library' && tab === 'library') return;
+    leaveEditor(() => {
+      if (destination === 'library') setLibraryTarget(null);
+      setTab(destination);
+    }, { returnFocus });
+  }
+  function signOut() {
+    void command(async () => {
       await api('/logout', 'POST', {});
       libraryLeave.drafts.clear();
       setLibraryTarget(null);
@@ -972,9 +1167,10 @@ export function App() {
       setTab(current => current === 'library' || current === 'settings' ? 'story' : current);
       setSnapshot(null);
       await refreshSession(true);
-    }), { returnFocus, deferDiscard: true });
+    });
   }
 
+  const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
   return <ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app"
     style={keyboardViewport ? {
       position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
@@ -982,17 +1178,20 @@ export function App() {
     } as CSSProperties : undefined}>
     <header className="topbar">
       <div className="brand"><BrandMark /><div><strong>{t("app.ore")}</strong><small>{t("app.your_stories_room_to_continue")}</small></div></div>
-      <nav className="tabs" aria-label={t("app.workspace")}>
-        <button disabled={busy && (tab === 'library' || tab === 'settings')} aria-current={tab !== 'library' && tab !== 'data' ? 'page' : undefined} onClick={event => leaveEditor(() => setTab('story'), { returnFocus: event.currentTarget })}>{t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story')}</button>
-        <button disabled={busy && tab === 'settings'} aria-current={tab === 'library' ? 'page' : undefined} onClick={event => {
-          if (tab === 'library') return;
-          leaveEditor(() => { setLibraryTarget(null); setTab('library'); }, { returnFocus: event.currentTarget });
-        }}>{t("app.libraries")}</button>
-        <button disabled={busy && (tab === 'library' || tab === 'settings')} aria-current={tab === 'data' ? 'page' : undefined} onClick={event => leaveEditor(() => setTab('data'), { returnFocus: event.currentTarget })}>{t("app.settings")}</button>
-      </nav>
+      <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
+        presetUpdates={Object.values(library.builtinPresets ?? {}).some(preset => preset.updateAvailable)}
+        busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
+      {view === 'story' && snapshot && <div className="story-sidebar-control">
+        <button type="button" className="quiet" title={sidebarToggleLabel} aria-label={sidebarToggleLabel}
+          aria-controls="story-sidebar" aria-expanded={storySidebarVisible} onClick={() => setStorySidebarVisible(!storySidebarVisible)}>
+          <Icon name={storySidebarVisible ? 'SidebarHide' : 'SidebarShow'} />
+        </button>
+      </div>}
       <div className="chat-details-slot" ref={setChatDetailsTarget} />
-      <div className="connection-status" role="img" aria-label={connected ? t("app.connected") : t("app.reconnecting")}><span className={connected ? 'dot online' : 'dot'} /></div>
-      <button className="quiet signout" disabled={busy} onClick={event => signOut(event.currentTarget)}>{t("app.sign_out")}</button>
+      <FadingLabel className="workspace-title" label={workspaceLabels[currentWorkspace]} />
+      {connectionWarning === 'dismissed' && <div className="server-outage" role="status">
+        <Icon name="ErrorOutline" />{t('app.server_unreachable')}
+      </div>}
     </header>
     {datasetChangeNotice}
     {error && <div className="error-banner" role="alert"><span>{error}</span><div className="actions error-banner-actions">
@@ -1003,7 +1202,9 @@ export function App() {
       ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
       ...(chatBehaviorError ? [msg('chat_behavior.shortcuts_unavailable', { error: chatBehaviorError })] : []),
     ]} actions={() => <button type="button" className="secondary" onClick={() => void refresh()}>{t('app.retry_loading')}</button>} />
-    {tab === 'data' && <ApplicationSettings chatBehavior={behaviorEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
+    {tab === 'data' && <ApplicationSettings signOut={signOut} signingOutDisabled={busy}
+      presetRevision={library.revision} presetCatalog={library.builtinPresetCatalog} runCommand={command}
+      chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
     {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <div className="error-banner" role="alert">{toolError}<button onClick={() => setToolRetry(value => value + 1)}>{t("app.retry_loading")}</button></div>}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
     {view === 'story' && !snapshot && !failure && <main className="document-panel"><p role="status">{t('app.loading_your_story')}</p></main>}
@@ -1012,17 +1213,19 @@ export function App() {
         setHomeSelections(emptyNewChatSelections);
         openChat(id, destination);
       }} selections={homeSelections} chooseSelection={chooseHomeSelection} />}
-    {view === 'story' && snapshot && <ChatWorkspace sidebar={sidebar} navigation dismissDetails={jumpTarget?.chatId === snapshot.id} actions={<>
+    {view === 'story' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} storySidebarVisible={storySidebarVisible} dismissDetails={jumpTarget?.chatId === snapshot.id} actions={<>
         <button className="quiet chat-navigation-action" disabled={busy} onClick={event => closeChat(event.currentTarget)}><Icon name="Close" />{t('story_home.close_chat')}</button>
         <button className="quiet chat-navigation-action" aria-label={t("app.chat_settings")} onClick={() => setTab('settings')}><Icon name="Settings" />{t("app.chat_settings_2", { value: snapshot.promptDiagnostics?.length ? ` (${snapshot.promptDiagnostics.length})` : '' })}</button>
         <button className="quiet chat-navigation-action" onClick={() => setTab('memory')}><Icon name="List" />{t("app.inspect_memory")}</button>
         <button className="quiet chat-navigation-action" aria-haspopup="dialog" onClick={() => setBranchDialog({})}><Icon name="GitBranch" />{t("branches.title")}</button>
         <button className="quiet chat-navigation-action" aria-haspopup="dialog" onClick={openPins}><Icon name="BookmarkOutline" />{t('pins.title')}</button>
-        <button className="quiet chat-navigation-action" onClick={() => setAuthorNoteOpen(true)}><Icon name="TagOutline" />{t('author_note.title')}</button>
+        <button className="quiet chat-navigation-action" onClick={() => { setViewGuideVersion(null); setAuthorNoteOpen(true); }}><Icon name="TagOutline" />{t('guidance.dialog_title')}</button>
         <button className="quiet chat-navigation-action" onClick={() => setTab('request')}><Icon name="Code" />{t("app.request_inspector")}</button>
       </>}>
       <TranscriptScrollBoundary label={t("app.conversation")} snapshot={snapshot} editing={Boolean(composerEdit)}
-        keyboardViewportHeight={keyboardViewport?.height} captureScroll={captureScroll} restoreScroll={restoreScroll}>
+        regenerationId={active?.kind === 'regeneration' && !snapshot.page.hasNewer ? active.id : null}
+        transcript={transcript} keyboardViewportHeight={keyboardViewport?.height}
+        captureScroll={captureScroll} restoreScroll={restoreScroll}>
         {pageError && <div className="recovery" role="alert">{pageError}<button className="secondary" onClick={() => setPageError('')}>{t("app.dismiss")}</button></div>}
         <div className="transcript-frame" ref={transcriptFrame}><div className="transcript" ref={transcript}>
           {snapshot.page.hasOlder && <div className="history-page-control" data-history-direction="older"><button className="secondary" disabled={pageLoading || Boolean(edit)} onClick={() => void moveTranscript('older')}>{pageLoading ? t("app.loading_history") : t("app.load_older_turns")}</button></div>}
@@ -1086,16 +1289,21 @@ export function App() {
                 : turn.id === snapshot.latestTurn?.id && (snapshot.connection || !turn.complete)
                   ? {
                     kind: 'regenerate', disabled: !snapshot.connection || working || busy || authorNote.pending || Boolean(edit),
-                    run: () => void command(() => api(turn.complete ? `/chats/${snapshot.id}/turns/${turn.id}/regenerate` : `/chats/${snapshot.id}/retry`,
-                      'POST', { revision: snapshot.revision, requestId: newId() })),
+                    run: () => void command(() => turn.complete ? regenerateResponse(snapshot.id, turn.id, snapshot.revision, false)
+                      : api(`/chats/${snapshot.id}/retry`, 'POST', { revision: snapshot.revision, requestId: newId() })),
+                    options: turn.complete ? { ...swipePreference, error, missingMessages: !hasPromptMarker(snapshot.sources.prompt, 'messages'),
+                      submit: guidance => command(() => regenerateResponse(snapshot.id, turn.id, snapshot.revision, swipePreference.includePreviousSwipes, guidance)),
+                    } : undefined,
                   }
                   : null}
               select={id => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/turns/${turn.id}/variants/${id}/select`, 'POST', { revision: snapshot.revision }))}
               edit={part => {
                 const text = turn[part].text;
-                setEdit({ turnId: turn.id, part, original: text, text, revision: snapshot.revision });
+                const field = composerForm.current?.querySelector('textarea');
+                if (field && !edit) draftPosition.current = { chatId: snapshot.id, position: readComposerPosition(field) };
+                setEdit({ turnId: turn.id, part, original: text, text, revision: snapshot.revision, partRevision: turn[part].revision, skipGuidance: false });
                 // Mobile WebKit opens the native keyboard when focus is part of the tap.
-                composerForm.current?.querySelector('textarea')?.focus({ preventScroll: true });
+                field?.focus({ preventScroll: true });
               }}
               remove={() => {
                 const path = `/chats/${snapshot.id}/turns/${turn.id}`;
@@ -1122,9 +1330,9 @@ export function App() {
             {preparing && <PreparationStatus preparation={preparing} disabled={busy || dataChanged} openMemory={() => setTab('memory')}
               stop={() => void command(() => api(preparing.generationId ? `/generations/${preparing.generationId}/cancel` : `/context/jobs/${preparing.id}/cancel`, 'POST', {}))} />}
           </TranscriptNotices>}
-          {!recoveredEdit && (awayFromLatest || snapshot.page.hasNewer) && <button className="latest-turn secondary"
-            aria-label={t("app.latest_turn")} disabled={pageLoading || Boolean(edit)}
-            onClick={() => snapshot.page.hasNewer ? void moveTranscript('latest') : scrollToLatest()}>
+          {(awayFromLatest || snapshot.page.hasNewer) && <button className="latest-turn secondary"
+            aria-label={t("app.latest_turn")} disabled={snapshot.page.hasNewer && (loadingPage?.latest || dataChanged)}
+            onMouseDown={keepComposerKeyboard} onClick={() => void moveTranscript('latest')}>
             <span>{t("app.latest_turn")}</span><Icon name="ArrowShortBottom" />
           </button>}
         </div>
@@ -1134,26 +1342,26 @@ export function App() {
             showReasoning={appearance.settings.showReasoningDuringGeneration} draft={draft}
             speechColor={personaSpeechColor} textScale={appearance.settings.chatTextScale}
             canGenerate={canImpersonate}
-            canSend={canSendSuggestion} send={text => void send({ text, attemptId: suggestion.id })}
+            canSend={canSendSuggestion} send={() => void send()} onSendable={setSendableSuggestion}
             canReplace={!composerEdit && drafts.savedRevision !== null && !connectionWarning && !drafts.recovery && !drafts.unconfirmedRequestId}
-            replace={text => {
-              const base = drafts.savedRevision;
-              return base === null ? Promise.resolve(false) : command(() => drafts.replace(snapshot.id, text, base, suggestion.id));
-            }} preparing={preparing?.generationId === suggestion.id} actionsBlocked={busy || dataChanged}
+            replace={editSuggestion} preparing={preparing?.generationId === suggestion.id} actionsBlocked={busy || dataChanged}
             dismiss={() => void command(() => api(`/chats/${snapshot.id}/suggestions/${suggestion.id}/dismiss`, 'POST', {}, AbortSignal.timeout(8000)))}
             stop={() => void command(() => api(`/generations/${suggestion.id}/cancel`, 'POST', {}))}
             retry={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, suggestion.sessionId, suggestion.requestId))} />}
+          {learning && <div className="recovery composer-notice guidance-progress" role="status">
+            <p>{t('guidance.running')}</p>
+            <button type="button" className="secondary" disabled={busy || dataChanged} onClick={() => void command(() =>
+              api(`/chats/${snapshot.id}/guidance/${guidance.id}/cancel`, 'POST', {}))}>
+              <Icon name="Close" />{t('character_import.cancel')}
+            </button>
+          </div>}
           {composerNotices.visible.map(notice => <ComposerNoticePanel key={notice.id} notice={notice} dismiss={composerNotices.dismiss} />)}
         </div>
         <form ref={composerForm} className={isIOS ? 'composer composer-ios' : 'composer'} data-keyboard-visible={keyboardViewport ? true : undefined}
-          onSubmit={composerEdit ? saveEdit : event => { event.preventDefault(); void send(); }} onMouseDown={event => {
-            // Keep the touch target above the keyboard until its click lands.
-            if (isPhoneOrTablet(navigator) && event.button === 0 && event.target instanceof Element
-              && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
-          }}>
+          onSubmit={event => { event.preventDefault(); if (composerEdit) void saveEdit(); else void send(); }} onMouseDown={keepComposerKeyboard}>
           <div className="composer-surface">
             <div className="composer-actions">
-              <ActionMenu aboveTrigger focusMode={keyboardViewport ? 'editing' : 'item'} label={t('impersonate.more')}
+              <ActionMenu placement="composer" focusMode={keyboardViewport ? 'editing' : 'item'} label={t('impersonate.more')}
                 triggerRef={composerNotices.trigger} triggerIcon={hasHiddenNotices ? 'ErrorOutline' : undefined}
                 triggerDescription={hasHiddenNotices ? showComposerNotices : undefined}
                 disabled={!hasHiddenNotices && !composerEdit && !canImpersonate} revision={snapshot.revision}>
@@ -1161,28 +1369,39 @@ export function App() {
                   onClick={event => composerNotices.restore(event.detail === 0)}>
                   <Icon name="ErrorOutline" />{showComposerNotices}
                 </button>}
-                <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={!canImpersonate} onClick={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, undefined, suggestion?.requestId))}>
-                  <PersonaIcon />{t('impersonate.action')}
+                <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={!canImpersonate}
+                  aria-keyshortcuts={mobileKeyboard ? undefined : macKeyboard ? 'Meta+I' : 'Control+I'} onClick={requestImpersonation}>
+                  {t('impersonate.action')}
+                  {!mobileKeyboard && <kbd className="composer-action-shortcut" aria-hidden="true">{macKeyboard ? '⌘I' : 'Ctrl+I'}</kbd>}
                 </button>
               </ActionMenu>
             </div>
             <div className="composer-field">
-              {composerEdit && <div className="composer-edit-header">
+              {composerEdit && <div className="composer-edit-header" ref={observeEditHeader}>
                 <div className="composer-edit-preview">
-                  <strong>{t("app.editing_message")}</strong>
-                  <span>{composerEdit.original.trim() || t("app.blank")}</span>
+                  <div className="composer-edit-heading">
+                    <strong>{t('app.editing_message')}</strong>
+                    {automaticGuidanceEnabled && <div className="composer-edit-guidance">
+                      <span aria-live="polite">{t(composerEdit.skipGuidance ? 'app.edit_guidance_skipped' : 'app.edit_guidance_on')}</span>
+                      <button type="button" className="text-link" disabled={busy || dataChanged}
+                        onClick={() => setEdit(current => current === composerEdit ? { ...current, skipGuidance: !current.skipGuidance } : current)}>
+                        {t(composerEdit.skipGuidance ? 'app.edit_guidance_update' : 'app.edit_guidance_skip')}
+                      </button>
+                    </div>}
+                  </div>
+                  <span>{composerEdit.original.trim() || t('app.blank')}</span>
                 </div>
                 <button type="button" className="quiet" disabled={busy} onClick={cancelEdit}
                   aria-label={t("app.cancel_edit")} title={t("app.cancel_edit")}><Icon name="Close" /></button>
               </div>}
-              <ChatTextarea textIdentity={composerEdit?.turnId} autoSize textScale={appearance.settings.chatTextScale}
+              <ChatTextarea textIdentity={composerEdit ? `${composerEdit.turnId}:${composerEdit.part}` : snapshot.id} autoSize textScale={appearance.settings.chatTextScale}
                 speechColor={composerEdit?.part === 'assistant' ? characterSpeechColor : personaSpeechColor}
-                sharedScroll={isIOS}
+                sharedScroll={isIOS} keyboardHeight={keyboardViewport?.height}
                 rows={1} id="turn-input" enterKeyHint="enter"
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
                 onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}
                 placeholder={composerEdit ? undefined : t("app.what_happens_next")} value={composerEdit?.text ?? draft}
-                readOnly={composerEdit ? busy : awaitingSend === snapshot.id && Boolean(drafts.unconfirmedRequestId)}
+                readOnly={composerEdit ? busy : awaitingSend?.chatId === snapshot.id && Boolean(drafts.unconfirmedRequestId)}
                 onValueChange={text => {
                   if (composerEdit) setEdit({ ...composerEdit, text });
                   else { drafts.change(text); setPeek(false); }
@@ -1210,26 +1429,18 @@ export function App() {
       busy={busy} working={working} run={command} sidebar={sidebar} returnToChat={returnToChat} leaveGuard={chatSettingsLeave}
       addConnection={() => openLibrary({ kind: 'connections', action: 'create', returnTo: 'settings' })}
       openLibraryItem={openLibrary} />}
-    {tab === 'memory' && snapshot && toolSnapshot?.id === snapshot.id && <ChatWorkspace sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><Memory behavior={behaviorEditor} key={snapshot.id} snapshot={toolSnapshot} library={library} busy={busy} run={command} openPins={openPins} preparation={preparing} editPreset={id => { setLibraryTarget({ kind: 'contexts', id }); setTab('library'); }} /></ChatWorkspace>}
-    {tab === 'request' && snapshot && <ChatWorkspace sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><section className="document-panel chat-panel" aria-label={t("app.request_inspector")}><p className="eyebrow">{t("app.request_inspector_2")}</p><h1>{t("app.see_what_the_model_receives")}</h1><p className="muted">{t("app.current_input_follows_your_saved_setup_and")}</p><div className="inspector-controls"><label>{t("app.inspect_request")}<Dropdown aria-label={t("app.inspect_request")} value={generationId} disabled={history.loading} onChange={setGenerationId} options={[{ value: '', label: t("app.current_request") }, ...savedRequestOptions]} /></label><button className="secondary" disabled={!currentRequest || !inspectionCurrent} onClick={() => setPeek(true)}>{t("app.prompt_peek")}</button></div>
-      <div className="actions">{history.newer && <button type="button" className="secondary" disabled={history.loading} onClick={() => void history.move('latest').then(moved => { if (moved) setGenerationId(''); })}>{t('app.latest_requests')}</button>}{history.newer && <button type="button" className="secondary" disabled={history.loading} onClick={() => void history.move('newer').then(moved => { if (moved) setGenerationId(''); })}>{t('app.newer_requests')}</button>}{history.older && <button type="button" className="secondary" disabled={history.loading} onClick={() => void history.move('older').then(moved => { if (moved) setGenerationId(''); })}>{t('app.older_requests')}</button>}</div>
-      {history.error && <p role="alert">{formatMessage(history.error)} <button type="button" className="secondary" onClick={history.retry}>{t('app.retry_loading')}</button></p>}
-      <p className="small muted">{generationId ? t("app.saved_attempt_its_ceiling_is_historical", { value: shownGeneration ? stateLabel(shownGeneration.status) : t("app.usage_unavailable"), value2: formatMessage(shownGeneration?.errorMessage ?? shownGeneration?.error) }) : t("app.live_preview_of_the_current_setup_and")}</p>
-      <WarningMessages key={generationId} messages={[
-        ...(!generationId && memoryStale ? [msg("app.memory_is_out_of_date_this_inspection")] : []),
-        ...(!generationId && inspectionBudgetWarning ? [msg(inspectionBudgetWarning)] : []),
-        ...requestWarnings(shownRequest),
-      ]} actions={close => !generationId && inspectionBudgetWarning && <>
-        {pinsIncluded && <button type="button" className="secondary" onClick={() => { close(); openPins(); }}>{t('pins.title')}</button>}
-        {summariesEnabled && <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>}
-      </>} />
-      {!generationId && (inspectionError || currentRequest && !inspectionCurrent) && <div role="status">
-        <p>{inspectionError || t("app.counting_current_input")}</p>
-        {preview.error && <button type="button" className="secondary" onClick={preview.retry}>{t("app.retry_preview")}</button>}
-      </div>}{generationId && matchingSavedInspection?.error && <p role="alert">{formatMessage(matchingSavedInspection.error)} <button type="button" className="secondary" onClick={() => setSavedInspectionRetry(value => value + 1)}>{t("app.retry_loading")}</button></p>}
-      {shownGeneration?.usage && <p className="small">{t("app.provider_reported_input_output_tokens", { value: shownGeneration.usage.inputTokens.toLocaleString(locale()), value2: shownGeneration.usage.outputTokens.toLocaleString(locale()) })}</p>}
-      {shownRequest && <><div className="budget"><RequestInputGauge budget={shownRequest.budget} /><span>{t("app.reserved_output_model_window", { value: shownRequest.budget.reservedOutputTokens.toLocaleString(locale()), value2: shownRequest.budget.contextWindow.toLocaleString(locale()) })}</span></div>{shownRequest.layout && <BudgetBreakdown request={shownRequest} />}<LoreInspection request={shownRequest} historical={Boolean(generationId)} /><details className="request-details"><summary>{t("app.endpoint_and_request_body")}</summary><h2>{t("app.endpoint")}</h2><pre>{shownRequest.endpoint}</pre><h2>{t("app.request_body")}</h2><pre data-testid="request-body">{JSON.stringify(shownRequest.body, null, 2)}</pre></details><details><summary>{t("app.turn_identities_and_source_revisions")}</summary><pre>{JSON.stringify(shownRequest.coverage, null, 2)}</pre></details></>}
-    </section></ChatWorkspace>}
+    {tab === 'memory' && snapshot && toolSnapshot?.id === snapshot.id && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><Memory behavior={behaviorEditor} key={snapshot.id} snapshot={toolSnapshot} library={library} busy={busy} run={command} openPins={openPins} preparation={preparing} inspectRequest={id => { setInspectorRequestId(id); setInspectorView('messages'); setTab('request'); }} editPreset={id => { setLibraryTarget({ kind: 'contexts', id }); setTab('library'); }} /></ChatWorkspace>}
+    {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}>
+      <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
+        selectedId={inspectorRequestId} select={id => { setInspectorRequestId(id); if ((!id || !id.startsWith('generation:')) && inspectorView === 'compare') setInspectorView('messages'); }}
+        view={inspectorView} setView={setInspectorView} live={snapshot.connection && inspectionCurrent ? preview.request : null}
+        liveError={preview.error} hasConnection={Boolean(snapshot.connection)} retryLive={preview.retry} openSettings={() => setTab('settings')}
+        liveWarnings={[...(memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []), ...(inspectionBudgetWarning ? [msg(inspectionBudgetWarning)] : [])]}
+        warningActions={close => inspectionBudgetWarning && <>
+          {pinsIncluded && <button type="button" className="secondary" onClick={() => { close(); openPins(); }}>{t('pins.title')}</button>}
+          {summariesEnabled && <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>}
+        </>} />
+    </ChatWorkspace>}
     {branchDialog && activeBranch?.id === chatId && tab === 'story' && <ChatBranches key={activeBranch.id} current={{ ...activeBranch, revision: snapshot?.revision ?? activeBranch.revision }}
       branches={chatBranches} fork={branchDialog.through} locked={authorNote.pending} close={() => setBranchDialog(null)}
       open={id => openChat(id)} refresh={refresh} />}
@@ -1240,6 +1451,8 @@ export function App() {
       jump={(turnId, revision) => moveTranscript({ chatId: snapshot.id, turnId, revision })} />}
     {peek && <PromptPeek stale={memoryStale} request={inspectionCurrent ? preview.request : null} error={inspectionError} retry={preview.retry} close={() => setPeek(false)} />}
     {authorNoteOpen && tab === 'story' && snapshot && authorNote.draft && <AuthorNoteDialog key={snapshot.id} note={authorNote.draft} editor={authorNote.editor}
+      chat={snapshot.id} revision={snapshot.revision} viewVersion={viewGuideVersion} pending={authorNote.pending} learning={learning}
+      restore={version => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/guidance/versions/${version}/restore`, 'POST', { revision: snapshot.revision }))}
       locked={working || busy || dataChanged} preparing={Boolean(preparing)} missingMessages={!hasPromptMarker(snapshot.sources.prompt, 'messages')}
       saving={authorNote.saving} error={authorNote.error} storageError={authorNote.storageError} close={() => setAuthorNoteOpen(false)} />}
 
@@ -1264,9 +1477,11 @@ function EmptyTranscript({ connected, canGenerate, generate, openSettings }: {
   </div>;
 }
 
-function BrandMark() {
+function BrandMark({ framed = false }: { framed?: boolean }) {
   const theme = useTheme();
-  return <img className="brand-mark" src={brandMarkUrl[theme]} alt="" width={40} height={40} />;
+  const size = framed ? 40 : 60;
+  return <img className="brand-mark" src={framed ? brandMarkUrl[theme] : faviconLinks(theme).svg}
+    alt="" width={size} height={size} />;
 }
 
 function Login({ session, onLogin }: { session: Session; onLogin: () => Promise<void> }) {
@@ -1277,7 +1492,7 @@ function Login({ session, onLogin }: { session: Session; onLogin: () => Promise<
   useEffect(() => { setPasswordVisible(false); }, [session.setupRequired]);
   const [error, setError] = useTextState('');
   const [busy, setBusy] = useState(false);
-  return <main className="login"><div className="login-card"><BrandMark /><h1>{session.setupRequired ? t("app.your_stories_start_here") : t("app.welcome_back")}</h1>{session.setupRequired && <p>{t("app.create_the_owner_password_on_the_server")}</p>}<form onSubmit={async (event) => {
+  return <main className="login"><div className="login-card"><BrandMark framed /><h1>{session.setupRequired ? t("app.your_stories_start_here") : t("app.welcome_back")}</h1>{session.setupRequired && <p>{t("app.create_the_owner_password_on_the_server")}</p>}<form onSubmit={async (event) => {
     event.preventDefault(); setBusy(true); setError('');
     try { await api(session.setupRequired ? '/setup' : '/login', 'POST', { password }); setPassword(''); setPasswordVisible(false); await onLogin(); }
     catch (error) { setError(errorText(error, msg("app.could_not_sign_in"))); } finally { setBusy(false); }

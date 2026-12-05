@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { openNewChatSettings, openBlankChatFixture } from './chat-tools';
 import { expect, type Dialog, type Page } from '@playwright/test';
@@ -21,7 +22,7 @@ async function authenticate(page: Page) {
 }
 
 async function openCategory(page: Page, name: string) {
-  await workspace(page).getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, name);
 }
 
@@ -47,8 +48,6 @@ test('guards category and header navigation and editor cancel across themes and 
   await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
   await openCategory(page, 'Personas');
   const newPersona = page.getByRole('button', { name: 'New persona', exact: true });
-  const settings = workspace(page).getByRole('button', { name: 'Settings', exact: true });
-  const story = workspace(page).getByRole('button', { name: 'Story', exact: true });
 
   for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await setAppearance({ theme });
@@ -70,11 +69,11 @@ test('guards category and header navigation and editor cancel across themes and 
       await leaveDialog(page).getByRole('button', { name: 'Go back', exact: true }).click();
       await expect(trigger).toBeFocused();
       await expect(description(page)).toHaveValue(`Draft at ${width} in ${theme}.`);
-      await settings.click();
+      await navigateWorkspace(page, 'Settings');
       await page.keyboard.press('Escape');
       await expect(leaveDialog(page)).toBeHidden();
       await expect(description(page)).toBeVisible();
-      await story.click();
+      await navigateWorkspace(page, 'Story');
       await expect(leaveDialog(page)).toBeVisible();
       await page.keyboard.press('Escape');
       await editorAction(page, 'Cancel').click();
@@ -92,9 +91,9 @@ test('guards category and header navigation and editor cancel across themes and 
   await selectLibraryCategory(page, 'Personas');
   await newPersona.click();
   await description(page).fill('Discard on Settings navigation');
-  await settings.click();
+  await navigateWorkspace(page, 'Settings');
   await leave(page);
-  await expect(settings).toHaveAttribute('aria-current', 'page');
+  await expectCurrentWorkspace(page, 'Settings');
   await page.reload();
   await openCategory(page, 'Personas');
   await expect(newPersona).toBeVisible();
@@ -400,7 +399,7 @@ test('preserves a copyable draft when a dataset wipe revokes the editing session
   }
 });
 
-test('keeps drafts on failed save and sign-out and clears only the signing-out tab on success', async ({ page, context }) => {
+test('keeps drafts on failed save and cancelled navigation and preserves the sibling draft after sign-out', async ({ page, context }) => {
   await page.goto('/');
   await authenticate(page);
   const sibling = await context.newPage();
@@ -422,15 +421,16 @@ test('keeps drafts on failed save and sign-out and clears only the signing-out t
 
     const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
     await page.route('**/api/logout', route => route.fulfill({ status: 503, json: { message: 'Synthetic sign-out failed' } }), { times: 1 });
-    await signOut.click();
+    await expect(signOut).toHaveCount(0);
+    await navigateWorkspace(page, 'Settings');
     await leaveDialog(page).getByRole('button', { name: 'Go back', exact: true }).click();
     await expect(description(page)).toHaveValue('Keep on failure');
-    await signOut.click();
+    await navigateWorkspace(page, 'Settings');
     await leave(page);
+    await signOut.click();
     await expect(page.getByRole('alert').filter({ hasText: 'Synthetic sign-out failed' })).toBeVisible();
-    await expect(description(page)).toHaveValue('Keep on failure');
+    await expectCurrentWorkspace(page, 'Settings');
     await signOut.click();
-    await leave(page);
     await expect(page.getByLabel('Owner password')).toBeVisible();
     await expect(sibling.getByLabel('Owner password')).toBeVisible();
     await authenticate(sibling);
@@ -443,17 +443,101 @@ test('keeps drafts on failed save and sign-out and clears only the signing-out t
   }
 });
 
-test('recovers one context preset draft and reveals invalid fields across both tabs', async ({ page }) => {
+test('saves proportional summary targets and a whole-turn token minimum', async ({ page, setAppearance }, testInfo) => {
   await page.goto('/');
   await authenticate(page);
-  await openCategory(page, 'Context presets');
-  await page.getByRole('button', { name: 'New context preset', exact: true }).click();
+  await openCategory(page, 'Memory presets');
+  await page.getByRole('button', { name: 'New memory preset', exact: true }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Measured memory');
+  const extraction = page.getByRole('slider', { name: 'Target length (% of turn text)' });
+  const promotion = page.getByRole('slider', { name: 'Target length (% of child summaries)' });
+  await expect(extraction).toHaveValue('30');
+  await expect(promotion).toHaveValue('50');
+  await expect(extraction).toHaveAccessibleDescription('Default: 30%');
+  await expect(promotion).toHaveAccessibleDescription('Default: 50%');
+  await extraction.press('Home');
+  await expect(extraction).toHaveValue('5');
+  await expect(page.getByText('A short summary may miss important details.', { exact: true })).toBeVisible();
+  await extraction.press('End');
+  await expect(extraction).toHaveValue('100');
+  await expect(page.getByText('Long summaries may save very little space.', { exact: true })).toBeVisible();
+  await promotion.press('Home');
+  await expect(promotion).toHaveValue('5');
+  await expect(page.getByText('Merging may lose important details.', { exact: true })).toBeVisible();
+  await promotion.press('End');
+  await expect(promotion).toHaveValue('100');
+  await expect(page.getByText('A merged summary may save very little space.', { exact: true })).toBeVisible();
+  for (let i = 0; i < 13; i++) await extraction.press('ArrowLeft');
+  for (let i = 0; i < 11; i++) await promotion.press('ArrowLeft');
+  await expect(extraction).toHaveValue('35');
+  await expect(promotion).toHaveValue('45');
+  await expect(extraction).toHaveAccessibleDescription('Default: 30%');
+  await expect(promotion).toHaveAccessibleDescription('Default: 50%');
+  const tokenTail = page.getByRole('checkbox', { name: 'Measure verbatim history in tokens' });
+  const floor = page.getByLabel('Minimum verbatim tokens', { exact: true });
+  await expect(tokenTail).toBeChecked();
+  await expect(floor).toHaveValue('2000');
+  await tokenTail.uncheck();
+  await expect(page.getByLabel('Minimum verbatim turns', { exact: true })).toHaveValue('5');
+  await tokenTail.check();
+  await expect(floor).toHaveValue('2000');
+  await floor.fill('2750');
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(floor).toBeVisible();
+      await promotion.scrollIntoViewIfNeeded();
+      await expect(promotion).toBeInViewport({ ratio: 1 });
+      expect((await promotion.boundingBox())!.width).toBeGreaterThan(width < 500 ? 240 : 360);
+      await page.screenshot({ path: testInfo.outputPath(`memory-settings-${theme}-${width}.png`) });
+    }
+  }
+  await editorAction(page, 'Save').click();
+  await expect(page.getByRole('heading', { name: 'Measured memory', exact: true })).toBeVisible();
+  expect((await library(page)).contexts.find(preset => preset.name === 'Measured memory')).toMatchObject({
+    minTailTokens: 2750, summaryPercent: { extraction: 35, promotion: 45 },
+  });
+});
+
+test('keeps off-grid imported percentages when saving other preset fields', async ({ page }) => {
+  await page.goto('/');
+  await authenticate(page);
+  await openCategory(page, 'Memory presets');
+  const preset = (await library(page)).contexts[0]!;
+  await page.locator('input[type="file"][accept=".json"]').setInputFiles({
+    name: 'memory.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      name: 'Fine-grained preset', connectionId: null, minTail: preset.minTail, batchSize: preset.batchSize,
+      summaryTokens: preset.summaryTokens, promotionGroup: preset.promotionGroup, retainedPerLevel: preset.retainedPerLevel,
+      extractionPrompt: preset.extractionPrompt, promotionPrompt: preset.promotionPrompt, repairPrompt: preset.repairPrompt,
+      summaryPercent: { extraction: 33, promotion: 47 },
+    })),
+  });
+  await page.getByRole('button', { name: 'Fine-grained preset', exact: true }).click();
+  const extraction = page.getByRole('slider', { name: 'Target length (% of turn text)' });
+  const promotion = page.getByRole('slider', { name: 'Target length (% of child summaries)' });
+  await expect(extraction).toHaveAccessibleDescription(/Saved value: 33%/);
+  await expect(promotion).toHaveAccessibleDescription(/Saved value: 47%/);
+  await page.getByLabel('Name', { exact: true }).fill('Renamed fine-grained preset');
+  await editorAction(page, 'Save').click();
+  await expect(page.getByRole('heading', { name: 'Renamed fine-grained preset', exact: true })).toBeVisible();
+  expect((await library(page)).contexts.find(preset => preset.name === 'Renamed fine-grained preset')?.summaryPercent)
+    .toEqual({ extraction: 33, promotion: 47 });
+});
+
+test('recovers one memory preset draft and reveals invalid fields across both tabs', async ({ page }) => {
+  await page.goto('/');
+  await authenticate(page);
+  await openCategory(page, 'Memory presets');
+  await page.getByRole('button', { name: 'New memory preset', exact: true }).click();
   const memory = page.getByRole('tab', { name: 'Memory settings', exact: true });
   const prompts = page.getByRole('tab', { name: 'Prompts', exact: true });
   const tail = page.getByLabel('Minimum verbatim turns', { exact: true });
   const repair = page.getByRole('textbox', { name: 'Repair prompt', exact: true });
   const revision = (await library(page)).revision;
   await page.getByLabel('Name', { exact: true }).fill('Across context tabs');
+  await page.getByRole('checkbox', { name: 'Measure verbatim history in tokens' }).uncheck();
   await tail.fill('-1');
   await memory.press('ArrowRight');
   await expect(prompts).toBeFocused();
@@ -477,6 +561,7 @@ test('recovers one context preset draft and reveals invalid fields across both t
   await expect(page.getByRole('heading', { name: 'Across context tabs', exact: true })).toBeVisible();
   const saved = (await library(page)).contexts.find(preset => preset.name === 'Across context tabs');
   expect(saved).toMatchObject({ minTail: 14, repairPrompt: edited });
+  expect(saved).not.toHaveProperty('minTailTokens');
 });
 
 test('keeps one Character draft across sections and returns to an invalid profile field', async ({ page, setAppearance }, testInfo) => {

@@ -6,7 +6,7 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const created = await page.request.post('/api/chats', {
     headers: { Origin: 'http://127.0.0.1:4173' },
     data: { title: `Long transcript ${width}`, targetInputTokens: 32_000, connectionId: null, promptId: 'default', characterId: null, personaId: null, contextPresetId: null },
@@ -28,6 +28,10 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
   const transcript = page.locator('.transcript');
   await expect(transcript.locator('.turn')).toHaveCount(15);
   await expect(page.getByRole('article', { name: 'Turn 424', exact: true })).toBeAttached();
+  const selectors = transcript.getByRole('group', { name: 'Response versions', exact: true });
+  const latest = page.getByRole('article', { name: 'Turn 438', exact: true });
+  await expect(latest.getByRole('textbox', { name: 'Response version', exact: true })).toHaveValue('1');
+  await expect(selectors).toHaveCount(15);
   await expect(page.getByRole('article', { name: 'Turn 31', exact: true })).toHaveCount(0);
   const bottomGap = () => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
   await expect.poll(bottomGap).toBeLessThan(2);
@@ -57,6 +61,17 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
   });
   await transcript.evaluate(node => { node.scrollTop = 0; });
   await expect.poll(() => olderRequested).toBe(true);
+  const jumpToLatest = page.getByRole('button', { name: 'Latest turn', exact: true });
+  // An older page arriving after a local jump cannot move the reader back.
+  await jumpToLatest.click();
+  await expect.poll(bottomGap).toBeLessThan(2);
+  releasePage();
+  await expect(page.getByRole('button', { name: 'Load older turns', exact: true })).toBeEnabled();
+  await expect(transcript.locator('.turn')).toHaveCount(15);
+  olderRequested = false;
+  gate = new Promise<void>(resolve => { releasePage = resolve; });
+  await transcript.evaluate(node => { node.scrollTop = 0; });
+  await expect.poll(() => olderRequested).toBe(true);
   const anchorTop = await anchor.evaluate(node => node.getBoundingClientRect().top);
   releasePage();
   await expect(transcript.locator('.turn')).toHaveCount(55);
@@ -67,6 +82,7 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
     await expect(transcript.locator('.turn')).toHaveCount(count);
   }
   await expect(page.getByRole('article', { name: 'Turn 438', exact: true })).toHaveCount(0);
+  await expect(selectors).toHaveCount(120);
   // Starting an editor while a page is in flight also pins its turn.
   olderRequested = false;
   gate = new Promise<void>(resolve => { releasePage = resolve; });
@@ -77,7 +93,7 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
   await page.getByLabel('Edit assistant text').fill('Recoverable unsaved prose.');
   releasePage();
   await expect(page.getByRole('button', { name: 'Load older turns', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Latest turn', exact: false })).toBeDisabled();
+  await expect(jumpToLatest).toBeEnabled();
   await expect(transcript.locator('.turn').first()).toHaveAttribute('aria-label', 'Turn 264');
   await expect(page.getByLabel('Edit assistant text')).toHaveValue('Recoverable unsaved prose.');
   await page.getByRole('article', { name: 'Turn 300', exact: true }).evaluate(node => node.scrollIntoView({ block: 'center' }));
@@ -90,15 +106,47 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
   releaseNewerPage();
   await expect(transcript.locator('.turn').first()).toHaveAttribute('aria-label', 'Turn 304');
   await expect(transcript.locator('.turn')).toHaveCount(120);
-  const latestRequested = page.waitForRequest(request => {
-    const url = new URL(request.url());
-    return url.pathname === `/api/chats/${id}/story` && url.searchParams.size === 0;
-  });
-  await page.getByRole('button', { name: 'Latest turn', exact: false }).click();
-  await latestRequested;
+  await pinned.getByRole('button', { name: 'Edit response', exact: true }).click();
+  const editor = page.getByLabel('Edit assistant text');
+  await editor.fill('An older edit saved from the latest page.');
+  let releaseLatest: () => void = () => {};
+  const latestGate = new Promise<void>(resolve => { releaseLatest = resolve; });
+  await page.route(`**/api/chats/${id}/story?editingTurnId=*`, async route => {
+    const response = await route.fetch();
+    await latestGate;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await jumpToLatest.click();
+  await expect(jumpToLatest).toBeDisabled();
+  await editor.fill('An older edit kept while loading the latest page.');
+  releaseLatest();
   await expect(page.getByRole('article', { name: 'Turn 438', exact: true })).toBeInViewport();
   await expect(transcript.locator('.turn')).toHaveCount(15);
   await expect.poll(bottomGap).toBeLessThan(2);
+  await expect(pinned).toHaveCount(0);
+  await expect(editor).toHaveValue('An older edit kept while loading the latest page.');
+  await page.getByRole('button', { name: 'Save edit', exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  const saved = await page.request.get(`/api/chats/${id}`).then(response => response.json());
+  expect(saved.turns[382].assistant.text).toBe('An older edit kept while loading the latest page.');
+
+  await latest.getByRole('button', { name: 'Edit response', exact: true }).click();
+  await editor.fill('Keep this edit while scrolling locally.');
+  await transcript.evaluate(node => { node.scrollTop -= 800; });
+  await jumpToLatest.click();
+  await expect.poll(bottomGap).toBeLessThan(2);
+  await expect(editor).toHaveValue('Keep this edit while scrolling locally.');
+  const removed = await page.request.delete(`/api/chats/${id}/turns/${saved.turns[437].id}`, {
+    headers: { Origin: 'http://127.0.0.1:4173' }, data: { revision: saved.revision },
+  });
+  expect(removed.ok(), await removed.text()).toBe(true);
+  const recovered = page.getByLabel('Unsaved turn edit');
+  await expect(recovered).toHaveValue('Keep this edit while scrolling locally.');
+  await transcript.evaluate(node => { node.scrollTop -= 800; });
+  await jumpToLatest.click();
+  await expect.poll(bottomGap).toBeLessThan(2);
+  await expect(recovered).toHaveValue('Keep this edit while scrolling locally.');
+  await page.getByRole('button', { name: 'Close edit', exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: `test-results/transcript-latest-${width}.png` });
 

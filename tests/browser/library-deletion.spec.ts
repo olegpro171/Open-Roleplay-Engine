@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Page } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { defaultContextPreset } from '../../src/shared/context';
@@ -27,11 +28,11 @@ async function fixture(page: Page, origin: string) {
 }
 
 async function enterLibrary(page: Page, category: string) {
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, category);
 }
 
-test('shows the built-in prompt by name when deleting a linked prompt', async ({ page, browserApp }, testInfo) => {
+test('requires choosing the replacement by name before deleting a linked prompt', async ({ page, browserApp }, testInfo) => {
   const f = await fixture(page, browserApp.url);
   const name = 'Prompt to remove';
   const promptId = await f.save('prompts', { ...defaultPrompt, name });
@@ -43,8 +44,9 @@ test('shows the built-in prompt by name when deleting a linked prompt', async ({
   const confirm = dialog.getByRole('button', { name: 'Replace and delete', exact: true });
   const open = async () => {
     await (await openLibraryActions(page, card)).getByRole('menuitem', { name: 'Delete', exact: true }).click();
-    await expect(dialog.getByRole('radio', { name: `Use ${defaultPrompt.name}`, exact: true })).toBeChecked();
-    await expect(dialog.getByText(`Linked chats will use ${defaultPrompt.name}.`, { exact: true })).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('combobox', { name: 'Replacement' }).click();
+    await dialog.getByRole('option', { name: defaultPrompt.name, exact: true }).click();
     await expect(confirm).toBeEnabled();
   };
   for (const theme of themeSchema.options) {
@@ -240,7 +242,7 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   // Open the same dependency review using the built-in Russian catalog.
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.reload();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   await selectLibraryCategory(page, 'Подключения', 'Разделы библиотеки');
   const replacementCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Safe replacement', exact: true }) });
   await replacementCard.getByRole('button', { name: 'Действия: Safe replacement', exact: true }).click();

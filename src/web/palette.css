@@ -114,9 +114,9 @@
   --on-danger-button: var(--palette-white);
   --mask-opaque: var(--palette-black);
   /* Theme defaults are presentation only; saved card/app overrides take precedence. */
-  --palette-speech: #a8c9f0;
-  --speech-character: var(--palette-speech);
-  --speech-persona: var(--speech-character);
+  --palette-speech-blue: #a8c9f0;
+  --speech-character: var(--accent);
+  --speech-persona: var(--palette-speech-blue);
   --on-retained: var(--text-secondary);
   --text-selection: var(--info-surface);
 }
@@ -174,8 +174,8 @@
   --highlight-faint: color-mix(in srgb, var(--palette-black) 2%, transparent);
   --highlight-soft: color-mix(in srgb, var(--palette-black) 7%, transparent);
   --swatch-border: color-mix(in srgb, var(--palette-black) 25%, transparent);
-  --palette-speech: #343a42;
-  --speech-persona: #562a0a;
+  --speech-character: #805638;
+  --speech-persona: #405e78;
 }
 
 /* Midnight Black keeps ordinary surfaces black and decoration neutral.
@@ -191,7 +191,8 @@
   --palette-text: #e8e8e8;
   --palette-muted: #a8a8a8;
   --palette-accent: #d6d6d6;
-  --palette-speech: #e8e8e8;
+  --speech-character: var(--text);
+  --speech-persona: var(--text);
   --surface-hover: var(--accent-tint);
   --link: var(--text);
   --tooltip-bg: var(--surface);
@@ -223,7 +224,6 @@
   --palette-gold: #d2b56d;
   --palette-teal: #6fb7bf;
   --palette-pink: #cf99b4;
-  --palette-speech: var(--palette-accent);
   --speech-persona: var(--palette-text);
 
   --text-faint: var(--muted);

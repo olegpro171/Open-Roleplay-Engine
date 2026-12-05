@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openNewChatSettings, openChatCreation, addChatModel, chooseNewChatCharacter } from './chat-tools';
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
@@ -15,7 +16,7 @@ for (const width of [1440, 390]) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Characters');
     const name = `Greeting keeper ${width}`;
     const card = { spec: 'chara_card_v3', spec_version: '3.0', data: {
@@ -76,7 +77,7 @@ for (const width of [1440, 390]) {
     const chat = (await library(page)).chats.find(chat => chat.title === name);
     if (!chat) throw new Error('Missing created chat');
     const state = (): Promise<ChatSnapshot> => page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
-    await page.getByRole('button', { name: 'Story', exact: true }).click();
+    await navigateWorkspace(page, 'Story');
     const conversation = page.getByLabel('Conversation', { exact: true });
     await expect(conversation).toContainText('Welcome, You.');
     await expect(page.getByLabel('Response version', { exact: true })).toHaveValue('1');

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { test } from './isolated-app';
@@ -11,7 +12,7 @@ import { createCompactPrompt } from './compact-prompt';
 import { selectLibraryCategory } from './library-card-helpers';
 
 const themeCases = [
-  { theme: 'light', label: 'Light', russian: 'Светлая', character: '#343a42', persona: '#562a0a', speech: 'rgb(52, 58, 66)', personaSpeech: 'rgb(86, 42, 10)', chrome: '#eeebe5', page: 'rgb(247, 245, 241)', input: 'rgb(255, 255, 255)', scheme: 'light' },
+  { theme: 'light', label: 'Light', russian: 'Светлая', character: '#805638', persona: '#405e78', speech: 'rgb(128, 86, 56)', personaSpeech: 'rgb(64, 94, 120)', chrome: '#eeebe5', page: 'rgb(247, 245, 241)', input: 'rgb(255, 255, 255)', scheme: 'light' },
   { theme: 'midnight-black', label: 'Midnight Black', russian: 'Полночная чёрная', character: '#e8e8e8', persona: '#e8e8e8', speech: 'rgb(232, 232, 232)', personaSpeech: 'rgb(232, 232, 232)', chrome: /^#(?:000|000000)$/, page: 'rgb(0, 0, 0)', input: 'rgb(0, 0, 0)', scheme: 'dark' },
   { theme: 'porcelain', label: 'Porcelain', russian: 'Фарфор', character: '#903b40', persona: '#262424', speech: 'rgb(144, 59, 64)', personaSpeech: 'rgb(38, 36, 36)', chrome: '#fcfaf8', page: 'rgb(252, 250, 248)', input: 'rgb(252, 250, 248)', scheme: 'light' },
 ] as const;
@@ -35,10 +36,10 @@ test('pins the offered app icon across live theme changes and reloads, and resum
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const openAppearance = async () => {
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Interface', exact: true }).click();
   };
-  const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
+  const settings = page.getByRole('region', { name: 'Interface', exact: true });
   const theme = settings.getByRole('combobox', { name: 'Theme', exact: true });
   const follow = settings.getByRole('checkbox', { name: 'Update app icon with the theme', exact: true });
   const chooseTheme = async (label: string) => {
@@ -73,11 +74,24 @@ test('pins the offered app icon across live theme changes and reloads, and resum
     await chooseTheme(choice.label);
     await expect(page.locator('html')).toHaveAttribute('data-theme', choice.theme);
     await expectThemeIconLinks(page, choice.theme, undefined, 'light');
-    for (const width of [1440, 390]) {
+    const crest = page.locator('.topbar .brand img');
+    await expect(crest).toHaveAttribute('src', faviconLinks(choice.theme).svg);
+    for (const width of [1440, 1101, 1100, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(follow).toBeInViewport({ ratio: 1 });
       await expect(follow).not.toBeChecked();
-      await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${choice.theme}-pinned-${width}.png`) });
+      if (width > 1100) {
+        await expect(crest).toBeInViewport({ ratio: 1 });
+        await expect(crest).toHaveCSS('width', '60px');
+        await expect(page.locator('.topbar')).toHaveCSS('height', '76px');
+        await crest.evaluate(img => (img as HTMLImageElement).decode());
+        await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect(crest).toBeHidden();
+      }
+      if (width === 1440 || width === 390) {
+        await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${choice.theme}-pinned-${width}.png`) });
+      }
     }
   }
   await expectThemeIconLinks(observer, 'porcelain', undefined, 'light');
@@ -132,10 +146,11 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const read = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat appearance', exact: true }).click();
-  const settings = page.getByRole('region', { name: 'Chat appearance', exact: true });
-  const preview = settings.getByRole('region', { name: 'Chat text preview' });
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Interface', exact: true }).click();
+  const settings = page.getByRole('region', { name: 'Interface', exact: true });
+  const chatAppearance = page.getByRole('region', { name: 'Chat appearance', exact: true });
+  const preview = chatAppearance.getByRole('region', { name: 'Chat text preview' });
   const userSpeech = preview.locator('.part.user .direct-speech');
   const assistantSpeech = preview.locator('.part.assistant .direct-speech');
   const theme = settings.getByRole('combobox', { name: 'Theme', exact: true });
@@ -171,7 +186,7 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', choice.chrome);
   await expect(theme).toHaveCSS('background-color', choice.input);
   await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${choice.theme}-settings.png`) });
-  await settings.getByRole('button', { name: 'Default character speech color', exact: true }).click();
+  await chatAppearance.getByRole('button', { name: 'Default character speech color', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Choose color', exact: true });
   const pickerPreview = picker.getByRole('region', { name: 'Chat text preview', exact: true });
   await expect(pickerPreview).toHaveCSS('background-color', choice.page);
@@ -212,15 +227,15 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
   await expect(userSpeech).toHaveCSS('color', choice.personaSpeech);
   await expect(assistantSpeech).toHaveCSS('color', 'rgb(118, 84, 50)');
   // A saved override can match the current theme swatch and still need a reset.
-  const personaPicker = settings.getByRole('button', { name: 'Default persona speech color', exact: true });
-  const restorePersona = settings.getByRole('button', { name: 'Restore theme color for persona speech', exact: true });
+  const personaPicker = chatAppearance.getByRole('button', { name: 'Default persona speech color', exact: true });
+  const restorePersona = chatAppearance.getByRole('button', { name: 'Restore theme color for persona speech', exact: true });
   await restorePersona.press('Enter');
   await expect(personaPicker).toBeFocused();
   await expect(restorePersona).toHaveCount(0);
   await expect(personaPicker).toHaveAccessibleDescription('From theme');
   await expect(personaPicker).toContainText(choice.persona.toUpperCase());
   await expect.poll(async () => (await read()).settings).toMatchObject({ ...overrides, personaSpeechColor: null });
-  await settings.getByRole('button', { name: 'Restore theme color for character speech', exact: true }).click();
+  await chatAppearance.getByRole('button', { name: 'Restore theme color for character speech', exact: true }).click();
   await expect.poll(async () => (await read()).settings.characterSpeechColor).toBeNull();
   await expect(assistantSpeech).toHaveCSS('color', choice.speech);
   await page.reload();
@@ -242,7 +257,7 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
     }
     await login.screenshot({ path: testInfo.outputPath(`${choice.theme}-login.png`) });
   } finally { await fresh.close(); }
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   for (const card of [
     { category: 'Characters', create: 'New character', kind: 'characters', color: choice.character },
     { category: 'Personas', create: 'New persona', kind: 'personas', color: choice.persona },
@@ -251,14 +266,16 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
     await selectLibraryCategory(page, card.category);
     await page.getByRole('button', { name: card.create, exact: true }).click();
     await page.getByLabel('Name', { exact: true }).fill(name);
-    await page.getByRole('button', { name: 'Set color', exact: true }).click();
+    await page.getByRole('button', { name: 'Speech color', exact: true }).click();
+    await expect(picker.getByRole('textbox', { name: 'Hex color', exact: true })).toHaveValue(card.color);
+    await picker.getByRole('button', { name: 'Apply color', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Speech color', exact: true })).toContainText(card.color.toUpperCase());
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     const saved: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
     expect(saved[card.kind].find(item => item.name === name)?.speechColor).toBe(card.color);
   }
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: /Русский/ }).click();
   await expect(page.getByRole('combobox', { name: 'Тема', exact: true })).toHaveText(choice.russian);
@@ -343,7 +360,7 @@ for (const choice of themeCases) test(`${choice.theme} covers story, menus, memo
   if (!connection) throw new Error('Missing Connection');
   await command('/api/library', { revision: (await library()).revision, kind: 'contexts', data: { ...defaultContextPreset, name: 'Theme memory', connectionId: connection.id, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 } });
   const preset = (await library()).contexts.find(item => item.name === 'Theme memory');
-  if (!preset) throw new Error('Missing context preset');
+  if (!preset) throw new Error('Missing memory preset');
   const promptId = await createCompactPrompt(page);
   await command('/api/chats', { title: 'Theme review', targetInputTokens: 800, connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
   const chat = (await library()).chats.find(item => item.title === 'Theme review');
@@ -365,13 +382,13 @@ for (const choice of themeCases) test(`${choice.theme} covers story, menus, memo
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
   await page.getByRole('button', { name: 'Actions for Theme mock', exact: true }).click();
   await expect(page.getByRole('menu')).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${choice.theme}-library-menu.png`) });
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await expect(page.getByLabel('Your next turn')).toHaveValue('Keep this draft while switching themes.');
   const prepare = async () => {
     await command(`/api/chats/${chat.id}/context/prepare`, { revision: (await state()).revision, requestId: crypto.randomUUID(), mode: 'prepare' });

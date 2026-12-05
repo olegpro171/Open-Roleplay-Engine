@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { defaultPrompt } from '../../src/shared/library';
 import { expect, devices, type Page } from '@playwright/test';
 import { themeSchema, appearanceStatusSchema } from '../../src/shared/appearance';
@@ -10,6 +11,7 @@ import { openChatTool } from './chat-tools';
 import { compactPrompt } from '../support/compact-prompt';
 
 const shippedInstruction = defaultPrompt.continuationInstruction ?? '';
+const resolvedShippedInstruction = shippedInstruction.replaceAll('{{user}}', 'You');
 const original = 'The keeper opens the window.';
 const reply = 'The lantern flickers. 🕯';
 
@@ -82,11 +84,11 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     let previewedBody: RequestBody | undefined;
     if (theme === 'dark' && device === 'desktop') {
       await openChatTool(page, 'Request inspector');
-      await page.getByText('Endpoint and request body', { exact: true }).click();
+      await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
       const body = page.getByTestId('request-body');
-      await expect(body).toContainText(shippedInstruction);
+      await expect(body).toContainText(resolvedShippedInstruction);
       previewedBody = JSON.parse(await body.innerText());
-      await page.getByRole('button', { name: 'Story', exact: true }).click();
+      await navigateWorkspace(page, 'Story');
     }
 
     await mode('hold-first-token');
@@ -234,7 +236,7 @@ test('turn edit recovery blocks composer submission until the edit is closed', a
 test('a saved prompt controls future continuation previews and requests', async ({ page }) => {
   const { state, calls } = await setup(page, 'dark');
   const openPrompt = async () => {
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await page.getByRole('button', { name: 'Prompts', exact: true }).click();
     await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
     await page.getByRole('tab', { name: 'Action instructions', exact: true }).click();
@@ -251,15 +253,15 @@ test('a saved prompt controls future continuation previews and requests', async 
   await page.reload();
   await openPrompt();
   await expect(setting).toHaveValue(custom);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
-  await page.getByText('Endpoint and request body', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   const body = page.getByTestId('request-body');
   await expect(body).toContainText('Move Character to the doorway. Wait for You.');
   const preview: RequestBody = JSON.parse(await body.innerText());
   expect(preview.messages).toContainEqual(outgoing);
-  expect(preview.messages).not.toContainEqual({ role: 'user', content: shippedInstruction });
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  expect(preview.messages).not.toContainEqual({ role: 'user', content: resolvedShippedInstruction });
+  await navigateWorkspace(page, 'Story');
   const extend = page.getByRole('button', { name: 'Continue', exact: true });
   await extend.click();
   await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
@@ -276,7 +278,7 @@ test('a saved prompt controls future continuation previews and requests', async 
   await setting.clear();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(setting).toHaveCount(0);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await extend.click();
   await expect.poll(calls).toHaveLength(3);
   expect((await calls())[2].body.messages).toContainEqual({ role: 'user', content: continuationInstruction });

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
 import { markdownReplyStart, markdownReplyEnd } from '../support/mock-provider';
@@ -27,7 +28,12 @@ test('drafts, retries with edited guidance, replaces the draft and sends exactly
   await expect(composer).toHaveValue('Ask what she wants.');
   await f.write('/__test/finish', {});
   await expect(panel.getByText(reply, { exact: true })).toBeVisible();
-  expect((await f.calls())[0].body.messages.at(-1)).toEqual({
+  const sent = (await f.calls())[0].body.messages;
+  const greeting = sent.findIndex(part => part.role === 'assistant' && part.content === 'Mira waits by the dock.');
+  expect(greeting).toBeGreaterThanOrEqual(0);
+  expect(sent[greeting + 1]).toEqual({ role: 'user', content: '.' });
+  expect(sent.filter(part => part.role === 'user')).toHaveLength(1);
+  expect(sent.at(-1)).toEqual({
     role: 'system', content: defaultPrompt.impersonateInstruction?.replaceAll('{{user}}', 'You').replace('{{draft}}', guidance),
   });
   expect((await f.state()).turns).toHaveLength(1);
@@ -70,15 +76,34 @@ test('drafts, retries with edited guidance, replaces the draft and sends exactly
   expect(await f.calls()).toHaveLength(4);
 });
 
-test('sends a suggestion as a new turn with an empty composer', async ({ page }) => {
+test('a promptly acknowledged suggestion stays in place until Story shows the sent turn', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
   const panel = page.getByRole('region', { name: 'Suggested turn' });
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
   const suggestion = 'The lantern flickers. 🕯';
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
-  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
-  await panel.getByRole('button', { name: 'Send', exact: true }).click();
+  const mainSend = page.locator('.composer').getByRole('button', { name: 'Send', exact: true });
+  await expect(mainSend).toBeEnabled();
+  const send = panel.getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeEnabled();
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  const waiting = page.getByRole('status').filter({ hasText: 'Awaiting confirmation…' });
+  const before = await panel.boundingBox();
+  let releaseSend!: () => void;
+  const sendGate = new Promise<void>(resolve => { releaseSend = resolve; });
+  await page.route(`**/api/chats/${f.chatId}/turns`, async route => { await sendGate; await route.continue(); });
+  try {
+    await mainSend.press('Enter');
+    await expect(send).toBeDisabled();
+    await page.clock.runFor(500);
+    await expect(waiting).toHaveCount(0);
+    expect(await panel.boundingBox()).toEqual(before);
+  } finally {
+    releaseSend();
+    await page.clock.resume();
+  }
   await expect(panel).toHaveCount(0);
   await expect.poll(async () => (await f.state()).turns.at(-1)).toMatchObject({ user: { text: suggestion }, complete: true });
   expect((await f.state()).turns.map(turn => turn.user.text)).toEqual(['', suggestion]);
@@ -86,7 +111,7 @@ test('sends a suggestion as a new turn with an empty composer', async ({ page })
   await expect(composer).toHaveValue('');
 });
 
-test('sends the selected suggestion and preserves the draft across an uncertain acknowledgement', async ({ page }) => {
+test('both Send buttons submit the selected suggestion and clear guidance only on success', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
   const panel = page.getByRole('region', { name: 'Suggested turn' });
@@ -99,7 +124,6 @@ test('sends the selected suggestion and preserves the draft across an uncertain 
   await page.route('https://example.com/reply.png', route => route.fulfill({ status: 404 }));
   await composer.fill(draft);
   await expect.poll(async () => (await readDraft()).text).toBe(draft);
-  const savedDraft = await readDraft();
   await f.setMode('markdown');
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
@@ -128,7 +152,7 @@ test('sends the selected suggestion and preserves the draft across an uncertain 
   await page.reload();
   await panel.getByRole('button', { name: 'Previous suggestion' }).click();
   await f.setMode('hold');
-  await send.click();
+  await page.locator('.composer').getByRole('button', { name: 'Send', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expect.poll(async () => (await f.calls()).length).toBe(3);
   expect((await f.state()).turns.at(-1)).toMatchObject({ user: { text: suggestion }, complete: false });
@@ -137,15 +161,46 @@ test('sends the selected suggestion and preserves the draft across an uncertain 
   ]);
   expect(submissions).toHaveLength(2);
   expect(submissions[1]).toEqual(submissions[0]);
-  expect(submissions[1]).not.toHaveProperty('draft');
+  expect(submissions[1]).toHaveProperty('draft');
   await f.write('/__test/finish', {});
   await expect.poll(async () => (await f.state()).turns.at(-1)?.complete).toBe(true);
   await page.reload();
   await expect(panel).toHaveCount(0);
-  await expect(composer).toHaveValue(draft);
-  expect(await readDraft()).toEqual(savedDraft);
+  await expect(composer).toHaveValue('');
+  expect(await readDraft()).toMatchObject({ text: '' });
   expect((await f.state()).turns).toHaveLength(2);
   expect(await f.calls()).toHaveLength(3);
+});
+
+test('sending a suggestion leaves a newer draft from another device intact', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const composer = page.getByRole('textbox', { name: 'Your next turn' });
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const guidance = 'Pause and watch the river.';
+  const newerDraft = 'My next move after the suggestion.';
+  const draftPath = '/api/chats/' + f.chatId + '/draft';
+  const saved = () => page.request.get(draftPath).then(response => response.json());
+  await composer.fill(guidance);
+  await expect.poll(async () => (await saved()).text).toBe(guidance);
+  const draft = await saved();
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  const mainSend = page.locator('.composer').getByRole('button', { name: 'Send', exact: true });
+  await expect(mainSend).toBeEnabled();
+  await page.route('**/api/chats/' + f.chatId + '/turns', async route => {
+    await f.write(draftPath, {
+      text: newerDraft, baseRevision: draft.revision,
+      edit: { editorId: '7cbe213e-adce-4278-b905-3c56728efe50', sequence: 1 },
+    }, 'PUT');
+    await route.continue();
+  });
+  await mainSend.click();
+  await expect(panel).toBeHidden();
+  await expect(composer).toHaveValue(newerDraft);
+  expect((await saved()).text).toBe(newerDraft);
+  await expect.poll(async () => (await f.state()).turns.at(-1)).toMatchObject({
+    user: { text: 'The lantern flickers. 🕯' }, complete: true,
+  });
 });
 
 test('renders suggested Markdown and keeps the highlighted composer source editable', async ({ page }, info) => {
@@ -208,7 +263,7 @@ test('keeps suggestions usable after a cancelled regeneration and after the stor
   await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
   const opening = page.getByRole('article', { name: 'Turn 1', exact: true });
   await f.setMode('hold-first-token');
-  await opening.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await opening.getByRole('button', { name: 'Next response', exact: true }).click();
   await opening.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled({ timeout: 2000 });
   await f.setMode('normal');
@@ -325,12 +380,13 @@ test('edits the action instruction and displays the suggestion in every theme an
     await expect(suggestionSend).toBeEnabled();
     await expect(panel.getByRole('status')).toHaveCount(0);
     await f.setMode('normal');
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Prompts');
     await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
     if (theme === themeSchema.options.at(-1)) {
       await page.getByRole('checkbox', { name: 'Enable block 2', exact: true }).uncheck();
-      await page.getByRole('checkbox', { name: 'Enable block 7', exact: true }).uncheck();
+      const summaryBlock = defaultPrompt.blocks.findIndex(block => block.id === 'summary') + 1;
+      await page.getByRole('checkbox', { name: `Enable block ${summaryBlock}`, exact: true }).uncheck();
     }
     await page.getByRole('tab', { name: 'Action instructions' }).click();
     await page.getByRole('tabpanel', { name: 'Action instructions' }).getByText('Impersonate', { exact: true }).click();
@@ -344,7 +400,8 @@ test('edits the action instruction and displays the suggestion in every theme an
     await expect(character).toBeChecked();
     for (const name of ['Сводка', 'Сообщения', 'Impersonation instruction']) {
       const option = blockList.getByRole('checkbox', { name, exact: true });
-      await expect(option).toBeChecked({ checked: name !== 'Сводка' || theme !== themeSchema.options.at(-1) });
+      // Explicit Impersonate flags remain selected even when a block is disabled in Main prompt.
+      await expect(option).toBeChecked();
       await expect(option).toBeEnabled();
     }
     for (const width of [390, 1440]) {
@@ -359,6 +416,10 @@ test('edits the action instruction and displays the suggestion in every theme an
       await rules.press('Space');
       await expect(rules).toBeChecked();
       await character.uncheck();
+      // The factory preset now includes prose and continuity in Impersonate.
+      // Disable them here to isolate the explicitly selected Instructions block.
+      await blockList.getByRole('checkbox', { name: 'Проза', exact: true }).uncheck();
+      await blockList.getByRole('checkbox', { name: 'Непрерывность сцены', exact: true }).uncheck();
       await blockList.getByRole('checkbox', { name: 'Сводка', exact: true }).check();
       await blockList.getByRole('checkbox', { name: 'Сообщения', exact: true }).uncheck();
       await blockList.getByRole('checkbox', { name: 'Impersonation instruction', exact: true }).uncheck();
@@ -366,7 +427,7 @@ test('edits the action instruction and displays the suggestion in every theme an
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(instruction).toHaveCount(0);
     }
-    await page.getByRole('button', { name: 'Story', exact: true }).click();
+    await navigateWorkspace(page, 'Story');
   }
   await page.getByRole('textbox', { name: 'Your next turn' }).fill('I stay.');
   await more.click();
@@ -380,7 +441,7 @@ test('edits the action instruction and displays the suggestion in every theme an
   expect(prompt.impersonateInstruction).toBe('Player {{user}}. {{draft}}');
   expect(prompt.blocks.find(block => block.id === 'instructions')).toMatchObject({ enabled: false, impersonate: true });
   await expect(panel.getByRole('button', { name: 'Next suggestion' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: defaultPrompt.name, exact: true }).click();
   await page.getByRole('tab', { name: 'Action instructions' }).click();
@@ -391,7 +452,7 @@ test('edits the action instruction and displays the suggestion in every theme an
   await includeInstruction.check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(includeInstruction).toHaveCount(0);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect.poll(async () => (await f.calls()).at(-1)?.body.messages.at(-1)).toEqual({ role: 'system', content: 'Player You. I stay.' });
 });
@@ -547,6 +608,105 @@ test('keeps the suggestion open after a failed draft save and closes it after a 
   expect(saved.text).toBe('The lantern flickers. 🕯');
   expect((await f.state()).turns).toHaveLength(1);
   expect(await f.calls()).toHaveLength(1);
+});
+
+test('keeps the previous draft visible during Edit confirmation and preserves newer typing', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const composer = page.getByRole('textbox', { name: 'Your next turn' });
+  const draftPath = `/api/chats/${f.chatId}/draft`;
+  const readDraft = () => page.request.get(draftPath).then(response => response.json());
+  const guidance = 'Ask Mira about the ferry.';
+  await composer.fill(guidance);
+  await expect.poll(async () => (await readDraft()).text).toBe(guidance);
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  const edit = panel.getByRole('button', { name: 'Edit', exact: true });
+  await expect(edit).toBeEnabled();
+
+  let release!: () => void;
+  const acknowledgement = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**' + draftPath, async route => {
+    if (route.request().method() !== 'PUT' || !route.request().postDataJSON().dismissSuggestionId) return route.continue();
+    const saved = await route.fetch();
+    await acknowledgement;
+    await route.fulfill({ response: saved });
+  });
+  const replacement = 'I keep writing while the save is being confirmed.';
+  try {
+    const draftRead = page.waitForResponse(async response => response.url().endsWith(draftPath)
+      && response.request().method() === 'GET' && (await response.json()).text !== guidance);
+    const closedStory = page.waitForResponse(async response => response.url().includes(`/chats/${f.chatId}/story?`)
+      && !(await response.json()).suggestion);
+    await edit.press('Enter');
+    await Promise.all([draftRead, closedStory]);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(edit).toBeVisible();
+    await expect(composer).toHaveValue(guidance);
+    await composer.fill(replacement);
+    await composer.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(2, 6));
+  } finally {
+    release();
+  }
+  await expect(panel).toBeHidden();
+  await expect(composer).toHaveValue(replacement);
+  expect(await composer.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd])).toEqual([2, 6]);
+  await expect.poll(async () => (await readDraft()).text).toBe(replacement);
+});
+
+test('opens a long suggestion at its editable end in one frame even when Story refresh is delayed', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits by the ferry.\n\n'.repeat(60));
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const composer = page.getByRole('textbox', { name: 'Your next turn' });
+  await f.setMode('scroll-stream');
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  await expect(panel.getByRole('status')).toHaveText('Reasoning…');
+  for (let step = 0; step < 6; step++) await f.write('/__test/finish', {});
+  const edit = panel.getByRole('button', { name: 'Edit', exact: true });
+  await expect(edit).toBeEnabled();
+  const transcript = page.locator('.transcript');
+  const readingPosition = await transcript.evaluate(node => { node.scrollTop = 120; return node.scrollTop; });
+  await expect(page.getByRole('button', { name: 'Latest turn' })).toBeVisible();
+
+  let releaseStory!: () => void;
+  const storyGate = new Promise<void>(resolve => { releaseStory = resolve; });
+  await page.route(`**/api/chats/${f.chatId}/story*`, async route => { await storyGate; await route.continue(); });
+  const transition = await composer.evaluateHandle((field: HTMLTextAreaElement) => {
+    const observed = { overlap: false, focused: false, caretAtEnd: false, lastQuoteVisible: false, distanceFromEnd: -1, overflow: 0 };
+    const sample = () => {
+      if (document.querySelector('.suggestion-panel')) {
+        if (field.value) observed.overlap = true;
+        requestAnimationFrame(sample);
+      } else {
+        const port = field.closest('.composer-scrollport') ?? field;
+        const quote = field.parentElement?.querySelector('.composer-speech .direct-speech:last-of-type')?.getBoundingClientRect();
+        const bounds = port.getBoundingClientRect();
+        observed.lastQuoteVisible = Boolean(quote && quote.top >= bounds.top && quote.bottom <= bounds.bottom);
+        observed.focused = document.activeElement === field;
+        observed.caretAtEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
+        observed.overflow = port.scrollHeight - port.clientHeight;
+        observed.distanceFromEnd = observed.overflow - port.scrollTop;
+      }
+    };
+    requestAnimationFrame(sample);
+    return observed;
+  });
+  try {
+    await edit.click();
+    await expect(panel).toBeHidden({ timeout: 3000 });
+    await expect(composer).toBeFocused();
+    await expect(page.locator('.composer').getByRole('button', { name: 'Send' })).toBeEnabled();
+    await expect.poll(() => transition.evaluate(result => result.overflow)).toBeGreaterThan(100);
+    const firstFrame = await transition.jsonValue();
+    expect(firstFrame).toMatchObject({ overlap: false, focused: true, caretAtEnd: true, lastQuoteVisible: true });
+    expect(Math.abs(firstFrame.distanceFromEnd)).toBeLessThanOrEqual(1);
+    expect(await transcript.evaluate(node => node.scrollTop)).toBeCloseTo(readingPosition, 0);
+    const saved = await page.request.get(`/api/chats/${f.chatId}/draft`).then(response => response.json());
+    await expect(composer).toHaveValue(saved.text);
+  } finally {
+    releaseStory();
+  }
 });
 
 test('follows streamed suggestion text, pauses on upward scroll and resumes at the end', async ({ page }) => {

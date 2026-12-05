@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
@@ -8,7 +9,7 @@ async function editor(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Connections');
   await page.getByRole('button', { name: 'New Connection', exact: true }).click();
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
@@ -307,7 +308,7 @@ test('Russian picker preserves literal model identifiers and rejects malformed d
   await editor(page);
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.reload();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   await expect(page.getByRole('group', { name: 'Новое подключение', exact: true })).toBeVisible();
   await page.route('**/api/models', route => route.fulfill({ json: { models: [{ id: 'valid-model' }, 42] } }));
   await page.getByRole('button', { name: 'Идентификатор модели', exact: true }).click();
@@ -351,7 +352,7 @@ test('fills the total window for new selections and preserves a manual edit when
   await expect(window).toHaveAccessibleDescription('Manually set');
   page.once('dialog', dialog => dialog.accept());
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await expect(window).toHaveValue('128000');
   await expect(window).toHaveAccessibleDescription('Manually set');
   await chooseModel(page, 'another-model');
@@ -371,7 +372,7 @@ test('fills the total window for new selections and preserves a manual edit when
     return route.abort();
   });
   await page.reload();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await card.click();
   await expect(window).toHaveValue('128000');
   await expect(window).toHaveAccessibleDescription('Manually set');
@@ -496,7 +497,7 @@ for (const language of ['en', 'ru']) {
       await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
       page.once('dialog', dialog => dialog.accept());
       await page.reload();
-      await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+      await navigateWorkspace(page, 'Библиотека');
     }
     const window = page.getByLabel(russian ? 'Окно контекста модели' : 'Model context window', { exact: true });
     const reserve = page.getByLabel(russian ? 'Резерв выходных токенов' : 'Reserved output tokens', { exact: true });

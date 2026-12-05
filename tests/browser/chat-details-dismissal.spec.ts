@@ -25,7 +25,7 @@ for (const input of ['mouse', 'touch'] as const) {
       expect(imported.ok(), await imported.text()).toBe(true);
       await page.reload();
 
-      const toggle = page.getByRole('button', { name: 'Chat details', exact: true });
+      const toggle = page.getByRole('button', { name: /Chat details$/ });
       const details = page.locator('.chat-details');
       const edit = page.getByRole('button', { name: 'Edit response', exact: true });
       const cancelEdit = page.getByRole('button', { name: 'Cancel edit', exact: true });

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -17,7 +18,7 @@ async function login(page: Page) {
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click(); await selectLibraryCategory(page, 'Characters');
+  await navigateWorkspace(page, 'Libraries'); await selectLibraryCategory(page, 'Characters');
 }
 async function corner(page: Page) {
   await page.getByRole('button', { name: 'Adjust crop', exact: true }).click();
@@ -43,6 +44,10 @@ test('imports a PNG card with a null lorebook and retains its picture and greeti
   await page.getByLabel('Import character', { exact: true }).setInputFiles({ name: 'null-book.png', mimeType: 'image/png', buffer: cardPng(await quadrantPicture(), source) });
   await expect(page.getByRole('heading', { name: `Review ${source.data.name}` })).toBeVisible();
   await expect(page.locator('.import-picture .cropped-picture')).toBeVisible();
+  const review = page.locator('.character-import-review');
+  await expect(review.getByRole('radio')).toHaveCount(3);
+  await expect(review.getByText('Tag list', { exact: true })).toHaveCount(0);
+  await expect(review.getByRole('status')).toHaveText('No tags will be added.');
   expect((await library(page)).characters).toEqual(before.characters);
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(row(page, source.data.name)).toBeVisible();
@@ -194,20 +199,22 @@ test('keeps a cached crop draft available after another editor replaces its pict
   expect(await page.request.get(recovered.originalUrl).then(response => response.body())).toEqual(original);
 });
 
-test('fits Russian color controls and centers picture actions across the editor breakpoint', async ({ page }, testInfo) => {
+test('keeps Russian picture and color controls grouped as the editor narrows', async ({ page }, testInfo) => {
   await login(page);
   const name = 'Russian picture layout';
   await page.getByRole('button', { name: 'New character', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
   await upload(page, await sharp(await quadrantPicture()).resize(640, 640).png().toBuffer());
-  await page.getByRole('button', { name: 'Set color', exact: true }).click();
+  await page.getByRole('button', { name: 'Speech color', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Choose color', exact: true })
+    .getByRole('button', { name: 'Apply color', exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(row(page, name)).toBeVisible();
   // Layout qualification uses the built-in catalog even after custom-pack workflows.
   await page.route('**/api/localization/ru', route => route.fulfill({ json: russianPack }));
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.reload();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   await page.getByRole('button', { name: 'Персонажи', exact: true }).click();
   await row(page, name).getByRole('button', { name, exact: true }).click();
   const color = page.getByRole('button', { name: 'Цвет прямой речи', exact: true });
@@ -222,34 +229,39 @@ test('fits Russian color controls and centers picture actions across the editor 
         return rect.left >= bounds.left && rect.right <= bounds.right && child.scrollWidth <= child.clientWidth;
       });
     })).toBe(true);
-    const before = await page.getByRole('button', { name: 'Сбросить цвет', exact: true }).boundingBox();
+    const before = await color.boundingBox();
     await page.getByRole('button', { name: 'Сбросить цвет', exact: true }).click();
-    const after = await page.getByRole('button', { name: 'Задать цвет', exact: true }).boundingBox();
-    if (!before || !after) throw new Error('Missing speech color actions');
+    await expect(color).toHaveText('По умолчанию');
+    const label = color.getByText('По умолчанию', { exact: true });
+    expect(await label.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return new Set(Array.from(range.getClientRects(), part => part.top)).size;
+    })).toBe(1);
+    expect(await label.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    if (width === 320) await color.screenshot({ path: testInfo.outputPath('russian-default-color-320.png') });
+    const after = await color.boundingBox();
+    if (!before || !after) throw new Error('Missing speech color selector');
     expect(after.x).toBe(before.x);
-    expect(after.y).toBe(before.y);
-    await page.getByRole('button', { name: 'Задать цвет', exact: true }).click();
+    expect(after.width).toBeGreaterThan(before.width);
+    await color.click();
+    await page.getByRole('dialog', { name: 'Выбор цвета', exact: true })
+      .getByRole('button', { name: 'Применить цвет', exact: true }).click();
     await picture.scrollIntoViewIfNeeded();
-    const square = await picture.locator('.picture-editor-square').boundingBox();
-    const upload = picture.getByRole('button', { name: 'Заменить', exact: true });
-    const controls = await picture.locator('.picture-editor-controls > .actions').boundingBox();
-    if (!square || !controls) throw new Error('Missing picture layout');
-    expect(controls.x).toBeGreaterThan(square.x + square.width);
-    if (width > 800) {
-      const content = await picture.locator('.picture-editor-controls').boundingBox();
-      if (!content) throw new Error('Missing picture controls');
-      expect(Math.abs(content.y + content.height / 2 - square.y - square.height / 2)).toBeLessThanOrEqual(1);
-    } else {
-      expect(Math.abs(controls.y - square.y)).toBeLessThanOrEqual(1);
-    }
-    const uploadFont = await upload.evaluate(element => {
-      const style = getComputedStyle(element);
-      return { size: style.fontSize, weight: style.fontWeight };
-    });
-    expect(await picture.getByRole('button', { name: 'Обрезать', exact: true }).evaluate(element => {
-      const style = getComputedStyle(element);
-      return { size: style.fontSize, weight: style.fontWeight };
-    })).toEqual(uploadFont);
+    const crop = await picture.getByRole('button', { name: 'Обрезать', exact: true }).boundingBox();
+    const upload = await picture.getByRole('button', { name: 'Заменить', exact: true }).boundingBox();
+    const remove = await picture.getByRole('button', { name: 'Удалить изображение', exact: true }).boundingBox();
+    if (!crop || !upload || !remove) throw new Error('Missing picture actions');
+    expect(crop.width).toBe(144);
+    if (width <= 390) expect(upload.y).toBeGreaterThan(crop.y + crop.height);
+    else expect(upload.x).toBeGreaterThan(crop.x + crop.width);
+    expect(remove.x).toBeGreaterThanOrEqual(upload.x + upload.width);
+    expect(remove.y).toBe(upload.y);
+    const colorBounds = await color.boundingBox();
+    const pictureBounds = await picture.boundingBox();
+    if (!colorBounds || !pictureBounds) throw new Error('Missing appearance fields');
+    if (width === 1280) expect(colorBounds.x).toBeGreaterThan(pictureBounds.x + pictureBounds.width);
+    if (width <= 390) expect(colorBounds.y).toBeGreaterThan(pictureBounds.y + pictureBounds.height);
     expect(await picture.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`russian-picture-editor-${width}.png`) });
@@ -272,7 +284,7 @@ test('keeps crop/editor save levels separate, recovers exact saves, and refreshe
   const picture = saved.characterPictures.find(item => item.characterId === card.id); if (!picture) throw new Error('Missing saved picture');
   expect(picture.crop).toEqual({ version: 1, x: 0, y: 0, width: .125, height: .25 });
   expect(await pixel(await page.request.get(picture.thumbnailUrl).then(response => response.body()), 160, 160)).toEqual([240,30,30,255]);
-  const other = await context.newPage(); await other.goto('/'); await other.getByRole('button', { name: 'Libraries', exact: true }).click(); await selectLibraryCategory(other, 'Characters');
+  const other = await context.newPage(); await other.goto('/'); await navigateWorkspace(other, 'Libraries'); await selectLibraryCategory(other, 'Characters');
   await expect(row(other, card.name).locator('img')).toHaveAttribute('src', picture.thumbnailUrl);
   await row(page, card.name).getByRole('button', { name: `${card.name}`, exact: true }).click();
   await upload(page, await sharp({ create: { width: 100, height: 300, channels: 4, background: 'teal' } }).png().toBuffer(), 'Replace picture');
@@ -312,11 +324,12 @@ test('reviews PNG artwork, preserves diagnostics, blocks failed art and retains 
   await upload(page, image, 'Replace picture'); await page.getByLabel('Character description').fill('Local text remains after definite failure');
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
   await page.getByRole('button', { name: 'Manage tags', exact: true }).click(); const manager = page.getByRole('dialog', { name: 'Manage tags', exact: true });
-  await manager.getByLabel('New tag name').fill('picture-manager-tag'); await manager.getByRole('button', { name: 'Create tag', exact: true }).click(); await expect(manager.getByRole('button', { name: 'Rename picture-manager-tag', exact: true })).toBeVisible(); await manager.getByRole('button', { name: 'Close tag manager', exact: true }).click();
+  await manager.getByRole('button', { name: 'New tag', exact: true }).click();
+  await manager.getByLabel('New tag name').fill('picture-manager-tag'); await manager.getByRole('button', { name: 'Create tag', exact: true }).click(); await expect(manager.getByRole('checkbox', { name: 'picture-manager-tag', exact: true })).toBeVisible(); await manager.getByRole('button', { name: 'Close tag manager', exact: true }).click();
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Adjust crop', exact: true })).toBeEnabled();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
-  await page.getByRole('button', { name: 'Review embedded tags', exact: true }).click(); await page.getByText('Review tags', { exact: true }).click(); await page.getByRole('radio', { name: 'Import all', exact: true }).check(); await page.getByRole('button', { name: 'Apply reviewed tags', exact: true }).click();
+  await page.getByRole('button', { name: 'Review embedded tags', exact: true }).click(); await page.getByRole('radio', { name: 'All tags', exact: true }).check(); await page.getByRole('button', { name: 'Apply reviewed tags', exact: true }).click();
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
   const saved = await library(page), card = saved.characters.find(card => card.name === source.data.name); if (!card) throw new Error('Missing imported character');
   await page.route(`**/api/library/${card.id}`, route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic picture conflict' }) }));
@@ -353,7 +366,7 @@ test('keeps mixed library rows bounded and crop controls usable at desktop, phon
     const url = new URL(route.request().url());
     return url.pathname.includes(`/characters/${unavailable.id}/`) ? route.abort() : route.continue();
   });
-  await page.reload(); await page.getByRole('button', { name: 'Libraries', exact: true }).click(); await selectLibraryCategory(page, 'Characters');
+  await page.reload(); await navigateWorkspace(page, 'Libraries'); await selectLibraryCategory(page, 'Characters');
   await row(page, 'Picture visual 2').scrollIntoViewIfNeeded(); await expect(row(page, 'Picture visual 2')).toContainText('Picture unavailable');
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -364,14 +377,17 @@ test('keeps mixed library rows bounded and crop controls usable at desktop, phon
       if (!heading || !description) throw new Error('Missing character preview');
       const picture = await characterRow.locator('.picture-square').boundingBox();
       if (!picture) throw new Error('Missing character picture');
-      expect(Math.abs(description.y + description.height - (picture.y + picture.height))).toBeLessThanOrEqual(1);
+      const bounds = await characterRow.locator('.library-card-body').boundingBox();
+      if (!bounds) throw new Error('Missing character row');
+      expect(picture.height).toBeCloseTo(picture.width);
+      expect(picture.y).toBeCloseTo(heading.y);
+      expect(description.x).toBeGreaterThanOrEqual(picture.x + picture.width);
+      expect(description.y + description.height).toBeLessThanOrEqual(bounds.y + bounds.height);
       if (width > 800) {
-        const bounds = await characterRow.locator('.library-card-body').boundingBox();
-        if (!bounds) throw new Error('Missing character row');
+        expect(Math.abs(description.y + description.height - (picture.y + picture.height))).toBeLessThanOrEqual(1);
         const topMargin = picture.y - bounds.y;
         const bottomMargin = bounds.y + bounds.height - (picture.y + picture.height);
         expect(Math.abs(topMargin - bottomMargin)).toBeLessThanOrEqual(1);
-        expect(Math.abs(picture.width - picture.height)).toBeLessThanOrEqual(1);
       }
       const gap = description.y - (heading.y + heading.height);
       expect(gap).toBeGreaterThanOrEqual(0);

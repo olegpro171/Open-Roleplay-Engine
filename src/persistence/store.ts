@@ -1,3 +1,7 @@
+import { standardPresets } from '../shared/standard-presets.js';
+import { builtinCatalogToken, builtinMetadata, builtinStatuses, initializeBuiltinPresets, insertBuiltin, markInstalled, presetDigest } from './builtin-presets.js';
+import { inspectorHistory } from './request-history.js';
+import type { InspectorHistoryPage } from '../shared/request-history.js';
 import { message } from '../shared/localization.js';
 import { PictureStore } from './picture-store.js';
 import type { PictureImportIntent } from '../shared/pictures.js';
@@ -8,10 +12,11 @@ import { libraryDeletionResultSchema, type LibraryDeletionChoice, type LibraryDe
 import { hasLibraryDependencies, libraryItemLabels, resolveLibraryDependencies, selectionKeys } from './library-dependencies.js';
 import { datasetEpoch } from './backup-store.js';
 import Database from 'better-sqlite3';
+import databaseOwner from '#database-owner';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { and, asc, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { upgradeSingleBranches } from './branch-upgrade.js';
@@ -20,13 +25,13 @@ import { databaseSchemaVersion } from '../shared/build-info.js';
 import { AppError } from '../core/errors.js';
 import { MessageError, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { replaceNameMacros } from '../core/prompt.js';
-import { connectionRecordSchema, connectionSettings, savedImpersonateCommandSchema, type ChatSettings, type ChatSnapshot, type EngineSnapshot, type GenerationPage, type Connection, type ConnectionRecord, type Generation, type GenerationStatus, type RequestPreview, type ResponseVariant, type TokenUsage, type Turn } from '../shared/contracts.js';
+import { connectionRecordSchema, connectionSettings, savedRegenerateCommandSchema, savedImpersonateCommandSchema, type ChatSettings, type ChatSnapshot, type EngineSnapshot, type GenerationPage, type NumberedGenerationPage, type Connection, type ConnectionRecord, type Generation, type GenerationStatus, type RequestPreview, type RegenerationOptions, type ResponseVariant, type TokenUsage, type Turn } from '../shared/contracts.js';
 import { impersonationView } from '../core/impersonation.js';
 import { regenerationView } from '../core/regeneration.js';
 import { isOpeningTurn, requireOpeningMessages } from '../core/opening.js';
 import { assertRefusalSelection } from '../core/summary-refusals.js';
 import { hasPromptMarker } from '../shared/library.js';
-import { readCharacterAlternateGreetings, characterLabel, characterSchema, libraryCharacterSchema, libraryPersonaSchema, personaSchema, defaultPrompt, defaultInstructions, selectionsSchema, type Character, type LibraryCharacter, type LibraryPersona, type ChatSummary, type ImportedTurn, type LibraryKind, type LibrarySnapshot, type Persona, type PromptPreset, type Saved, type UnchangedLibrary, type PromptSources } from '../shared/library.js';
+import { readCharacterAlternateGreetings, characterLabel, characterSchema, libraryCharacterSchema, libraryPersonaSchema, personaSchema, defaultPrompt, defaultInstructions, editSelectionsSchema, selectionsSchema, type Character, type LibraryCharacter, type LibraryPersona, type ChatSummary, type ImportedTurn, type LibraryKind, type LibrarySnapshot, type Persona, type PromptPreset, type Saved, type UnchangedLibrary, type PromptSources } from '../shared/library.js';
 import { lorebookSchema, loreDiagnosticSchema, type Lorebook, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
 import { importCharacterLorebook, importLorebook, loreCompatibility, markLoreEdits } from '../core/lorebook-formats.js';
 import { assertCharacterSourceDepth, importCharacter } from '../core/cards.js';
@@ -50,11 +55,13 @@ import { readEmbeddedTags } from '../core/tags.js';
 import { characterImportResultSchema, tagPolicySchema, type TagPolicy, type CharacterImportReview } from '../shared/tags.js';
 import { upgradePrompt } from '../core/prompt-upgrade.js';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions.js';
-import { authorNoteSchema, defaultAuthorNote, type AuthorNoteStatus } from '../shared/author-note.js';
+import { GuidanceStore } from './guidance-store.js';
+import { authorNoteSettingsSchema, authorNoteSchema, defaultAuthorNote, type AuthorNoteStatus } from '../shared/author-note.js';
 import { contextAtFork } from '../core/branch-context.js';
 import { copyBranchContent } from './branch-copy.js';
 import type { CopyBranch } from '../shared/branches.js';
 import type { ContextState } from '../shared/context.js';
+import { tokenTailTurns } from '../core/memory-tail.js';
 import { changedMemoryShape, resizedMemoryLayout, shortenedMemoryLayout } from '../core/memory-layout.js';
 import { assertMemoryImpact, memoryCleanupImpact, type MemoryLayoutReview } from './memory-layout-review.js';
 
@@ -76,29 +83,58 @@ const initialSettings: ChatSettings = {
 
 export const defaultMigrationsDirectory = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? '../../migrations/' : '../../../migrations/', import.meta.url));
 
+function checkedDatabaseVersion(db: Database.Database, allowCreation: boolean): number {
+  const version: unknown = db.pragma('user_version', { simple: true });
+  if (typeof version !== 'number' || version < 0 || version > databaseSchemaVersion) {
+    throw new Error(`Unsupported database schema ${String(version)}. This ORE supports up to ${databaseSchemaVersion}. Use the newer application; the database was not downgraded.`);
+  }
+  if (version === 0) {
+    if (allowCreation && !db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) return 0;
+  } else {
+    const identity = readFileSync(resolve(defaultMigrationsDirectory, '../scripts/release/database-identity.sql'), 'utf8');
+    if (db.prepare(identity).pluck().get() === 1) return version;
+  }
+  throw new Error('This file is not a recognized ORE database. Choose the SQLite file containing your ORE chats.');
+}
+
 function checkCharacterRecordSize(card: LibraryCharacter) {
   if (Buffer.byteLength(JSON.stringify(card)) > characterCardLimits.recordBytes) {
     throw new AppError(400, 'character_record_too_large', message('errors.character_record_too_large'));
   }
 }
 
+function retainGuidanceSetting(next: boolean | undefined, previous: boolean | undefined) {
+  const automaticGuidanceEnabled = next ?? previous;
+  // Older clients omit the setting and must not change the saved preference.
+  return automaticGuidanceEnabled === undefined ? {} : { automaticGuidanceEnabled };
+}
+
 export class Store {
   readonly sqlite: Database.Database;
   readonly db;
+  readonly guidance: GuidanceStore;
   readonly contexts: ContextStore;
   readonly drafts: ComposerDraftStore;
   readonly tags: TagStore;
   readonly pictures: PictureStore;
-  private readonly ownerToken = randomUUID();
+  private readonly ownerToken: string;
 
   constructor(filename: string, migrationsDirectory = defaultMigrationsDirectory, options: { mustExist?: boolean } = {}) {
+    const existing = filename !== ':memory:' && (options.mustExist || existsSync(filename));
     if (filename !== ':memory:' && !options.mustExist) mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
-    this.sqlite = new Database(filename, { fileMustExist: options.mustExist ?? false });
-    if (filename !== ':memory:') chmodSync(filename, 0o600);
-    const storedVersion: unknown = this.sqlite.pragma('user_version', { simple: true });
-    if (typeof storedVersion !== 'number' || storedVersion < 0 || storedVersion > databaseSchemaVersion) {
+    if (existing) {
+      const readOnly = new Database(filename, { readonly: true, fileMustExist: true });
+      try { checkedDatabaseVersion(readOnly, false); } finally { readOnly.close(); }
+    }
+    this.sqlite = new Database(filename, { fileMustExist: existing });
+    let storedVersion: number;
+    try {
+      // A file can be replaced between preflight and writable open.
+      storedVersion = checkedDatabaseVersion(this.sqlite, !existing);
+      if (filename !== ':memory:') chmodSync(filename, 0o600);
+    } catch (error) {
       this.sqlite.close();
-      throw new Error(`Unsupported database schema ${String(storedVersion)}. This ORE supports up to ${databaseSchemaVersion}. Use the newer application; the database was not downgraded.`);
+      throw error;
     }
     this.sqlite.pragma('journal_mode = WAL');
     this.sqlite.pragma('foreign_keys = ON');
@@ -112,17 +148,18 @@ export class Store {
       })();
       version = 1;
     }
+    this.ownerToken = databaseOwner.createOwnerToken(filename !== ':memory:');
     this.db = drizzle(this.sqlite, { schema });
     try {
-      // Claim ownership before migrating an existing database.
+      // Query the OS outside the write transaction, then compare the recorded
+      // claim again in case another opener won the race.
+      const ownerQuery = this.sqlite.prepare<[], { process_id: number; token: string }>('SELECT process_id, token FROM runtime_owner WHERE id = 1');
+      const observed = ownerQuery.get();
+      const occupied = () => Object.assign(new Error('Another server is already using this database. Stop it before starting another.'), { code: 'ORE_DATABASE_OWNED' });
+      if (observed && databaseOwner.ownerIsAlive(observed)) throw occupied();
       this.sqlite.transaction(() => {
-        const owner = this.sqlite.prepare('SELECT process_id FROM runtime_owner WHERE id = 1').get() as { process_id: number } | undefined;
-        if (owner) {
-          let alive = true;
-          try { process.kill(owner.process_id, 0); }
-          catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') alive = false; }
-          if (alive) throw Object.assign(new Error('Another server is already using this database. Stop it before starting another.'), { code: 'ORE_DATABASE_OWNED' });
-        }
+        const owner = ownerQuery.get();
+        if (owner && (owner.process_id !== observed?.process_id || owner.token !== observed.token)) throw occupied();
         this.sqlite.prepare('INSERT INTO runtime_owner (id, process_id, token) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET process_id = excluded.process_id, token = excluded.token').run(process.pid, this.ownerToken);
       }).immediate();
       if (!newDatabase && version < databaseSchemaVersion && filename !== ':memory:') {
@@ -330,6 +367,22 @@ export class Store {
         })();
         version = 21;
       }
+      if (version === 21) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0022_automatic_guidance.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 22');
+        })();
+        version = 22;
+      }
+      if (version === 22) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0023_builtin_presets.sql'), 'utf8'));
+          if (initializeBuiltinPresets(this.sqlite, newDatabase ? 'fresh' : 'upgrade')) this.bumpLibrary();
+          this.sqlite.pragma('user_version = 23');
+        })();
+        version = 23;
+      }
+      this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
       this.contexts = new ContextStore(this);
@@ -378,8 +431,11 @@ export class Store {
     assertMemoryImpact(review.impact, memoryImpactToken);
     this.applyMemoryLayoutReviews(review.branches);
     const { authorNote, ...shared } = settings;
+    // The guide is projected into the note for prompt assembly. History owns its saved text.
+    const note = authorNote && authorNoteSettingsSchema.parse({ prompt: authorNote.prompt, role: authorNote.role, depth: authorNote.depth,
+      ...retainGuidanceSetting(authorNote.automaticGuidanceEnabled, previous.settings.authorNote?.automaticGuidanceEnabled) });
     this.writeSharedChatSelections(previous.groupId, previous.settings, shared, siblings);
-    this.db.update(schema.chats).set({ settings: { authorNote } }).where(eq(schema.chats.id, chatId)).run();
+    this.db.update(schema.chats).set({ settings: { authorNote: note } }).where(eq(schema.chats.id, chatId)).run();
   }
   private writeSharedChatSelections(groupId: string, previous: ChatSettings, settings: Omit<ChatSettings, 'authorNote'>, branches: string[]) {
     this.db.update(schema.chatGroups).set({ settings }).where(eq(schema.chatGroups.id, groupId)).run();
@@ -424,13 +480,14 @@ export class Store {
   }
   chatHeader(chatId = 'main') {
     const chat = this.chat(chatId);
+    const guidance = this.guidance.text(chatId);
     const connectionId = roleplayConnectionId(chat.settings.connectionId);
     const record = connectionId ? this.db.select().from(schema.connections).where(eq(schema.connections.id, connectionId)).get() : undefined;
     const connection = record ? connectionSettings(record.settings) : null;
     const hasApiKey = Boolean(connectionId && this.db.select().from(schema.credentials).where(eq(schema.credentials.id, connectionId)).get()?.apiKey);
     return {
       id: chatId, groupId: chat.groupId, branchName: chat.branchName, revision: chat.revision,
-      settings: { ...chat.settings, lorebookId: chat.settings.lorebookId ?? null }, connection, hasApiKey,
+      settings: { ...chat.settings, ...(guidance && { authorNote: { ...(chat.settings.authorNote ?? defaultAuthorNote), guidance } }), lorebookId: chat.settings.lorebookId ?? null }, connection, hasApiKey,
       sources: {
         prompt: this.selected<PromptPreset>(chat.settings.promptId, 'prompts'),
         character: this.selected<Character>(chat.settings.characterId, 'characters'),
@@ -494,6 +551,22 @@ export class Store {
     }));
     return { ...this.engineSnapshot(chatId), generations };
   }
+  requestHistory(chatId: string, input: { page: number; limit: number; selected?: string }): InspectorHistoryPage {
+    this.chat(chatId);
+    return inspectorHistory(this.sqlite, chatId, input);
+  }
+  numberedGenerationPage(chatId: string, input: { page: number; selected?: string; limit: number }): NumberedGenerationPage {
+    return this.sqlite.transaction(() => {
+      const byChat = eq(schema.generations.chatId, chatId);
+      const count = this.db.select({ total: sql<number>`count(*)` }).from(schema.generations).where(byChat).get()!.total;
+      const totalPages = Math.max(1, Math.ceil(count / input.limit));
+      const page = Math.min(input.page, totalPages);
+      // Resolve the boundary using the chat index before projecting any descriptors.
+      const before = page === 1 ? undefined : this.db.select({ id: schema.generations.id }).from(schema.generations)
+        .where(byChat).orderBy(desc(sql`rowid`)).limit(1).offset((page - 1) * input.limit - 1).get()!.id;
+      return { ...this.generationPage(chatId, { limit: input.limit, selected: input.selected, before }), page, totalPages };
+    })();
+  }
   generationPage(chatId: string, input: { before?: string; selected?: string; limit: number }): GenerationPage {
     this.chat(chatId);
     let boundary: number | undefined;
@@ -505,6 +578,10 @@ export class Store {
     }
     const descriptors = () => this.db.select({
       id: schema.generations.id, turnId: schema.generations.turnId, status: schema.generations.status,
+      // Story numbers surviving turns in position order. Gaps remain after deletion.
+      turnOrdinal: sql<number | null>`(SELECT nullif(count(*), 0) FROM turns AS prior
+        WHERE prior.chat_id = ${chatId} AND prior.position <=
+          (SELECT target.position FROM turns AS target WHERE target.id = generations.turn_id AND target.chat_id = ${chatId}))`,
       sourceRevision: schema.generations.sourceRevision, kind: schema.generationKind,
       requestAvailable: sql<number>`${schema.generations.request} IS NOT NULL`, usage: schema.generations.usage,
       error: schema.generations.error, errorMessage: schema.generations.errorMessage,
@@ -524,9 +601,9 @@ export class Store {
     }
     return { items, nextBefore: rows.length > input.limit ? items.at(-1)?.id ?? null : null, ...(input.selected ? { selected } : {}) };
   }
-  promptSources(input: ReturnType<typeof selectionsSchema.parse>): PromptSources {
+  promptSources(chatId: string, input: ReturnType<typeof editSelectionsSchema.parse>): PromptSources {
     return {
-      prompt: this.selected<PromptPreset>(input.promptId, 'prompts'),
+      prompt: this.selected<PromptPreset>(input.promptId ?? this.chat(chatId).settings.promptId, 'prompts'),
       character: this.selected<Character>(input.characterId, 'characters'),
       persona: this.selected<Persona>(input.personaId, 'personas'),
       lorebook: this.selected<Lorebook>(input.lorebookId, 'lorebooks'),
@@ -541,6 +618,7 @@ export class Store {
   }
   ensureIdle(chatId?: string) {
     if (this.generationRunning(chatId)) throw new AppError(409, 'generation_running', message("errors.cancel_or_wait_for_the_current_response_before"));
+    if (this.guidance.running(chatId)) throw new AppError(409, 'guidance_running', message('guidance.running'));
     if (this.contexts.running(chatId)) throw new AppError(409, 'context_running', message("errors.stop_or_wait_for_memory_preparation_before_editing"));
   }
   bumpRevision(chatId = 'main') {
@@ -637,7 +715,7 @@ export class Store {
       createdAt: chat.createdAt, updatedAt: chat.updatedAt,
       lastMessageAt: this.db.select({ date: sql<string | null>`max(${schema.turns.messageAt})` }).from(schema.turns).where(eq(schema.turns.chatId, chat.id)).get()?.date ?? null,
       turnCount: (this.sqlite.prepare('SELECT count(*) AS n FROM turns WHERE chat_id = ?').get(chat.id) as { n: number }).n,
-      running: this.generationRunning(chat.id) || this.contexts.running(chat.id),
+      running: this.guidance.running(chat.id) || this.generationRunning(chat.id) || this.contexts.running(chat.id),
     }));
   }
   libraryUpdate(knownRevision?: number): (LibrarySnapshot & Required<Pick<LibrarySnapshot, 'lorebookUses'>>) | UnchangedLibrary;
@@ -652,6 +730,7 @@ export class Store {
     const rows = this.db.select().from(schema.library).all();
     const list = <T>(kind: string) => rows.filter(r => r.kind === kind).map(r => ({ ...r.data, id: r.id, revision: r.revision })) as unknown as Saved<T>[];
     return {
+      builtinPresets: builtinStatuses(this.sqlite, rows), builtinPresetCatalog: builtinCatalogToken,
       characterPictures: this.pictures.list(),
       tags: this.tags.catalog(), characterTags: this.tags.links(),
       dates: Object.fromEntries([
@@ -667,6 +746,51 @@ export class Store {
       })),
       chats: this.chatSummaries(),
     };
+  }
+  applyBuiltinPresets(revision: number, catalog: string, selection?: { id: string; confirmModified: boolean } | { id: string; legacyReset: true }) {
+    this.sqlite.transaction(() => {
+      this.checkLibrary(revision);
+      if (catalog !== builtinCatalogToken) throw new AppError(409, 'catalog_changed', message('builtin.catalog_changed'));
+      const entries = selection ? standardPresets.filter(entry => entry.id === selection.id) : standardPresets;
+      if (!entries.length) throw new AppError(404, 'item_not_found', message('errors.library_item_not_found'));
+      let changed = false;
+      for (const entry of entries) {
+        const meta = builtinMetadata(this.sqlite, entry.id);
+        const row = this.db.select().from(schema.library).where(eq(schema.library.id, entry.id)).get();
+        const isUnowned = row && (!meta || row.kind !== entry.kind);
+        const connection = this.db.select({ id: schema.connections.id }).from(schema.connections).where(eq(schema.connections.id, entry.id)).get();
+        if (isUnowned || connection) {
+          throw new AppError(409, 'builtin_collision', message('builtin.collision'));
+        }
+        const digest = row && presetDigest(row.data);
+        if (selection && !row) throw new AppError(404, 'item_not_found', message('errors.library_item_not_found'));
+        // Older reset endpoints predate catalog review and only identified the v1 RU payload.
+        if (selection && 'legacyReset' in selection && entry.version !== 1) {
+          throw new AppError(409, 'catalog_changed', message('builtin.catalog_changed'));
+        }
+        if (selection && 'confirmModified' in selection) {
+          if (meta?.installed_version == null) throw new AppError(404, 'item_not_found', message('errors.library_item_not_found'));
+          if (meta.installed_version >= entry.version) throw new AppError(409, 'catalog_changed', message('builtin.catalog_changed'));
+          if (!selection.confirmModified && digest !== meta.baseline) throw new AppError(409, 'confirm_modified', message('builtin.confirm_modified'));
+        }
+        if (!row) {
+          insertBuiltin(this.sqlite, entry);
+          changed = true;
+          continue;
+        }
+        if (digest !== presetDigest(entry.data)) {
+          const affected = resolveLibraryDependencies(this.db, entry.kind, entry.id).chats.flatMap(chat => chat.branches);
+          for (const branch of affected) this.contexts.ensureLayoutReviewClosed(branch.id);
+          // Catalog replacement, like a backup overwrite, affects future requests.
+          // Preserve every saved summary and the branch's committed coverage.
+          this.updateLibraryRecord(entry.id, entry.data, row.revision + 1);
+          for (const branch of affected) this.bumpRevision(branch.id);
+        } else if (meta?.installed_version === entry.version && meta.baseline === digest) continue;
+        markInstalled(this.sqlite, entry);
+        changed = true;
+      }
+      if (changed) this.bumpLibrary();
+    }).immediate();
   }
   private legacyLorebookUses(books: Saved<Lorebook>[], characters: Saved<LibraryCharacter>[]) {
     const uses = new Map(books.map(book => [book.id, {
@@ -997,8 +1121,6 @@ export class Store {
     this.sqlite.prepare('INSERT INTO lore_states (chat_id, book_id, epoch, data) VALUES (?, ?, ?, ?) ON CONFLICT(chat_id, book_id) DO UPDATE SET epoch = excluded.epoch, data = excluded.data').run(chatId, resolution.book.id, resolution.epoch, JSON.stringify({ ...state.entries, ...resolution.stateDelta }));
   }
   private checkDeletableLibraryItem(kind: LibraryKind, id: string) {
-    if (kind === 'prompts' && id === 'default') throw new AppError(409, 'default_prompt', message("errors.the_default_prompt_can_be_edited_or_restored"));
-    if (kind === 'contexts' && id === 'default-context') throw new AppError(409, 'default_context', message("errors.default_context_cannot_be_deleted"));
     const target = libraryItemLabels(this.db, kind, id)[0];
     if (!target) throw new AppError(404, 'item_not_found', message(kind === 'connections' ? 'errors.connection_not_found' : 'errors.library_item_not_found'));
     return target;
@@ -1008,17 +1130,24 @@ export class Store {
     const deleted = kind === 'connections'
       ? this.db.delete(schema.connections).where(eq(schema.connections.id, id)).run()
       : this.db.delete(schema.library).where(and(eq(schema.library.id, id), eq(schema.library.kind, kind))).run();
+    if (kind === 'prompts' || kind === 'contexts') {
+      this.sqlite.prepare('UPDATE builtin_presets SET installed_version = NULL, baseline = NULL WHERE id = ?').run(id);
+    }
     if (deleted.changes !== 1) throw new Error('Library deletion did not remove its target.');
   }
   private finishLibraryDeletion() {
     this.pictures.cleanup();
     this.bumpLibrary();
   }
-  deleteLibrary(expected: number, kind: LibraryKind, id: string) {
+  deleteLibrary(expected: number, kind: LibraryKind, id: string, defaults?: () => ChatDefaultsStatus['settings']) {
     this.sqlite.transaction(() => {
       this.checkLibrary(expected);
       this.checkDeletableLibraryItem(kind, id);
       const dependencies = resolveLibraryDependencies(this.db, kind, id);
+      if (kind === 'contexts' || kind === 'prompts') {
+        if (defaults?.()[kind] === id) throw new AppError(409, 'item_in_use', message('library_delete.preset_default'));
+        if (dependencies.chats.length) throw new AppError(409, 'item_in_use', message('library_delete.preset_in_use'));
+      }
       if (kind === 'lorebooks' && hasLibraryDependencies(dependencies)) {
         const uses = [...dependencies.characters.map(card => `character “${card.name}”`),
           ...dependencies.chats.map(chat => `chat “${chat.name}”`)];
@@ -1032,23 +1161,25 @@ export class Store {
       this.finishLibraryDeletion();
     })();
   }
-  newChatDefaults(settings: ChatDefaultsStatus['settings']) {
-    return resolveChatDefaults(settings, this.chatDefaultItems());
+  newChatDefaults(settings: ChatDefaultsStatus['settings'], interfaceLocale?: string) {
+    return resolveChatDefaults(settings, this.chatDefaultItems(), interfaceLocale);
   }
   private chatDefaultItems() {
+    const installed = this.sqlite.prepare('SELECT id FROM builtin_presets WHERE installed_version IS NOT NULL').pluck().all();
     return {
+      builtinPresets: Object.fromEntries(z.array(z.string()).parse(installed).map(id => [id, true])),
       connections: libraryItemLabels(this.db, 'connections'),
       prompts: libraryItemLabels(this.db, 'prompts'),
       contexts: libraryItemLabels(this.db, 'contexts'),
     };
   }
-  private deletionBookmark(kind: LibraryKind, id: string, defaults: () => ChatDefaultsStatus['settings']) {
+  private deletionBookmark(kind: LibraryKind, id: string, defaults: () => ChatDefaultsStatus['settings'], interfaceLocale?: string) {
     if (kind !== 'connections' && kind !== 'prompts' && kind !== 'contexts') return null;
     const settings = defaults();
     if (settings[kind] !== id) return null;
     const items = this.chatDefaultItems();
     items[kind] = items[kind].filter(item => item.id !== id);
-    const { connectionId, promptId, contextPresetId } = resolveChatDefaults(settings, items);
+    const { connectionId, promptId, contextPresetId } = resolveChatDefaults(settings, items, interfaceLocale);
     const fallbackId = kind === 'connections' ? connectionId : kind === 'prompts' ? promptId : contextPresetId;
     const fallback = items[kind].find(item => item.id === fallbackId);
     return { fallback: fallback ? { id: fallback.id, name: fallback.name } : null };
@@ -1064,7 +1195,7 @@ export class Store {
     const inUse = uses.chats.length > 0 || uses.characters.some(character => character.id !== characterId);
     return { book, inUse };
   }
-  private resolveLibraryDeletion(kind: LibraryKind, id: string, choice: LibraryDeletionChoice, settings: () => ChatDefaultsStatus['settings'], includeReplacements: boolean, coordinatingWork: boolean) {
+  private resolveLibraryDeletion(kind: LibraryKind, id: string, choice: LibraryDeletionChoice, settings: () => ChatDefaultsStatus['settings'], includeReplacements: boolean, coordinatingWork: boolean, interfaceLocale?: string) {
     const target = this.checkDeletableLibraryItem(kind, id);
     const dependencies = resolveLibraryDependencies(this.db, kind, id);
     const labels = dependencies.chats.flatMap(chat => chat.branches.map(({ id, branchName }) => ({
@@ -1076,15 +1207,19 @@ export class Store {
     if (choice.deleteLorebookId && (choice.deleteLorebookId !== linkedLorebook?.book.id || linkedLorebook.inUse)) {
       actionBlockers.push({ reason: 'lorebook_unavailable', branches: [] });
     }
-    if (coordinatingWork || this.generationRunning() || this.contexts.running()) {
-      blockers.push({ reason: 'busy', branches: labels.filter(branch => this.generationRunning(branch.id) || this.contexts.running(branch.id)) });
+    if (coordinatingWork || this.guidance.running() || this.generationRunning() || this.contexts.running()) {
+      blockers.push({ reason: 'busy', branches: labels.filter(branch => this.guidance.running(branch.id) || this.generationRunning(branch.id) || this.contexts.running(branch.id)) });
     }
     const repairs = labels.filter(branch => this.contexts.hasOpenLayoutReview(branch.id));
     if (repairs.length) blockers.push({ reason: 'repair', branches: repairs });
 
-    const replacementId = choice.mode === 'replace' ? choice.replacementId : kind === 'prompts' && dependencies.chats.length ? 'default' : null;
+    const builtin = builtinMetadata(this.sqlite, id);
+    const preset = kind === 'prompts' || kind === 'contexts';
+    const bookmark = this.deletionBookmark(kind, id, settings, interfaceLocale);
+    const needsChoice = hasLibraryDependencies(dependencies) || Boolean(preset && bookmark);
+    const replacementId = choice.mode === 'replace' ? choice.replacementId : null;
     const replacement = replacementId && replacementId !== id ? libraryItemLabels(this.db, kind, replacementId)[0] : undefined;
-    if ((replacementId && !replacement) || (choice.mode === 'replace' && !hasLibraryDependencies(dependencies))) {
+    if (choice.mode === 'replace' ? !replacement || !needsChoice : preset && needsChoice) {
       actionBlockers.push({ reason: 'replacement', branches: [] });
     }
     const memory = kind === 'contexts' ? labels.map(branch => ({ ...branch, ...this.contexts.selectionCheckpoint(branch.id) })) : [];
@@ -1103,10 +1238,10 @@ export class Store {
     const layoutChanges = new Set(layout.filter(branch => branch.deletedIds.length || branch.altersCoverage).map(branch => branch.id));
     if (layoutChanges.size) actionBlockers.push({ reason: 'layout', branches: labels.filter(branch => layoutChanges.has(branch.id)) });
 
-    const bookmark = this.deletionBookmark(kind, id, settings);
     const version = this.libraryCommandFingerprint([
       'library-deletion-v1', datasetEpoch(this.sqlite), kind, target, dependencies, memory, bookmark,
       ...(linkedLorebook ? [linkedLorebook] : []),
+      ...(builtin ? [builtinCatalogToken, this.libraryRevision()] : []),
     ]);
     const token = this.libraryCommandFingerprint([version, choice, replacement, layout, actionBlockers]);
     const named = ({ id, name }: { id: string; name: string }) => ({ id, name });
@@ -1114,19 +1249,19 @@ export class Store {
       target: named(target), version, bookmark, blockers,
       ...(linkedLorebook && { linkedLorebook: { ...named(linkedLorebook.book), inUse: linkedLorebook.inUse } }),
       dependencies: {
-        chats: dependencies.chats.map(({ id, name, direct, memoryPreset }) => ({ id, name, direct, memoryPreset: memoryPreset && named(memoryPreset) })),
+        chats: dependencies.chats.map(({ id, name, direct, branches, memoryPreset }) => ({ id, name, direct, ...(preset && { branches: branches.map(branch => ({ id: branch.id, branchName: branch.branchName, name })) }), memoryPreset: memoryPreset && named(memoryPreset) })),
         characters: dependencies.characters.map(named), contexts: dependencies.contexts.map(named),
       },
-      replacements: includeReplacements && hasLibraryDependencies(dependencies)
+      replacements: includeReplacements && needsChoice
         ? libraryItemLabels(this.db, kind).filter(item => item.id !== id).map(named) : [],
       action: { choice, token, blockers: actionBlockers },
     };
     return { review, dependencies, replacementId };
   }
-  reviewLibraryDeletion(kind: LibraryKind, id: string, choice: LibraryDeletionChoice, settings: () => ChatDefaultsStatus['settings'], coordinatingWork = false) {
-    return this.sqlite.transaction(() => this.resolveLibraryDeletion(kind, id, choice, settings, true, coordinatingWork).review)();
+  reviewLibraryDeletion(kind: LibraryKind, id: string, choice: LibraryDeletionChoice, settings: () => ChatDefaultsStatus['settings'], coordinatingWork = false, interfaceLocale?: string) {
+    return this.sqlite.transaction(() => this.resolveLibraryDeletion(kind, id, choice, settings, true, coordinatingWork, interfaceLocale).review)();
   }
-  commitLibraryDeletion(id: string, command: LibraryDeletionCommand, settings: () => ChatDefaultsStatus['settings'], hasCoordinatingWork: () => boolean = () => false) {
+  commitLibraryDeletion(id: string, command: LibraryDeletionCommand, settings: () => ChatDefaultsStatus['settings'], hasCoordinatingWork: () => boolean = () => false, stageBookmark?: (kind: 'contexts' | 'prompts', replacement: string, fingerprint: string) => void) {
     const transaction = { phase: 'receipt' as 'receipt' | 'mutation' | 'commit' };
     try {
       return this.sqlite.transaction(() => {
@@ -1136,10 +1271,14 @@ export class Store {
           message('errors.that_request_identity_was_already_used_for_a'));
         if (recorded.found) return { result: recorded.result, affectedBranches: [] };
         transaction.phase = 'mutation';
-        const { review, dependencies, replacementId } = this.resolveLibraryDeletion(kind, id, choice, settings, false, hasCoordinatingWork());
+        const { review, dependencies, replacementId } = this.resolveLibraryDeletion(kind, id, choice, settings, false, hasCoordinatingWork(), command.interfaceLocale);
         if (review.action.token !== token) throw new AppError(409, 'library_deletion_stale', message('library_delete.stale'));
         const blocker = [...review.blockers, ...review.action.blockers][0];
         if (blocker) throw new AppError(409, 'library_deletion_blocked', message(`library_delete.${blocker.reason}`));
+        if (review.bookmark && (kind === 'contexts' || kind === 'prompts') && replacementId) {
+          if (!stageBookmark) throw new Error('Missing bookmark transaction participant');
+          stageBookmark(kind, replacementId, fingerprint);
+        }
         this.applyLibraryDeletionSelections(kind, dependencies, replacementId);
         if (hasLibraryDependencies(resolveLibraryDependencies(this.db, kind, id))) {
           throw new AppError(409, 'library_deletion_stale', message('library_delete.stale'));
@@ -1186,7 +1325,7 @@ export class Store {
       this.updateLibraryRecord(id, sql`json_set(${schema.library.data}, '$.lorebookId', ${replacementId})`);
     }
   }
-  private validateSelections(settings: ReturnType<typeof selectionsSchema.parse>) {
+  private validateSelections(settings: ReturnType<typeof editSelectionsSchema.parse>) {
     if (settings.connectionId && !this.db.select().from(schema.connections).where(eq(schema.connections.id, settings.connectionId)).get()) throw new AppError(422, 'missing_connection', message("errors.selected_connection_not_found"));
     this.selected(settings.promptId, 'prompts'); this.selected(settings.characterId, 'characters'); this.selected(settings.personaId, 'personas');
     this.contextPreset(settings.contextPresetId);
@@ -1215,11 +1354,19 @@ export class Store {
       this.bumpLibrary(); return id;
     })();
   }
-  updateChat(expected: number, chatId: string, input: ReturnType<typeof selectionsSchema.parse>, memoryImpactToken?: string) {
+  updateChat(expected: number, chatId: string, input: ReturnType<typeof editSelectionsSchema.parse>, memoryImpactToken?: string) {
     this.sqlite.transaction(() => {
       this.checkRevision(expected, chatId); this.ensureIdle(chatId); this.validateSelections(input);
       const previous = this.chat(chatId).settings;
-      const settings = { ...previous, ...input, instructions: '', character: '', persona: '' };
+      const promptId = input.promptId ?? previous.promptId;
+      // Preserve inline content still supplying an effective source. Unlinking a
+      // library participant must not bring back their obsolete inline description.
+      const settings = { ...previous, ...input, promptId,
+        connectionId: input.connectionId === undefined ? previous.connectionId : input.connectionId,
+        instructions: promptId ? '' : previous.instructions,
+        character: !input.characterId && !previous.characterId ? previous.character : '',
+        persona: !input.personaId && !previous.personaId ? previous.persona : '',
+      };
       this.saveSharedSettings(chatId, settings, memoryImpactToken);
       // Lorebook usage labels and links are cached with the library revision.
       if (settings.title !== previous.title || settings.lorebookId !== previous.lorebookId) this.bumpLibrary();
@@ -1227,16 +1374,20 @@ export class Store {
   }
   authorNote(chatId: string): AuthorNoteStatus {
     const chat = this.chat(chatId);
-    return { revision: chat.revision, settings: chat.settings.authorNote ?? defaultAuthorNote };
+    const guidance = this.guidance.text(chatId);
+    return { revision: chat.revision, settings: { ...(chat.settings.authorNote ?? defaultAuthorNote), ...(guidance && { guidance }) } };
   }
-  saveAuthorNote(chatId: string, input: AuthorNoteStatus): AuthorNoteStatus {
-    const note = authorNoteSchema.parse(input.settings);
+  saveAuthorNote(chatId: string, input: AuthorNoteStatus, session?: string): AuthorNoteStatus {
+    const { guidance, automaticGuidanceEnabled, ...handwritten } = authorNoteSchema.parse(input.settings);
     return this.sqlite.transaction(() => {
       this.checkRevision(input.revision, chatId);
       this.ensureIdle(chatId);
       const chat = this.chat(chatId);
       const previous = chat.settings.authorNote ?? defaultAuthorNote;
-      if (isDeepStrictEqual(previous, note)) return this.authorNote(chatId);
+      const note = { ...handwritten, ...retainGuidanceSetting(automaticGuidanceEnabled, previous.automaticGuidanceEnabled) };
+      const changedGuide = guidance !== undefined && guidance !== this.guidance.text(chatId);
+      if (changedGuide) this.guidance.manual(chatId, guidance, session ?? randomUUID());
+      if (!changedGuide && isDeepStrictEqual(previous, note)) return this.authorNote(chatId);
       this.db.update(schema.chats).set({ settings: { authorNote: note }, updatedAt: new Date().toISOString() })
         .where(eq(schema.chats.id, chatId)).run();
       this.bumpRevision(chatId);
@@ -1342,7 +1493,7 @@ export class Store {
     return id;
   }
   importChat(input: ImportChat, resolveSettings: () => ReturnType<typeof selectionsSchema.parse>) {
-    return this.commitTranscriptImport(input, ['chat', input.title, input.characterId, input.personaId],
+    return this.commitTranscriptImport(input, ['chat', input.title, input.characterId, input.personaId, ...(input.interfaceLocale ? [input.interfaceLocale] : [])],
       () => this.insertNewChat(resolveSettings()).id);
   }
   importBranch(groupId: string, input: ImportBranch) {
@@ -1489,10 +1640,12 @@ export class Store {
     })();
   }
   generation(id: string) { return this.db.select().from(schema.generations).where(eq(schema.generations.id, id)).get(); }
-  beginCompletedResponse(expected: number, requestId: string, turnId: string, chatId: string, kind: 'regeneration' | 'continuation') {
+  beginCompletedResponse(expected: number, requestId: string, turnId: string, chatId: string, kind: 'regeneration' | 'continuation', options: RegenerationOptions = {}) {
     return this.sqlite.transaction(() => {
       const regenerating = kind === 'regeneration';
-      const command = JSON.stringify({ kind: regenerating ? 'regenerate' : 'continue', turnId });
+      const command = JSON.stringify({ kind: regenerating ? 'regenerate' : 'continue', turnId, ...(options.guidance?.trim() ? { guidance: options.guidance } : {}),
+        // Omitted means enabled, including commands saved before this preference existed.
+        ...(options.includePreviousSwipes === false ? { includePreviousSwipes: false } : {}) });
       const existing = this.db.select().from(schema.generations).where(eq(schema.generations.requestId, requestId)).get();
       if (existing) {
         if (existing.command !== command || existing.chatId !== chatId) throw new AppError(409, 'request_id_conflict', message("errors.that_request_identity_was_already_used_for_a"));
@@ -1507,7 +1660,7 @@ export class Store {
       if (!snapshot.connection) throw new AppError(422, 'connection_required', message(regenerating
         ? "errors.select_a_connection_before_regenerating_a_response" : 'continue.connection_required'));
       if (regenerating && isOpeningTurn(snapshot.turns)) requireOpeningMessages(snapshot.sources.prompt);
-      const context = regenerating ? regenerationView(snapshot).context : null;
+      const context = regenerating ? regenerationView(snapshot, options).context : null;
       const continuationVariantId = regenerating ? null : continuationTarget(snapshot, turnId).variantId;
       const id = randomUUID(), now = new Date().toISOString();
       this.db.insert(schema.generations).values({ id, chatId, requestId, command, turnId, kind: regenerating ? 'regeneration' : 'response', status: 'running',
@@ -1517,8 +1670,8 @@ export class Store {
       return { id, fresh: true };
     })();
   }
-  beginRegeneration(expected: number, requestId: string, turnId: string, chatId: string) {
-    return this.beginCompletedResponse(expected, requestId, turnId, chatId, 'regeneration');
+  beginRegeneration(expected: number, requestId: string, turnId: string, chatId: string, options?: RegenerationOptions) {
+    return this.beginCompletedResponse(expected, requestId, turnId, chatId, 'regeneration', options);
   }
   generationSnapshot(id: string): EngineSnapshot {
     const generation = this.generation(id);
@@ -1538,7 +1691,8 @@ export class Store {
       ? { ...snapshot, turnInstruction: { kind: 'opening' } } : snapshot;
     if (generation.kind !== 'regeneration') return view;
     if (target?.id !== generation.turnId || !generation.contextSelection) throw new AppError(409, 'stale_result', message("errors.the_regeneration_endpoint_is_no_longer_available"));
-    return regenerationView({ ...view, context: { ...view.context, ...generation.contextSelection } });
+    const options = savedRegenerateCommandSchema.parse(JSON.parse(generation.command));
+    return regenerationView({ ...view, context: { ...view.context, ...generation.contextSelection } }, options);
   }
   saveGenerationContext(id: string, state: Pick<ChatSnapshot['context'], 'revision' | 'selected' | 'archivedTurnIds'>) {
     const generation = this.generation(id);
@@ -1607,7 +1761,7 @@ export class Store {
     if (this.generation(id)?.status !== 'running') return false;
     this.db.update(schema.generations).set({ partialText, ...(reasoningText !== undefined ? { reasoningText } : {}), updatedAt: new Date().toISOString() }).where(eq(schema.generations.id, id)).run(); return true;
   }
-  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string) {
+  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string, responseReceived = false) {
     const outcome = outcomeMessage(error);
     return this.sqlite.transaction(() => {
       const generation = this.generation(id);
@@ -1648,6 +1802,7 @@ export class Store {
       const discardOutput = status === 'cancelled' && (continuation || generation.turnId === null);
       this.db.update(schema.generations).set({
         status, partialText: discardOutput ? '' : text,
+        ...(responseReceived && generation.request ? { request: { ...generation.request, responseReceived: true } } : {}),
         reasoningText: discardOutput ? '' : (reasoningText ?? generation.reasoningText),
         error: outcome.error, errorMessage: outcome.errorMessage ?? null, usage, updatedAt: new Date().toISOString(),
       }).where(eq(schema.generations.id, id)).run();
@@ -1666,24 +1821,31 @@ export class Store {
           .where(and(eq(schema.generations.status, 'running'), eq(schema.generationKind, kind))).run();
       }
       for (const id of new Set(running.map(g => g.chatId))) this.bumpRevision(id);
+      this.guidance.recover();
       this.contexts.recover();
     })();
   }
-  editPart(expected: number, turnId: string, part: 'user' | 'assistant', text: string, chatId = 'main') {
+  editPart(expected: number, turnId: string, part: 'user' | 'assistant', text: string, chatId = 'main', partRevision?: number) {
     text = trimBoundaryNewlines(text);
-    this.sqlite.transaction(() => {
-      this.checkRevision(expected, chatId); this.ensureIdle(chatId);
+    return this.sqlite.transaction(() => {
+      // Older clients still supply only the branch revision. A message revision
+      // protects this message independently of settings and the rest of the chat.
+      if (partRevision === undefined) this.checkRevision(expected, chatId);
+      this.ensureIdle(chatId);
       const turn = this.db.select().from(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).get();
       if (!turn) throw new AppError(404, 'turn_not_found', message("errors.turn_not_found"));
+      if (partRevision !== undefined && partRevision !== (part === 'user' ? turn.userRevision : turn.assistantRevision)) {
+        throw new AppError(409, 'turn_edit_conflict', message('errors.turn_edit_conflict'));
+      }
       if (part === 'assistant' && !turn.complete) throw new AppError(409, 'pending_response', message("errors.a_pending_response_cannot_be_completed_by_editing"));
       this.db.update(schema.turns).set(part === 'user' ? { userText: text, userRevision: turn.userRevision + 1 } : { assistantText: text, assistantRevision: turn.assistantRevision + 1 }).where(eq(schema.turns.id, turnId)).run();
       if (part === 'assistant' && turn.selectedVariantId) this.db.update(schema.responseVariants).set({ text, sourceRevision: turn.assistantRevision + 1 }).where(eq(schema.responseVariants.id, turn.selectedVariantId)).run();
       this.resetLoreEpoch(chatId);
-      this.bumpRevision(chatId);
+      return { revision: this.bumpRevision(chatId), text, original: part === 'assistant' ? turn.assistantText : turn.userText, position: turn.position };
     })();
   }
   private turnDeletionMemoryReview(turnId: string, chatId: string) {
-    const turn = this.db.select({ id: schema.turns.id }).from(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).get();
+    const turn = this.db.select({ id: schema.turns.id, position: schema.turns.position }).from(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).get();
     if (!turn) throw new AppError(404, 'turn_not_found', message('errors.turn_not_found'));
     const latest = this.db.select({ id: schema.turns.id }).from(schema.turns).where(eq(schema.turns.chatId, chatId)).orderBy(desc(schema.turns.position)).get();
     const branches: MemoryLayoutReview[] = [];
@@ -1693,7 +1855,11 @@ export class Store {
       if (before.summaries.length || before.archivedTurnIds.length) {
         const chat = this.chat(chatId);
         const turns = this.memoryTurnMembership(chatId);
-        const minTail = this.contextPreset(chat.settings.contextPresetId)?.minTail ?? 0;
+        const preset = this.contextPreset(chat.settings.contextPresetId);
+        const minTail = preset?.minTailTokens === undefined ? preset?.minTail ?? 0 : tokenTailTurns(
+          this.sqlite.prepare<[string, number], { user: string; assistant: string }>(
+            'SELECT user_text AS user, assistant_text AS assistant FROM turns WHERE chat_id = ? AND complete = 1 AND position < ? ORDER BY position DESC',
+          ).iterate(chatId, turn.position), preset.minTailTokens);
         branches.push(this.layoutReview(chat, before, shortenedMemoryLayout(before, turns, minTail)));
       }
     }

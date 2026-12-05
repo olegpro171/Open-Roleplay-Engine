@@ -1,3 +1,6 @@
+import type { LibrarySaveReceipt } from './LibraryDraft';
+import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
+import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { flushSync } from 'react-dom';
 import { compareInsertionOrder, rankLoreEntry } from '../core/lore-entry-order';
 import { moveListItem } from './useListReorder';
@@ -28,6 +31,7 @@ const tabs = [
   ['entries', 'lorebook_editor.edit_entries'], ['arrange', 'lorebook_editor.arrange_entries'], ['settings', 'lorebook_editor.book_settings'],
 ] as const;
 type LoreTab = (typeof tabs)[number][0];
+export type LorebookView = { tab: LoreTab; selectedId: string; selectedIndex: number };
 
 export function LoreDiagnostics({ diagnostics }: { diagnostics: LoreDiagnostic[] }) {
   useLocale();
@@ -117,13 +121,18 @@ function recoveredNumbers(draft?: DraftOf<'lorebooks'>) {
   return values;
 }
 
-export function LorebookEditor({ initial, recovered, currentRevision, busy, run, close, committed }: { initial: { id?: string; revision: number; data: Lorebook }; recovered?: DraftOf<'lorebooks'>; currentRevision: number; busy: boolean; run: Run; close: MouseEventHandler<HTMLButtonElement>; committed: () => void }) {
+export function LorebookEditor({ initial, recovered, currentRevision, busy, run, close, committed }: { initial: { id?: string; revision: number; data: Lorebook; startView?: LorebookView }; recovered?: DraftOf<'lorebooks'>; currentRevision: number; busy: boolean; run: Run; close: MouseEventHandler<HTMLButtonElement>; committed: (receipt: LibrarySaveReceipt, keepOpen: boolean, view: LorebookView) => void }) {
   useLocale();
   const formId = useId();
   const confirmAction = useConfirmation();
   const [book, setBook] = useState(recovered?.data ?? initial.data);
   const ordered = useMemo(() => [...book.entries].sort(compareInsertionOrder), [book.entries]);
-  const [selectedId, setSelectedId] = useState(() => recovered?.selectedId || ordered[0]?.id || '');
+  const [selectedId, setSelectedId] = useState(() => {
+    const view = initial.startView;
+    if (recovered?.selectedId) return recovered.selectedId;
+    if (view) return ordered.find(entry => entry.id === view.selectedId)?.id ?? ordered[view.selectedIndex]?.id ?? ordered[0]?.id ?? '';
+    return ordered[0]?.id ?? '';
+  });
   const initialNumbers = useMemo(() => recoveredNumbers(recovered), [recovered]);
   const numberDraft = useNumberDraft(initialNumbers);
   const bookChanged = useMemo(() => !sameBookDraft(book, initial.data), [book, initial.data]);
@@ -149,7 +158,7 @@ export function LorebookEditor({ initial, recovered, currentRevision, busy, run,
   const compatibility = useMemo(() => loreCompatibility(initial.data), [initial.data]);
   const stale = initial.revision !== currentRevision;
   const selected = book.entries.find(entry => entry.id === selectedId);
-  const [tab, setTab] = useState<LoreTab>('entries');
+  const [tab, setTab] = useState<LoreTab>(initial.startView?.tab ?? 'entries');
   function update(patch: Partial<Lorebook>) { setBook(value => markBook(value, patch)); }
   function updateEntry(patch: Partial<LoreEntry>) { update({ entries: book.entries.map(entry => entry.id === selectedId ? markEntry(entry, patch) : entry) }); }
   function applyOrder(next: LoreEntry[], position: number, newEntry?: LoreEntry) {
@@ -188,7 +197,8 @@ export function LorebookEditor({ initial, recovered, currentRevision, busy, run,
   }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busy || stale) return;
+    const keepOpen = savesInPlace(event);
+    if (busy || stale || (keepOpen && initial.id && !dirty)) return;
     // Native form validation covers the mounted entry. Visit unfinished numbers
     // belonging to another entry before committing its last valid numeric value.
     const unfinished = ordered.find(entry => entryNumberFields.some(field => numberDraft.values[entryNumberKey(entry.id, field)] !== undefined));
@@ -206,7 +216,11 @@ export function LorebookEditor({ initial, recovered, currentRevision, busy, run,
       return;
     }
     setIssues([]);
-    if (await run(() => api(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST', { kind: 'lorebooks', revision: initial.revision, data: parsed.data }))) committed();
+    let receipt: LibrarySaveReceipt | undefined;
+    if (await run(async () => {
+      receipt = await api<LibrarySaveReceipt>(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST',
+        { kind: 'lorebooks', revision: initial.revision, data: parsed.data });
+    }) && receipt) committed(receipt, keepOpen, { tab, selectedId, selectedIndex: ordered.findIndex(entry => entry.id === selectedId) });
   }
   function error(field: string) { return issues.filter(issue => issue.path.length === 1 && issue.path[0] === field).map((issue, index) => <small role="alert" key={index}>{formatMessage(validationMessage(issue))}</small>); }
   const entryIndex = book.entries.findIndex(entry => entry.id === selectedId);
@@ -232,7 +246,8 @@ export function LorebookEditor({ initial, recovered, currentRevision, busy, run,
   function panel(tabId: LoreTab) {
     return { id: `${formId}-${tabId}-panel`, role: 'tabpanel', 'aria-labelledby': `${formId}-${tabId}-tab`, hidden: tab !== tabId };
   }
-  return <NumberDraftContext.Provider value={numberDraft}><form ref={form} id={formId} className="lorebook-editor" onSubmit={event => void save(event)}>
+  return <NumberDraftContext.Provider value={numberDraft}><form ref={form} id={formId} className="lorebook-editor" onKeyDown={finishEditorFieldOnEnter} onSubmit={event => void save(event)}>
+    <SaveInPlaceShortcut formId={formId} enabled={!busy && !stale && (!initial.id || dirty)} />
     <LibraryDraftNotice recovered={recovered} storageError={storageError} />
     <fieldset disabled={busy} className="tabbed-library-editor">
       <legend className="sr-only">{t('lorebook_editor.lorebook', { value: t(initial.id ? 'libraries.edit_2' : 'libraries.create') })}</legend>

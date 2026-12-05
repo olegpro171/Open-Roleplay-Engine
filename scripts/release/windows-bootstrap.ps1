@@ -14,7 +14,7 @@ $stage = $null
 $lockStream = $null
 $result = 1
 $interactive = ![Console]::IsInputRedirected -and ![Console]::IsOutputRedirected
-$script:OreTerminal = New-OreTerminal -InteractiveMenu:($interactive -and !$StartOnly -and !$InstallOnly)
+$script:OreTerminal = New-OreTerminal
 try {
     if (!$InstallOnly -and !$StartOnly -and !$ManageOnly -and !$SettingsOnly) { Show-OreGreeting $LauncherVersion }
     Assert-OreWindows
@@ -50,11 +50,23 @@ try {
             ) $notice $focus $autoStartSeconds
             $autoStartSeconds = 0
             if ($choice.Action -eq 'back') { exit 0 }
+            $focus = switch ($choice.Action) { 'manage' { 1 }; 'settings' { 2 }; default { 0 } }
+            if (Test-OreMenuInstallationBusy) {
+                $heading = @('menuStart','menuManage','menuSettings')[$focus]
+                if ($script:OreTerminal) {
+                    Show-OreTerminalFailure 'installationLocked' @{} $heading
+                } else { Show-OreMessage 'installationLocked' }
+                $notice = ''
+                continue
+            }
             if ($choice.Action -in @('manage','settings')) {
                 $screen = if ($choice.Action -eq 'settings') { ' -SettingsOnly' } else { ' -ManageOnly' }
                 & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy RemoteSigned -Command ($worker+$screen+'; exit $LASTEXITCODE')
                 $notice = ''
-                $focus = 0
+                if ($LASTEXITCODE -eq 0) {
+                    Restore-OreGreeting
+                    $focus = 0
+                }
             } else {
                 Initialize-OreCancellation
                 & (Join-Path $PSHOME 'powershell.exe') -NoProfile -ExecutionPolicy RemoteSigned -Command ($worker+' -StartOnly; exit $LASTEXITCODE')
@@ -63,8 +75,13 @@ try {
                     [Console]::WriteLine()
                     exit $status
                 }
-                $notice = Get-OreMessage 'menuRecoveryHint'
-                $focus = 1
+                if (Test-OreMenuInstallationBusy) {
+                    $notice = Get-OreMessage 'installationLocked'
+                    $focus = 0
+                } else {
+                    $notice = Get-OreMessage 'menuRecoveryHint'
+                    $focus = 1
+                }
             }
         }
     }
@@ -73,13 +90,14 @@ try {
     if (!$InstallOnly) {
         $setting = Get-OreBrowserSetting
         if ($setting.Mode -ne 'default') {
-            if ($setting.Mode -ceq 'shortcut') {
+            $browserOverride = $env:ORE_OPEN_BROWSER
+            if ($setting.Mode -ceq 'shortcut' -and $null -eq $browserOverride) {
                 $script:OreFailure = 'invalidEnv'
                 $config = Assert-OrePath $Installation (Join-Path $Installation '.env')
-                if ([IO.File]::Exists($config)) { Import-OreStandaloneEnvironment $config }
+                if ([IO.File]::Exists($config)) { $browserOverride = Import-OreStandaloneEnvironment $config -ReadSetting 'ORE_OPEN_BROWSER' }
                 $script:OreFailure = 'helperUnavailable'
             }
-            $openShortcut = $setting.Mode -ceq 'shortcut' -and $env:ORE_OPEN_BROWSER -ne '0'
+            $openShortcut = $setting.Mode -ceq 'shortcut' -and $browserOverride -ne '0'
             $env:ORE_OPEN_BROWSER = '0'
         }
         $versioned = $helper -and (Test-OreVersionedHelper $helper)
@@ -169,7 +187,8 @@ try {
     }
 } catch {
     if (Test-OreCancellation) { $script:OreFailure = 'cancelled' }
-    Show-OrePackageFailure $_
+    $heading = if ($ManageOnly) { 'menuManage' } elseif ($SettingsOnly) { 'menuSettings' }
+    Show-OrePackageFailure $_ $heading
 } finally {
     if (Test-OreCancellation) { $result = 130 }
     try { Remove-OrePackageStage $stage } catch { $result = 74 }

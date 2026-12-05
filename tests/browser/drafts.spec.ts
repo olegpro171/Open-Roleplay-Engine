@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { openChatTool } from './chat-tools';
 import { test, expect, devices, type Page } from '@playwright/test';
@@ -11,7 +12,7 @@ async function setup(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = await page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const response = await page.request.post('/api/library', { headers: { Origin: 'http://127.0.0.1:4173' }, data: {
     revision: library.revision, kind: 'connections', data: { name: 'Draft model', endpoint, model: 'synthetic-roleplay', contextWindow: 100_000, maxOutputTokens: 1_000, customParameters: {} },
@@ -30,7 +31,7 @@ async function setup(page: Page) {
   return ids;
 }
 async function open(page: Page, title: string) {
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Chats');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: `${title} ${test.info().testId}`, exact: true }) }).last().click();
   await expect(page.getByLabel('Your next turn')).toBeVisible();
@@ -188,11 +189,16 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
     await expect(panel).toHaveCSS('padding-bottom', normalBottom);
     await expect(panel).toHaveCSS('padding-left', platform === 'iPhone' ? '26px' : '16px');
     await viewport(300);
-    await page.getByRole('button', { name: 'Story', exact: true }).focus();
+    const navigation = page.getByRole('button', { name: 'Workspace', exact: true });
+    await navigation.tap();
     await expectAtKeyboard();
     await expect(input).toHaveValue(draft);
     await viewport(0);
     await expect(panel).toHaveCSS('padding-bottom', normalBottom);
+    await expect(navigation).toHaveAttribute('aria-expanded', 'true');
+    await page.getByRole('menuitem', { name: 'Settings', exact: true }).tap();
+    await navigateWorkspace(page, 'Story');
+    await expect(input).toHaveValue(draft);
     await input.focus();
     await expect(panel).toHaveCSS('padding-bottom', normalBottom);
   });
@@ -489,9 +495,9 @@ test('drafts survive menus, chat switches, reloads and closing the browser page'
   await setup(page);
   const text = '\n  Mira holds the key.\nОна ждёт ответа.  \n';
   await page.getByLabel('Your next turn').fill(text);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat settings');
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await expect(page.getByLabel('Your next turn')).toHaveValue(text);
   await open(page, 'Draft story B');
   await expect(page.getByLabel('Your next turn')).toHaveValue('');
@@ -568,17 +574,23 @@ test('late acknowledgement clears only the submitted chat draft', async ({ page 
   await page.getByLabel('Your next turn').fill('Keep story B draft.');
   await open(page, 'Draft story A');
   await page.getByLabel('Your next turn').fill('Send from story A.');
+  let committed!: () => void;
+  const serverAccepted = new Promise<void>(resolve => { committed = resolve; });
   let release: () => void = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route(`**/api/chats/${chatId}/turns`, async route => {
     const response = await route.fetch();
+    committed();
     await gate;
     await route.fulfill({ response });
   });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('article')).toHaveCount(1);
-  await open(page, 'Draft story B');
-  release();
+  await serverAccepted;
+  try {
+    await expect(page.getByLabel('Your next turn')).toHaveValue('Send from story A.');
+    await expect(page.getByRole('article')).toHaveCount(0);
+    await open(page, 'Draft story B');
+  } finally { release(); }
   await expect(page.getByLabel('Your next turn')).toBeEnabled();
   await expect(page.getByLabel('Your next turn')).toHaveValue('Keep story B draft.');
   await open(page, 'Draft story A');
@@ -678,11 +690,11 @@ test('failed draft sync keeps browser text and can be retried', async ({ page },
     await more.click();
     await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
     await expect(englishNotice).toBeVisible();
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: 'Language', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('button', { name: 'Interface', exact: true }).click();
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
-    await page.getByRole('button', { name: 'История', exact: true }).click();
+    await navigateWorkspace(page, 'История');
 
     const composer = page.getByLabel('Ваш следующий ход');
     await expect(composer).toHaveValue(draft);
@@ -856,13 +868,25 @@ test('an unanswered Send keeps the text selectable and releases the composer eve
   const commands: unknown[] = [];
   await page.route(`**/api/chats/${id}/turns`, route => { commands.push(route.request().postDataJSON()); });
   await page.route('**/api/library?*', () => {});
-  await send.click();
+  await expect(send).toBeEnabled();
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  await send.press('Enter');
   await expect.poll(() => commands.length).toBe(1);
+  const waiting = page.getByRole('status').filter({ hasText: 'Awaiting confirmation…' });
+  const unconfirmed = page.getByRole('status').filter({ hasText: 'Send unconfirmed.' });
+  await expect(send).toBeDisabled();
+  await expect(composer).not.toBeEditable();
+  await page.clock.runFor(999);
+  await expect(waiting).toHaveCount(0);
+  await expect(unconfirmed).toHaveCount(0);
+  await page.clock.runFor(1);
+  await expect(waiting).toBeVisible();
+  await page.clock.resume();
   await expect(composer).toBeEnabled();
   await composer.focus();
   await composer.press('ControlOrMeta+a');
   expect(await composer.evaluate((field: HTMLTextAreaElement) => field.value.slice(field.selectionStart, field.selectionEnd))).toBe(original);
-  const waiting = page.getByRole('status').filter({ hasText: 'Awaiting confirmation…' });
   await waiting.getByRole('button', { name: 'Dismiss', exact: true }).press('Enter');
   await expect(waiting).toHaveCount(0);
   await expect(send).toBeDisabled();
@@ -872,7 +896,6 @@ test('an unanswered Send keeps the text selectable and releases the composer eve
   await expect(more).toBeDisabled();
   await expect(more).not.toHaveAccessibleDescription('Show composer notices');
   await expect(composer).toBeEditable({ timeout: 12_000 });
-  const unconfirmed = page.getByRole('status').filter({ hasText: 'Send unconfirmed.' });
   await unconfirmed.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(more).toHaveAccessibleDescription('Show composer notices');
   await more.click();
@@ -941,7 +964,9 @@ test('keeps the offline composer editable after dismissal and waits for an expli
   await page.route('**/api/**', route => route.abort('internetdisconnected'));
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
-  const notice = page.getByRole('status').filter({ hasText: 'Server unreachable.' });
+  const header = page.getByRole('banner');
+  const outage = header.getByRole('status');
+  const notice = page.locator('.composer-notices').getByRole('status').filter({ hasText: 'Server unreachable.' });
   const more = page.getByRole('button', { name: 'Composer actions', exact: true });
   await expect(notice).toBeVisible();
   await composer.fill('Keep the lantern lit.');
@@ -958,6 +983,14 @@ test('keeps the offline composer editable after dismissal and waits for an expli
       await page.locator('.composer-notices').screenshot({ path: testInfo.outputPath(`${theme}-${width}.png`) });
       await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
       await expect(more).toHaveAccessibleDescription('Show composer notices');
+      await expect(outage).toHaveText('Server unreachable');
+      await expect(outage).toBeInViewport({ ratio: 1 });
+      if (width === 390) {
+        const title = header.getByRole('button', { name: /Chat details/ });
+        await expect(title).toBeInViewport({ ratio: 1 });
+        await title.click({ trial: true });
+      }
+      await header.screenshot({ path: testInfo.outputPath(`${theme}-${width}-offline-header.png`) });
       await page.locator('.composer').screenshot({ path: testInfo.outputPath(`${theme}-${width}-notice-indicator.png`) });
       await more.click();
       await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
@@ -973,6 +1006,7 @@ test('keeps the offline composer editable after dismissal and waits for an expli
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(notice).toHaveCount(0);
   await expect(send).toBeEnabled();
+  await expect(outage).toHaveCount(0);
   await expect(more).not.toHaveAccessibleDescription('Show composer notices');
   await expect(composer).toHaveValue('Keep the lantern lit.');
   expect(sent).toBe(0);

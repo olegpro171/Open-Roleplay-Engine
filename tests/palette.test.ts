@@ -178,6 +178,7 @@ describe('interface palette approval boundary', () => {
   it('resolves variables used by styles and editor components, including runtime speech and text scale', () => {
     const source = sourceFiles(web).map(file => withoutComments(readFileSync(file, 'utf8'))).join('\n');
     const defined = new Set([...source.matchAll(/(--[\w-]+)['"]?\s*:/g)].map(([, name]) => name));
+    for (const [, , name] of source.matchAll(/\.style\.setProperty\(\s*(['"])(--[\w-]+)\1\s*,/g)) defined.add(name);
     const used = new Set([...source.matchAll(/var\((--[\w-]+)/g)].map(([, name]) => name));
     expect([...used].filter(name => !defined.has(name))).toEqual([]);
   });

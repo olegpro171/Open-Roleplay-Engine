@@ -3,12 +3,12 @@ import { createPortal } from 'react-dom';
 import { Icon, type IconName } from './Icon';
 import { capturePopupScroll, popupInput, restorePopupFocusAfterEscape, type PopupInput } from './popup-input';
 
-export function ActionMenu({ label, disabled, revision = null, align = 'end', aboveTrigger = false, bottomBoundaryRef, focusMode = 'item', triggerRef, triggerIcon = 'MoreHorizontal', triggerDescription, children }: {
+export function ActionMenu({ label, disabled, revision = null, align = 'end', placement = 'floating', bottomBoundaryRef, focusMode = 'item', triggerRef, triggerIcon = 'MoreHorizontal', triggerDescription, children }: {
   label: string;
   disabled: boolean;
   revision?: number | null;
   align?: 'start' | 'end';
-  aboveTrigger?: boolean;
+  placement?: 'floating' | 'composer' | 'workspace';
   bottomBoundaryRef?: RefObject<HTMLElement | null>;
   focusMode?: 'item' | 'panel' | 'editing';
   triggerRef?: RefObject<HTMLButtonElement | null>;
@@ -20,6 +20,7 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', ab
   const internalTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? internalTrigger;
   const panel = useRef<HTMLDivElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
   const openedWith = useRef<PopupInput>('keyboard');
   const [openedAt, setOpenedAt] = useState<number | null>();
   const open = openedAt === revision && !disabled;
@@ -43,7 +44,7 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', ab
     const menu = panel.current;
     if (!button || !menu) return;
     const viewport = window.visualViewport;
-    if (!aboveTrigger) {
+    if (placement === 'floating') {
       const rect = button.getBoundingClientRect();
       const leftEdge = (viewport?.offsetLeft ?? 0) + 8;
       const topEdge = (viewport?.offsetTop ?? 0) + 8;
@@ -81,12 +82,15 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', ab
     editor?.addEventListener('input', edited);
 
     const outside = (event: Event) => {
-      if (event.target instanceof Node && !button.contains(event.target) && !menu.contains(event.target)) close();
+      if (event.target instanceof Node && !button.contains(event.target) && !menu.contains(event.target) && event.target !== backdrop.current) close();
     };
     const modal = button.closest('dialog[open]');
     const dismiss = (event: Event) => {
-      // A menu anchored in the composer moves with its trigger during keyboard panning.
-      if (aboveTrigger && (event.type === 'resize' || event.type === 'scroll')) return;
+      // Header and composer menus move with their triggers as the phone keyboard closes.
+      if (placement !== 'floating' && (event.type === 'resize' || event.type === 'scroll')) {
+        if (placement === 'workspace' && !button.getClientRects().length) close();
+        return;
+      }
       if (event.target instanceof Node && menu.contains(event.target)) return;
       // Story can scroll behind a modal as streamed text arrives.
       if (modal && event.target instanceof Element && !modal.contains(event.target)) return;
@@ -115,11 +119,11 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', ab
       viewport?.removeEventListener('resize', dismiss);
       viewport?.removeEventListener('scroll', dismiss);
     };
-  }, [open, label, align, aboveTrigger, bottomBoundaryRef, focusMode, trigger]);
+  }, [open, label, align, placement, bottomBoundaryRef, focusMode, trigger]);
 
   // A modal makes content outside its own tree inert, including body portals.
   const anchor = open ? trigger.current : null;
-  const menuHost = anchor && (aboveTrigger ? anchor.parentElement : anchor.closest('dialog[open]') ?? document.body);
+  const menuHost = anchor && (placement === 'floating' ? anchor.closest('dialog[open]') ?? document.body : anchor.parentElement);
   return <>
     <button ref={trigger} type="button" className="quiet action-menu-trigger" disabled={disabled}
       aria-label={label} aria-description={triggerDescription} title={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
@@ -130,8 +134,10 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', ab
           show();
         }
       }}><Icon name={triggerIcon} /></button>
+    {menuHost && placement === 'workspace' && createPortal(<div ref={backdrop} className="workspace-menu-backdrop" aria-hidden="true"
+      onMouseDown={event => event.preventDefault()} onClick={() => close(true)} />, menuHost)}
     {menuHost && createPortal(<div ref={panel} id={id} role="menu" aria-label={label}
-      className="action-menu floating-controls" style={aboveTrigger ? undefined : position} tabIndex={-1}
+      className={`action-menu floating-controls${placement === 'workspace' ? ' workspace-menu' : ''}`} style={placement === 'floating' ? position : undefined} tabIndex={-1}
       onClickCapture={event => {
         if ((focusMode === 'item' || popupInput() === 'keyboard')
           && event.target instanceof Element && event.target.closest('button:not(:disabled)')) {

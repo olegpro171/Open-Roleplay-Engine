@@ -93,7 +93,15 @@ export type TokenCounting = {
   framing: 'estimated-recipe' | 'fallback'; fallbackReason: string | null; limitations: string;
 };
 export type RequestPreview = {
+  /** Local inspection timestamp for utility records without a dated row. Never sent to a provider. */
+  recordedAt?: string;
+  /** Local-only outcome when downstream work failed after the response arrived. */
+  responseReceived?: true;
+  /** Local-only request diagnostic; never sent to a provider. */
+  requestError?: import('./localization.js').LocalizedMessage;
   layout?: PromptEntry[];
+  /** Per-message content estimates in body order when there is no source layout. */
+  messageTokens?: number[];
   warnings?: string[];
   warningMessages?: import('./localization.js').LocalizedMessage[];
   endpoint: string;
@@ -142,23 +150,26 @@ export type ChatSnapshot = {
   loreState?: import('./lorebook.js').LoreState;
   loreResolution?: import('./lorebook.js').LoreResolution | null;
 };
-export type TurnInstruction = { kind: 'impersonate'; draft: string } | { kind: 'opening' } | { kind: 'continuation'; turnId: string };
+export type RegenerationInstruction = { kind: 'regeneration'; opening: boolean; alternatives?: string[]; guidance: string };
+export type TurnInstruction = RegenerationInstruction | { kind: 'impersonate'; draft: string } | { kind: 'opening' } | { kind: 'continuation'; turnId: string };
 export type EngineSnapshot = Omit<ChatSnapshot, 'generations'> & { turnInstruction?: TurnInstruction };
 export type ChatToolsSnapshot = EngineSnapshot & { generating: boolean };
 export type MemorySnapshot = Pick<ChatToolsSnapshot, 'id' | 'revision' | 'settings' | 'context' | 'generating'> & {
   summariesEnabled: boolean;
   turnSources: import('./context.js').TurnSource[];
 };
-export type GenerationDescriptor = Omit<Generation, 'request' | 'partialText' | 'reasoningText' | 'reasoningLength'> & { requestAvailable: boolean };
+export type GenerationDescriptor = Omit<Generation, 'request' | 'partialText' | 'reasoningText' | 'reasoningLength'> & { requestAvailable: boolean; turnOrdinal: number | null };
 export type GenerationPage = { items: GenerationDescriptor[]; nextBefore: string | null; selected?: GenerationDescriptor | null };
+export type NumberedGenerationPage = GenerationPage & { page: number; totalPages: number };
 // Portable backups preserve bounded opaque record identities, including older
 // imported identities that are not UUIDs. Read cursors follow that contract.
 export const generationIdentitySchema = z.string().min(1).max(100);
 export const generationPageSchema = z.object({
+  page: z.coerce.number().int().positive().optional(),
   before: generationIdentitySchema.optional(),
   selected: generationIdentitySchema.optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
-}).strict();
+}).strict().refine(input => input.page === undefined || input.before === undefined);
 
 export const revisionSchema = z.number().int().nonnegative();
 export const saveSettingsSchema = z.object({
@@ -171,6 +182,10 @@ export const submissionSchema = z.object({
   dismissSuggestionId: z.string().uuid().optional(),
 }).strict();
 export const retrySchema = z.object({ revision: revisionSchema, requestId: z.string().uuid() }).strict();
+const regenerationOptionsSchema = z.strictObject({ guidance: z.string().max(100_000).optional(), includePreviousSwipes: z.boolean().optional() });
+export type RegenerationOptions = z.infer<typeof regenerationOptionsSchema>;
+export const regenerateSchema = retrySchema.extend(regenerationOptionsSchema.shape);
+export const savedRegenerateCommandSchema = regenerationOptionsSchema.extend({ kind: z.literal('regenerate'), turnId: z.string() });
 export const impersonateSchema = retrySchema.extend({ draft: z.string().max(100_000), sessionId: z.string().uuid() });
 export const savedImpersonateCommandSchema = impersonateSchema.pick({ draft: true, sessionId: true }).extend({ kind: z.literal('impersonate') });
 export type SuggestionChoice = { id: string; text: string; number: number; previous: string | null; next: string | null };

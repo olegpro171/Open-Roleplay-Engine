@@ -33,11 +33,30 @@ const startupStarted = performance.now();
 const terminalEvents = concise && (process.platform === 'win32'
   ? process.argv[4] === '--terminal-events'
   : process.env.ORE_LAUNCH_EVENTS === '1');
+let outputLost = false;
+let outputStatus = 0;
+let finishedSession = false;
+function handleOutputError(error) {
+  if (outputLost) return;
+  outputLost = true;
+  const closed = error.code === 'EPIPE' || error.code === 'ECONNRESET';
+  // A TTY presenter may already be gone during an intentional Ctrl+C.
+  // An unattended caller losing its reader receives the usual SIGPIPE status.
+  if (!closed || !stopping) {
+    outputStatus = closed ? 141 : 74;
+    process.exitCode ||= outputStatus;
+    if (report !== undefined) diagnostic(closed ? 'Launcher output closed; stopping the session.\n' : `Launcher output failed: ${error.message}\n`);
+  }
+  stop();
+}
+for (const stream of [process.stdout, process.stderr]) stream.on('error', handleOutputError);
+function line(text, stream = process.stdout) {
+  if (outputLost) return;
+  stream.write(text+'\n', error => { if (error) handleOutputError(error); });
+}
 function say(id, params = {}) {
-  if (terminalEvents) {
-    if (id === 'openUrl') console.log('openUrl ' + params.url);
-    else console.log(id);
-  } else console.log(launcherMessage(id, language, params));
+  if (terminalEvents) line(id === 'openUrl' ? 'openUrl ' + params.url : id);
+  else line(launcherMessage(id, language, params));
 }
 function diagnostic(value) {
   if (logBroken) return false;
@@ -51,14 +70,27 @@ function diagnostic(value) {
 }
 function assistance() {
   if (logBroken || terminalEvents) return;
-  say('assistance'); console.log(logPath);
+  say('assistance'); line(logPath);
 }
 function stop() {
-  if (stopping) return;
+  if (stopping || finishedSession) return;
   stopping = true;
   if (ready) say('stopping');
   if (child?.connected) child.disconnect();
   if (browser?.pid) browser.kill('SIGTERM');
+}
+function openBrowser(url) {
+  const command = process.platform === 'win32' ? resolve(process.env.SystemRoot ?? 'C:\\Windows', 'System32/rundll32.exe') : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  browser = spawn(command, process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url], { stdio: 'ignore' });
+  let reported = false;
+  function browserFailed(cause) {
+    if (reported || stopping || finishedSession) return;
+    reported = true; diagnostic(`Browser open failed: ${cause}\n`);
+    say('browserFailed');
+    if (!terminalEvents) say('openUrl', { url: url });
+  }
+  browser.once('error', error => browserFailed(error.message));
+  browser.once('exit', (code, signal) => { if (code !== 0) browserFailed(`exit ${code}, signal ${signal}`); });
 }
 const parent = process.ppid;
 const monitor = setInterval(() => { if (process.ppid !== parent) stop(); }, 500);
@@ -84,16 +116,15 @@ let legacyDatabase;
 let recordLegacyReady = () => {};
 try {
   const info = workingTree ? (await import('../../dist/server/server/installation.js')).buildInfo() : verifyApplication(application);
-  if (!concise) console.log(`Starting ORE · commit ${info.commit}`);
+  if (!concise) line(`Starting ORE · commit ${info.commit}`);
   diagnostic(`Commit ${info.commit}; schema ${info.schema}; runtime ${info.node}\n`);
   // Retained old payloads lack application-start. This explicit compatibility
   // path preserves their recovery guards; new payloads own them at startup.
-  if (!existsSync(resolve(application, 'scripts/release/application-start.mjs'))) {
+  if (process.platform === 'win32' && !existsSync(resolve(application, 'scripts/release/application-start.mjs'))) {
     const { resolveDatabase, recordDatabaseReady } = await import('./database-location.mjs');
     const { inspectDatabase } = await import('./check-database.mjs');
-    legacyDatabase = resolveDatabase(home);
+    legacyDatabase = resolveDatabase(home, process.env, true, path => inspectDatabase(application, path, info.schema));
     recordLegacyReady = () => recordDatabaseReady(home, legacyDatabase);
-    if (existsSync(legacyDatabase.path)) inspectDatabase(application, legacyDatabase.path, info.schema);
   }
   if (logBroken) process.exit(74);
   say('starting');
@@ -101,10 +132,20 @@ try {
   // selected application's helper files are incomplete. The target application
   // still owns its server, schema maximum and native SQLite implementation.
   const startupBoundary = resolve(dirname(fileURLToPath(import.meta.url)), 'application-start.mjs');
+  // Children run in the selected payload. Keep relative overrides anchored to
+  // the caller, outside the build directory that updates may prune.
+  const override = process.env.ROLEPLAY_DATABASE;
+  const databaseEnvironment = {};
+  if (legacyDatabase) {
+    databaseEnvironment.ROLEPLAY_DATABASE = legacyDatabase.path;
+    databaseEnvironment.ORE_DATABASE_MUST_EXIST = legacyDatabase.mustExist ? '1' : '0';
+  } else if (override?.trim()) {
+    databaseEnvironment.ROLEPLAY_DATABASE = resolve(override);
+  }
   child = fork(legacyDatabase ? resolve(application, 'dist/server/server/main.js') : startupBoundary, legacyDatabase ? [] : [home, application, ...(workingTree ? ['--working-tree'] : [])], {
     execPath: process.execPath, execArgv: [], cwd: application,
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { ...process.env, ORE_PARENT_IPC: '1', ORE_HOME: home, ...(legacyDatabase ? { ROLEPLAY_DATABASE: legacyDatabase.path, ORE_DATABASE_MUST_EXIST: legacyDatabase.mustExist ? '1' : '0' } : {}), TMPDIR: resolve(home, 'cache'), TMP: resolve(home, 'cache'), TEMP: resolve(home, 'cache') },
+    env: { ...process.env, ORE_PARENT_IPC: '1', ORE_HOME: home, ...databaseEnvironment, TMPDIR: resolve(home, 'cache'), TMP: resolve(home, 'cache'), TEMP: resolve(home, 'cache') },
   });
   child.stdout.on('data', bytes => diagnostic(bytes));
   child.stderr.on('data', bytes => diagnostic(bytes));
@@ -135,7 +176,7 @@ try {
     } catch (error) { failed = true; diagnostic(`${error.stack}\n`); stop(); return; }
     if (terminalEvents) say('openUrl', { url: value.url });
     else {
-      say('ready'); say('openUrl', { url: value.url }); console.log('');
+      say('ready'); say('openUrl', { url: value.url }); line('');
       say('keepWindow'); say('stopHint');
     }
     if (readyReceipt) {
@@ -146,41 +187,38 @@ try {
     }
     if (process.env.ORE_OPEN_BROWSER === '0') return;
     if (!terminalEvents) say('openingBrowser');
-    const command = process.platform === 'win32' ? resolve(process.env.SystemRoot ?? 'C:\\Windows', 'System32/rundll32.exe') : process.platform === 'darwin' ? 'open' : 'xdg-open';
-    browser = spawn(command, process.platform === 'win32' ? ['url.dll,FileProtocolHandler', value.url] : [value.url], { stdio: 'ignore' });
-    let reported = false;
-    function browserFailed(cause) {
-      if (reported || stopping) return;
-      reported = true; diagnostic(`Browser open failed: ${cause}\n`);
-      say('browserFailed');
-      if (!terminalEvents) say('openUrl', { url: value.url });
-    }
-    browser.once('error', error => browserFailed(error.message));
-    browser.once('exit', (code, signal) => { if (code !== 0) browserFailed(`exit ${code}, signal ${signal}`); });
+    // Complete the ready output before launching a browser for its reader.
+    process.stdout.write('', error => {
+      if (error) handleOutputError(error);
+      else if (!outputLost && !stopping && !finishedSession) openBrowser(value.url);
+    });
   });
+  if (stopping && child.connected) child.disconnect();
   const status = await new Promise((accept, reject) => { child.once('error', reject); child.once('exit', (code, signal) => accept(code ?? (signal ? 1 : 0))); });
   // Fork's IPC teardown is independent of stream completion. Drain both pipes
   // explicitly before closing the report, including the final failure bytes.
   await Promise.all([finished(child.stdout, { cleanup: true }), finished(child.stderr, { cleanup: true })]);
-  process.exitCode = logBroken ? 74 : failed || !ready ? 1 : status;
+  if (logBroken) process.exitCode = 74;
+  else if (failed) process.exitCode = 1;
+  else process.exitCode = (ready && status) || outputStatus || (ready ? 0 : 1);
   if (stopping && !ready && !failed) say('cancelled');
   else if (!ready || failed || status !== 0) {
-    diagnostic(`Startup/server failure; exit ${status}. No older code was launched. Use recover.command --list / --previous for explicit compatible recovery.\n`);
+    diagnostic(`Startup/server failure; exit ${status}. No older code was launched. Use recover.command --list to see the available recovery builds.\n`);
     if (!logBroken) { say(failureId); assistance(); }
   } else say('stopped');
 } catch (error) {
-  diagnostic(`${error.stack}\nNo alternative database was selected. Use recover.command --list / --previous for explicit compatible recovery.\n`);
+  diagnostic(`${error.stack}\nNo alternative database was selected. Use recover.command --list to see the available recovery builds.\n`);
   if (!logBroken) {
-    if (!concise) console.error(error.message);
+    if (!concise) line(error.message, process.stderr);
     say('startupFailed'); assistance();
   }
   process.exitCode = logBroken ? 74 : 1;
 } finally {
-  stopping = true;
+  finishedSession = true;
   if (browser?.pid && browser.exitCode === null && browser.signalCode === null) browser.kill('SIGTERM');
   clearInterval(monitor);
   try { releaseLostControllerLock(home, parent, process.env.ORE_LAUNCH_LOCK_TOKEN); }
   catch (error) { diagnostic(`Lock cleanup failed: ${error.stack}\n`); if (!process.exitCode) process.exitCode = 75; }
-  if (report !== undefined) closeSync(report);
+  if (report !== undefined) { closeSync(report); report = undefined; }
   if (process.connected) process.disconnect();
 }

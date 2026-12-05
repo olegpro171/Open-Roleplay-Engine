@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
@@ -13,7 +14,7 @@ test.describe('touch prompt reordering', () => {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Prompts');
     await page.getByRole('button', { name: 'New prompt', exact: true }).click();
     const first = page.getByRole('region', { name: 'Prompt block 1', exact: true });
@@ -85,7 +86,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
     expect(savedTheme.ok(), await savedTheme.text()).toBe(true);
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Prompts');
     await expect(page.getByRole('heading', { name: defaultPrompt.name, exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'New prompt', exact: true }).click();
@@ -108,11 +109,11 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
     const messagesName = messages.getByRole('textbox', { name: 'Block name', exact: true });
     if (width === 390) {
       await expect(expand).toHaveAccessibleName('Pre-history instructions Expand block 1');
-      await expect(expand).toHaveAccessibleDescription('system');
+      await expect(expand).toHaveAccessibleDescription('system ≈ 0 tok.');
       await expect(nameField).toBeHidden();
       await expect(role).toBeHidden();
       await expect(moveDown).toBeHidden();
-      await expect(messages.getByRole('button', { name: /^Messages Expand block 7$/ })).toHaveAccessibleDescription('Original roles');
+      await expect(messages.getByRole('button', { name: /^Messages Expand block 7$/ })).toHaveAccessibleDescription('Original roles Marker');
       const summary = await expand.boundingBox();
       const enabled = await first.getByRole('checkbox').boundingBox();
       if (!summary || !enabled) throw new Error('Compact block controls are missing');
@@ -129,7 +130,13 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       if (!blockName || boxes.some(box => !box)) throw new Error('Wide prompt block controls are missing');
       for (const box of boxes) if (box) expect(Math.abs(centerY(blockName) - centerY(box))).toBeLessThan(1);
       await expect(messagesName).toHaveValue('Messages');
-      expect((await messagesName.boundingBox())?.width).toBeCloseTo(blockName.width);
+      await expect(expand).toHaveAccessibleDescription('≈ 0 tok.');
+      const estimate = await first.getByText('≈ 0 tok.', { exact: true }).filter({ visible: true }).boundingBox();
+      const markerName = await messagesName.boundingBox();
+      if (!estimate || !markerName) throw new Error('Wide block name or estimate is missing');
+      expect(markerName.x).toBeCloseTo(blockName.x);
+      expect(markerName.width).toBeCloseTo(blockName.width);
+      expect(estimate.x).toBeGreaterThan(blockName.x + blockName.width);
     }
     await first.screenshot({ path: testInfo.outputPath('collapsed-text-block.png') });
     await expect(messages.getByText('Original roles', { exact: true }).filter({ visible: true })).toBeVisible();
@@ -140,6 +147,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
     await expect(blocks).toHaveCount(0);
     const instructions = page.getByRole('tabpanel', { name: 'Action instructions', exact: true });
     await expect(instructions.locator('summary')).toHaveText([
+      /^Regenerate\s*Built-in instruction$/,
       /^Continue\s*Built-in instruction$/,
       /^Impersonate\s*Built-in instruction$/,
       /^Opening scene\s*Built-in instruction$/,
@@ -183,7 +191,7 @@ test('block layout follows the editor pane and editable names follow the form ty
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
   const firstBlock = page.getByRole('region', { name: 'Prompt block 1', exact: true });
@@ -197,7 +205,9 @@ test('block layout follows the editor pane and editable names follow the form ty
     else await expect(blockName).toBeVisible();
     if (width === 801) await expect(page.getByRole('listbox', { name: 'Role for block 1' })).toHaveCount(0);
     await expand.click();
-    const fieldSize = await firstBlock.getByRole('textbox', { name: 'Block text', exact: true }).evaluate(field => getComputedStyle(field).fontSize);
+    const field = firstBlock.getByRole('textbox', { name: 'Block text', exact: true });
+    expect((await field.boundingBox())?.x).toBe((await blockName.boundingBox())?.x);
+    const fieldSize = await field.evaluate(field => getComputedStyle(field).fontSize);
     await expect(blockName, `Block name font size at ${width}px`).toHaveCSS('font-size', fieldSize);
     await firstBlock.getByRole('button', { name: /\bCollapse block 1$/ }).click();
     if (width === 800) {
@@ -212,7 +222,7 @@ for (const width of [1440, 320]) test(`keeps edits across prompt tabs and reveal
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
   const main = page.getByRole('tab', { name: 'Main prompt', exact: true });
@@ -264,7 +274,7 @@ for (const width of [1440, 320]) test(`keeps edits across prompt tabs and reveal
     await moved.getByRole('button', { name: 'Ferry dialogue Collapse block 2', exact: true }).click();
     await moved.getByRole('checkbox').uncheck();
     const summary = moved.getByRole('button', { name: 'Ferry dialogue Expand block 2', exact: true });
-    await expect(summary).toHaveAccessibleDescription('assistant');
+    await expect(summary).toHaveAccessibleDescription('assistant ≈ 6 tok.');
     await expect(summary).toHaveAttribute('aria-expanded', 'false');
 
     const last = page.getByRole('region', { name: 'Prompt block 9', exact: true });

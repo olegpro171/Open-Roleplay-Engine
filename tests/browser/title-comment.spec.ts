@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openNewChatSettings, openChatCreation, addChatModel } from './chat-tools';
 import { expect, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -18,7 +19,7 @@ for (const width of [1440, 390]) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Characters');
     const name = `Title Alice ${width}`;
     const university = `${name} · University version`;
@@ -101,7 +102,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('combobox', { name: 'Character', exact: true })).toContainText(medieval);
     await choose(page, university);
     await page.getByRole('button', { name: 'Save and return', exact: true }).click();
-    await page.getByRole('button', { name: 'Story', exact: true }).click();
+    await navigateWorkspace(page, 'Story');
     await expect(page.locator('.part.assistant .part-heading strong')).toHaveText(name);
     await expect(page.locator('.part.assistant .prose')).toHaveText(`I am ${name}.`);
     await page.reload();
@@ -110,13 +111,13 @@ for (const width of [1440, 390]) {
     await page.screenshot({ path: testInfo.outputPath('title-story.png'), fullPage: true });
 
     // Clearing only the metadata leaves Story names and the copied greeting unchanged.
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Characters');
     await page.getByRole('button', { name: `${university}`, exact: true }).click();
     await page.getByLabel('Title / comment', { exact: true }).fill('');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Story', exact: true }).click();
+    await navigateWorkspace(page, 'Story');
     await expect(page.locator('.part.assistant .part-heading strong')).toHaveText(name);
     await expect(page.locator('.part.assistant .prose')).toHaveText(`I am ${name}.`);
   });

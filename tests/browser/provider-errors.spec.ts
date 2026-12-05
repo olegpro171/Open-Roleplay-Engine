@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { z } from 'zod';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
@@ -15,7 +16,7 @@ for (const theme of themeSchema.options) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     const saved = await page.request.put('/api/application/appearance', {
       headers, data: { revision: appearance.revision, settings: { ...appearance.settings, theme } },
@@ -43,23 +44,34 @@ for (const theme of themeSchema.options) {
     const diagnostic = turn.getByRole('status').filter({ hasText: 'HTTP 429' });
     await expect(diagnostic).toContainText(/usage limit was reached \(HTTP 429\)/);
     await expect(turn.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(turn.getByRole('textbox', { name: 'Response version', exact: true })).toHaveValue('0');
+    await expect(turn.getByRole('button', { name: 'Previous response', exact: true })).toBeDisabled();
+    await expect(turn.getByRole('button', { name: 'Next response', exact: true })).toBeEnabled();
 
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: 'Language', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('button', { name: 'Interface', exact: true }).click();
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
-    await page.getByRole('button', { name: 'История', exact: true }).click();
+    await navigateWorkspace(page, 'История');
     const russianRateLimit = /Достигнут лимит провайдера.*HTTP 429.*баланс аккаунта/;
     await expect(diagnostic).toContainText(russianRateLimit);
     const composer = page.getByRole('textbox', { name: 'Ваш следующий ход' });
     const send = page.getByRole('button', { name: 'Отправить', exact: true });
     const regenerate = turn.getByRole('button', { name: 'Повтор', exact: true });
+    const variants = turn.getByRole('group', { name: 'Версии ответа', exact: true });
+    const version = variants.getByRole('textbox', { name: 'Версия ответа', exact: true });
+    const next = variants.getByRole('button', { name: 'Следующий ответ', exact: true });
+    const total = variants.getByLabel('Версий ответа: 0', { exact: true });
     await composer.fill('My next message stays in the composer.');
     await expect(send).toBeDisabled();
     await expect(page.locator('.composer-notices')).toBeHidden();
+    await expect(version).toBeDisabled();
+    await expect(next).toHaveAccessibleDescription('Повтор');
     for (const width of [1768, 801, 800, 320, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(regenerate).toBeInViewport({ ratio: 1 });
+      await expect(next).toBeInViewport({ ratio: 1 });
+      await expect(total).toBeInViewport({ ratio: 1 });
       await expect(diagnostic).toBeInViewport({ ratio: 1 });
       await expect(composer).toBeInViewport();
       await expect(send).toBeInViewport();
@@ -76,8 +88,10 @@ for (const theme of themeSchema.options) {
     }
 
     await post('/__test/mode', { mode: 'normal' });
-    await regenerate.click();
+    await next.click();
     await expect(turn.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
+    await expect(version).toHaveValue('1');
+    await expect(variants.getByLabel('Версий ответа: 1', { exact: true })).toBeVisible();
     await expect(page.getByText(input, { exact: true })).toHaveCount(1);
     await expect(diagnostic).toHaveCount(0);
     await expect(send).toBeEnabled();
@@ -85,7 +99,7 @@ for (const theme of themeSchema.options) {
     await expect(composer).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('composer-after-retry.png') });
 
-    await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+    await navigateWorkspace(page, 'Библиотека');
     await selectLibraryCategory(page, 'Подключения', 'Разделы библиотеки');
     await page.getByRole('heading', { name: 'Mock provider', exact: true }).click();
     const sendTest = page.getByRole('button', { name: 'Отправить тестовое сообщение', exact: true });

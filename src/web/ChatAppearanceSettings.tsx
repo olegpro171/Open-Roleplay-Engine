@@ -1,6 +1,7 @@
-import { useId, useRef, type CSSProperties } from 'react';
+import { RangeSlider, RangeTicks } from './RangeSlider';
+import { useId, useRef } from 'react';
 import { t, useLocale } from './localization';
-import { chatTextScales, chatTextScaleSchema, themeSchema, type Appearance, type AppearanceStatus, type Theme } from '../shared/appearance';
+import { chatTextScales, chatTextScaleSchema, defaultAppearance, themeSchema, type Appearance, type AppearanceStatus, type Theme } from '../shared/appearance';
 import type { MessageKey } from '../shared/localization';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 import { ChatTextPreview, type ChatPreviewAppearance } from './ChatTextPreview';
@@ -57,27 +58,51 @@ function DefaultSpeechColor({ speaker, appearance, onChange }: {
   </div>;
 }
 
-export function ChatAppearanceSettings({ autosave }: { autosave: SettingsAutosave<Appearance, AppearanceStatus> }) {
+type AppearanceProps = { autosave: SettingsAutosave<Appearance, AppearanceStatus> };
+
+export function InterfaceAppearanceSettings({ autosave }: AppearanceProps) {
   useLocale();
   const theme = useTheme();
-  const { draft, status, saving, error } = useSettingsState(autosave);
+  const { draft, status, saving, error, pendingChanges } = useSettingsState(autosave);
+  if (!draft) return null;
+  return <>
+    {('theme' in pendingChanges || 'appIconTheme' in pendingChanges) && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
+    <div className="settings-row">
+      <label className="settings-field">{t('appearance.theme')}<Dropdown aria-label={t('appearance.theme')} value={draft.theme} onChange={value => autosave.update({ theme: themeSchema.parse(value) })}
+        options={themeSchema.options.map(value => ({ value, label: t(themeLabels[value]) }))} /></label>
+      <p className="field-help small muted">{t('appearance.theme_help')}</p>
+      <label className="checkbox"><input type="checkbox" checked={draft.appIconTheme === null} onChange={event => {
+        autosave.update({ appIconTheme: event.target.checked ? null : (status?.settings.appIconTheme ?? theme) });
+      }} />{t('appearance.update_app_icon_with_theme')}</label>
+    </div>
+  </>;
+}
+
+export function ChatAppearanceSettings({ autosave }: AppearanceProps) {
+  useLocale();
+  const { draft, saving, error, pendingChanges } = useSettingsState(autosave);
   if (!draft) return null;
 
-  const textScaleStyle: CSSProperties & { '--text-scale-progress': string } = {
-    '--text-scale-progress': `${100 * (draft.chatTextScale - minTextScale) / (maxTextScale - minTextScale)}%`,
-  };
-
   return <section className="settings-section" aria-labelledby="chat-appearance-heading">
-    <h2 id="chat-appearance-heading" tabIndex={-1}>{t("application_settings.chat_appearance")}</h2>
-    <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />
+    <h3 id="chat-appearance-heading">{t("application_settings.chat_appearance")}</h3>
+    {Object.keys(pendingChanges).some(key => key !== 'theme' && key !== 'appIconTheme') && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
     <div className="settings-rows">
       <div className="settings-row">
-        <label className="settings-field">{t('appearance.theme')}<Dropdown aria-label={t('appearance.theme')} value={draft.theme} onChange={value => autosave.update({ theme: themeSchema.parse(value) })}
-          options={themeSchema.options.map(value => ({ value, label: t(themeLabels[value]) }))} /></label>
-        <p className="field-help small muted">{t('appearance.theme_help')}</p>
-        <label className="checkbox"><input type="checkbox" checked={draft.appIconTheme === null} onChange={event => {
-          autosave.update({ appIconTheme: event.target.checked ? null : (status?.settings.appIconTheme ?? theme) });
-        }} />{t('appearance.update_app_icon_with_theme')}</label>
+        <label htmlFor="chat-text-scale"><span>{t("chat_appearance_settings.chat_text_size")}<span aria-hidden="true"> · {draft.chatTextScale}%</span></span></label>
+        <p className="small muted" id="chat-text-scale-help">{t("chat_appearance_settings.adjust_message_text_independently_of_the_rest")}</p>
+        <div className="range-field">
+          <RangeSlider id="chat-text-scale" min={minTextScale} max={maxTextScale} step={textScaleStep} value={draft.chatTextScale}
+            aria-describedby="chat-text-scale-help chat-text-scale-default" aria-valuetext={`${draft.chatTextScale}%`}
+            onChange={event => {
+              const chatTextScale = chatTextScaleSchema.parse(Number(event.target.value));
+              autosave.update({ chatTextScale });
+            }} />
+          <RangeTicks stops={chatTextScales} label={stop => `${stop}%`} defaultStop={{
+            id: 'chat-text-scale-default', value: defaultAppearance.chatTextScale,
+            label: t('controls.range_default_percent', { value: defaultAppearance.chatTextScale }),
+          }} />
+        </div>
+        <ChatTextPreview {...draft} />
       </div>
       <div className="settings-row">
         <label className="checkbox"><input type="checkbox" checked={draft.displayCharacterPicture} onChange={event => {
@@ -90,27 +115,8 @@ export function ChatAppearanceSettings({ autosave }: { autosave: SettingsAutosav
         }} />{t("chat_appearance_settings.show_reasoning_during_generation")}</label>
         <p className="field-help small muted" id="show-reasoning-help">{t("chat_appearance_settings.show_reasoning_help")}</p>
       </div>
-      <fieldset className="settings-row" aria-labelledby="chat-text-size-heading">
-        <h3 id="chat-text-size-heading">{t("chat_appearance_settings.chat_text_size")}</h3>
-        <label htmlFor="chat-text-scale">{t("chat_appearance_settings.text_scale", { chatTextScale: draft.chatTextScale, value: '' })}</label>
-        <p className="small muted" id="chat-text-scale-help">{t("chat_appearance_settings.adjust_message_text_independently_of_the_rest")}</p>
-        <div className="chat-text-scale-control" style={textScaleStyle}>
-          <input id="chat-text-scale" type="range" min={minTextScale} max={maxTextScale} step={textScaleStep} value={draft.chatTextScale}
-            aria-describedby="chat-text-scale-help" aria-valuetext={`${draft.chatTextScale}%`}
-            onChange={event => {
-              const chatTextScale = chatTextScaleSchema.parse(Number(event.target.value));
-              autosave.update({ chatTextScale });
-            }} />
-          <div className="chat-text-scale-labels" aria-hidden="true">
-            {chatTextScales.map(scale => <div className="chat-text-scale-stop" key={scale}>
-              <span>{scale}%{scale === 100 && <small>{t("chat_appearance_settings.default")}</small>}</span>
-            </div>)}
-          </div>
-        </div>
-        <ChatTextPreview {...draft} />
-      </fieldset>
       <fieldset className="settings-row" aria-labelledby="default-speech-colors-heading">
-        <h3 id="default-speech-colors-heading">{t("chat_appearance_settings.default_speech_colors")}</h3>
+        <h4 id="default-speech-colors-heading">{t("chat_appearance_settings.default_speech_colors")}</h4>
         <div className="speech-color-defaults">
           <DefaultSpeechColor speaker="character" appearance={draft}
             onChange={characterSpeechColor => autosave.update({ characterSpeechColor })} />

@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { impersonateSchema, submissionSchema, type SuggestionChoice } from '../shared/contracts';
-import { trimBoundaryNewlines } from '../shared/text';
+import { impersonateSchema, type SuggestionChoice } from '../shared/contracts';
 import type { StoryGeneration, StorySuggestion } from '../shared/transcript';
 import type { ChatTextScale } from '../shared/appearance';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -20,22 +19,14 @@ export function impersonate(chatId: string, revision: number, draft: string, ses
     command => command.requestId !== observedRequestId);
 }
 
-const suggestionSubmissionSchema = submissionSchema.omit({ draft: true }).required({ dismissSuggestionId: true });
-
-export function sendSuggestion(chatId: string, revision: number, attemptId: string, suggestion: string, signal: AbortSignal) {
-  const text = trimBoundaryNewlines(suggestion);
-  return stagedCommand('send-suggestion', chatId, suggestionSubmissionSchema,
-    () => ({ revision, requestId: newId(), text, dismissSuggestionId: attemptId }),
-    command => api(`/chats/${encodeURIComponent(chatId)}/turns`, 'POST', command, signal),
-    command => command.dismissSuggestionId === attemptId && command.text === text);
-}
+export type SendableSuggestion = { chatId: string; attemptId: string; text: string };
 
 export function SuggestionPanel({ chatId, attempt, generation, showReasoning, draft, speechColor, textScale, canGenerate, canReplace,
-  canSend, replace, send, retry, stop, dismiss, preparing, actionsBlocked }: {
+  canSend, replace, send, onSendable, retry, stop, dismiss, preparing, actionsBlocked }: {
   chatId: string; generation?: StoryGeneration; showReasoning: boolean; attempt: StorySuggestion;
   speechColor: string; textScale: ChatTextScale;
-  draft: string; canGenerate: boolean; canReplace: boolean; replace: (text: string) => Promise<boolean>;
-  canSend: boolean; send: (text: string) => void;
+  draft: string; canGenerate: boolean; canReplace: boolean; replace: (text: string) => void;
+  canSend: boolean; send: () => void; onSendable: (suggestion: SendableSuggestion | null) => void;
   retry: () => void; stop: () => void; dismiss: () => void; preparing: boolean; actionsBlocked: boolean;
 }) {
   useLocale();
@@ -61,11 +52,6 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
       .catch(reason => { if (!controller.signal.aborted) setFailure({ request, error: errorText(reason) }); });
     return () => controller.abort();
   }, [request, chatId, session, number, running]);
-  async function apply(text: string) {
-    const composer = document.getElementById('turn-input');
-    if (!await replace(text)) return;
-    if (composer?.isConnected) composer.focus();
-  }
   const choice = loaded?.choice;
   const ready = !number || loaded?.request === request;
   const error = !ready && failure?.request === request ? failure.error : undefined;
@@ -99,6 +85,11 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
 
   const progress = running && <GenerationProgress streaming={Boolean(partial)} preparing={preparing} reasoning={Boolean(reasoning)} />;
   const actionableChoice = ready && !actionsBlocked && !running ? visibleChoice : null;
+  const actionableText = actionableChoice?.text;
+  useLayoutEffect(() => {
+    onSendable(actionableText === undefined ? null : { chatId, attemptId: attempt.id, text: actionableText });
+    return () => onSendable(null);
+  }, [actionableText, chatId, attempt.id, onSendable]);
   const canApply = actionableChoice && canReplace && actionableChoice.text !== draft;
   const nextAction = error ? { label: t('app.retry_loading'), run: () => reload(v => v + 1) }
     : ready && canGenerate && activeNumber === total ? { label: t('impersonate.generate'), run: retry } : undefined;
@@ -123,9 +114,9 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
         <TurnActionButton action="cancel" label={t('character_import.cancel')} aria-hidden={!running || undefined}
           disabled={!running || actionsBlocked} onClick={stop} />
         <TurnActionButton action="send" label={t('app.send')} disabled={!canSend || !actionableChoice}
-          onClick={() => { if (actionableChoice) send(actionableChoice.text); }} />
+          onClick={send} />
         <TurnActionButton action="edit" label={t('impersonate.edit')} disabled={!canApply}
-          onClick={() => { if (actionableChoice) void apply(actionableChoice.text); }} />
+          onClick={() => { if (actionableChoice) replace(actionableChoice.text); }} />
         <TurnActionButton action="dismiss" label={t('app.dismiss')} disabled={running || actionsBlocked} onClick={dismiss} />
       </div>
     </div>

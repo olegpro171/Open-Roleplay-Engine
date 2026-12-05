@@ -1,8 +1,24 @@
 import { fork } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+
+// Historical servers did not reserve the configured endpoint before migration.
+// This one-shot probe runs only for an upgrade through a newer POSIX toolkit.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[2] === '--probe-listener') {
+  const server = createServer(socket => socket.destroy());
+  try {
+    await new Promise((ready, reject) => server.once('error', reject).listen({
+      host: process.argv[3], port: Number(process.argv[4]), exclusive: true,
+    }, ready));
+    await new Promise(done => server.close(done));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = error.code === 'EADDRINUSE' ? 75 : 1;
+  }
+}
 
 export async function verifyStartup(application, executable, cache, launcher = join(application, 'scripts/release/portable-launch.mjs'), { timeoutMs = 60000 } = {}) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000) throw new Error('Startup timeout must be between 1 and 120000 milliseconds.');

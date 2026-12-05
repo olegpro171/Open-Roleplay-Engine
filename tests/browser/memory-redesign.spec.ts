@@ -1,7 +1,8 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot } from '../../src/shared/contracts';
-import { defaultContextPreset, type ContextPlan } from '../../src/shared/context';
+import { defaultContextPreset, type ContextJobDetails, type ContextPlan } from '../../src/shared/context';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import type { StorySnapshot } from '../../src/shared/transcript';
 import { createCompactPrompt } from './compact-prompt';
@@ -98,7 +99,7 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
   expect(progress.inputTokens).toBeLessThan(initial.inputTokens);
   expect(progress.inputTokens).toBeGreaterThan(progress.targetInputTokens);
 
-  const toggle = page.getByRole('button', { name: 'Chat details', exact: true });
+  const toggle = page.getByRole('button', { name: /Chat details$/ });
   for (const theme of themeSchema.options) {
     const appearance = appearanceStatusSchema.parse(await read<unknown>('/api/application/appearance'));
     await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
@@ -133,7 +134,7 @@ test('shows memory preparation in the pending response version and restores the 
   await expect(version).toHaveValue('1');
 
   await write('POST', '/__test/mode', { mode: 'hold-first-token' });
-  await turn.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await turn.getByRole('button', { name: 'Next response', exact: true }).click();
   await expect(page.locator('.memory-preparation-status')).toContainText('Connecting…');
   await expect(version).toHaveValue('2');
   await expect(status).toHaveText('Preparing memory…');
@@ -192,17 +193,24 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   };
   await expect.poll(popupInset).toBeLessThan(24);
   await expect.poll(async () => (await calls()).length).toBe(1);
-  const first = (await read<StorySnapshot>(`${path}/story`)).preparation?.working;
-  expect(first?.inputTokens).toBeLessThan((await write<{ budget: { inputTokens: number } }>('POST', `${path}/preview`, {
-    revision: (await state()).revision, inspection: true, detail: 'estimate',
-  })).budget.inputTokens);
+  const first = (await read<StorySnapshot>(`${path}/story`)).preparation;
+  if (!first?.working) throw new Error('Missing regeneration preparation estimate');
+  expect(first).toMatchObject({ generationId, status: 'running', completedSteps: 0 });
+  const details = () => read<ContextJobDetails>(`/api/context/jobs/${first.id}`);
+  const { steps: [firstStep] } = await details();
+  expect(first.working.inputTokens).toBe(firstStep.inputBefore);
+  expect(firstStep.inputBefore).toBeGreaterThan(200);
 
   await page.request.post('/__test/finish');
   await expect(progress).toContainText('Generating…');
   await page.request.post('/__test/finish');
   await expect.poll(async () => (await calls()).length).toBe(2);
   const second = (await read<StorySnapshot>(`${path}/story`)).preparation?.working;
-  expect(second?.inputTokens).toBeLessThan(first?.inputTokens ?? 0);
+  const { steps: [savedStep, nextStep] } = await details();
+  expect(savedStep.status).toBe('saved');
+  expect(second?.inputTokens).toBe(savedStep.inputAfter);
+  expect(second?.inputTokens).toBe(nextStep.inputBefore);
+  expect(second?.inputTokens).toBeLessThan(firstStep.inputBefore);
   expect(second?.targetInputTokens).toBe(200);
   await expect(progress).not.toContainText('Estimated input');
   await expect(latestTurn).toHaveCount(0);
@@ -249,7 +257,7 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   await write('PATCH', `${path}/context/summaries/${summary.id}`, {
     revision: stopped.revision, summaryRevision: summary.revision, text: correction,
   });
-  await page.getByRole('button', { name: 'Edit context preset', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit memory preset', exact: true }).click();
   const batch = page.getByLabel('Turns per batch', { exact: true });
   await batch.fill('3');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -568,7 +576,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
         await page.screenshot({ path: testInfo.outputPath(`memory-overview-${theme}-${width}.png`) });
       }
       await settings.scrollIntoViewIfNeeded();
-      await expectPreparationLayout(settings, { preset: 'Context preset', edit: 'Edit context preset', target: 'Input target', save: 'Save' },
+      await expectPreparationLayout(settings, { preset: 'Memory preset', edit: 'Edit memory preset', target: 'Input target', save: 'Save' },
         width === 1280 ? 'beside' : width === 320 ? 'below' : undefined);
       await expect(inputTarget).toBeInViewport();
       await expect(save).toBeInViewport();
@@ -576,7 +584,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
       if (width === 1280 || width === 390) {
         await inputTarget.fill('201');
         await expect(save).toBeEnabled();
-        await expect(settings.getByRole('button', { name: 'Edit context preset', exact: true })).toBeDisabled();
+        await expect(settings.getByRole('button', { name: 'Edit memory preset', exact: true })).toBeDisabled();
         await settings.screenshot({ path: testInfo.outputPath(`memory-settings-unsaved-${theme}-${width}.png`) });
         await inputTarget.fill('200');
         await expect(save).toBeDisabled();
@@ -625,18 +633,18 @@ test('keeps the Memory view in place when switching summaries and localizes auth
       await clear.locator('summary').click();
     }
   }
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
-  await page.getByRole('button', { name: 'История', exact: true }).click();
-  await page.getByRole('button', { name: 'О чате', exact: true }).click();
+  await navigateWorkspace(page, 'История');
+  await page.getByRole('button', { name: /О чате$/ }).click();
   await page.getByRole('button', { name: 'Просмотр памяти', exact: true }).click();
   const settings = page.getByRole('group', { name: 'Настройки подготовки', exact: true });
   const save = settings.getByRole('button', { name: 'Сохранить', exact: true });
   await page.setViewportSize({ width: 320, height: 844 });
   await expect(save).toBeDisabled();
   await expectPreparationLayout(settings, {
-    preset: 'Пресет контекста', edit: 'Изменить пресет', target: 'Целевой размер входа', save: 'Сохранить',
+    preset: 'Пресет памяти', edit: 'Изменить пресет', target: 'Целевой размер входа', save: 'Сохранить',
   }, 'below');
   await settings.screenshot({ path: testInfo.outputPath('russian-memory-settings-320.png') });
   const summaryPicker = page.getByRole('combobox', { name: 'Просмотр сохранённой сводки', exact: true });
@@ -716,8 +724,8 @@ test('saves maximum compression across both editors and gauges input against cap
   await openChatTool(page, 'Request inspector');
   const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '200');
-  await inspector.getByRole('combobox', { name: 'Inspect request' }).click();
-  await page.getByRole('option').filter({ hasText: 'succeeded' }).click();
+  await inspector.getByRole('button', { name: 'Inspect request' }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7 · Reply.*succeeded$/ }).click();
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input capacity/);
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
 

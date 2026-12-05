@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, type Locator } from '@playwright/test';
 import { test } from './isolated-app';
@@ -22,7 +23,7 @@ for (const [width, input] of [[1280, 'mouse'], [390, 'touch'], [320, 'mouse']] a
       data: { name: 'Dismissal character', description: 'A character that must stay closed when dismissing tags.', personality: '', scenario: '', first_mes: '', mes_example: '' },
     } });
     expect(saved.ok()).toBe(true);
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Characters');
     const trigger = page.getByRole('button', { name: /^Tags/ });
     const panel = page.locator('.tag-filter-panel');
@@ -64,9 +65,12 @@ for (const [width, input] of [[1280, 'mouse'], [390, 'touch'], [320, 'mouse']] a
     await page.keyboard.press('Escape');
     await expect(panel).toBeVisible();
     await expect(manage).not.toBeFocused();
-    await activateOutside(page.getByRole('button', { name: 'Settings', exact: true }));
+    const nav = page.getByRole('navigation', { name: 'Workspace' });
+    const menu = nav.getByRole('button', { name: 'Workspace', exact: true });
+    await activateOutside(await menu.isVisible() ? menu : nav.getByRole('button', { name: 'Settings', exact: true }));
     await expect(panel).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('menu')).toBeHidden();
+    await expectCurrentWorkspace(page, 'Libraries');
     await expect(card).toHaveCount(1);
 
     const search = page.getByRole('searchbox', { name: 'Search characters', exact: true });

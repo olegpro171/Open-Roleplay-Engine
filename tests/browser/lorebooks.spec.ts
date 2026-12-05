@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
 import { test, expect, type Page } from '@playwright/test';
@@ -12,7 +13,7 @@ async function login(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 async function choose(page: Page, label: string, name: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click();
@@ -27,7 +28,7 @@ async function command(page: Page, url: string, data: unknown, method = 'POST') 
   return response.json();
 }
 async function books(page: Page) {
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Lorebooks');
 }
 
@@ -56,10 +57,10 @@ test('localizes Prompt Peek lore outcomes while keeping entry names and prose li
   await page.evaluate(id => localStorage.setItem('roleplay-chat', id), chat.id);
   await page.reload();
   await page.getByLabel('Your next turn').fill('I arrive at the harbor.');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await choose(page, 'Interface language', 'Русский');
-  await page.getByRole('button', { name: 'История', exact: true }).click();
+  await navigateWorkspace(page, 'История');
   await page.locator('.context-dropdown > summary').click();
   await page.getByRole('button', { name: 'Просмотр промпта', exact: true }).click();
   const peek = page.getByRole('dialog', { name: 'Просмотр промпта', exact: true });
@@ -152,13 +153,14 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await choose(page, 'Connection', 'Lore browser model');
   await page.getByRole('button', { name: 'Save and return', exact: true }).click();
   await page.getByLabel('Your next turn').fill('I approach Silver Hall in the moonlight.');
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
+  await page.getByRole('tab', { name: 'Context', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory · admitted');
-  await page.getByText('Endpoint and request body', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   await expect(page.getByTestId('request-body')).toContainText('silver crescent');
   await expect(page.getByTestId('request-body')).not.toContainText('human-only');
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByLabel('Your next turn')).toBeEnabled();
   const snapshot = await library(page);
@@ -188,10 +190,11 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await bookRow.getByRole('heading').getByRole('button').click();
   await page.getByLabel('Lore content', { exact: true }).fill('The Moon Gate now bears a golden sun.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
-  await page.getByRole('combobox', { name: 'Inspect request', exact: true }).click();
-  await page.getByRole('option').filter({ hasText: 'succeeded' }).first().click();
+  await page.getByRole('button', { name: 'Inspect request', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /succeeded/ }).first().click();
+  await page.getByRole('tab', { name: 'Context', exact: true }).click();
   const region = page.getByRole('region', { name: 'Resolved lore' });
   await region.getByText('Moon Gate memory · admitted', { exact: false }).click();
   await expect(region).toContainText('silver crescent');
@@ -199,7 +202,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   const after: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
   expect(after.generations[0]?.request).toEqual(saved.generations[0]?.request);
   expect(await page.request.get(`/api/chats/${chat.id}/generations/${generation.id}/request`).then(response => response.json())).toEqual(historical);
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat settings');
   await choose(page, 'Character', 'None selected');
   await expect(page.getByRole('combobox', { name: 'Lorebook', exact: true })).toContainText('Moon Gate atlas');
@@ -209,6 +212,11 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   expect(unlinked.settings.lorebookId).toBeNull();
   expect(unlinked.turns).toEqual(after.turns);
   expect(unlinked.generations[0]?.request).toEqual(saved.generations[0]?.request);
+  await page.locator('.context-dropdown > summary').click();
+  await page.getByRole('button', { name: 'Prompt peek', exact: true }).click();
+  const peek = page.getByRole('dialog', { name: 'Prompt peek', exact: true });
+  await expect(peek.getByRole('region', { name: 'Assembled prompt', exact: true })).toBeVisible();
+  await expect(peek.getByText('Resolved lore', { exact: true })).toHaveCount(0);
 });
 
 test('reviews separate and embedded imports and retries a lost import acknowledgement without duplication', async ({ page }) => {
@@ -618,7 +626,7 @@ test('gives entry names room beside the Library sidebar and moves directly acros
   const original = (await library(page)).lorebooks.find(book => book.id === id)!.entries;
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.reload();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   await page.getByRole('button', { name: 'Лорбуки', exact: true }).click();
   await page.getByRole('button', { name: 'City archive', exact: true }).click();
   const first = page.getByRole('button', { name: /^Персонаж 1 —/ });

@@ -96,7 +96,7 @@ export function ChatBranches({ current, branches, fork, locked, close, open, ref
     <div className={fork ? 'peek-content' : 'branch-manager-content'}>
       <header className={fork ? 'peek-heading' : 'catalog-dialog-heading'}>
         <h2 id={title}>{fork ? t('branches.fork_title', { turn: fork.ordinal }) : t('branches.title')}</h2>
-        <button type="button" className={fork ? 'secondary' : 'quiet'} aria-label={t('author_note.close')} disabled={pending} onClick={dismiss}><Icon name="Close" /></button>
+        <button type="button" className={fork ? 'secondary' : 'quiet'} aria-label={t('reasoning.close')} disabled={pending} onClick={dismiss}><Icon name="Close" /></button>
       </header>
       <div className={fork ? undefined : 'branch-manager-controls'}>
         {failure && <p className="error-banner" role="alert">{formatMessage(failure)}</p>}

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { openChatTool } from './chat-tools';
 import { test, expect } from '@playwright/test';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
@@ -142,8 +143,8 @@ for (const width of [1280, 801, 800, 390, 320]) test(`automatically clears the s
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+  await navigateWorkspace(page, 'Settings');
   await page.context().setOffline(true);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(popup).toContainText(warning);
@@ -153,7 +154,10 @@ for (const width of [1280, 801, 800, 390, 320]) test(`automatically clears the s
   expect(await popup.evaluate(dialog => dialog.matches(':modal'))).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath(`server-warning-${width}.png`) });
-  await page.context().setOffline(false);
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/api/session') && response.ok()),
+    page.context().setOffline(false),
+  ]);
   await expect(popup).toHaveCount(0, { timeout: 10_000 });
-  await expect(page.locator('.connection-status')).toHaveAttribute('aria-label', 'Connected', { timeout: 10_000 });
+  await expect(page.getByRole('banner').getByRole('status')).toHaveCount(0);
 });

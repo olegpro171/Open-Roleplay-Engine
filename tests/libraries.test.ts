@@ -10,7 +10,7 @@ import Database from 'better-sqlite3';
 import { Store } from '../src/persistence/store.js';
 import { sourceOf, staleSummaries } from '../src/core/context.js';
 import { assembleRequest, replaceNameMacros } from '../src/core/prompt.js';
-import { importChat } from '../src/core/chat-import.js';
+import { importChat, matchTranscriptParticipant } from '../src/core/chat-import.js';
 import { importCharacter, exportCharacter, importPersonas, exportPersona } from '../src/core/cards.js';
 import { readCardFile } from '../src/server/card-import.js';
 import { characterSchema, defaultPrompt, promptSchema, type Character } from '../src/shared/library.js';
@@ -20,6 +20,7 @@ import { startMockProvider } from './support/mock-provider.js';
 import { deflateSync } from 'node:zlib';
 import legacyContextPrompts from './fixtures/legacy-context-prompts.json';
 import { contextPresetSchema, defaultContextPreset, defaultRepairPrompt, type SummaryNode } from '../src/shared/context.js';
+import { russianContextPreset } from '../src/shared/default-context-preset.js';
 import { legacyContextPreset } from '../src/persistence/context-prompt-upgrade.js';
 import { legacyLorePrompt, legacyRoleplayPrompt } from '../src/persistence/legacy-prompt.js';
 import { upgradePrompt } from '../src/core/prompt-upgrade.js';
@@ -31,7 +32,7 @@ async function* chunks(text: string) { for (let i = 0; i < text.length; i += 37)
 const card: Character = { name: 'Keeper', description: '{{char}} greets {{user}}.', personality: 'Patient', scenario: 'A tower', first_mes: 'Welcome, {{user}}.', mes_example: '' };
 const connection = { name: 'Synthetic', endpoint: 'http://localhost:1234/v1', model: 'synthetic', contextWindow: 100_000, maxOutputTokens: 100, customParameters: {} };
 
-it('protects the built-in context and resets it atomically through the API', async () => {
+it('protects a selected built-in context and resets it atomically through the API', async () => {
   const { app, store } = await createStoryApp({ database: join(folder(), 'reset-context.sqlite') });
   let cookie = '';
   const command = (method: 'POST' | 'DELETE', url: string, payload: object) => app.inject({ method, url: '/api' + url,
@@ -40,9 +41,6 @@ it('protects the built-in context and resets it atomically through the API', asy
     const setup = await command('POST', '/setup', { password: 'synthetic-context-password' });
     cookie = String(setup.headers['set-cookie']).split(';')[0];
     const initial = store.libraries();
-    const rejected = await command('DELETE', '/library/default-context', { revision: initial.revision, kind: 'contexts' });
-    expect(rejected.statusCode).toBe(409);
-    expect(store.libraries()).toEqual(initial);
     store.saveLibrary(initial.revision, 'contexts', { ...defaultContextPreset, name: 'Customized default', minTail: 21,
       extractionPrompt: 'Custom extraction', promotionPrompt: 'Custom promotion', repairPrompt: 'Custom repair' }, 'default-context');
     const customId = store.saveLibrary(store.libraryRevision(), 'contexts', { ...defaultContextPreset, name: 'Independent context' });
@@ -52,20 +50,41 @@ it('protects the built-in context and resets it atomically through the API', asy
     if (!before.context.preset) throw new Error('Missing selected context');
     const independent = store.contextPreset(customId);
     const revision = store.libraryRevision();
-    const reset = () => command('POST', '/library/default-context/reset', { revision });
+    const rejected = await command('DELETE', '/library/default-context', { revision, kind: 'contexts' });
+    expect(rejected.statusCode).toBe(409);
+    expect(store.snapshot(chatId)).toEqual(before);
+    expect((await command('POST', '/library/default-context/reset', { revision })).statusCode).toBe(409);
+    const reset = () => command('POST', '/library/builtin/restore', { revision, catalog: initial.builtinPresetCatalog });
     store.sqlite.exec("CREATE TRIGGER reject_context_reset BEFORE UPDATE ON library WHEN NEW.id = 'default-context' BEGIN SELECT RAISE(ABORT, 'synthetic reset failure'); END");
     expect((await reset()).statusCode).toBe(500);
     expect(store.libraryRevision()).toBe(revision);
     expect(store.snapshot(chatId)).toEqual(before);
     store.sqlite.exec('DROP TRIGGER reject_context_reset');
     expect((await reset()).statusCode).toBe(200);
-    expect(store.contextPreset('default-context')).toEqual({ ...defaultContextPreset, id: 'default-context', revision: before.context.preset.revision + 1 });
+    expect(store.contextPreset('default-context')).toEqual({ ...russianContextPreset, id: 'default-context', revision: before.context.preset.revision + 1 });
     expect(store.snapshot(chatId)).toEqual({ ...before, revision: before.revision + 1,
       context: { ...before.context, preset: store.contextPreset('default-context') } });
     expect(store.contextPreset(customId)).toEqual(independent);
     expect((await reset()).statusCode).toBe(409);
     expect(store.libraryRevision()).toBe(revision + 1);
     expect((await command('DELETE', `/library/${customId}`, { revision: store.libraryRevision(), kind: 'contexts' })).statusCode).toBe(200);
+  } finally { await app.close(); }
+});
+
+it('refreshes available catalog updates on reconnect at the same library revision', async () => {
+  const { app, store } = await createStoryApp({ database: join(folder(), 'catalog-cache.sqlite') });
+  const headers = { host: 'localhost', origin: 'http://localhost' };
+  try {
+    const setup = await app.inject({ method: 'POST', url: '/api/setup', headers, payload: { password: 'synthetic-cache-password' } });
+    const cookie = String(setup.headers['set-cookie']).split(';')[0];
+    store.sqlite.prepare("UPDATE builtin_presets SET installed_version=0 WHERE id='default'").run();
+    const read = (catalog: string) => app.inject({ method: 'GET', headers: { ...headers, cookie },
+      url: '/api/library', query: { knownRevision: String(store.libraryRevision()), knownBuiltinCatalog: catalog } });
+    const refreshed = await read('a'.repeat(64));
+    expect(refreshed.statusCode).toBe(200);
+    expect(refreshed.json().builtinPresets.default).toEqual({ modified: false, updateAvailable: true });
+    const cached = await read(refreshed.json().builtinPresetCatalog);
+    expect(cached.json()).toMatchObject({ unchanged: true, revision: store.libraryRevision() });
   } finally { await app.close(); }
 });
 
@@ -203,9 +222,8 @@ describe('cards, macros and prompt arrangement', () => {
       const snapshot = store.snapshot(id);
       expect(snapshot.turns[0]).toMatchObject({ complete: true, user: { text: '' }, assistant: { text: 'Welcome, Traveller.' } });
       const request = assembleRequest(snapshot.connection!, snapshot.settings, [...snapshot.turns, { ...snapshot.turns[0], complete: false, user: { ...snapshot.turns[0].user, text: 'Literal {{char}}' } }], snapshot.sources);
-      expect(request.body.messages[0]).toEqual({ role: 'user', content: 'Traveller visits Keeper.' });
-      expect(request.body.messages[1].content).toBe('Keeper');
-      expect(request.body.messages[2]).toEqual({ role: 'system', content: 'Keeper greets Traveller.' });
+      expect(request.body.messages[0]).toEqual({ role: 'user', content: 'Player persona: Traveller\nTraveller visits Keeper.' });
+      expect(request.body.messages[1]).toEqual({ role: 'system', content: 'Character profile: Keeper\nKeeper greets Traveller.\n\nPersonality:\nPatient\n\nScenario:\nA tower' });
       expect(request.body.messages.slice(-2)).toEqual([{ role: 'user', content: 'Literal {{char}}' }, { role: 'system', content: 'Keeper replies to Traveller.' }]);
       expect(JSON.stringify(store.libraries())).not.toContain('synthetic-library-api-key-7319');
       store.saveLibrary(store.libraries().revision, 'characters', { ...card, first_mes: 'Different greeting' }, characterId);
@@ -479,6 +497,26 @@ describe('chat lifecycle and transcript parsing', () => {
     await expect(importChat(chunks('{"is_user":true,"mes":"\\ud800"}'))).rejects.toThrow('invalid Unicode');
     await expect(importChat(chunks('{"chat_metadata":{}}'))).rejects.toThrow('no transcript messages');
   });
+  it('matches each transcript role independently using all named speakers and the solo header', async () => {
+    const characters = [{ id: 'one', name: 'Étoile' }, { id: 'two', name: 'Star' }];
+    const personas = [{ id: 'visitor', name: 'Star' }, { id: 'other', name: 'Morgan' }];
+    async function matches(entries: object[]) {
+      const preview = await importChat(chunks(entries.map(entry => JSON.stringify(entry)).join('\n')));
+      return [
+        matchTranscriptParticipant(preview.characterName, characters),
+        matchTranscriptParticipant(preview.personaName, personas),
+      ];
+    }
+    const character = { is_user: false, name: ' e\u0301TOILE ', mes: 'Star' };
+    const persona = { is_user: true, name: 'STAR', mes: 'Étoile' };
+    expect(await matches([{ character_name: 'Étoile', user_name: 'unused' }, character, persona])).toEqual(['one', 'visitor']);
+    expect(await matches([character, persona, { ...persona, name: 'Morgan' }, persona])).toEqual(['one', null]);
+    expect(await matches([{ character_name: 'Star', user_name: 'Star' }, character])).toEqual([null, 'visitor']);
+    expect(await matches([{ is_user: true, name: 'Unknown', mes: 'Star' }, { is_user: false, name: ' ', mes: 'Étoile' }])).toEqual([null, null]);
+    expect(await matches([{ character_name: 'unused', user_name: 'Star' }, { is_user: false, mes: 'Étoile' }])).toEqual([null, 'visitor']);
+    characters.push({ id: 'copy', name: 'ÉTOILE' });
+    expect(await matches([character, persona])).toEqual([null, 'visitor']);
+  });
   it('migrates version 1 without losing identities, revision state, credentials or generation records', () => {
     const path = join(folder(), 'old.sqlite'); const db = new Database(path);
     db.exec(readFileSync('migrations/0001_initial.sql', 'utf8')); db.pragma('user_version = 1');
@@ -495,7 +533,7 @@ describe('chat lifecycle and transcript parsing', () => {
       expect(store.sqlite.pragma('foreign_key_check')).toEqual([]);
       store.updateChat(4, 'main', { title: 'Old story', targetInputTokens: 32_000, connectionId: 'main', promptId: 'default', characterId: null, personaId: null });
       const cleared = store.snapshot();
-      expect(assembleRequest(cleared.connection!, cleared.settings, cleared.turns, cleared.sources).body.messages).not.toContainEqual({ role: 'system', content: 'Old character' });
+      expect(assembleRequest(cleared.connection!, cleared.settings, cleared.turns, cleared.sources).body.messages.map(part => part.content).join('\n')).not.toContain('Old character');
       expect(cleared.settings.character).toBe(''); expect(cleared.settings.persona).toBe('');
     } finally { store.close(); }
   });

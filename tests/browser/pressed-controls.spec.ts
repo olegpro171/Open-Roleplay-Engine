@@ -1,3 +1,4 @@
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { expect, devices, webkit, type Locator } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { test } from './isolated-app';
@@ -35,13 +36,16 @@ test.describe('visible feedback during a phone press', () => {
     const chats = page.getByRole('region', { name: 'Chats', exact: true });
 
     for (const name of ['Libraries', 'Settings', 'Story', 'Libraries']) {
-      const tab = workspace.getByRole('button', { name, exact: true });
-      const idle = await shadow(tab);
-      await down(await point(tab));
-      await expect(tab).toHaveCSS('box-shadow', idle);
-      await expect(tab).not.toHaveAttribute('aria-current', 'page');
+      const trigger = workspace.getByRole('button', { name: 'Workspace' });
+      await trigger.tap();
+      const item = page.getByRole('menuitem', { name, exact: true });
+      const idle = await shadow(item);
+      await down(await point(item));
+      await expect(item).not.toHaveCSS('box-shadow', idle);
+      await expect(item).not.toHaveAttribute('aria-current', 'page');
       await end('touchEnd');
-      await expect(tab).toHaveAttribute('aria-current', 'page');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expectCurrentWorkspace(page, name);
     }
 
     const card = chats.getByRole('article').filter({ hasText: 'A new story' });
@@ -159,7 +163,7 @@ test('WebKit touch feedback reaches Story, Settings and a modal', async ({ brows
     };
 
     await tapAndCheck(page.getByRole('button', { name: 'Create owner account', exact: true }));
-    const details = page.getByRole('button', { name: 'Chat details', exact: true });
+    const details = page.getByRole('button', { name: /Chat details$/ });
     await tapAndCheck(details);
     await expect(details).toHaveAttribute('aria-expanded', 'true');
     const disclosure = page.locator('.context-dropdown > summary');
@@ -167,8 +171,8 @@ test('WebKit touch feedback reaches Story, Settings and a modal', async ({ brows
     await expect(disclosure.locator('..')).toHaveAttribute('open', '');
     await details.tap();
 
-    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
-    await page.getByRole('button', { name: 'Chat appearance', exact: true }).tap();
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('button', { name: 'Interface', exact: true }).tap();
     await tapAndCheck(page.getByRole('combobox', { name: 'Theme', exact: true }));
     await tapAndCheck(page.getByRole('option', { name: 'Light', exact: true }));
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

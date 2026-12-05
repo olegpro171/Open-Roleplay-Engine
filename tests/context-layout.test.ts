@@ -66,6 +66,42 @@ function fixture(count: number, minTail: number, targetInputTokens = 110, turns 
   return { get store() { return store; }, get coordinator() { return coordinator; }, state, step, reopen, calls, chatId, preset, settings, contextPresetId };
 }
 
+it.each(['target', 'maximum'] as const)('uses measured source targets and the whole-turn token floor in %s mode', async memoryMode => {
+  const turns = [10, 10, 10, 100, 100, 100, 180].map(n => ({
+    user: ' key'.repeat(n), assistant: ' door'.repeat(n), complete: true,
+  }));
+  const f = fixture(7, 9, 600, turns, 'A key was lost.');
+  const config = { ...f.preset, minTailTokens: 201, promotionGroup: 2,
+    extractionPrompt: 'Extract. Aim for {{target_tokens}}.', promotionPrompt: 'Combine. Aim for {{target_tokens}}.' };
+  f.store.saveLibrary(f.store.libraryRevision(), 'contexts', config, f.contextPresetId);
+  f.store.updateChat(f.state().revision, f.chatId, { ...f.settings, memoryMode });
+  const expectedArchive = f.state().turns.slice(0, 6).map(turn => turn.id);
+  const latest = f.state().turns[6].id;
+  expect(inspectPreparation(f.state()).next?.turnIds).toEqual(expectedArchive.slice(0, 3));
+  const { jobId } = f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'prepare');
+  await expect.poll(() => f.store.contexts.job(jobId).status).toBe('succeeded');
+  const expected = ['Extract. Aim for 18.', 'Extract. Aim for 180.'];
+  if (memoryMode === 'maximum') expected.push('Combine. Aim for 5.');
+  expect(f.calls.map(call => call.body.messages[0].content)).toEqual(expected);
+  expect(f.calls[1].body.messages[1].content).toContain('Earlier memory');
+  expect(f.calls.map(call => call.body.max_tokens)).toEqual(expected.map(() => 1000));
+  const before = f.state();
+  expect(before.context.archivedTurnIds).toEqual(expectedArchive);
+  expect(contextPlan(before)).toMatchObject({ verbatimTurnIds: [latest], ready: true });
+  const regen = regenerationView(before);
+  expect(regen.context.archivedTurnIds).toEqual(memoryMode === 'maximum' ? [] : expectedArchive.slice(0, 3));
+  const calls = f.calls.length;
+  // Deleting the long turn leaves two earlier turns within the floor (200 tokens each).
+  const impact = f.store.turnDeletionMemoryImpact(before.revision, latest, f.chatId);
+  expect(impact?.branches[0]).toMatchObject({ restoredTurns: memoryMode === 'maximum' ? 6 : 3, discardedSummaries: 0 });
+  expect(() => f.store.deleteTurn(before.revision, latest, f.chatId)).toThrow(expect.objectContaining({ code: 'memory_impact_required' }));
+  f.store.deleteTurn(before.revision, latest, f.chatId, impact?.token);
+  await f.reopen();
+  expect(f.state().context.archivedTurnIds).toEqual(regen.context.archivedTurnIds);
+  expect(f.state().context.summaries).toEqual(before.context.summaries);
+  expect(f.calls).toHaveLength(calls);
+});
+
 it('replays fine memory before promoting when lowering a 15-turn tail makes another batch eligible', async () => {
   const turns = Array.from({ length: 36 }, (_, index) => ({
     user: `Chapter ${index + 1}.` + ' Mira watched the lantern and waited.'.repeat(index >= 27 ? 307 : index >= 24 ? 338 : index >= 21 ? 140 : 338),

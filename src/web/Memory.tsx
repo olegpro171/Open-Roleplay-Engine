@@ -1,3 +1,5 @@
+import { RangeSlider } from './RangeSlider';
+import { DisclosureSummary } from './DisclosureSummary';
 import { type MemoryMode, usesMaximumCompression } from '../shared/memory-mode';
 import { MemoryModeField } from './MemoryModeField';
 import { stateLabel } from './localization-labels';
@@ -11,7 +13,7 @@ import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../shared/contracts';
 import type { LibrarySnapshot } from '../shared/library';
-import { preparationRunLimit, refKey, type ContextInspection, type ContextJob, type ContextStep, type PreparationDeletionPreview, type SummaryNode } from '../shared/context';
+import { refKey, type ContextInspection, type ContextHistory, type ContextJob, type PreparationDeletionPreview, type SummaryNode } from '../shared/context';
 import type { StoryPreparation } from '../shared/transcript';
 import { summaryDeletion } from '../core/context-delete';
 import { staleSummarySources } from '../core/context';
@@ -22,7 +24,7 @@ import { BudgetBreakdown, EstimatedInput } from './PromptPeek';
 import { SummaryInspection } from './SummaryInspection';
 import { MemoryTimeline } from './MemoryTimeline';
 import { RefusalReview } from './RefusalReview';
-import { RejectedSummary } from './RejectedSummary';
+import { inspectorKey } from '../shared/request-history';
 import { SummaryFiles } from './SummaryFiles';
 import { defaultChatBehavior, type ChatBehaviorStatus } from '../shared/chat-behavior';
 import type { SettingsAutosave } from './settings-autosave';
@@ -35,8 +37,7 @@ function legendText(value: string): string {
 }
 
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
-type JobDetails = { job: ContextJob; steps: ContextStep[] };
-export function Memory({ snapshot, library, busy, run, editPreset, behavior, openPins, preparation }: { snapshot: MemorySnapshot; library: LibrarySnapshot; busy: boolean; run: Run; editPreset: (id: string) => void; openPins: () => void; behavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>; preparation?: StoryPreparation }) {
+export function Memory({ snapshot, library, busy, run, editPreset, behavior, openPins, preparation, inspectRequest }: { snapshot: MemorySnapshot; library: LibrarySnapshot; busy: boolean; run: Run; editPreset: (id: string) => void; openPins: () => void; behavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>; preparation?: StoryPreparation; inspectRequest: (id: string) => void }) {
   useLocale();
   const confirmAction = useConfirmation(snapshot.id);
   const reviewMemoryCleanup = useMemoryCleanup(run, snapshot.id);
@@ -63,7 +64,7 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   const savedMode = snapshot.settings.memoryMode ?? 'target';
   const [mode, setMode] = useState<MemoryMode>(savedMode);
   const [presetId, setPresetId] = useState(savedPresetId ?? ''), [target, setTarget] = useState(snapshot.settings.targetInputTokens);
-  const [historyId, setHistoryId] = useState(''), [details, setDetails] = useState<JobDetails | null>(null), [frame, setFrame] = useState(0);
+  const [historyId, setHistoryId] = useState(''), [history, setDetails] = useState<ContextHistory | null>(null), [frame, setFrame] = useState(0);
   const [repairSession, setRepairSession] = useState('');
   const [zoom, setZoom] = useState(false), [inspectedKey, setInspected] = useState<string | null>(null);
   const inspected = inspectedKey ? snapshot.context.summaries.find(node => refKey(node) === inspectedKey) : undefined;
@@ -106,11 +107,18 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   const locked = busy || Boolean(active) || snapshot.generating;
   useEffect(() => { setMode(savedMode); setPresetId(savedPresetId ?? ''); setTarget(snapshot.settings.targetInputTokens); }, [savedMode, savedPresetId, snapshot.settings.targetInputTokens]);
   useEffect(() => {
-    let current = true;
-    if (!historyId) { setDetails(null); return; }
-    api<JobDetails>(`/context/jobs/${historyId}`).then(value => { if (current) { setDetails(value); setFrame(value.steps.length + Number(Boolean(value.job.refresh)) + Number(Boolean(value.job.finalRefresh))); } }).catch(error => { if (current) setPlanError(errorText(error)); });
-    return () => { current = false; };
-  }, [historyId, snapshot.revision]);
+    if (!historyId) return;
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && !datasetChanged();
+    api<ContextHistory>(`/chats/${snapshot.id}/context/jobs/${historyId}/frames`, 'GET', undefined, controller.signal)
+      .then(value => {
+        if (!current()) return;
+        setDetails(value);
+        setFrame(value.steps.length + Number(Boolean(value.job.refresh)) + Number(Boolean(value.job.finalRefresh)));
+      }).catch(error => { if (current()) setPlanError(errorText(error)); });
+    return () => controller.abort();
+  }, [historyId, snapshot.id, snapshot.revision]);
+  const details = history?.job.id === historyId ? history : null;
   const refreshFrame = details?.job.refresh;
   const finalRefresh = details?.job.finalRefresh;
   const historyFrames = details ? [
@@ -120,6 +128,12 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   ] : [];
   const frameCount = historyFrames.length;
   const selectedFrame = historyFrames[Math.max(0, frame - 1)];
+  const reverseSteps = details?.steps.slice().reverse();
+  const lastRequest = reverseSteps?.find(step => step.requestAvailable);
+  const inspectedRequest = frame > 0 && selectedFrame && 'requestAvailable' in selectedFrame && selectedFrame.requestAvailable ? selectedFrame : lastRequest;
+  const inputBefore = refreshFrame?.inputBefore ?? details?.steps[0]?.inputBefore ?? finalRefresh?.inputBefore;
+  const inputAfter = details?.job.outcome?.inputTokens ?? finalRefresh?.inputAfter ??
+    reverseSteps?.find(step => step.inputAfter !== null)?.inputAfter ?? refreshFrame?.inputAfter;
   const view = historyId && selectedFrame ? frame === 0 ? selectedFrame.before : selectedFrame.after ?? selectedFrame.before : snapshot.context;
   const selected = new Set(view.selected.map(refKey)), archived = new Set(view.archivedTurnIds), stale = staleSummarySources(snapshot.turnSources, snapshot.context);
   const viewTurnIds = historyId && details ? details.job.historyTurnIds : snapshot.turnSources.map(source => source.turnId);
@@ -178,8 +192,8 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   function saveMemorySettings() {
     const { id, revision } = snapshot;
     const contextPresetId = presetId || null;
-    const settings = { title: snapshot.settings.title, memoryMode: mode, targetInputTokens: target, connectionId: snapshot.settings.connectionId ?? null,
-      promptId: snapshot.settings.promptId ?? 'default', characterId: snapshot.settings.characterId ?? null,
+    const settings = { title: snapshot.settings.title, memoryMode: mode, targetInputTokens: target, connectionId: snapshot.settings.connectionId,
+      promptId: snapshot.settings.promptId, characterId: snapshot.settings.characterId ?? null,
       personaId: snapshot.settings.personaId ?? null, contextPresetId };
     const commit = (memoryImpactToken?: string) => api(`/chats/${id}/selections`, 'PUT', { revision, settings, memoryImpactToken });
     if (contextPresetId !== (savedPresetId ?? null)) {
@@ -235,8 +249,8 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
         <h2>{t("memory.summary_layers")}</h2>
         <label className="checkbox"><input type="checkbox" checked={zoom} onChange={e => setZoom(e.target.checked)} />{t("memory.zoom_timeline")}</label>
       </div>
-      <label>{t("memory.saved_preparation")}<Dropdown aria-label={t("memory.saved_preparation")} disabled={Boolean(reviewToken)} value={historyId} onChange={id => { setHistoryId(id); setInspected(null); }} options={[{ value: '', label: t("memory.current_committed_selection") }, ...snapshot.context.jobs.map(job => ({ value: job.id, label: `${new Date(job.createdAt).toLocaleString(locale())} · ${stateLabel(job.mode)} · ${stateLabel(job.status)}` }))]} /></label>
-      {details && <label className="snapshot-slider">{t("memory.saved_step", { frame: frame, frameCount: frameCount })}<input type="range" aria-label={t("memory.saved_preparation_step")} min={0} max={frameCount} value={frame} onChange={e => { setFrame(Number(e.target.value)); setInspected(null); }} /><small>{t("memory.history_inspection_only_current_chat_memory_is")}</small></label>}
+      <label>{t("memory.saved_preparation")}<Dropdown aria-label={t("memory.saved_preparation")} disabled={Boolean(reviewToken)} value={historyId} onChange={id => { setHistoryId(id); setFrame(0); setInspected(null); }} options={[{ value: '', label: t("memory.current_committed_selection") }, ...snapshot.context.jobs.map(job => ({ value: job.id, label: `${new Date(job.createdAt).toLocaleString(locale())} · ${stateLabel(job.mode)} · ${stateLabel(job.status)}` }))]} /></label>
+      {details && <label className="snapshot-slider">{t("memory.saved_step", { frame: frame, frameCount: frameCount })}<RangeSlider aria-label={t("memory.saved_preparation_step")} min={0} max={frameCount} value={frame} onChange={e => { setFrame(Number(e.target.value)); setInspected(null); }} /><small>{t("memory.history_inspection_only_current_chat_memory_is")}</small></label>}
       <div className="memory-plot">
         <MemoryTimeline nodes={nodes} selected={selected} stale={stale} archived={archived} turnIds={viewTurnIds} operation={operation} reusable={reusable} levels={levels} zoom={zoom} inspectedId={inspected?.id ?? null} deleting={deletion?.deletedIds} restoring={restoring} inspect={inspectSummary} />
         <div className="memory-legend">
@@ -271,7 +285,20 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
     </section>
     {nodes.length > 0 && <label>{t("memory.inspect_saved_summary")}<Dropdown aria-label={t("memory.inspect_saved_summary")} value={inspected?.id ?? ''} onChange={id => inspectSummary(nodes.find(node => node.id === id) ?? null)} options={[{ value: '', label: t("memory.choose_an_identity_and_range") }, ...summaryOptions]} /></label>}
     {inspected && <SummaryInspection snapshot={snapshot} node={inspected} historical={Boolean(historyId)} selected={selected} locked={locked} inspect={inspectSummary} saved={() => setInspected(null)} run={run} previewDelete={node => setDeletionTarget({ node, revision: snapshot.revision })} />}
-    {details && <details><summary>{t("memory.summary_requests_and_step_outcomes")}</summary>{details.job.error && <p className="small muted">{t("memory.saved_outcome", { error: formatMessage(details.job.errorMessage ?? details.job.error) })}</p>}{refreshFrame && <p className="small muted">{t("memory.saved_memory_selection_verbatim_turns_estimated_input", { verbatimBefore: refreshFrame.verbatimBefore, verbatimAfter: refreshFrame.verbatimAfter, value: refreshFrame.inputBefore.toLocaleString(locale()), value2: refreshFrame.inputAfter.toLocaleString(locale()) })}</p>}{finalRefresh && <p className="small muted">{t("memory.final_saved_memory_selection_verbatim_turns_estimated", { verbatimBefore: finalRefresh.verbatimBefore, verbatimAfter: finalRefresh.verbatimAfter, value: finalRefresh.inputBefore.toLocaleString(locale()), value2: finalRefresh.inputAfter.toLocaleString(locale()) })}</p>}{details.steps.map((step, i) => <details key={step.id}><summary>{t("memory.step_l", { value: i + 1, level: step.operation.level, value2: step.repairOutcome === 'model_unchanged' ? t("interface.model_checked_unchanged") : step.repairOutcome === 'inputs_unchanged' ? t("interface.unchanged_inputs_no_model_request") : step.reused ? t("interface.reused_saved_summary") : step.status })}</summary>{step.resultDeleted && <p>{t("memory.the_saved_result_summary_was_deleted_this")}</p>}{step.error && <p>{formatMessage(step.errorMessage ?? step.error)}</p>}{step.rejectedText !== undefined && <RejectedSummary text={step.rejectedText} />}<pre>{JSON.stringify(step.request ?? { note: step.repairOutcome === 'inputs_unchanged' ? t("memory.all_consumed_content_was_unchanged_updated_dependency") : step.reused ? t("memory.reused_a_saved_summary_no_model_request") : t("memory.no_model_request_all_covered_source_turns") }, null, 2)}</pre></details>)}</details>}
+    {details && <section className="settings-section" aria-label={t('memory.saved_run_summary')}>
+      <h2>{t('memory.saved_run_summary')}</h2>
+      <p className="small muted">{t('memory.saved_run_counts', {
+        generated: details.job.generatedCount ?? details.steps.filter(step => step.requestAvailable && step.result).length,
+        reused: details.job.reusedCount ?? details.steps.filter(step => step.reused).length,
+      })}</p>
+      {inputBefore !== undefined && inputAfter != null && <p className="small muted">{t('memory.saved_run_input', {
+        before: inputBefore.toLocaleString(locale()), after: inputAfter.toLocaleString(locale()),
+      })}</p>}
+      {details.job.error && <p className="small muted">{t('memory.saved_outcome', { error: formatMessage(details.job.errorMessage ?? details.job.error) })}</p>}
+      {inspectedRequest && <button className="secondary" type="button" onClick={() => inspectRequest(inspectorKey('memory', inspectedRequest.id))}>
+        {t('memory.open_in_request_inspector')}
+      </button>}
+    </section>}
     <div className="memory-configuration">
       <form className="memory-selection" onSubmit={e => { e.preventDefault(); if (!locked && unsavedSettings) saveMemorySettings(); }}>
         <fieldset disabled={locked}>
@@ -280,7 +307,7 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
             <div className="memory-preset-row">
               <label>
                 <span>{t("libraries.context_preset")}</span>
-                <Dropdown fadeLabel aria-label={t("libraries.context_preset")} value={presetId} onChange={setPresetId} options={[
+                <Dropdown aria-label={t("libraries.context_preset")} value={presetId} onChange={setPresetId} options={[
                   { value: '', label: t("memory.no_context_preset") },
                   ...sortLibraryRecords(library.contexts, 'contexts', library.dates).map(item => ({ value: item.id, label: item.name })),
                 ]} />
@@ -316,13 +343,13 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
                   onChange={value => { if (Number.isSafeInteger(value) && value >= 0) behavior.update({ memoryMaxRetries: value }); }} />
               </label>
               <small id={retryHelpId} className="muted">{t("memory.retries_after_the_initial_attempt_per_request", {
-                defaultRetries: defaultChatBehavior.memoryMaxRetries, runLimit: preparationRunLimit,
+                defaultRetries: defaultChatBehavior.memoryMaxRetries,
               })}</small>
             </>}
           </div>
         </fieldset>
       </div>}
     </div>
-    {snapshot.context.summaries.length > 0 || snapshot.context.jobs.length > 0 ? <details className="restore-memory"><summary>{t("memory.clear_memory")}</summary><button className="danger" disabled={locked} onClick={() => { confirmAction({ title: t("memory.clear_memory_2"), message: t("memory.clear_all_memory_layers_and_preparation_records"), actionLabel: t("memory.clear_memory"), onConfirm: () => { void run(async () => { await api(`/chats/${snapshot.id}/context/clear`, 'POST', { revision: snapshot.revision }); setHistoryId(''); setDetails(null); setInspected(null); setPlanError(''); }); } }); }}>{t("memory.clear_memory")}</button></details> : null}
+    {snapshot.context.summaries.length > 0 || snapshot.context.jobs.length > 0 ? <details className="restore-memory"><DisclosureSummary>{t("memory.clear_memory")}</DisclosureSummary><button className="danger" disabled={locked} onClick={() => { confirmAction({ title: t("memory.clear_memory_2"), message: t("memory.clear_all_memory_layers_and_preparation_records"), actionLabel: t("memory.clear_memory"), onConfirm: () => { void run(async () => { await api(`/chats/${snapshot.id}/context/clear`, 'POST', { revision: snapshot.revision }); setHistoryId(''); setDetails(null); setInspected(null); setPlanError(''); }); } }); }}>{t("memory.clear_memory")}</button></details> : null}
   </section>;
 }

@@ -195,6 +195,20 @@ it('serves bounded routine snapshots and fetches exact historical lore on demand
   } finally { await instance.app.close(); }
 });
 
+it('does not activate lore from alternative replies or attempt guidance', async () => {
+  const f = fixture(), before = f.snapshot();
+  const first = f.coordinator.start(before.revision, randomUUID(), 'I wait outside.', f.chatId);
+  await f.idle(first.generationId);
+  const turn = f.snapshot().turns[0];
+  expect(turn.assistant.text).toContain('key');
+  const attempt = f.coordinator.regenerate(f.snapshot().revision, randomUUID(), turn.id, f.chatId, { guidance: 'Keep the key.' });
+  const saved = await f.idle(attempt.generationId);
+  expect(saved?.status).toBe('succeeded');
+  expect(saved?.request?.body.messages.find(part => part.content.includes('1. The keeper returns the key.'))?.content).toContain('Keep the key.');
+  expect(saved?.request?.lore?.outcomes.some(item => item.status === 'admitted')).toBe(false);
+  expect(f.matches()).toBe(0);
+});
+
 it('resolves regeneration without the old response, commits fresh activation once, and retains lore on failure', async () => {
   const f = fixture();
   await f.send();

@@ -1,3 +1,4 @@
+import { RegenerationDialog, type RegenerationDialogOptions } from './RegenerationDialog';
 import { useState, type RefObject } from 'react';
 import { t, useLocale } from './localization';
 import type { TranscriptTurn } from '../shared/transcript';
@@ -14,7 +15,8 @@ export function TurnControls({ turn, revision, transcriptFrame, locked, editing,
   locked: boolean;
   editing: boolean;
   inputVisible: boolean;
-  action: { kind: 'regenerate' | 'cancel'; disabled: boolean; run: () => void } | null;
+  action: { kind: 'regenerate' | 'cancel'; disabled: boolean; run: () => void;
+    options?: RegenerationDialogOptions } | null;
   continuing: boolean;
   reasoning: ReasoningProps | null;
   select: (id: string) => Promise<boolean>;
@@ -24,6 +26,8 @@ export function TurnControls({ turn, revision, transcriptFrame, locked, editing,
   fork?: { disabled: boolean; open: () => void };
 }) {
   useLocale();
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  if (optionsOpen && !action?.options) setOptionsOpen(false);
   const [inspectedGeneration, setInspectedGeneration] = useState<string | null>(null);
   // A later switch back to the old response must not reopen its inspector.
   if (inspectedGeneration !== null && inspectedGeneration !== reasoning?.generationId) {
@@ -31,10 +35,12 @@ export function TurnControls({ turn, revision, transcriptFrame, locked, editing,
   }
   return <div className="turn-controls" role="group" aria-label={t("turn_controls.turn_controls")}>
     <ResponseVariants turn={turn} locked={locked || editing} select={select}
-      regenerating={turn.complete && action?.kind === 'cancel' && !continuing}
-      regenerate={turn.complete && action?.kind === 'regenerate' && !action.disabled ? action.run : undefined} />
+      generatingVersion={action?.kind === 'cancel' && !continuing}
+      regenerate={action?.kind === 'regenerate' && !action.disabled ? action.run : undefined} />
     <div className="turn-actions">
-      {action && <TurnActionButton action={action.kind} label={action.kind === 'cancel' ? t("character_import.cancel") : t("turn_controls.regenerate")} disabled={action.disabled} onClick={action.run} />}
+      {action && <TurnActionButton action={action.kind} disabled={action.disabled} aria-haspopup={action.options ? 'dialog' : undefined}
+        label={t(action.options ? 'regenerate.options' : action.kind === 'cancel' ? 'character_import.cancel' : 'turn_controls.regenerate')}
+        onClick={action.options ? () => setOptionsOpen(true) : action.run} />}
       {inputVisible && <TurnActionButton action="input" label={t("turn_controls.edit_input")} disabled={locked || editing} onClick={() => edit('user')} />}
       <TurnActionButton action="response" label={t("turn_controls.edit_response")} disabled={locked || editing || !turn.complete} onClick={() => edit('assistant')} />
       {pin && <TurnActionButton action={turn.pinned ? 'unpin' : 'pin'} label={t(turn.pinned ? 'pins.unpin' : 'pins.pin')}
@@ -49,6 +55,7 @@ export function TurnControls({ turn, revision, transcriptFrame, locked, editing,
           disabled={locked} onClick={remove}><Icon name="TrashOutline" />{t('app.delete_turn_2')}</button>
       </ActionMenu>
     </div>
+    {optionsOpen && action?.options && <RegenerationDialog {...action.options} disabled={action.disabled} close={() => setOptionsOpen(false)} />}
     {reasoning && inspectedGeneration === reasoning.generationId &&
       <ReasoningDialog {...reasoning} close={() => setInspectedGeneration(null)} />}
   </div>;

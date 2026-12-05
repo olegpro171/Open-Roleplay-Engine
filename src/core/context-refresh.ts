@@ -1,3 +1,4 @@
+import { minimumVerbatimTurns } from './memory-tail.js';
 import { memoryInputBudget } from '../shared/memory-mode.js';
 import { inspectPreparation, replayChangesSelection } from './context-replay.js';
 import { limitationText, message } from '../shared/localization.js';
@@ -49,7 +50,7 @@ export function refreshContext(snapshot: EngineSnapshot, options: { allowOverflo
 
   const completed = turns.filter(turn => turn.complete).length;
   // Summary-only prompts cannot restore detail to Messages or extract unused turns.
-  const lastCutoff = summaryOnly ? original.archivedTurnIds.length : Math.max(0, completed - config.minTail);
+  const lastCutoff = summaryOnly ? original.archivedTurnIds.length : Math.max(0, completed - minimumVerbatimTurns(config, turns, snapshot.turnInstruction));
   const firstCutoff = summaryOnly ? lastCutoff : 0;
   const available = savedSummaries(turns, original);
   const { tailInput, summaryFrame } = managedInputCosts(connection, settings, turns, sources, snapshot.loreResolution);

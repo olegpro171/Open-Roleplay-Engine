@@ -14,7 +14,7 @@ describe('request assembly', () => {
   });
   it('omits blank parts while retaining turn coverage and literal prompt text', () => {
     const request = assembleRequest(connection, settings, [turn]);
-    expect(request.body.messages).toEqual(['Instructions', '{{literal}}', 'Persona'].map((content) => ({ role: 'system', content })));
+    expect(request.body.messages).toEqual(['Instructions', 'Character profile:\n{{literal}}', 'Player persona:\nPersona'].map((content) => ({ role: 'system', content })));
     expect(request.coverage).toEqual([{ turnId: 'turn', userRevision: 2, assistantRevision: 3, complete: true }]);
     expect(request.endpoint).toBe('http://localhost:1234/v1/chat/completions');
     expect(request.body.temperature).toBe(0.7);
@@ -35,8 +35,8 @@ describe('request assembly', () => {
   it('attributes resolved content without changing its order or budget, including escaped multibyte text', () => {
     const request = assembleRequest(connection, settings, [{ ...turn, user: { ...turn.user, text: 'A "key"\\\\\n🕯' }, assistant: { ...turn.assistant, text: 'Лампа.' } }]);
     expect(request.layout?.map(part => part.messageIndex)).toEqual(request.body.messages.map((_, i) => i));
-    expect(request.layout?.map(part => [part.kind, part.tokens])).toEqual([['prompt', 1], ['character', 3], ['persona', 1], ['history', 9], ['history', 4]]);
-    expect(request.budget.inputTokens).toBe(41);
+    expect(request.layout?.map(part => [part.kind, part.tokens])).toEqual([['prompt', 1], ['character', 6], ['persona', 4], ['history', 9], ['history', 4]]);
+    expect(request.budget.inputTokens).toBe(47);
     expect(request.body.stream_options).toEqual({ include_usage: true });
   });
   it('always requests usage even for a Connection with the legacy opt-out', () => {
@@ -48,7 +48,7 @@ describe('request assembly', () => {
     } });
     expect(assembleRequest(configured, settings, []).body).toEqual({
       temperature: 0, top_k: 50, min_p: 0.05, template: { thinking: false, options: ['literal', null, { count: 2 }] },
-      model: 'synthetic', messages: ['Instructions', '{{literal}}', 'Persona'].map(content => ({ role: 'system', content })),
+      model: 'synthetic', messages: ['Instructions', 'Character profile:\n{{literal}}', 'Player persona:\nPersona'].map(content => ({ role: 'system', content })),
       stream: true, max_tokens: 100, stream_options: { include_usage: true },
     });
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assembleRequest, estimateInputTokens } from '../src/core/prompt.js';
+import { assembleRequest, estimateInputTokens, managedInputCosts } from '../src/core/prompt.js';
 import { sourceOf } from '../src/core/context.js';
 import { defaultPrompt, promptSchema, promptWarnings, type PromptBlock, type PromptSources } from '../src/shared/library.js';
 import type { ChatSettings, Connection, Turn } from '../src/shared/contracts.js';
@@ -34,6 +34,36 @@ describe('explicit prompt control', () => {
       { role: 'system', content: block.text }, { role: 'user', content: turns[0].user.text },
       { role: 'assistant', content: turns[0].assistant.text }, { role: 'user', content: draft.user.text },
     ]);
+  });
+
+  it('replaces the period with a real user message at the exact recent-history budget', () => {
+    const input = sources([messages]), greeting = { ...turns[1], user: { ...turns[1].user, text: '![](portrait)' } };
+    const history = [turns[0], greeting];
+    const options = { turnInstruction: { kind: 'impersonate' as const, draft: '' } };
+    const build = (limit: number) => assembleRequest(connection, { ...settings, targetInputTokens: limit }, history, input, undefined, options);
+    const full = build(5000);
+    expect(full.body.messages.filter(part => part.role === 'user')).toEqual([{ role: 'user', content: turns[0].user.text }]);
+    expect(build(full.budget.inputTokens).body).toEqual(full.body);
+    const reduced = build(full.budget.inputTokens - 1);
+    expect(reduced.body.messages).toEqual([
+      { role: 'assistant', content: greeting.assistant.text }, { role: 'user', content: '.' }, full.body.messages.at(-1),
+    ]);
+    expect(build(reduced.budget.inputTokens - 1).history?.verbatimTurnIds).toEqual([]);
+  });
+
+  it.each(['user', 'system'] as const)('measures the period against the selected tail and a %s summary', role => {
+    const marker = { ...defaultPrompt.blocks.find(block => block.id === 'summary')!, role };
+    const input = sources([marker, messages]);
+    const history = turns.map((turn, i) => i < 4 ? turn : { ...turn, user: { ...turn.user, text: ' ' } });
+    const instruction = { kind: 'impersonate' as const, draft: '' };
+    const costs = managedInputCosts(connection, settings, history, input, undefined, instruction);
+    const saved = assembleRequest(connection, settings, history, input, context, { turnInstruction: instruction });
+    expect(saved.body.messages.filter(part => part.role === 'user').map(part => part.content)).toEqual([
+      role === 'user' ? '[Memory L1 · turns 1–4]\nSAVED MEMORY' : '.',
+    ]);
+    const memory = saved.layout!.find(entry => entry.kind === 'memory')!;
+    expect(costs.tailInput[4] + costs.summaryFrame + memory.tokens).toBe(saved.budget.inputTokens);
+    expect(costs.tailInput[0]).toBe(assembleRequest(connection, settings, history, input, undefined, { turnInstruction: instruction }).budget.inputTokens);
   });
 
   it('starts with explicit base sources and permits empty/missing-marker presets', () => {

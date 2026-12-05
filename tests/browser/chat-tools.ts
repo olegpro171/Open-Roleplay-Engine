@@ -57,13 +57,21 @@ export async function openBlankChatFixture(page: Page) {
   await expect(page.getByRole('region', { name: 'Conversation', exact: true })).toBeVisible();
 }
 
+export async function openSidebarPromptPeek(page: Page) {
+  const details = page.getByRole('button', { name: /Chat details$/, expanded: false });
+  if (await details.isVisible()) await details.click();
+  const context = page.locator('.context-dropdown');
+  if (await context.getAttribute('open') === null) await context.locator('summary').click();
+  await context.getByRole('button', { name: 'Prompt peek', exact: true }).click();
+}
+
 export async function openChatTool(page: Page, name: 'Chat settings' | 'Inspect memory' | 'Request inspector' | 'Chat branches' | 'Pinned turns') {
   await clickChatTool(page, name, 'Chat details');
 }
 
 async function clickChatTool(page: Page, name: string, detailsName: string) {
   const tool = page.locator('.story-meta').getByRole('button', { name, exact: true });
-  const collapsedDetails = page.getByRole('button', { name: detailsName, exact: true, expanded: false });
+  const collapsedDetails = page.getByRole('button', { name: new RegExp(detailsName + '$'), expanded: false });
   // Story may still be loading after a reload or branch switch.
   await expect(collapsedDetails.or(tool).first()).toBeVisible();
   if (await collapsedDetails.isVisible()) await collapsedDetails.click();

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { turns } from '../../src/persistence/schema';
@@ -47,7 +48,7 @@ test('chat activity shows elapsed time, yesterday, and the exact date at their b
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const card = (title: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
   const activity = (title: string) => card(title).locator('time');
-  await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+  await navigateWorkspace(page, 'Libraries');
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   for (const { title, english } of samples) await expect(activity(title)).toHaveText(english);
   await expect(activity('Exactly a day')).toHaveText('Yesterday');
@@ -63,11 +64,11 @@ test('chat activity shows elapsed time, yesterday, and the exact date at their b
   await expect(activity('Unknown date')).toHaveCount(0);
   await expect(card('Empty chat').getByText('No messages yet')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
-  await page.getByRole('button', { name: 'Библиотека', exact: true }).click();
+  await navigateWorkspace(page, 'Библиотека');
   await page.getByRole('button', { name: 'Чаты', exact: true }).click();
   for (const { title, russian } of samples) await expect(activity(title)).toHaveText(russian);
   await expect(activity('Exactly a day')).toHaveText('Вчера');

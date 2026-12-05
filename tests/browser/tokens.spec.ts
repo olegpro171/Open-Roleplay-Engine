@@ -1,13 +1,15 @@
 import { enterModel } from './model-picker-helpers';
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './appearance-test';
 
-test('connection diagnostics stay concise, use explicit test calls and distinguish reported usage', async ({ page, request }) => {
+test('connection diagnostics stay concise, use explicit test calls and distinguish reported usage', async ({ page, request, setAppearance }) => {
   const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await setAppearance({ theme: 'dark' });
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
   await page.getByRole('button', { name: 'New Connection', exact: true }).click();

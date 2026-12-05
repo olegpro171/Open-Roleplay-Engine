@@ -1,3 +1,4 @@
+import { RangeSlider } from './RangeSlider';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
@@ -31,19 +32,21 @@ const presetGroups: { label: MessageKey; colors: { name: MessageKey; hex: string
 
 type PreviewProps = { speaker: 'character' | 'persona'; appearance: ChatPreviewAppearance };
 
-export function ColorPicker({ label, value, onChange, speaker, appearance, disabled = false, instant = false, triggerRef, describedBy }: PreviewProps & {
-  label: string; value: string; onChange: (value: string) => void; disabled?: boolean; instant?: boolean;
+export function ColorPicker({ label, value, valueLabel, onChange, speaker, appearance, disabled = false, instant = false, triggerRef, describedBy }: PreviewProps & {
+  label: string; value: string; valueLabel?: string; onChange: (value: string) => void; disabled?: boolean; instant?: boolean;
   triggerRef?: Ref<HTMLButtonElement>; describedBy?: string;
 }) {
   useLocale();
   const [open, setOpen] = useState(false);
+  const valueLabelId = useId();
+  const description = [describedBy, valueLabel !== undefined ? valueLabelId : undefined].filter(Boolean).join(' ');
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   return <>
-    <button ref={triggerRef} type="button" className="secondary color-picker-trigger" aria-label={label} aria-describedby={describedBy}
+    <button ref={triggerRef} type="button" className="secondary color-picker-trigger" aria-label={label} aria-describedby={description || undefined}
       aria-haspopup="dialog" disabled={disabled} onClick={() => setOpen(true)}>
       <span className="color-picker-swatch" style={{ backgroundColor: value }} aria-hidden="true" />
-      <span dir="ltr">{value.toUpperCase()}</span>
-      <span className="color-picker-edit">{t('color_picker.edit')}</span>
+      <span className="color-picker-value" id={valueLabel !== undefined ? valueLabelId : undefined}
+        dir={valueLabel === undefined ? 'ltr' : undefined}>{valueLabel ?? value.toUpperCase()}</span>
     </button>
     {open && !disabled && <ColorPickerDialog label={label} value={value} speaker={speaker} appearance={appearance}
       instant={instant} change={onChange} cancel={() => setOpen(false)} apply={color => { onChange(color); setOpen(false); }} />}
@@ -118,7 +121,7 @@ function ColorPickerDialog({ label, value, speaker, appearance, instant, change,
       <div className="color-picker-controls">
         <div className="color-picker-channels" dir="ltr">{channels.map(({ channel, label: key, max, unit, background }) => <label key={channel}>
           <span>{t(key)}<output>{Math.round(hsl[channel])}{unit}</output></span>
-          <input type="range" min={0} max={max} step={1} value={hsl[channel]} aria-label={t(key)} aria-valuetext={`${Math.round(hsl[channel])}${unit}`}
+          <RangeSlider colorTrack min={0} max={max} step={1} value={hsl[channel]} aria-label={t(key)} aria-valuetext={`${Math.round(hsl[channel])}${unit}`}
             style={{ backgroundImage: background }} onChange={event => changeHsl(channel, Number(event.target.value))} />
         </label>)}</div>
         <label className="color-picker-hex">{t('color_picker.hex')}

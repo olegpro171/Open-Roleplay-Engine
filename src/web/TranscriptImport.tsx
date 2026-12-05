@@ -1,6 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { importChat } from '../core/chat-import';
+import { importChat, matchTranscriptParticipant } from '../core/chat-import';
 import { transcriptFileLimit, transcriptImportResultSchema, type ImportBranch, type ImportChat, type LibrarySnapshot } from '../shared/library';
 import { MessageError } from '../shared/localization';
 import { api, ApiError, datasetChanged } from './api';
@@ -8,7 +8,7 @@ import { ChatParticipants, type ChatParticipantsValue } from './ChatParticipants
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { LibraryImport } from './LibraryImport';
-import { errorText, formatMessage, message, t, useLocale, type MessageText } from './localization';
+import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
 
 type Destination = { kind: 'chat'; library: LibrarySnapshot } | { kind: 'branch'; groupId: string; title: string };
@@ -39,8 +39,9 @@ function importTitle(destination: Destination) {
   return t(destination.kind === 'chat' ? 'transcript_import.chat' : 'transcript_import.branch');
 }
 
-export function TranscriptImport({ destination, disabled, created }: {
+export function TranscriptImport({ destination, disabled, created, renderTrigger }: {
   destination: Destination; disabled: boolean; created: (id: string) => void;
+  renderTrigger?: (open: () => void, ref: Ref<HTMLButtonElement>) => ReactNode;
 }) {
   useLocale();
   const [selection, setSelection] = useState<{ file: File; requestId: string } | null>(null);
@@ -48,7 +49,8 @@ export function TranscriptImport({ destination, disabled, created }: {
   const title = importTitle(destination);
   return <>
     <LibraryImport label={destination.kind === 'branch' ? t('branches.import') : title} dialogTitle={title} description={t('library_import.transcript_description')}
-      inputLabel={t('transcript_import.file')} accept=".jsonl" disabled={disabled} triggerRef={trigger} onChange={event => {
+      inputLabel={t('transcript_import.file')} accept=".jsonl" disabled={disabled} triggerRef={trigger}
+      renderTrigger={renderTrigger && (open => renderTrigger(open, trigger))} onChange={event => {
         const file = event.target.files?.[0];
         event.target.value = '';
         if (file) setSelection({ file, requestId: newId() });
@@ -73,10 +75,21 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
   const [name, setName] = useState<string | null>(null);
   const [participants, setParticipants] = useState<ChatParticipantsValue>({ characterId: null, personaId: null });
   const requestId = useRef(initialRequestId);
+  const interfaceLocale = useRef(locale());
   const [uncertainName, setUncertainName] = useState<string | null>(null);
   const stem = file.name.trim().replace(/\.[^.]+$/, '').trim().slice(0, 100).replace(/[\uD800-\uDFFF]$/u, '');
   const confirmedName = uncertainName ?? name ?? (stem || t(destination.kind === 'chat' ? 'transcript_import.default_chat_title' : 'transcript_import.default_branch_name'));
   const locked = saving || uncertainName !== null;
+
+  const showPreview = useEffectEvent((result: Awaited<ReturnType<typeof importChat>>) => {
+    if (destination.kind === 'chat') {
+      setParticipants({
+        characterId: matchTranscriptParticipant(result.characterName, destination.library.characters),
+        personaId: matchTranscriptParticipant(result.personaName, destination.library.personas),
+      });
+    }
+    setPreview(result);
+  });
 
   useLayoutEffect(() => {
     const controller = new AbortController();
@@ -86,7 +99,7 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
       try {
         if (file.size > transcriptFileLimit) throw new MessageError(message('importErrors.file_too_large'));
         const result = await importChat(fileChunks(file, controller.signal));
-        if (!controller.signal.aborted) setPreview(result);
+        if (!controller.signal.aborted) showPreview(result);
       } catch (error) {
         if (!controller.signal.aborted) setError(error instanceof MessageError ? error.localized : message('transcript_import.read_failed'));
       }
@@ -110,7 +123,7 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
       const fields = { requestId: requestId.current, turns: preview.turns };
       const path = destination.kind === 'chat' ? '/chats/import' : `/chat-groups/${encodeURIComponent(destination.groupId)}/branches/import`;
       const body: ImportChat | ImportBranch = destination.kind === 'chat'
-        ? { ...fields, title: confirmedName, ...participants } : { ...fields, name: confirmedName };
+        ? { ...fields, title: confirmedName, ...participants, interfaceLocale: interfaceLocale.current } : { ...fields, name: confirmedName };
       const result = transcriptImportResultSchema.parse(await api<unknown>(path, 'POST', body, controller.signal));
       if (controller.signal.aborted) return;
       if (datasetChanged()) throw new MessageError(message('errors.application_data_was_imported_or_wiped_reopen_the'));
@@ -129,7 +142,7 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
     }
   }
 
-  return createPortal(<ModalDialog ref={dialog} className="confirmation-dialog library-import-dialog transcript-import-dialog" aria-labelledby={heading}
+  return createPortal(<ModalDialog ref={dialog} className={`confirmation-dialog library-import-dialog transcript-import-dialog${destination.kind === 'chat' ? ' chat-import-review' : ''}`} aria-labelledby={heading}
     onDismiss={() => { if (!submitting.current) close(); }}>
     <h2 id={heading}>{importTitle(destination)}</h2>
     {destination.kind === 'branch' && <p>{t('transcript_import.branch_destination', { title: destination.title })}</p>}

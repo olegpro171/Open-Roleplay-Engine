@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect, devices, type Page } from '@playwright/test';
 import { test } from './appearance-test';
 import { newLorebook } from '../../src/shared/lorebook';
@@ -50,12 +51,12 @@ async function setup(page: Page, withLorebook = false) {
   return { id, initial };
 }
 async function settings(page: Page) {
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chat behavior', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
   return page.getByRole('region', { name: 'Chat behavior', exact: true });
 }
 async function story(page: Page) {
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
 }
 
 test('editing a turn in the composer keeps the shared draft independent', async ({ page, context }) => {
@@ -215,6 +216,37 @@ for (const width of [1440, 390]) test(`scales open turn editors without losing t
   }
 });
 
+test('reflows an unchanged multiline draft as the window narrows, shortens and expands', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { initial } = await setup(page);
+  try {
+    const composer = page.getByRole('textbox', { name: 'Your next turn' });
+    const paragraph = 'I lift the lantern and watch the ferry drift past the far bank. '.repeat(5).trim();
+    const draft = paragraph + '\n\n' + paragraph;
+    await composer.fill(draft);
+    const height = () => composer.evaluate(field => field.clientHeight);
+    const scrollRange = () => composer.evaluate(field => field.scrollHeight - field.clientHeight);
+    await expect.poll(scrollRange).toBeLessThanOrEqual(1);
+    const wideHeight = await height();
+
+    await page.setViewportSize({ width: 930, height: 900 });
+    await expect.poll(height).toBeGreaterThan(wideHeight);
+    await expect.poll(scrollRange).toBeLessThanOrEqual(1);
+    const narrowHeight = await height();
+
+    await page.setViewportSize({ width: 930, height: 320 });
+    await expect.poll(height).toBeLessThan(narrowHeight);
+    await expect.poll(scrollRange).toBeGreaterThan(1);
+
+    await page.setViewportSize({ width: 930, height: 900 });
+    await expect.poll(height).toBe(narrowHeight);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(height).toBe(wideHeight);
+    await expect.poll(scrollRange).toBeLessThanOrEqual(1);
+    await expect(composer).toHaveValue(draft);
+  } finally { await preference(page, initial.settings.enterKeyBehavior); }
+});
+
 test('keeps horizontal scrolling out of the chat composer', async ({ page, setAppearance }, testInfo) => {
   const { initial } = await setup(page);
   const composer = page.getByLabel('Your next turn');
@@ -292,7 +324,7 @@ for (const width of [1440, 390]) test(`saves keyboard modes, retains failed draf
     await composer.press('Enter');
     await expect(composer).toHaveValue('');
     await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
     const saved = await page.request.get(`/api/chats/${id}`).then(r => r.json());
     expect(saved.turns).toHaveLength(1);
     expect(saved.turns[0].user.text).toBe('Keep this unsent draft.');
@@ -349,7 +381,7 @@ for (const width of [1440, 390]) test(`saves keyboard modes, retains failed draf
     await composer.press('Control+Enter');
     await composer.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', ctrlKey: true, repeat: true });
     await page.request.post('/__test/finish');
-    await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
     await expect(composer).toHaveValue('Keep next message.');
     expect((await page.request.get(`/api/chats/${id}`).then(r => r.json())).turns).toHaveLength(2);
 
@@ -363,13 +395,13 @@ for (const width of [1440, 390]) test(`saves keyboard modes, retains failed draf
     await page.unroute(`**/api/chats/${id}/turns`);
     await composer.press('Control+Enter');
     await expect(composer).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
 
     if (await page.evaluate(() => /Mac/.test(navigator.platform))) {
       await composer.fill('Command sends on Mac too.');
       await composer.press('Meta+Enter');
       await expect(composer).toHaveValue('');
-      await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
       expect((await page.request.get(`/api/chats/${id}`).then(r => r.json())).turns).toHaveLength(4);
     }
 
@@ -437,7 +469,7 @@ for (const platform of ['iPhone', 'Android', 'iPad desktop mode'] as const) test
       expect((await page.request.get(`/api/chats/${id}`).then(r => r.json())).turns).toHaveLength(0);
       await send.click();
       await expect(composer).toHaveValue('');
-      await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
       await page.getByRole('button', { name: 'Edit input', exact: true }).click();
       const editor = page.getByLabel('Edit user text');
       await editor.fill('A phone edit.');

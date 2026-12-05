@@ -1,8 +1,11 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { createServer } from 'node:http';
 import { test as isolatedTest } from './isolated-app';
 import { expect, test } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import { lanStatusSchema } from '../../src/shared/lan';
+import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
+import { startBrowserApp } from '../support/browser-app';
 
 test('enables LAN from Application Settings and uses the app on an insecure phone origin', async ({ page, browser, request }, testInfo) => {
   const session = await request.get('/api/session').then(response => response.json());
@@ -19,7 +22,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
   const library = await page.request.get('/api/library').then(response => response.json());
   const connection = await command('/api/library', { revision: library.revision, kind: 'connections', data: { name: 'LAN browser model', endpoint, model: 'synthetic-roleplay', contextWindow: 32000, maxOutputTokens: 1000, customParameters: {} } });
   const chat = await command('/api/chats', { title: 'LAN browser proof', targetInputTokens: 10000, connectionId: connection.id, promptId: 'default', characterId: null, personaId: null });
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   const settings = page.getByRole('region', { name: 'Phone / LAN access', exact: true });
   await expect(settings.getByLabel('Enable HTTP access from the local network')).not.toBeChecked();
   await expect(settings.getByLabel('Select network automatically')).toBeChecked();
@@ -91,7 +94,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
   } finally { await numericContext.close(); }
   await page.screenshot({ path: testInfo.outputPath('lan-settings-desktop.png'), fullPage: true });
   await page.reload();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await expect(settings.getByLabel('Enable HTTP access from the local network')).toBeChecked();
 
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -117,7 +120,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     expect(await phone.evaluate(() => typeof crypto.randomUUID)).toBe('undefined');
     await phone.getByLabel('Owner password').fill('browser-synthetic-password');
     await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await phone.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(phone, 'Libraries');
     await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'LAN browser proof', exact: true }) }).click();
     await phone.getByLabel('Your next turn').fill('I open the gate from my phone.');
     await phone.reload();
@@ -127,7 +130,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     await expect.poll(async () => (await state()).turns[0]?.complete).toBe(true);
     await phone.reload();
     await expect(phone.getByRole('article', { name: 'Turn 1', exact: true })).toContainText('The lantern flickers.');
-    await phone.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(phone, 'Settings');
     const phoneSettings = phone.getByRole('region', { name: 'Phone / LAN access', exact: true });
     await expect(phoneSettings.getByLabel('Enable HTTP access from the local network')).toBeDisabled();
     await expect(phoneSettings).toContainText('Change LAN settings from ORE’s local address');
@@ -145,7 +148,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
   await expect.poll(async () => lanStatusSchema.parse(await page.request.get('/api/application/lan').then(response => response.json())).settings)
     .toEqual({ enabled: false, automatic: true, interfaceId: null, port: 3000 });
   await page.reload();
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  await navigateWorkspace(page, 'Settings');
   await expect(settings.getByLabel('Select network automatically')).toBeChecked();
   await expect(settings.getByLabel('LAN port', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('lan-settings-automatic.png'), fullPage: true });
@@ -161,7 +164,83 @@ async function freeLanPort() {
   return address.port;
 }
 
-for (const theme of ['dark', 'light', 'midnight-black'] as const) for (const width of [1440, 390]) {
+test('Windows bookmark appears after publication recovers while IPv4 stays available', async ({ page }, testInfo) => {
+  test.setTimeout(85_000);
+  const attempts: { name: string; closed: boolean; report: (name: string | null) => void }[] = [];
+  const app = await startBrowserApp(0, { publishHostname(_binding, _port, label, onChange) {
+    const attempt = { name: `${label}.local`, closed: false, report: onChange };
+    attempts.push(attempt);
+    return { async close() { attempt.closed = true; } };
+  } });
+  try {
+    app.setLanHostname('fixture-pc');
+    await page.goto(app.url);
+    await page.getByLabel('Owner password').fill('browser-synthetic-password');
+    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
+    await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+    const headers = { Origin: app.url };
+    const lan = `${app.url}/api/application/lan`;
+    const before = lanStatusSchema.parse(await page.request.get(lan).then(response => response.json()));
+    const port = await freeLanPort();
+    const enabled = await page.request.put(lan, { headers, data: { revision: before.revision, enabled: true, automatic: false, interfaceId: before.interfaces[0].id, port } });
+    expect(enabled.ok(), await enabled.text()).toBe(true);
+
+    await navigateWorkspace(page, 'Settings');
+    const categories = page.getByRole('navigation', { name: 'Settings categories' });
+    await categories.getByRole('button', { name: 'Access', exact: true }).click();
+    const settings = page.locator('.lan-settings');
+    const numericUrl = `http://127.0.0.1:${port}`;
+    await expect(settings.getByRole('textbox', { name: 'Local IPv4 address' })).toHaveValue(numericUrl);
+    await expect(settings.getByRole('textbox', { name: 'Hostname address' })).toHaveCount(0);
+    await settings.getByRole('button', { name: 'Review warnings' }).click();
+    const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
+    await expect(warning).toContainText('ORE is preparing the address you can bookmark.');
+    expect(attempts).toHaveLength(1);
+    const first = attempts[0];
+    expect(first.name).toMatch(/^ore-[0-9a-f]{12}\.local$/);
+    first.report(null);
+    await expect(warning).toContainText('Use the local IPv4 address while ORE retries.', { timeout: 8000 });
+    expect((await page.request.get(`${numericUrl}/api/session`)).ok()).toBe(true);
+    await page.keyboard.press('Escape');
+
+    await categories.getByRole('button', { name: 'Interface', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Interface language' }).click();
+    await page.getByRole('option', { name: 'Русский', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button', { name: 'Доступ', exact: true }).click();
+    await settings.getByRole('button', { name: 'Посмотреть предупреждения' }).click();
+    const translated = page.getByRole('dialog', { name: 'Предупреждение', exact: true });
+    await expect(translated).toContainText('Не удалось опубликовать сетевое имя ORE.');
+    const appearance = `${app.url}/api/application/appearance`;
+    for (const theme of themeSchema.options) {
+      const current = appearanceStatusSchema.parse(await page.request.get(appearance).then(response => response.json()));
+      const changed = await page.request.put(appearance, { headers, data: { revision: current.revision, settings: { ...current.settings, theme } } });
+      expect(changed.ok()).toBe(true);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(translated.getByRole('button')).toBeInViewport();
+        expect(await translated.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+        await translated.screenshot({ path: testInfo.outputPath(`publication-failed-${theme}-${width}.png`) });
+      }
+    }
+
+    await expect.poll(() => attempts.length, { timeout: 40_000 }).toBeGreaterThan(1);
+    expect(first.closed).toBe(true);
+    const retry = attempts[attempts.length - 1];
+    expect(retry.name).toBe(first.name);
+    await expect(translated).toContainText('ORE готовит адрес для закладки.', { timeout: 8000 });
+    retry.report(retry.name);
+    await expect(settings.getByRole('textbox', { name: 'Адрес по сетевому имени' })).toHaveValue(`http://${first.name}:${port}`, { timeout: 8000 });
+    await expect(translated).toHaveCount(0);
+    await expect(settings.getByRole('button', { name: 'Посмотреть предупреждения' })).toHaveCount(0);
+    await expect(settings.getByRole('textbox', { name: 'Адрес локального IPv4' })).toHaveValue(numericUrl);
+  } finally {
+    try { await page.context().close(); }
+    finally { await app.close(); }
+  }
+});
+
+for (const theme of themeSchema.options) for (const width of [1440, 390]) {
   isolatedTest(`LAN addresses, hostname failure and mounted languages in ${theme} at ${width}px`, async ({ page, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto('/');
@@ -183,8 +262,8 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) for (const wid
     };
     await save(true);
     try {
-      await page.getByRole('button', { name: 'Settings', exact: true }).click();
-      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Phone / LAN access', exact: true }).click();
+      await navigateWorkspace(page, 'Settings');
+      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
       const settings = page.locator('.lan-settings');
       await expect(settings.getByRole('textbox', { name: 'Hostname address', exact: true })).toHaveValue(`http://ore-${'w'.repeat(59)}.local:${port}`);
       await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue(`http://127.0.0.1:${port}`);
@@ -205,14 +284,14 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) for (const wid
       await expect(subnet).toBeInViewport();
       await settings.screenshot({ path: testInfo.outputPath('addresses-en.png') });
       const language = page.getByRole('combobox', { name: 'Interface language', exact: true });
-      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Language', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Interface', exact: true }).click();
       await language.click();
       await page.getByRole('option', { name: 'Русский', exact: true }).click();
       await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
-      await page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button', { name: 'Телефон / локальная сеть', exact: true }).click();
-      await expect(settings.getByRole('textbox', { name: 'Адрес по имени компьютера', exact: true })).toHaveValue(`http://ore-${'w'.repeat(59)}.local:${port}`);
-      await expect(settings).toContainText('Имя компьютера — рекомендуется');
-      await expect(settings).toContainText('попробуйте, если имя компьютера не работает');
+      await page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button', { name: 'Доступ', exact: true }).click();
+      await expect(settings.getByRole('textbox', { name: 'Адрес по сетевому имени', exact: true })).toHaveValue(`http://ore-${'w'.repeat(59)}.local:${port}`);
+      await expect(settings).toContainText('Сетевое имя — рекомендуется');
+      await expect(settings).toContainText('попробуйте, если адрес по имени не работает');
       await expect(settings.getByRole('textbox', { name: 'Локальная подсеть', exact: true })).toHaveValue('127.0.0.0/8');
       await expect(settings).toContainText('На каждом устройстве с активным VPN добавьте эту подсеть в исключения');
       await settings.getByRole('textbox', { name: 'Адрес локального IPv4', exact: true }).focus();
@@ -225,24 +304,24 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) for (const wid
       const fallbackPort = await freeLanPort();
       await save(true, fallbackPort);
       await expect(settings.getByRole('textbox', { name: 'Адрес локального IPv4', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`, { timeout: 8000 });
-      await expect(settings.getByRole('textbox', { name: 'Адрес по имени компьютера', exact: true })).toHaveCount(0);
+      await expect(settings.getByRole('textbox', { name: 'Адрес по сетевому имени', exact: true })).toHaveCount(0);
       await expect(settings.getByRole('alert')).toHaveCount(0);
       await settings.getByRole('button', { name: 'Посмотреть предупреждения', exact: true }).click();
       const warning = page.getByRole('dialog', { name: 'Предупреждение', exact: true });
       await expect(warning).toContainText('Не удалось прочитать локальное имя компьютера');
       await warning.screenshot({ path: testInfo.outputPath('hostname-unavailable-ru.png') });
       await page.keyboard.press('Escape');
-      await page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button', { name: 'Язык', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button', { name: 'Интерфейс', exact: true }).click();
       await page.getByRole('combobox', { name: 'Язык интерфейса', exact: true }).click();
       await page.getByRole('option', { name: 'English', exact: true }).click();
-      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Phone / LAN access', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
       await settings.getByRole('button', { name: 'Review warnings', exact: true }).click();
       await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toContainText('The computer’s local hostname could not be read');
       await page.keyboard.press('Escape');
       await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`);
       await page.reload();
-      await page.getByRole('button', { name: 'Settings', exact: true }).click();
-      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Phone / LAN access', exact: true }).click();
+      await navigateWorkspace(page, 'Settings');
+      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
       await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`);
       await save(false);
       await expect(settings.locator('input[readonly]')).toHaveCount(0, { timeout: 8000 });

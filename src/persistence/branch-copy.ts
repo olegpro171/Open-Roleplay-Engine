@@ -119,6 +119,18 @@ export function copyBranchContent(db: Database.Database, source: EngineSnapshot,
       insertRow(db, 'context_steps', { id: copy.id, job_id: id, data: JSON.stringify(copy) });
     }
   }
+  db.prepare(`INSERT INTO guidance_versions SELECT ?,version,text,kind,source,NULL,updated_at
+    FROM guidance_versions WHERE chat_id=? ORDER BY version`).run(destination,source.id);
+  const guideAttempts = z.array(z.object({ id: z.string(), turn_id: z.string() })).parse(
+    db.prepare('SELECT id,turn_id FROM guidance_operations WHERE chat_id=? ORDER BY rowid').all(source.id));
+  const readAttempt = db.prepare('SELECT * FROM guidance_operations WHERE chat_id=? AND id=?');
+  for (const attempt of guideAttempts) {
+    if (earlier && !allowedTurns.has(attempt.turn_id)) continue;
+    const row = rowSchema.parse(readAttempt.get(source.id, attempt.id));
+    insertRow(db, 'guidance_operations', {
+      ...row, chat_id: destination, id: randomUUID(), fingerprint: '0'.repeat(64), turn_id: turnId(attempt.turn_id),
+    });
+  }
   if (!earlier) {
     db.prepare('INSERT INTO lore_epochs SELECT ?, epoch FROM lore_epochs WHERE chat_id = ?').run(destination, source.id);
     db.prepare('INSERT INTO lore_states SELECT ?, book_id, epoch, data FROM lore_states WHERE chat_id = ?').run(destination, source.id);

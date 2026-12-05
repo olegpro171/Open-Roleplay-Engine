@@ -4,7 +4,8 @@ import { databaseSchemaVersion } from '../src/shared/build-info.js';
 import { removeSortingSchema } from './support/legacy-sorting.js';
 import { afterEach, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
-import { execFileSync, fork } from 'node:child_process';
+import { execFileSync, fork, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,62 @@ import { createApp } from '../src/server/app.js';
 const directories: string[] = [];
 const temporary = () => { const directory = mkdtempSync(join(tmpdir(), 'ORE space-история-')); directories.push(directory); return directory; };
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
+
+it.skipIf(process.platform !== 'win32')('rejects a live database owner but recovers when Windows assigns its PID to a different process', async () => {
+  const path = join(temporary(), 'story.sqlite');
+  const inspect = () => spawnSync(process.execPath, [resolve('scripts/release/check-database.mjs'), applicationRoot, path, String(databaseSchemaVersion)], { encoding: 'utf8' });
+  const store = new Store(path);
+  let token: string;
+  try {
+    token = store.sqlite.prepare('SELECT token FROM runtime_owner').pluck().get() as string;
+    expect(inspect().stderr).toContain('live owner');
+    expect(() => new Store(path)).toThrow('already using this database');
+  } finally { store.close(); }
+  const unrelated = spawn(process.execPath, ['-e', 'process.send("ready"); process.on("disconnect", () => process.exit())'], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  try {
+    await once(unrelated, 'message');
+    const saved = new Database(path);
+    try { saved.prepare('INSERT INTO runtime_owner (id, process_id, token) VALUES (1, ?, ?)').run(unrelated.pid, token); }
+    finally { saved.close(); }
+    const check = inspect();
+    expect(check.status, check.stderr).toBe(0);
+    const reopened = new Store(path);
+    try { expect(reopened.sqlite.prepare('SELECT process_id FROM runtime_owner').pluck().get()).toBe(process.pid); }
+    finally { reopened.close(); }
+  } finally {
+    const exited = once(unrelated, 'exit');
+    unrelated.disconnect();
+    await exited;
+  }
+});
+
+it.skipIf(!['darwin', 'linux'].includes(process.platform))('reclaims a reused POSIX PID while keeping a live or unverifiable database owner protected', () => {
+  const file = join(temporary(), 'story.sqlite');
+  const db = new Store(file);
+  let live: string;
+  try {
+    live = db.sqlite.prepare('SELECT token FROM runtime_owner').pluck().get() as string;
+    expect(live).toMatch(new RegExp('^'+process.platform+':'));
+    expect(() => new Store(file)).toThrow('already using this database');
+  } finally { db.close(); }
+  const installClaim = (token: string) => {
+    const sqlite = new Database(file);
+    try { sqlite.prepare('INSERT OR REPLACE INTO runtime_owner (id, process_id, token) VALUES (1, ?, ?)').run(process.pid, token); }
+    finally { sqlite.close(); }
+  };
+  const inspect = () => spawnSync(process.execPath, [resolve('scripts/release/check-database.mjs'), applicationRoot, file, String(databaseSchemaVersion)], { encoding: 'utf8' });
+  installClaim('older-token-without-process-start');
+  expect(inspect().stderr).toContain('live owner');
+  expect(() => new Store(file)).toThrow('already using this database');
+  // Simulate the original PID being reassigned, retaining a well-formed earlier start identity.
+  const parts = live.split(':');
+  parts[1] = '0'.repeat(parts[1].length);
+  installClaim(parts.join(':'));
+  const check = inspect(); expect(check.status, check.stderr).toBe(0);
+  const reopened = new Store(file);
+  try { expect(reopened.sqlite.prepare('SELECT token FROM runtime_owner').pluck().get()).not.toBe(parts.join(':')); }
+  finally { reopened.close(); }
+});
 
 it('anchors default installation paths independently of the invoking working directory', () => {
   const directory = temporary();
@@ -97,6 +154,29 @@ function oldDatabase(path: string) {
   legacy.exec('DROP TABLE data_commands; DROP TABLE dataset_state; PRAGMA user_version=12;');
   return { legacy, snapshot };
 }
+
+it('refuses an occupied port before migrating an existing chat or creating a new database', async () => {
+  const directory = temporary(), saved = join(directory, 'saved.sqlite');
+  oldDatabase(saved).legacy.close();
+  const before = readFileSync(saved);
+  const listener = createServer();
+  listener.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  try {
+    const address = listener.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP listener.');
+    for (const database of [saved, join(directory, 'fresh.sqlite')]) {
+      const start = spawnSync(process.execPath, ['--import', pathToFileURL(resolve('node_modules/tsx/dist/loader.mjs')).href, resolve('src/server/main.ts')], {
+        cwd: directory, timeout: 10000, encoding: 'utf8',
+        env: { ...process.env, ROLEPLAY_HOST: '127.0.0.1', ROLEPLAY_PORT: String(address.port), ROLEPLAY_DATABASE: database, ROLEPLAY_TLS_CERT: '', ROLEPLAY_TLS_KEY: '' },
+      });
+      expect(start.status, start.stderr).toBe(1);
+      expect(start.stderr).toContain(`Port ${address.port} is occupied`);
+      expect(readFileSync(saved).equals(before)).toBe(true);
+      expect(readdirSync(directory).filter(name => name.includes('.pre-schema-') || name === 'fresh.sqlite')).toEqual([]);
+    }
+  } finally { await new Promise<void>(done => listener.close(() => done())); }
+});
 
 it('snapshots populated WAL data before upgrade and restores to a new filename', () => {
   const directory = temporary(), path = join(directory, 'chat.sqlite');

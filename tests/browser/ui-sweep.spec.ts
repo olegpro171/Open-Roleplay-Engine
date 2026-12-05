@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect, test, type Page } from '@playwright/test';
 import { openChatTool } from './chat-tools';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
@@ -8,7 +9,7 @@ async function setup(page: Page, targetInputTokens = 20_000) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const post = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
     expect(response.ok(), await response.text()).toBe(true);
@@ -43,10 +44,10 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   await expect(warning).toContainText('The estimated input exceeds your target.');
   await page.keyboard.press('Escape');
   await page.route('**/preview', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Preview temporarily unavailable.' }) }));
-  await page.getByRole('button', { name: 'Story', exact: true }).click();
+  await navigateWorkspace(page, 'Story');
   await page.getByLabel('Your next turn').fill('A new unsent turn.');
   await openChatTool(page, 'Request inspector');
-  await expect(page.getByRole('combobox', { name: 'Inspect request', exact: true })).toHaveText('Next request');
+  await expect(page.getByRole('button', { name: 'Inspect request', exact: true })).toHaveText('Next request');
   await expect(page.getByRole('status').filter({ hasText: 'Preview temporarily unavailable.' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('preview-error.png') });
   await page.unroute('**/preview');
@@ -61,14 +62,14 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   try {
     await page.getByRole('button', { name: 'Retry preview', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Retry preview', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Prompt peek', exact: true })).toBeDisabled();
+    await expect(page.getByRole('status').filter({ hasText: 'Counting current input…' })).toBeVisible();
   } finally { release(); }
   const response = await refreshed;
   const result: RequestPreview = await response.json();
   expect(result.body.messages.filter(message => message.role === 'user').at(-1)?.content).toBe('A new unsent turn.');
   await expect(page.getByRole('button', { name: 'Retry preview', exact: true })).toHaveCount(0);
   await expect(page.getByText('Preview temporarily unavailable.', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Prompt peek', exact: true })).toBeEnabled();
+  await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('next-request.png') });
   await reviewWarnings.click();
   await warning.getByRole('button', { name: 'Inspect memory', exact: true }).click();
@@ -103,16 +104,16 @@ test('individual timeline turns have immediate hints and the context shortcut op
   await openChatTool(page, 'Inspect memory');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.getByRole('button', { name: 'Edit context preset', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: 'Edit memory preset', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`context-preset-shortcut-${width}.png`) });
   }
   await page.locator('.turn-tick').first().hover();
   await expect(page.getByRole('tooltip')).toContainText('Turn 1');
   await page.screenshot({ path: test.info().outputPath('memory-tooltip.png') });
   await page.getByLabel('Input target', { exact: true }).fill('21000');
-  await expect(page.getByRole('button', { name: 'Edit context preset', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Edit memory preset', exact: true })).toBeDisabled();
   await page.getByLabel('Input target', { exact: true }).fill(String(snapshot.settings.targetInputTokens));
-  await page.getByRole('button', { name: 'Edit context preset', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit memory preset', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(snapshot.context.preset?.name ?? '');
   await expect(page.getByLabel('Minimum verbatim turns', { exact: true })).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { navigateWorkspace, workspaceChoices } from './workspace-navigation';
 import { expect, test } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import { openChatTool, openNewChatSettings, openBlankChatFixture } from './chat-tools';
@@ -9,11 +10,11 @@ for (const width of [320, 390, 800]) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await openBlankChatFixture(page);
     await openNewChatSettings(page);
     await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
-    const toggle = page.locator('header').getByRole('button', { name: 'Chat details', exact: true, includeHidden: true });
+    const toggle = page.locator('header').getByRole('button', { name: /Chat details$/, includeHidden: true });
     const sidebar = page.getByRole('complementary', { name: 'Current chat' });
     const content = page.getByLabel('Conversation');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -75,7 +76,7 @@ for (const width of [1280, 820, 801, 800, 390, 320]) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await openBlankChatFixture(page);
     await openNewChatSettings(page);
     await expect(page.getByLabel('Chat title')).toHaveValue('A new story');
@@ -83,8 +84,8 @@ for (const width of [1280, 820, 801, 800, 390, 320]) {
     const state = () => page.request.get(`/api/chats/${chatId}`).then(response => response.json() as Promise<ChatSnapshot>);
     const initial = await state();
     const sidebar = page.getByRole('complementary', { name: 'Current chat' });
-    const navigation = page.getByRole('navigation', { name: 'Workspace' });
-    await expect(navigation.getByRole('button')).toHaveText(['Story', 'Libraries', 'Settings']);
+    await expect(await workspaceChoices(page)).toHaveText(['Story', 'Libraries', 'Settings']);
+    if (await page.getByRole('menu', { name: 'Workspace' }).isVisible()) await page.keyboard.press('Escape');
     await page.getByLabel('Chat title').fill('Discard this title');
     await sidebar.getByRole('button', { name: 'Return without saving', exact: true }).click();
     await page.getByRole('dialog', { name: 'Leave editor?', exact: true }).getByRole('button', { name: 'Leave editor', exact: true }).click();
@@ -122,16 +123,16 @@ for (const width of [1280, 820, 801, 800, 390, 320]) {
         expect(bounds.height).toBe(44);
         expect(bounds.y).toBeGreaterThanOrEqual(header.y + header.height);
         if (region === 'Memory') expect(heading.y + heading.height).toBeGreaterThanOrEqual(bounds.y + bounds.height);
-        else if (region === 'Chat settings') {
+        else {
           const group = await actions.boundingBox();
-          if (!group) throw new Error('Missing compact chat settings actions');
+          if (!group) throw new Error(`Missing compact actions for ${region}`);
           const textRight = await content.getByRole('heading', { level: 1 }).evaluate(node => {
             const text = document.createRange();
             text.selectNodeContents(node);
             return text.getBoundingClientRect().right;
           });
           expect(textRight).toBeLessThanOrEqual(group.x);
-        } else expect(bounds.y + bounds.height).toBeLessThanOrEqual(heading.y);
+        }
         expect(bounds.x + bounds.width).toBeGreaterThan(width - 40);
         await expect(close.locator('svg')).toBeVisible();
         await expect(close.locator('span')).toBeHidden();
@@ -152,7 +153,7 @@ for (const width of [1280, 820, 801, 800, 390, 320]) {
       }
       const actionBounds = await close.boundingBox();
       await page.screenshot({ path: testInfo.outputPath(`${region}-controls-${width}.png`), animations: 'disabled' });
-      if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+      if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
       await expect(sidebar.getByRole('heading', { name: `Saved workspace ${width}`, exact: true })).toBeVisible();
       const left = await sidebar.boundingBox(), right = await content.boundingBox();
       if (!left || !right) throw new Error('Missing chat workspace');
@@ -168,7 +169,7 @@ for (const width of [1280, 820, 801, 800, 390, 320]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(await content.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`${region}-${width}.png`), animations: 'disabled' });
-      if (width <= 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+      if (width <= 800) await page.getByRole('button', { name: /Chat details$/ }).click();
       await content.evaluate(node => { node.scrollTop = node.scrollHeight; });
       expect(await close.boundingBox()).toEqual(actionBounds);
       await expect(sidebar.getByRole('button', { name: region === 'Chat settings' ? 'Return without saving' : 'Return to chat', exact: true })).toBeInViewport();
@@ -186,14 +187,14 @@ for (const width of [1280, 390]) {
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-    await page.getByRole('button', { name: 'Libraries', exact: true }).click();
+    await navigateWorkspace(page, 'Libraries');
     await openBlankChatFixture(page);
     await openNewChatSettings(page);
     await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
     const sidebar = page.getByRole('complementary', { name: 'Current chat' });
     const context = sidebar.locator('.context-dropdown');
     for (const expanded of [true, false]) {
-      if (width < 800) await page.getByRole('button', { name: 'Chat details', exact: true }).click();
+      if (width < 800) await page.getByRole('button', { name: /Chat details$/ }).click();
       await context.locator('summary').click();
       await expect(context).toHaveJSProperty('open', expanded);
       for (const [button, back] of [
@@ -208,8 +209,8 @@ for (const width of [1280, 390]) {
         await expect(page.getByLabel('Conversation')).toBeVisible();
         await expect(context).toHaveJSProperty('open', expanded);
       }
-      await page.getByRole('button', { name: 'Libraries', exact: true }).click();
-      await page.getByRole('button', { name: 'Story', exact: true }).click();
+      await navigateWorkspace(page, 'Libraries');
+      await navigateWorkspace(page, 'Story');
       await expect(context).toHaveJSProperty('open', expanded);
     }
   });

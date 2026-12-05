@@ -31,6 +31,8 @@ export class BackupService {
   private readonly directory: string;
   private readonly template: Buffer;
   private readonly schema: ReturnType<typeof schemaEntries>;
+  private readonly schema22: ReturnType<typeof schemaEntries>;
+  private readonly schema21: ReturnType<typeof schemaEntries>;
   private readonly schema20: ReturnType<typeof schemaEntries>;
   private readonly schema19: ReturnType<typeof schemaEntries>;
   private readonly schema18: ReturnType<typeof schemaEntries>;
@@ -46,18 +48,22 @@ export class BackupService {
   private drained?: () => void;
   private readonly exports = new Set<AbortController>();
   private readonly uploads = new Set<AbortController>();
-  constructor(private store: Store, filename: string, migrationsDirectory?: string) {
+  constructor(private store: Store, filename: string, migrationsDirectory?: string, private protectedPresets: () => string[] = () => []) {
     if (filename === ':memory:') this.directory = mkdtempSync(join(tmpdir(),'ore-backups-'));
     else {
       this.directory = join(dirname(filename),`.ore-backups-${basename(filename)}`);
       // Only this database's private staging directory; never the source upload path.
       rmSync(this.directory,{ recursive: true, force: true }); mkdirSync(this.directory,{ mode: 0o700 });
     }
-    this.persistence = new BackupStore(store, this.directory);
+    this.persistence = new BackupStore(store, this.directory, this.protectedPresets);
     const factory = new Store(':memory:',migrationsDirectory);
     try {
       this.template = factory.sqlite.serialize();
       this.schema = schemaEntries(factory.sqlite);
+      factory.sqlite.exec('DROP TABLE builtin_presets');
+      this.schema22 = schemaEntries(factory.sqlite);
+      factory.sqlite.exec('DROP TABLE guidance_operations; DROP TABLE guidance_versions');
+      this.schema21 = schemaEntries(factory.sqlite);
       restoreLegacyGenerationSchema(factory.sqlite);
       this.schema20 = schemaEntries(factory.sqlite);
       factory.sqlite.exec('DROP TABLE composer_drafts');
@@ -107,7 +113,7 @@ export class BackupService {
   private validateSchema(db: Database.Database) {
     const version = db.pragma('user_version',{ simple: true });
     if (typeof version !== 'number' || version < 12 || version > databaseSchemaVersion) throw invalidBackup(`Unsupported database schema version ${String(version)}; supported versions are 12 through ${databaseSchemaVersion}.`);
-    const expected = (version === databaseSchemaVersion ? this.schema : version === 20 ? this.schema20 : version === 19 ? this.schema19 : version === 18 ? this.schema18 : version === 17 ? this.schema17 : version === 16 ? this.schema16 : version === 15 ? this.schema15 : version === 14 ? this.schema14 : this.legacySchema).filter(entry => version !== 12 || !['dataset_state','data_commands'].includes(entry.tbl_name));
+    const expected = (version === databaseSchemaVersion ? this.schema : version === 22 ? this.schema22 : version === 21 ? this.schema21 : version === 20 ? this.schema20 : version === 19 ? this.schema19 : version === 18 ? this.schema18 : version === 17 ? this.schema17 : version === 16 ? this.schema16 : version === 15 ? this.schema15 : version === 14 ? this.schema14 : this.legacySchema).filter(entry => version !== 12 || !['dataset_state','data_commands'].includes(entry.tbl_name));
     const maxObjects = expected.length + 1;
     const maxSqlLength = Math.max(metadataSql.length, ...expected.map(entry => entry.sql?.length ?? 0)) * 2 + 1;
     const actual = masterSchema.parse(db.prepare(`SELECT substr(type, 1, 50) AS type, substr(name, 1, 200) AS name,
@@ -243,7 +249,7 @@ export class BackupService {
     writeFileSync(path, this.template, { mode: 0o600, flag: 'wx' });
     const snapshot = join(directory, 'current.sqlite');
     await this.snapshot(snapshot, signal, report);
-    const plan = await runBackupWork({ kind: 'inspect', source: original, content: path, snapshot, version }, report, signal);
+    const plan = await runBackupWork({ kind: 'inspect', source: original, content: path, snapshot, version, protectedPresets: this.protectedPresets() }, report, signal);
     if (!plan) throw new AppError(500, 'backup_worker_failed', message('errors.backup_worker_failed'));
     rmSync(snapshot);
     signal.throwIfAborted();
@@ -257,7 +263,7 @@ export class BackupService {
       additions: plan.units.length - plan.overlaps, overlaps: plan.overlaps,
       units: plan.units.slice(offset, offset + backupLimits.page), totalUnits: plan.units.length,
       effects: plan.effects.slice(offset, offset + backupLimits.page), totalEffects: plan.effects.length,
-      blockers: plan.blockers, expiresAt: new Date(stage.expires).toISOString() };
+      blockers: plan.blockers, blockerMessage: plan.blockerMessage, expiresAt: new Date(stage.expires).toISOString() };
   }
   refresh(id: string, owner: string, offset = 0) {
     const stage = this.stage(id, owner);
@@ -284,7 +290,7 @@ export class BackupService {
   page(id: string, owner: string, table: BackupTable, offset: number, chat?: string): BackupPage {
     const stage = this.stage(id,owner), db = new Database(stage.path,{ readonly: true });
     try {
-      const where = !chat ? '' : ['turns','generations','summaries','context_states','context_jobs','lore_states','lore_epochs','lore_operations'].includes(table) ? ' WHERE chat_id = ?' : table === 'response_variants' ? ' WHERE turn_id IN (SELECT id FROM turns WHERE chat_id = ?)' : table === 'context_steps' ? ' WHERE job_id IN (SELECT id FROM context_jobs WHERE chat_id = ?)' : '';
+      const where = !chat ? '' : ['turns','guidance_versions','guidance_operations','generations','summaries','context_states','context_jobs','lore_states','lore_epochs','lore_operations'].includes(table) ? ' WHERE chat_id = ?' : table === 'response_variants' ? ' WHERE turn_id IN (SELECT id FROM turns WHERE chat_id = ?)' : table === 'context_steps' ? ' WHERE job_id IN (SELECT id FROM context_jobs WHERE chat_id = ?)' : '';
       const params = where ? [chat] : [];
       const total = z.object({ n: z.number() }).parse(db.prepare(`SELECT count(*) n FROM "${table}"${where}`).get(...params)).n;
       const labelExpression = table === 'chat_groups' ? "json_extract(settings,'$.title')"
@@ -293,6 +299,7 @@ export class BackupService {
         : table === 'connections' ? "json_extract(settings,'$.name')"
         : table === 'tags' ? 'name'
         : table === 'turns' ? "'Turn ' || position || CASE WHEN complete = 0 THEN ' · pending' ELSE '' END"
+        : table === 'guidance_versions' ? "chat_id || ' · ' || version"
         : table === 'summaries' ? "id || ' · revision ' || revision"
         : table === 'character_tags' ? "character_id || ' · ' || tag_id"
         : table === 'lore_states' ? "chat_id || ' · ' || book_id"

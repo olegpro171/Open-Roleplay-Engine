@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-export const databaseSchemaVersion = 21;
+export const databaseSchemaVersion = 23;
+// The POSIX builder records this server's migration ordering in its manifest.
+export const bindsBeforeDatabase = true;
 export const buildInfoSchema = z.object({
   kind: z.enum(['release', 'development']),
   commit: z.string().regex(/^[0-9a-f]{40}$/).nullable(),

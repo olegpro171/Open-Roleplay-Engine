@@ -1,8 +1,10 @@
+import { minimumVerbatimTurns } from '../core/memory-tail.js';
 import { message, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from './store.js';
 import { AppError } from '../core/errors.js';
-import { contextPlan } from '../core/context-plan.js';
+import { contextPlan, earlierMemoryPrefix } from '../core/context-plan.js';
+import { z } from 'zod';
 import { summariesDeletion, summaryDeletion, summarySuffixDeletion } from '../core/context-delete.js';
 import { supersededMemoryAlternatives, type MemoryLayoutCleanup } from '../core/memory-layout.js';
 import { checkSummaryRefusal, summaryRefusalCheck, unresolvedRefusal, assertRefusalSelection } from '../core/summary-refusals.js';
@@ -12,9 +14,10 @@ import { savedReplacement } from '../core/context-reuse.js';
 import type { ReplayFrame } from '../core/context-replay.js';
 import { belowMinimumTail, hasChronologicalLevels, nextRepair, nodeFor, repairQueue, replaceSelection, selectedContext, sourceOf } from '../core/context.js';
 import { repairInputs } from '../core/context-repair.js';
+import { modelText } from '../core/model-text.js';
 import { assembleRequest } from '../core/prompt.js';
 import { validateSummary } from '../core/summary-validation.js';
-import { emptyContextState, refKey, type SummaryRetry, type ContextJob, type ContextJobDetails, type ContextOperation, type ContextPlan, type ContextSnapshot, type ContextState, type ContextStep, type PreparationDeletionPreview, type SummaryNode, type SummaryRef, type RepairAction, type RepairChange } from '../shared/context.js';
+import { emptyContextState, refKey, type SummaryRetry, type ContextJob, type ContextJobDetails, type ContextHistory, type ContextOperation, type ContextPlan, type ContextSnapshot, type ContextState, type ContextStep, type PreparationDeletionPreview, type SummaryNode, type SummaryRef, type RepairAction } from '../shared/context.js';
 import type { EngineSnapshot, RequestPreview } from '../shared/contracts.js';
 import { hasPromptMarker } from '../shared/library.js';
 import type { LoreResolution } from '../shared/lorebook.js';
@@ -23,6 +26,13 @@ import type { SummaryFile, SummaryImportPreview } from '../shared/summary-file.j
 
 type JsonRow = { data: string };
 type ReplayRevisions = { sourceRevision: number; selectionRevision: number };
+const summaryInput = z.object({ level: z.number(), text: z.string() });
+const reviewSources = z.array(z.union([summaryInput, z.object({ turn: z.number(), user: z.string(), assistant: z.string() })]));
+const reviewPayload = z.object({
+  sources: reviewSources.optional(), previous_sources: reviewSources.optional(),
+  earlier_memory: z.array(summaryInput).optional(), corrections: z.array(summaryInput).optional(),
+  changes: z.array(z.object({ kind: z.string(), label: z.string(), before: z.string().nullable(), after: z.string().nullable(), beforeRevision: z.number().nullable() })).optional(),
+});
 export class ContextStore {
   constructor(private store: Store) {}
   private get sqlite() { return this.store.sqlite; }
@@ -71,9 +81,27 @@ export class ContextStore {
     if (row.chat_id !== chatId || row.command !== JSON.stringify({ mode, generationId: null, ...(retry ? { retry } : {}) })) throw new AppError(409, 'request_id_conflict', message("errors.this_request_identity_was_used_for_another_memory"));
     return JSON.parse(row.data) as ContextJob;
   }
-  steps(id: string): ContextStep[] {
+  steps(id: string, status?: ContextStep['status']): ContextStep[] {
     this.job(id);
-    return (this.sqlite.prepare('SELECT data FROM context_steps WHERE job_id = ? ORDER BY rowid').all(id) as JsonRow[]).map(row => JSON.parse(row.data) as ContextStep);
+    const rows = status
+      ? this.sqlite.prepare("SELECT data FROM context_steps WHERE job_id = ? AND json_extract(data, '$.status') = ? ORDER BY rowid").all(id, status)
+      : this.sqlite.prepare('SELECT data FROM context_steps WHERE job_id = ? ORDER BY rowid').all(id);
+    return (rows as JsonRow[]).map(row => JSON.parse(row.data) as ContextStep);
+  }
+  history(chatId: string, id: string): ContextHistory {
+    return this.sqlite.transaction(() => {
+      const job = this.job(id);
+      if (job.chatId !== chatId) throw new AppError(404, 'context_job_not_found', message('errors.memory_preparation_not_found'));
+      const frames = this.sqlite.prepare(`SELECT json_object(
+        'id', id, 'operation', json_extract(data, '$.operation'),
+        'before', json_extract(data, '$.before'), 'after', json_extract(data, '$.after'),
+        'createdAt', json_extract(data, '$.createdAt'), 'inputBefore', json_extract(data, '$.inputBefore'),
+        'inputAfter', json_extract(data, '$.inputAfter'), 'result', json_extract(data, '$.result'),
+        'reused', json(iif(json_extract(data, '$.reused'), 'true', 'false')),
+        'requestAvailable', json(iif(json_type(data, '$.request') = 'object', 'true', 'false'))
+      ) AS data FROM context_steps WHERE job_id = ? ORDER BY rowid`).all(id) as JsonRow[];
+      return { job, steps: frames.map(row => JSON.parse(row.data) as ContextHistory['steps'][number]) };
+    })();
   }
   details(id: string): ContextJobDetails {
     const job = this.job(id), steps = this.steps(id);
@@ -81,29 +109,31 @@ export class ContextStore {
     const snapshot = this.store.engineSnapshot(job.chatId);
     const step = [...steps].reverse().find(step => step.status === 'candidate') ?? steps.at(-1);
     const previous = step?.operation.repair ? this.sourceRequest(job.chatId, step.operation.repair) : null;
-    const payload = (request: RequestPreview | null | undefined): { sources?: unknown; previous_sources?: unknown; changes?: RepairChange[] } => {
-      try { return JSON.parse(request?.body.messages.at(-1)?.content ?? '{}'); } catch { return {}; }
+    const payload = (request: RequestPreview | null | undefined): z.infer<typeof reviewPayload> => {
+      try { return reviewPayload.parse(JSON.parse(request?.body.messages.at(-1)?.content ?? '{}')); } catch { return {}; }
     };
     const current = payload(step?.request), old = payload(previous);
-    const format = (value: unknown): string | null => {
-      if (!Array.isArray(value)) return null;
-      return value.map((source: { turn?: number; level?: number; user?: string; assistant?: string; text?: string }) =>
-        source.level !== undefined ? `Level ${source.level} summary\n${source.text ?? ''}` : `Turn ${source.turn}\nUser: ${source.user ?? ''}\nAssistant: ${source.assistant ?? ''}`).join('\n\n');
-    };
-    const prior = (request: RequestPreview | null | undefined) => request?.body.messages.slice(1, -1).map(message => message.content).join('\n\n') ?? '';
+    const format = (sources?: z.infer<typeof reviewSources>): string | null => sources?.map(source =>
+      'level' in source ? `Level ${source.level} summary\n${source.text}` : `Turn ${source.turn}\nUser: ${source.user}\nAssistant: ${source.assistant}`).join('\n\n') ?? null;
+    const prior = (request: RequestPreview | null | undefined, inputs: ReturnType<typeof payload>) =>
+      inputs.earlier_memory?.map(source => source.text).join('\n\n') ??
+      request?.body.messages.slice(1, -1).map(({ content }) => content.startsWith(earlierMemoryPrefix) ? content.slice(earlierMemoryPrefix.length) : content).join('\n\n') ?? '';
     if (Array.isArray(current.changes)) {
       const text = (prior: boolean, side: 'before' | 'after') => current.changes!.filter(change => (change.kind === 'prior') === prior).map(change => `${change.label}\n${change[side] ?? (side === 'before' ? change.beforeRevision === null ? '[Not previously incorporated]' : '[Previous input unavailable]' : '[Input removed]')}`).join('\n\n');
       return { job, steps, repair: { remaining: repairQueue(snapshot.turns, snapshot.context).length,
         previousSources: text(false, 'before'), currentSources: text(false, 'after'), previousPrior: text(true, 'before'), currentPrior: text(true, 'after') } };
     }
+    const previousSources = format(current.previous_sources ?? old.sources) ?? previous?.summarySources?.map(source =>
+      `Turn ${source.turnId}\nUser: ${modelText(source.user)}\nAssistant: ${modelText(source.assistant)}`).join('\n\n') ?? null;
+    const withCorrections = (sources: string | null, corrections: typeof current.corrections) => corrections?.length
+      ? [sources, 'Manual corrections', format(corrections)].filter(Boolean).join('\n\n') : sources;
     return { job, steps, repair: { remaining: repairQueue(snapshot.turns, snapshot.context).length,
-      previousSources: format(current.previous_sources ?? old.sources), currentSources: format(current.sources) ?? '',
-      previousPrior: prior(previous), currentPrior: prior(step?.request) } };
+      previousSources: withCorrections(previousSources, old.corrections), currentSources: withCorrections(format(current.sources), current.corrections) ?? '',
+      previousPrior: prior(previous, old), currentPrior: prior(step?.request, current) } };
   }
   private discardCandidates(id: string) {
     const job = this.job(id);
-    for (const step of this.steps(id)) {
-      if (step.status !== 'candidate') continue;
+    for (const step of this.steps(id, 'candidate')) {
       if (step.result) this.sqlite.prepare("DELETE FROM summaries WHERE chat_id = ? AND id = ? AND revision = ? AND json_extract(data, '$.approved') = 0").run(job.chatId, step.result.id, step.result.revision);
       this.saveStep({ ...step, status: 'discarded', result: null });
     }
@@ -299,6 +329,10 @@ export class ContextStore {
     if (!step || step.status !== 'running') throw new AppError(409, 'duplicate_context_result', message("errors.this_summary_step_has_already_been_resolved"));
     return step;
   }
+  recordRequestSuccess(step: ContextStep) {
+    const saved = this.pendingStep(step.jobId, step.id);
+    this.saveStep({ ...saved, requestStatus: 'succeeded' });
+  }
   failAttempt(step: ContextStep, error: string | LocalizedMessage, rejectedText?: string) {
     const outcome = outcomeMessage(error);
     this.sqlite.transaction(() => {
@@ -385,7 +419,10 @@ export class ContextStore {
       if (!row) return;
       const job = JSON.parse(row.data) as ContextJob;
       if (job.status !== 'running') return;
-      for (const step of this.steps(id)) if (step.status === 'running') this.saveStep({ ...step, status: status === 'interrupted' ? 'interrupted' : 'failed', ...outcome });
+      for (const step of this.steps(id, 'running')) {
+        this.saveStep({ ...step, status: status === 'interrupted' ? 'interrupted' : 'failed', ...outcome,
+          ...(step.request && !step.requestStatus && status === 'cancelled' ? { requestStatus: 'cancelled' } : {}) });
+      }
       let plan: ContextPlan | null = null;
       if (status === 'succeeded' && job.mode !== 'repair') {
         const snapshot = this.current(job);
@@ -394,7 +431,7 @@ export class ContextStore {
         if (replay) this.publishReplay(job, snapshot, replay.frame);
       }
       if (job.mode === 'repair' && status === 'cancelled') this.discardCandidates(id);
-      const keepCandidate = job.mode === 'repair' && (status === 'failed' || status === 'interrupted') && this.steps(id).some(step => step.status === 'candidate');
+      const keepCandidate = job.mode === 'repair' && (status === 'failed' || status === 'interrupted') && this.steps(id, 'candidate').length > 0;
       this.saveJob(this.bump({ ...job, status: keepCandidate ? 'awaiting_review' : status, ...outcome,
         ...(replay ? { reusedCount: replay.reusedCount } : {}),
         ...(plan ? { outcome: { inputTokens: plan.inputTokens, verbatimTurns: plan.verbatimTurnIds.length } } : {}) }));
@@ -421,7 +458,7 @@ export class ContextStore {
     const { summaries } = selectedContext(snapshot.turns, state);
     const preset = snapshot.context.preset;
     if (!snapshot.connection || !preset || !hasChronologicalLevels(summaries)
-      || hasPromptMarker(snapshot.sources.prompt, 'messages') && belowMinimumTail(snapshot.turns, state, preset.minTail)) {
+      || hasPromptMarker(snapshot.sources.prompt, 'messages') && belowMinimumTail(snapshot.turns, state, minimumVerbatimTurns(preset, snapshot.turns, snapshot.turnInstruction))) {
       throw new AppError(409, 'stale_context_result', message("errors.this_memory_operation_is_no_longer_eligible"));
     }
     return assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, state,
@@ -439,7 +476,7 @@ export class ContextStore {
       this.store.checkRevision(revision, job.chatId); this.store.ensureIdle(job.chatId);
       if (job.status !== 'awaiting_review') throw new AppError(409, 'no_repair_candidate', message("errors.this_repair_no_longer_awaits_review"));
       if (accept) {
-        const snapshot = this.current(job, true), step = [...this.steps(id)].reverse().find(step => step.status === 'candidate');
+        const snapshot = this.current(job, true), step = this.steps(id, 'candidate').at(-1);
         if (!step?.result || !step.operation.repair) throw new AppError(409, 'missing_candidate', message("errors.the_repair_candidate_is_missing"));
         const candidate = nodeFor(snapshot.context, step.result);
         if (!candidate) throw new AppError(409, 'missing_candidate', message("errors.the_repair_candidate_is_missing"));

@@ -1,3 +1,4 @@
+import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
@@ -13,7 +14,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     const read = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
     const initial = await read();
     expect((await page.request.put(path, { headers: { Origin: browserApp.url }, data: { revision: initial.revision, settings: { ...initial.settings, theme } } })).ok()).toBe(true);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await navigateWorkspace(page, 'Settings');
     let writes = 0;
     await page.route(`**${path}`, async route => {
       if (route.request().method() !== 'PUT') return route.continue();
