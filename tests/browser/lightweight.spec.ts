@@ -188,7 +188,8 @@ test('pages saved requests and retains inspection after a failed page across vie
   await expect(attempts).toHaveCount(20);
   await expect(attempts.filter({ hasText: 'Turn 23 ·' })).toHaveCount(0);
   await expect(selector).toContainText('Turn 23');
-  const failedPage = `**/api/chats/${f.id}/generations?page=3*`;
+  const historyPath = `/api/chats/${f.id}/requests`;
+  const failedPage = (url: URL) => url.pathname === historyPath && url.searchParams.get('page') === '3';
   await page.route(failedPage, route => route.fulfill({ status: 503, json: { message: 'Synthetic page failure.' } }));
   await number.fill('4');
   await expect(number).toHaveAttribute('aria-invalid', 'true');
@@ -197,7 +198,7 @@ test('pages saved requests and retains inspection after a failed page across vie
   const pages: string[] = [];
   page.on('request', request => {
     const url = new URL(request.url());
-    if (url.pathname === `/api/chats/${f.id}/generations`) pages.push(url.searchParams.get('page') ?? '');
+    if (url.pathname === historyPath) pages.push(url.searchParams.get('page') ?? '');
   });
   await number.fill('3');
   await number.press('Enter');

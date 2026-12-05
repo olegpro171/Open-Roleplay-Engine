@@ -522,7 +522,8 @@ test('opens the phone category picker over the list in every theme', async ({ pa
   await login(page);
   const picker = await selectLibraryCategory(page, 'Prompts');
   const list = page.getByRole('listbox', { name: 'Library categories' });
-  const firstRecord = page.getByRole('button', { name: defaultPrompt.name, exact: true });
+  const firstRecord = page.getByRole('region', { name: 'Prompts', exact: true })
+    .getByRole('article').first().getByRole('heading').getByRole('button');
   const path = '/api/application/appearance';
   const readAppearance = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
   const initial = await readAppearance();
@@ -724,6 +725,7 @@ test('keeps both memory preset tabs readable across themes and panel widths', as
   await page.getByRole('button', { name: 'Пресеты памяти', exact: true }).click();
   await page.getByRole('button', { name: presetName, exact: true }).click();
   const memory = page.getByRole('tab', { name: 'Настройки памяти', exact: true });
+  const settings = page.getByRole('tabpanel', { name: 'Настройки памяти', exact: true });
   const prompts = page.getByRole('tab', { name: 'Промпты', exact: true });
   const name = page.getByRole('textbox', { name: 'Имя', exact: true });
   const connection = page.getByRole('combobox', { name: 'Подключение для сводок', exact: true });
@@ -748,7 +750,8 @@ test('keeps both memory preset tabs readable across themes and panel widths', as
       for (const width of [1440, 801, 800, 390, 320]) {
         await page.setViewportSize({ width, height: 900 });
         await memory.click();
-        await expect(page.getByRole('tabpanel', { name: 'Настройки памяти' }).getByRole('textbox')).toHaveCount(5);
+        await expect(settings.getByRole('textbox')).toHaveCount(4);
+        await expect(settings.getByRole('slider')).toHaveCount(2);
         const title = await name.boundingBox(), model = await connection.boundingBox();
         if (!title || !model) throw new Error('Missing memory preset identity');
         if (width >= 1440) expect(model.x).toBeGreaterThanOrEqual(title.x + title.width);

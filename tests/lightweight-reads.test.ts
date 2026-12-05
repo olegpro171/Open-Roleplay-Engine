@@ -9,6 +9,8 @@ import { changeSchema, type Change } from '../src/shared/changes.js';
 import { compactPrompt } from './support/compact-prompt.js';
 
 const cleanup: (() => Promise<void>)[] = [];
+// o200k_base content tokens for the historical message in fixture().
+const historicalMessageTokens = 20_006;
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const dispose of cleanup.splice(0)) await dispose();
@@ -84,7 +86,9 @@ it('keeps tools and paged descriptors independent of request size and preserves 
   expect(parse.mock.calls.filter(([text]) => typeof text === 'string' && text.includes('historical-request-prose-'))).toHaveLength(0);
   parse.mockRestore();
   const saved = await f.app.inject({ url: `/api/chats/main/generations/${f.attempt.id}/request`, headers: f.headers });
-  expect(saved.json()).toEqual(f.request);
+  expect(saved.statusCode).toBe(200);
+  expect(saved.json()).toEqual({ ...f.request, messageTokens: [historicalMessageTokens] });
+  expect(f.store.generation(f.attempt.id)?.request).toEqual(f.request);
   expect(f.store.sqlite.prepare('SELECT count(*) AS n FROM generations').get()).toEqual({ n: 55 });
 });
 
@@ -132,7 +136,7 @@ it('pages and inspects preserved opaque generation identities', async () => {
   expect(older.json<GenerationPage>().items.map(item => item.id)).toEqual([f.attempt.id]);
   const request = await f.app.inject({ url: `/api/chats/main/generations/${encodeURIComponent(id)}/request`, headers: f.headers });
   expect(request.statusCode).toBe(200);
-  expect(request.json()).toEqual(f.request);
+  expect(request.json()).toEqual({ ...f.request, messageTokens: [historicalMessageTokens] });
 });
 
 it('announces individual settings and shared Connection edits with their actual scopes', async () => {

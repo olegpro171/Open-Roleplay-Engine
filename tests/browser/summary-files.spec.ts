@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
+import { defaultContextPreset } from '../../src/shared/context';
 import { summaryFileSchema } from '../../src/shared/summary-file';
 import { compactPrompt } from '../support/compact-prompt';
 import { seedTranscript } from '../support/transcript-fixture';
@@ -14,9 +15,12 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
     name: 'Synthetic', endpoint, model: 'synthetic-summary', contextWindow: 100_000, maxOutputTokens: 1_000, customParameters: {},
   });
   store.saveLibrary(store.libraryRevision(), 'prompts', compactPrompt, 'default');
+  const contextPresetId = store.saveLibrary(store.libraryRevision(), 'contexts', {
+    ...defaultContextPreset, name: 'Summary file memory', minTail: 9, batchSize: 3,
+  });
   store.updateChat(store.chatHeader('main').revision, 'main', {
     title: 'Summary file story', targetInputTokens: 500, connectionId, promptId: 'default',
-    contextPresetId: 'default-context', characterId: null, personaId: null, lorebookId: null,
+    contextPresetId, characterId: null, personaId: null, lorebookId: null,
   });
   seedTranscript(store, store.chatHeader('main').revision, 'main', Array.from({ length: 12 }, (_, index) => ({
     user: `Mira offers Leon a brass key in turn ${index + 1}. ${'Lanterns flicker along the passage. '.repeat(14)}`,

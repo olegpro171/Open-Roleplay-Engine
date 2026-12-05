@@ -725,7 +725,7 @@ test('saves maximum compression across both editors and gauges input against cap
   const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '200');
   await inspector.getByRole('button', { name: 'Inspect request' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /succeeded/ }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7 · Reply.*succeeded$/ }).click();
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input capacity/);
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
 

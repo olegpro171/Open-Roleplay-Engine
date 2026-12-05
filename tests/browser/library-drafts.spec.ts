@@ -473,9 +473,14 @@ test('saves proportional summary targets and a whole-turn token minimum', async 
   await expect(promotion).toHaveValue('45');
   await expect(extraction).toHaveAccessibleDescription('Default: 30%');
   await expect(promotion).toHaveAccessibleDescription('Default: 50%');
-  await page.getByRole('checkbox', { name: 'Measure verbatim history in tokens' }).check();
+  const tokenTail = page.getByRole('checkbox', { name: 'Measure verbatim history in tokens' });
   const floor = page.getByLabel('Minimum verbatim tokens', { exact: true });
-  await expect(floor).toHaveValue('3000');
+  await expect(tokenTail).toBeChecked();
+  await expect(floor).toHaveValue('2000');
+  await tokenTail.uncheck();
+  await expect(page.getByLabel('Minimum verbatim turns', { exact: true })).toHaveValue('5');
+  await tokenTail.check();
+  await expect(floor).toHaveValue('2000');
   await floor.fill('2750');
   for (const theme of themeSchema.options) {
     await setAppearance({ theme });
@@ -532,6 +537,7 @@ test('recovers one memory preset draft and reveals invalid fields across both ta
   const repair = page.getByRole('textbox', { name: 'Repair prompt', exact: true });
   const revision = (await library(page)).revision;
   await page.getByLabel('Name', { exact: true }).fill('Across context tabs');
+  await page.getByRole('checkbox', { name: 'Measure verbatim history in tokens' }).uncheck();
   await tail.fill('-1');
   await memory.press('ArrowRight');
   await expect(prompts).toBeFocused();
@@ -555,6 +561,7 @@ test('recovers one memory preset draft and reveals invalid fields across both ta
   await expect(page.getByRole('heading', { name: 'Across context tabs', exact: true })).toBeVisible();
   const saved = (await library(page)).contexts.find(preset => preset.name === 'Across context tabs');
   expect(saved).toMatchObject({ minTail: 14, repairPrompt: edited });
+  expect(saved).not.toHaveProperty('minTailTokens');
 });
 
 test('keeps one Character draft across sections and returns to an invalid profile field', async ({ page, setAppearance }, testInfo) => {

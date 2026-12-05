@@ -41,6 +41,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await page.getByRole('option', { name: 'Same as current chat connection', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Imported story memory');
   await choose(page, 'Summarization Connection', 'Memory summaries · synthetic-summary');
+  await page.getByRole('checkbox', { name: 'Measure verbatim history in tokens' }).uncheck();
   await page.getByLabel('Minimum verbatim turns').fill('2'); await page.getByLabel('Turns per batch').fill('2');
   await page.getByLabel('Summaries per promotion').fill('2'); await page.getByLabel('Retain summaries per level').fill('1');
   await page.getByRole('tab', { name: 'Prompts', exact: true }).click();

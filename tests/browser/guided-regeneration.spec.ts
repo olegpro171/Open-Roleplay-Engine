@@ -1,7 +1,7 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
-import { defaultRegenerationInstructions as framing } from '../../src/shared/default-prompt';
+import { defaultRegenerationInstructions } from '../../src/shared/default-prompt';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
@@ -10,6 +10,7 @@ import { selectLibraryCategory } from './library-card-helpers';
 test('preserves the composer draft, sends guided regeneration and round-trips the three preset fields', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   const { calls, state, setTheme } = await setupScene(page, 'The ferry arrives.');
+  const bundledFraming = { ...defaultRegenerationInstructions, ...defaultPrompt.regenerationInstructions };
 
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
   const draft = 'I will ask about the ferry.';
@@ -61,9 +62,9 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
       await expect(composer).toHaveValue(draft);
     }
     await editInstructions();
-    await expect(before).toHaveValue(framing.before);
-    await expect(after).toHaveValue(framing.after);
-    await expect(guidance).toHaveValue(framing.guidance);
+    await expect(before).toHaveValue(bundledFraming.before);
+    await expect(after).toHaveValue(bundledFraming.after);
+    await expect(guidance).toHaveValue(bundledFraming.guidance);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await after.scrollIntoViewIfNeeded();
@@ -149,7 +150,11 @@ test('excludes previous swipes from the right arrow and honors the dialog prefer
   await expect(composer).toHaveValue(draft);
   const first = 'The ferry sailed.', reply = 'The lantern flickers. 🕯';
   const swipes = [first];
-  const formatSwipes = () => [framing.before, ...swipes.map((text, i) => `${i + 1}. ${text}`), framing.after].join('\n\n');
+  const formatSwipes = () => [
+    defaultRegenerationInstructions.before,
+    ...swipes.map((text, i) => `${i + 1}. ${text}`),
+    defaultRegenerationInstructions.after,
+  ].join('\n\n');
   const guide = (text: string) => 'Follow the player’s guidance for this version, including any parts they want to keep: ' + text;
   async function checkAttempt(action?: string) {
     await expect(version).toHaveValue(String(swipes.length + 1));
