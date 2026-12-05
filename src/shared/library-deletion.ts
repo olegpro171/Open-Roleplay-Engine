@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { localeSchema } from './localization.js';
 import { libraryKindSchema } from './library.js';
 
 const identity = z.string().min(1).max(100);
@@ -10,12 +11,14 @@ export const libraryDeletionChoiceSchema = z.discriminatedUnion('mode', [
 ]);
 export const libraryDeletionCommandSchema = z.object({
   kind: libraryKindSchema,
+  interfaceLocale: localeSchema.optional(),
   requestId: z.string().uuid(),
   token: digest,
   choice: libraryDeletionChoiceSchema,
 }).strict();
 export const libraryDeletionQuerySchema = z.object({
   kind: libraryKindSchema,
+  interfaceLocale: localeSchema.optional(),
   replacementId: identity.optional(),
   deleteLorebookId,
 }).strict();
@@ -23,14 +26,14 @@ export const libraryDeletionQuerySchema = z.object({
 const namedItem = z.object({ id: identity, name: z.string() }).strict();
 const affectedBranch = namedItem.extend({ branchName: z.string().nullable() });
 const blocker = z.object({
-  reason: z.enum(['busy', 'repair', 'excluded', 'layout', 'replacement', 'lorebook_unavailable']),
+  reason: z.enum(['busy', 'repair', 'excluded', 'layout', 'replacement', 'lorebook_unavailable', 'preset_default', 'preset_in_use']),
   branches: z.array(affectedBranch),
 }).strict();
 export const libraryDeletionReviewSchema = z.object({
   target: namedItem,
   linkedLorebook: namedItem.extend({ inUse: z.boolean() }).optional(),
   dependencies: z.object({
-    chats: z.array(namedItem.extend({ direct: z.boolean(), memoryPreset: namedItem.nullable() })),
+    chats: z.array(namedItem.extend({ direct: z.boolean(), branches: z.array(affectedBranch).optional(), memoryPreset: namedItem.nullable() })),
     characters: z.array(namedItem),
     contexts: z.array(namedItem),
   }).strict(),

@@ -41,6 +41,41 @@ beforeEach(() => { directory = mkdtempSync(join(tmpdir(),'ore-backup-test-')); }
 afterEach(() => { for (const value of services.splice(0)) value.close(); for (const value of stores.splice(0)) if (value.sqlite.open) value.close(); rmSync(directory,{ recursive: true,force: true }); });
 
 describe('portable backup persistence',() => {
+  it('round-trips an available update, owner edits, an intentional deletion and a manually saved copy', async () => {
+    const source = store('catalog-source', undefined, false), backups = service(source, 'catalog-source');
+    const custom = { ...defaultPrompt, name: 'Owner’s wording' };
+    source.saveLibrary(source.libraryRevision(), 'prompts', custom, 'default');
+    const copy = source.saveLibrary(source.libraryRevision(), 'prompts', custom);
+    source.sqlite.prepare("UPDATE builtin_presets SET installed_version = 0 WHERE id = 'default'").run();
+    source.deleteLibrary(source.libraryRevision(), 'contexts', 'default-context-en');
+    const incoming = await bytes(backups);
+    const target = store('catalog-target', undefined, false);
+    let pinned: string[] = ['default-context-en'];
+    const restore = new BackupService(target, join(directory, 'catalog-target.sqlite'), undefined, () => pinned);
+    services.push(restore);
+    const blocked = await restore.inspect(Readable.from([incoming]), owner);
+    expect(blocked.blockers.join(' ')).toContain('default for new chats');
+    expect(blocked.blockerMessage?.key).toBe('library_delete.preset_default');
+    pinned = [];
+    const chat = target.createChat({ title: 'Retained', characterId: null, personaId: null, connectionId: null,
+      promptId: 'default-en', contextPresetId: 'default-context-en', targetInputTokens: 32000 });
+    expect(restore.refresh(blocked.stageId, owner).blockers.join(' ')).toContain('chats using');
+    target.updateChat(target.chatHeader(chat).revision, chat, { title: 'Retained', characterId: null, personaId: null,
+      connectionId: null, promptId: 'default-en', contextPresetId: 'default-context', targetInputTokens: 32000 });
+    const ready = restore.refresh(blocked.stageId, owner);
+    expect(ready.blockers).toEqual([]);
+    expect(ready.units.find(unit => unit.id === 'default-context-en')).toMatchObject({ overlap: true, deletion: true });
+    expect(() => restore.commit(ready.stageId, owner, receipt(ready, false))).toThrow('overwrite approval');
+    restore.commit(ready.stageId, owner, receipt(ready));
+    const library = target.libraries();
+    expect(library.builtinPresets).toEqual(source.libraries().builtinPresets);
+    expect(library.builtinPresets?.default).toEqual({ modified: true, updateAvailable: true });
+    expect(library.contexts.some(row => row.id === 'default-context-en')).toBe(false);
+    expect(library.prompts.find(row => row.id === copy)).toMatchObject(custom);
+    expect(library.builtinPresets).not.toHaveProperty(copy);
+    expect(target.chatHeader(chat).settings.contextPresetId).toBe('default-context');
+  });
+
   it('recovers a saved provider window alongside its manual override and older Connections', async () => {
     const source = store('window-source', undefined, false);
     const connection = { name: 'Synthetic', endpoint: 'http://localhost/v1', model: 'mock', contextWindow: 28_000, maxOutputTokens: 1_000, customParameters: {} };
@@ -195,6 +230,7 @@ describe('portable backup persistence',() => {
   });
 
   it.each([
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 23 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 22 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 21 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 20 },
@@ -235,6 +271,12 @@ describe('portable backup persistence',() => {
     const expectedTurns = source.snapshot(chatId).turns;
     const path = join(directory,'input.sqlite');
     writeFileSync(path,await bytes(sourceBackups));
+    if (version < 23) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("DROP TABLE builtin_presets; DELETE FROM library WHERE id IN ('default-en', 'default-context-en'); PRAGMA user_version=22; UPDATE backup_metadata SET data=json_set(data,'$.schema',22)");
+      } finally { legacy.close(); }
+    }
     if (version === 21) {
       const legacy = new Database(path);
       try {
@@ -388,7 +430,7 @@ describe('portable backup persistence',() => {
     const wipeStarted = Date.now();
     const outcome = persistence.commit(command,undefined,'current');
     const dates = db.libraries().dates;
-    for (const id of ['default', 'default-context']) {
+    for (const id of ['default', 'default-context', 'default-en', 'default-context-en']) {
       const createdAt = dates[id]?.createdAt;
       if (!createdAt) throw new Error('Missing creation date for a restored factory preset');
       expect(Date.parse(createdAt)).toBeGreaterThanOrEqual(wipeStarted);
@@ -492,14 +534,15 @@ describe('portable backup persistence',() => {
     const db = store('bounded'), backups = service(db,'bounded');
     for (let i=0;i<55;i++) character(db,`Character ${i}`);
     const review = await backups.inspect(Readable.from([await bytes(backups)]), owner);
-    const page = backups.page(review.stageId,owner,'library',0); expect(page.items).toHaveLength(backupLimits.page); expect(page.total).toBe(57);
-    expect(backups.page(review.stageId,owner,'library',40).items).toHaveLength(17);
+    const page = backups.page(review.stageId,owner,'library',0); expect(page.items).toHaveLength(backupLimits.page); expect(page.total).toBe(59);
+    expect(backups.page(review.stageId,owner,'library',40).items).toHaveLength(19);
     expect(() => backups.page(review.stageId,'another-session','library',0)).toThrow('expired');
     expect(review.units).toHaveLength(backupLimits.page);
   });
   it('supports migration from a populated schema-12 input without modifying its source',async () => {
     const db = store('old'), backups = service(db,'old'); const cid = character(db,'Old guide'), chatId = chat(db,cid,'Old story');
     const path = join(directory,'old-input.sqlite'); writeFileSync(path,await bytes(backups)); const old = new Database(path);
+    old.exec("DELETE FROM library WHERE id IN ('default-en', 'default-context-en')");
     restoreLegacyPictureSchema(old);
     removeBranchSchema(old);
     removeSortingSchema(old);

@@ -8,6 +8,7 @@ import { afterEach, expect, test } from 'vitest';
 import { sourceOf } from '../src/core/context.js';
 import { stateToken } from '../src/persistence/backup-store.js';
 import type { Store } from '../src/persistence/store.js';
+import { ChatDefaultsSettings } from '../src/server/chat-defaults.js';
 import { createApp } from '../src/server/app.js';
 import { defaultAuthorNote } from '../src/shared/author-note.js';
 import type { Connection, RequestPreview } from '../src/shared/contracts.js';
@@ -60,7 +61,7 @@ async function fixture() {
   const commit = (id: string, command: LibraryDeletionCommand) => request('POST', `/library/${id}/deletion`, command);
   return {
     get store() { return instance.store; }, get coordinator() { return instance.coordinator; },
-    connection, request, review, commit, inspect,
+    database, connection, request, review, commit, inspect,
     async reopen() {
       await instance.app.close();
       closed = true;
@@ -204,13 +205,19 @@ test('Connection review deduplicates shared chats, resolves legacy main, preserv
   expect(staleEditor.statusCode).toBe(409);
 });
 
-test('protects factory presets and deletes unused records and linked prompts through the reviewed API', async () => {
+test('protects selected factory presets and deletes unused records and linked prompts through the reviewed API', async () => {
   const f = await fixture();
   const { store } = f;
+  expect((await f.request('PUT', '/application/chat-defaults', {
+    revision: 0, libraryRevision: store.libraryRevision(), kind: 'contexts', id: 'default-context',
+  })).statusCode).toBe(200);
   const before = persistentState(store);
   for (const [kind, id] of [['prompts', 'default'], ['contexts', 'default-context']] as const) {
-    expect((await f.inspect(kind, id)).statusCode).toBe(409);
-    expect((await f.commit(id, { kind, requestId: randomUUID(), token: 'a'.repeat(64), choice: { mode: 'clear' } })).statusCode).toBe(409);
+    const review = await f.review(kind, id);
+    expect(review.action.blockers.map(blocker => blocker.reason)).toContain('replacement');
+    expect(review.replacements.length).toBeGreaterThan(0);
+    expect((await f.commit(id, command(kind, review))).statusCode).toBe(409);
+    expect((await f.request('DELETE', '/library/' + id, { revision: store.libraryRevision(), kind })).statusCode).toBe(409);
   }
   expect((await f.request('GET', '/library/default/deletion?kind=prompts', undefined, { cookie: '' })).statusCode).toBe(401);
   expect(persistentState(store)).toEqual(before);
@@ -221,10 +228,38 @@ test('protects factory presets and deletes unused records and linked prompts thr
   const prompt = store.saveLibrary(store.libraryRevision(), 'prompts', { ...defaultPrompt, name: 'Personal prompt' });
   const chat = store.createChat({ ...base, promptId: prompt });
   const revision = store.chatHeader(chat).revision;
-  const reviewed = await f.review('prompts', prompt);
+  const reviewed = await f.review('prompts', prompt, 'default');
   expect(reviewed.dependencies.chats.map(item => item.id)).toEqual([chat]);
   expect((await f.commit(prompt, command('prompts', reviewed))).statusCode).toBe(200);
   expect(store.chatHeader(chat)).toMatchObject({ revision: revision + 1, settings: { promptId: 'default', targetInputTokens: base.targetInputTokens } });
+});
+
+test.each([false, true])('recovers the bookmarked prompt according to the SQLite commit after restart (rollback=%s)', async rollback => {
+  const f = await fixture();
+  const old = 'default', replacement = 'default-en';
+  const chat = f.store.createChat({ ...base, promptId: old });
+  const branch = sibling(f.store, chat);
+  const defaults = new ChatDefaultsSettings(f.database + '.chat-defaults.json');
+  defaults.save({ kind: 'prompts', revision: 0, libraryRevision: f.store.libraryRevision(), id: old }, f.store);
+  const review = await f.review('prompts', old, replacement);
+  expect(review.dependencies.chats.find(item => item.id === chat)?.branches?.map(item => item.id).sort()).toEqual([chat, branch].sort());
+  const pending = command('prompts', review);
+  const commit = () => f.store.commitLibraryDeletion(old, pending, () => defaults.status().settings, () => false,
+    (kind, id, digest) => {
+      defaults.stageReplacement(kind, id, pending.requestId, digest);
+      if (rollback) throw new Error('Simulated interruption before commit');
+    });
+  if (rollback) expect(commit).toThrow();
+  else expect(commit().result.ok).toBe(true);
+  await f.reopen();
+  const expected = rollback ? old : replacement;
+  const status = (await f.request('GET', '/application/chat-defaults')).json();
+  expect(status.settings.prompts).toBe(expected);
+  expect(status.revision).toBe(rollback ? 1 : 2);
+  for (const id of [chat, branch]) expect(f.store.chatHeader(id).settings.promptId).toBe(expected);
+  expect(f.store.libraries().prompts.some(item => item.id === old)).toBe(rollback);
+  expect((await f.commit(old, pending)).statusCode).toBe(200);
+  expect((await f.request('GET', '/application/chat-defaults')).json().revision).toBe(2);
 });
 
 test('Lorebook replacement updates chat and Character defaults without altering existing chat overrides', async () => {
@@ -327,8 +362,8 @@ test('Context deletion uses sibling coverage and existing layout impact, includi
   const memory = [store.contexts.savedState(main), store.contexts.savedState(other)];
   const stable = persistentState(store);
   const clear = await f.review('contexts', original);
-  expect(clear.action.blockers).toEqual([{ reason: 'excluded', branches: [{ id: other, name: base.title, branchName: 'Archived branch' }] }]);
-  expect((await f.commit(original, command('contexts', clear))).json().localized.key).toBe('library_delete.excluded');
+  expect(clear.action.blockers).toContainEqual({ reason: 'excluded', branches: [{ id: other, name: base.title, branchName: 'Archived branch' }] });
+  expect((await f.commit(original, command('contexts', clear))).json().localized.key).toBe('library_delete.replacement');
   const impact = store.contextSelectionMemoryImpact(store.chatHeader(main).revision, main, incompatible);
   expect(impact?.branches.map(branch => branch.id)).toEqual([main]);
   const prune = await f.review('contexts', original, incompatible);
@@ -347,10 +382,11 @@ test('Context deletion uses sibling coverage and existing layout impact, includi
   const inactive = savedMemory(store, clearableChat, removable, false);
   const clearableMemory = store.contexts.savedState(clearableChat);
   expect((await f.request('PUT', '/application/chat-defaults', { revision: 0, libraryRevision: store.libraryRevision(), kind: 'contexts', id: removable })).statusCode).toBe(200);
-  const clearable = await f.review('contexts', removable);
+  const clearable = await f.review('contexts', removable, 'default-context-en');
   expect(clearable.bookmark).toEqual({ fallback: null });
   expect((await f.commit(removable, command('contexts', clearable))).statusCode).toBe(200);
-  expect(store.chatHeader(clearableChat).settings.contextPresetId).toBeNull();
+  expect(store.chatHeader(clearableChat).settings.contextPresetId).toBe('default-context-en');
+  expect((await f.request('GET', '/application/chat-defaults')).json().settings.contexts).toBe('default-context-en');
   expect(store.contexts.savedState(clearableChat)).toEqual(clearableMemory);
   expect(store.contexts.job(inactive.id)).toEqual(inactive);
 });

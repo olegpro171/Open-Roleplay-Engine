@@ -192,8 +192,8 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
   function saveMemorySettings() {
     const { id, revision } = snapshot;
     const contextPresetId = presetId || null;
-    const settings = { title: snapshot.settings.title, memoryMode: mode, targetInputTokens: target, connectionId: snapshot.settings.connectionId ?? null,
-      promptId: snapshot.settings.promptId ?? 'default', characterId: snapshot.settings.characterId ?? null,
+    const settings = { title: snapshot.settings.title, memoryMode: mode, targetInputTokens: target, connectionId: snapshot.settings.connectionId,
+      promptId: snapshot.settings.promptId, characterId: snapshot.settings.characterId ?? null,
       personaId: snapshot.settings.personaId ?? null, contextPresetId };
     const commit = (memoryImpactToken?: string) => api(`/chats/${id}/selections`, 'PUT', { revision, settings, memoryImpactToken });
     if (contextPresetId !== (savedPresetId ?? null)) {

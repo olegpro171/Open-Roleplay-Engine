@@ -4,6 +4,7 @@ import { addChatCharacter, addChatModel, chooseNewChatCharacter, openChatTool, o
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
+import { englishPrompt } from '../../src/shared/default-prompt-en';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { newLorebook } from '../../src/shared/lorebook';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
@@ -78,7 +79,7 @@ for (const width of [1440, 390]) {
     const connectionPicker = setup.getByRole('combobox', { name: 'Connection', exact: true });
     const promptPicker = setup.getByRole('combobox', { name: 'Prompt', exact: true });
     await expect(connectionPicker).toContainText(firstConnection.name);
-    await expect(promptPicker).toContainText(defaultPrompt.name);
+    await expect(promptPicker).toContainText(englishPrompt.name);
     await choose(page, 'Connection', connectionName);
     await choose(page, 'Prompt', promptName);
     await setup.getByRole('button', { name: 'Characters', exact: true }).click();
@@ -140,7 +141,7 @@ for (const width of [1440, 390]) {
     const saved: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
     expect(saved.settings).toMatchObject({
       title, characterId, personaId, lorebookId: bookId, promptId,
-      connectionId, contextPresetId: 'default-context', targetInputTokens: 32_000,
+      connectionId, contextPresetId: 'default-context-en', targetInputTokens: 32_000,
     });
     expect(saved.turns).toHaveLength(1);
     expect(saved.turns[0]?.assistant.text).toBe(`Welcome, Starter visitor ${width}.`);
@@ -156,7 +157,7 @@ for (const width of [1440, 390]) {
     await selectLibraryCategory(page, 'Chats');
     await openChatCreation(page);
     await expect(connectionPicker).toHaveText(firstConnection.name);
-    await expect(promptPicker).toHaveText(defaultPrompt.name);
+    await expect(promptPicker).toHaveText(englishPrompt.name);
     await page.reload();
     await expect(page.getByLabel('Conversation')).toContainText(`Welcome, Starter visitor ${width}.`);
     await navigateWorkspace(page, 'Story');

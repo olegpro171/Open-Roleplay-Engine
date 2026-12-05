@@ -56,17 +56,17 @@ for (const width of [1440, 390]) {
 }
 
 for (const width of [1440, 390]) {
-  test(`fresh installations bookmark both factory presets at ${width}px`, async ({ page, browserApp }, testInfo) => {
+  test(`fresh installations use both English presets without pinning a bookmark at ${width}px`, async ({ page, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
-    expect((await readDefaults(page)).settings).toEqual({ prompts: 'default', connections: null, contexts: 'default-context', ...defaultChatPolicy });
+    expect((await readDefaults(page)).settings).toEqual({ connections: null, ...defaultChatPolicy });
     const library = await readLibrary(page);
     const builtIns = [
-      { category: 'Prompts', preset: library.prompts.find(item => item.id === 'default') },
-      { category: 'Memory presets', preset: library.contexts.find(item => item.id === 'default-context') },
+      { category: 'Prompts', preset: library.prompts.find(item => item.id === 'default-en') },
+      { category: 'Memory presets', preset: library.contexts.find(item => item.id === 'default-context-en') },
     ];
     const headers = { Origin: browserApp.url };
     for (const theme of themeSchema.options) {
@@ -79,7 +79,7 @@ for (const width of [1440, 390]) {
       for (const { category, preset } of builtIns) {
         if (!preset) throw new Error('Missing factory preset');
         await selectLibraryCategory(page, category);
-        await expect(page.getByRole('button', { name: `Clear ${preset.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByRole('button', { name: `Set ${preset.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'false');
         await page.screenshot({ path: testInfo.outputPath(`${theme}-${preset.id}-${width}.png`), animations: 'disabled' });
       }
     }
@@ -97,7 +97,7 @@ for (const width of [1440, 390]) {
     const created = (await readLibrary(page)).chats.find(chat => !library.chats.some(old => old.id === chat.id));
     if (!created) throw new Error('Missing created chat');
     const snapshot: ChatSnapshot = await page.request.get(`/api/chats/${created.id}`).then(response => response.json());
-    expect(snapshot.settings).toMatchObject({ promptId: 'default', contextPresetId: 'default-context' });
+    expect(snapshot.settings).toMatchObject({ promptId: 'default-en', contextPresetId: 'default-context-en' });
   });
 }
 
@@ -109,7 +109,6 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     const headers = { Origin: browserApp.url };
-    const previous = await readDefaults(page);
     const before = await readLibrary(page);
     const oldChat = before.chats[0];
     const oldState: ChatSnapshot | null = oldChat ? await page.request.get(`/api/chats/${oldChat.id}`).then(response => response.json()) : null;
@@ -119,77 +118,97 @@ for (const width of [1440, 390]) {
       { kind: 'connections', category: 'Connections', label: 'Connection', name: `Bookmarked connection ${width}`, data: { endpoint, model: 'mock', contextWindow: 100000, maxOutputTokens: 1000, customParameters: {} } },
       { kind: 'contexts', category: 'Memory presets', label: 'Memory preset', name: `Bookmarked context ${width}`, data: defaultContextPreset },
     ];
-    try {
-      const character = `Bookmarked defaults character ${width}`;
-      await addChatCharacter(page, character);
-      for (const fixture of fixtures) {
-        const response = await page.request.post('/api/library', { headers, data: { kind: fixture.kind, revision: (await readLibrary(page)).revision, data: { ...fixture.data, name: fixture.name } } });
-        expect(response.ok(), await response.text()).toBe(true);
-        fixture.id = (await response.json()).id;
-      }
-      await navigateWorkspace(page, 'Libraries');
-      for (const fixture of fixtures) {
-        await selectLibraryCategory(page, fixture.category);
-        const set = page.getByRole('button', { name: `Set ${fixture.name} as default`, exact: true });
-        await expect(set).toHaveAttribute('aria-pressed', 'false');
-        if (fixture.kind === 'prompts') {
-          // Failed writes never show a committed filled bookmark.
-          const failSave = (route: Route) => route.request().method() === 'PUT'
-            ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic defaults save failure.' }) })
-            : route.continue();
-          await page.route('**/api/application/chat-defaults', failSave);
-          await set.click();
-          await expect(page.getByRole('alert')).toContainText('Synthetic defaults save failure.');
-          await expect(set).toHaveAttribute('aria-pressed', 'false');
-          await page.unroute('**/api/application/chat-defaults', failSave);
-        }
-        await set.click();
-        await expect(page.getByRole('button', { name: `Clear ${fixture.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'true');
-        expect((await readDefaults(page)).settings[fixture.kind]).toBe(fixture.id);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        await page.screenshot({ path: testInfo.outputPath(`default-${fixture.kind}-${width}.png`), fullPage: true });
-      }
-      // Choosing another default in a category replaces the previous bookmark.
-      await selectLibraryCategory(page, 'Prompts');
-      const builtIn = (await readLibrary(page)).prompts.find(item => item.id === 'default');
-      if (!builtIn) throw new Error('Missing built-in prompt');
-      await page.getByRole('button', { name: `Set ${builtIn.name} as default`, exact: true }).click();
-      const prompt = fixtures.find(fixture => fixture.kind === 'prompts');
-      if (!prompt) throw new Error('Missing prompt fixture');
-      await expect(page.getByRole('button', { name: `Set ${prompt.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'false');
-      await page.getByRole('button', { name: `Set ${prompt.name} as default`, exact: true }).click();
-      await page.reload();
-      await navigateWorkspace(page, 'Libraries');
-      await expect(page.getByRole('button', { name: `Clear ${prompt.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'true');
-      await selectLibraryCategory(page, 'Chats');
-      await openChatCreation(page);
-      await chooseNewChatCharacter(page, character);
-      await page.getByRole('button', { name: 'Start chat', exact: true }).click();
-      await expect(page.getByRole('region', { name: 'Conversation', exact: true })).toBeVisible();
-      await openNewChatSettings(page);
-      for (const fixture of fixtures) await expect(page.getByRole('combobox', { name: fixture.label, exact: true })).toContainText(fixture.name);
-      const after = await readLibrary(page);
-      const created = after.chats.find(chat => !before.chats.some(old => old.id === chat.id));
-      if (!created) throw new Error('Missing created chat');
-      const saved: ChatSnapshot = await page.request.get(`/api/chats/${created.id}`).then(response => response.json());
-      expect(saved.settings).toMatchObject({ promptId: fixtures[0]?.id, connectionId: fixtures[1]?.id, contextPresetId: fixtures[2]?.id });
-      if (oldState) expect(await page.request.get(`/api/chats/${oldState.id}`).then(response => response.json())).toEqual(oldState);
-      await page.screenshot({ path: testInfo.outputPath(`default-chat-settings-${width}.png`), fullPage: true });
-      // Clear a bookmark without changing the chat that already selected it.
-      await navigateWorkspace(page, 'Libraries');
-      await selectLibraryCategory(page, 'Prompts');
-      await page.getByRole('button', { name: `Clear ${prompt.name} as default`, exact: true }).click();
-      await expect(page.getByRole('button', { name: `Set ${prompt.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'false');
-      expect((await readDefaults(page)).settings.prompts).toBeNull();
-      const retained: ChatSnapshot = await page.request.get(`/api/chats/${created.id}`).then(response => response.json());
-      expect(retained.settings).toEqual(saved.settings);
-    } finally {
-      for (const kind of ['prompts', 'connections', 'contexts'] as const) {
-        const response = await page.request.put('/api/application/chat-defaults', { headers, data: {
-          revision: (await readDefaults(page)).revision, libraryRevision: (await readLibrary(page)).revision, kind, id: previous.settings[kind],
-        } });
-        expect(response.ok(), await response.text()).toBe(true);
-      }
+    const character = `Bookmarked defaults character ${width}`;
+    await addChatCharacter(page, character);
+    for (const fixture of fixtures) {
+      const response = await page.request.post('/api/library', { headers, data: { kind: fixture.kind, revision: (await readLibrary(page)).revision, data: { ...fixture.data, name: fixture.name } } });
+      expect(response.ok(), await response.text()).toBe(true);
+      fixture.id = (await response.json()).id;
     }
+    await navigateWorkspace(page, 'Libraries');
+    for (const fixture of fixtures) {
+      await selectLibraryCategory(page, fixture.category);
+      const set = page.getByRole('button', { name: `Set ${fixture.name} as default`, exact: true });
+      await expect(set).toHaveAttribute('aria-pressed', 'false');
+      if (fixture.kind === 'prompts') {
+        // Failed writes never show a committed filled bookmark.
+        const failSave = (route: Route) => route.request().method() === 'PUT'
+          ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic defaults save failure.' }) })
+          : route.continue();
+        await page.route('**/api/application/chat-defaults', failSave);
+        await set.click();
+        await expect(page.getByRole('alert')).toContainText('Synthetic defaults save failure.');
+        await expect(set).toHaveAttribute('aria-pressed', 'false');
+        await page.unroute('**/api/application/chat-defaults', failSave);
+      }
+      await set.click();
+      await expect(page.getByRole('button', { name: `Clear ${fixture.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'true');
+      expect((await readDefaults(page)).settings[fixture.kind]).toBe(fixture.id);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`default-${fixture.kind}-${width}.png`), fullPage: true });
+    }
+    // Choosing another default in a category replaces the previous bookmark.
+    await selectLibraryCategory(page, 'Prompts');
+    const builtIn = (await readLibrary(page)).prompts.find(item => item.id === 'default');
+    if (!builtIn) throw new Error('Missing built-in prompt');
+    await page.getByRole('button', { name: `Set ${builtIn.name} as default`, exact: true }).click();
+    const prompt = fixtures.find(fixture => fixture.kind === 'prompts');
+    if (!prompt) throw new Error('Missing prompt fixture');
+    await expect(page.getByRole('button', { name: `Set ${prompt.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await page.getByRole('button', { name: `Set ${prompt.name} as default`, exact: true }).click();
+    await page.reload();
+    await navigateWorkspace(page, 'Libraries');
+    await expect(page.getByRole('button', { name: `Clear ${prompt.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await selectLibraryCategory(page, 'Chats');
+    await openChatCreation(page);
+    await chooseNewChatCharacter(page, character);
+    await page.getByRole('button', { name: 'Start chat', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Conversation', exact: true })).toBeVisible();
+    await openNewChatSettings(page);
+    for (const fixture of fixtures) await expect(page.getByRole('combobox', { name: fixture.label, exact: true })).toContainText(fixture.name);
+    const after = await readLibrary(page);
+    const created = after.chats.find(chat => !before.chats.some(old => old.id === chat.id));
+    if (!created) throw new Error('Missing created chat');
+    const saved: ChatSnapshot = await page.request.get(`/api/chats/${created.id}`).then(response => response.json());
+    expect(saved.settings).toMatchObject({ promptId: fixtures[0]?.id, connectionId: fixtures[1]?.id, contextPresetId: fixtures[2]?.id });
+    if (oldState) expect(await page.request.get(`/api/chats/${oldState.id}`).then(response => response.json())).toEqual(oldState);
+    await page.screenshot({ path: testInfo.outputPath(`default-chat-settings-${width}.png`), fullPage: true });
+    // Clear a bookmark without changing the chat that already selected it.
+    await navigateWorkspace(page, 'Libraries');
+    await selectLibraryCategory(page, 'Prompts');
+    await page.getByRole('button', { name: `Clear ${prompt.name} as default`, exact: true }).click();
+    await expect(page.getByRole('button', { name: `Set ${prompt.name} as default`, exact: true })).toHaveAttribute('aria-pressed', 'false');
+    expect((await readDefaults(page)).settings.prompts).toBeNull();
+    const retained: ChatSnapshot = await page.request.get(`/api/chats/${created.id}`).then(response => response.json());
+    expect(retained.settings).toEqual(saved.settings);
   });
 }
+
+test('offers the remaining prompt as an explicit choice after deletion of the language default', async ({ browserApp, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+  await addChatModel(page);
+  await addChatCharacter(page, 'Traveler');
+  const removed = await page.request.delete('/api/library/default-en', {
+    headers: { Origin: browserApp.url }, data: { revision: (await readLibrary(page)).revision, kind: 'prompts' },
+  });
+  expect(removed.ok(), await removed.text()).toBe(true);
+  await navigateWorkspace(page, 'Libraries');
+  await selectLibraryCategory(page, 'Chats');
+  await openChatCreation(page);
+  const panel = page.getByRole('region', { name: 'Prompt', exact: true });
+  const start = page.getByRole('button', { name: 'Start chat', exact: true });
+  await expect(panel).toContainText('Choose a prompt preset');
+  await expect(start).toBeDisabled();
+  await panel.getByRole('combobox').click();
+  await page.getByRole('option', { name: defaultPrompt.name, exact: true }).click();
+  await expect(start).toBeEnabled();
+  const created = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/chats');
+  await start.click();
+  const { id } = await (await created).json();
+  const snapshot: ChatSnapshot = await page.request.get(`/api/chats/${id}`).then(response => response.json());
+  expect(snapshot.settings).toMatchObject({ promptId: 'default', contextPresetId: 'default-context-en' });
+});

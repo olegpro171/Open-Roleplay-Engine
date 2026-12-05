@@ -31,7 +31,7 @@ async function* chunks(text: string) { for (let i = 0; i < text.length; i += 37)
 const card: Character = { name: 'Keeper', description: '{{char}} greets {{user}}.', personality: 'Patient', scenario: 'A tower', first_mes: 'Welcome, {{user}}.', mes_example: '' };
 const connection = { name: 'Synthetic', endpoint: 'http://localhost:1234/v1', model: 'synthetic', contextWindow: 100_000, maxOutputTokens: 100, customParameters: {} };
 
-it('protects the built-in context and resets it atomically through the API', async () => {
+it('protects a selected built-in context and resets it atomically through the API', async () => {
   const { app, store } = await createStoryApp({ database: join(folder(), 'reset-context.sqlite') });
   let cookie = '';
   const command = (method: 'POST' | 'DELETE', url: string, payload: object) => app.inject({ method, url: '/api' + url,
@@ -40,9 +40,6 @@ it('protects the built-in context and resets it atomically through the API', asy
     const setup = await command('POST', '/setup', { password: 'synthetic-context-password' });
     cookie = String(setup.headers['set-cookie']).split(';')[0];
     const initial = store.libraries();
-    const rejected = await command('DELETE', '/library/default-context', { revision: initial.revision, kind: 'contexts' });
-    expect(rejected.statusCode).toBe(409);
-    expect(store.libraries()).toEqual(initial);
     store.saveLibrary(initial.revision, 'contexts', { ...defaultContextPreset, name: 'Customized default', minTail: 21,
       extractionPrompt: 'Custom extraction', promotionPrompt: 'Custom promotion', repairPrompt: 'Custom repair' }, 'default-context');
     const customId = store.saveLibrary(store.libraryRevision(), 'contexts', { ...defaultContextPreset, name: 'Independent context' });
@@ -52,6 +49,9 @@ it('protects the built-in context and resets it atomically through the API', asy
     if (!before.context.preset) throw new Error('Missing selected context');
     const independent = store.contextPreset(customId);
     const revision = store.libraryRevision();
+    const rejected = await command('DELETE', '/library/default-context', { revision, kind: 'contexts' });
+    expect(rejected.statusCode).toBe(409);
+    expect(store.snapshot(chatId)).toEqual(before);
     const reset = () => command('POST', '/library/default-context/reset', { revision });
     store.sqlite.exec("CREATE TRIGGER reject_context_reset BEFORE UPDATE ON library WHEN NEW.id = 'default-context' BEGIN SELECT RAISE(ABORT, 'synthetic reset failure'); END");
     expect((await reset()).statusCode).toBe(500);
@@ -66,6 +66,23 @@ it('protects the built-in context and resets it atomically through the API', asy
     expect((await reset()).statusCode).toBe(409);
     expect(store.libraryRevision()).toBe(revision + 1);
     expect((await command('DELETE', `/library/${customId}`, { revision: store.libraryRevision(), kind: 'contexts' })).statusCode).toBe(200);
+  } finally { await app.close(); }
+});
+
+it('refreshes available catalog updates on reconnect at the same library revision', async () => {
+  const { app, store } = await createStoryApp({ database: join(folder(), 'catalog-cache.sqlite') });
+  const headers = { host: 'localhost', origin: 'http://localhost' };
+  try {
+    const setup = await app.inject({ method: 'POST', url: '/api/setup', headers, payload: { password: 'synthetic-cache-password' } });
+    const cookie = String(setup.headers['set-cookie']).split(';')[0];
+    store.sqlite.prepare("UPDATE builtin_presets SET installed_version=0 WHERE id='default'").run();
+    const read = (catalog: string) => app.inject({ method: 'GET', headers: { ...headers, cookie },
+      url: '/api/library', query: { knownRevision: String(store.libraryRevision()), knownBuiltinCatalog: catalog } });
+    const refreshed = await read('a'.repeat(64));
+    expect(refreshed.statusCode).toBe(200);
+    expect(refreshed.json().builtinPresets.default).toEqual({ modified: false, updateAvailable: true });
+    const cached = await read(refreshed.json().builtinPresetCatalog);
+    expect(cached.json()).toMatchObject({ unchanged: true, revision: store.libraryRevision() });
   } finally { await app.close(); }
 });
 

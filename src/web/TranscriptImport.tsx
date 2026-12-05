@@ -8,7 +8,7 @@ import { ChatParticipants, type ChatParticipantsValue } from './ChatParticipants
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { LibraryImport } from './LibraryImport';
-import { errorText, formatMessage, message, t, useLocale, type MessageText } from './localization';
+import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
 
 type Destination = { kind: 'chat'; library: LibrarySnapshot } | { kind: 'branch'; groupId: string; title: string };
@@ -75,6 +75,7 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
   const [name, setName] = useState<string | null>(null);
   const [participants, setParticipants] = useState<ChatParticipantsValue>({ characterId: null, personaId: null });
   const requestId = useRef(initialRequestId);
+  const interfaceLocale = useRef(locale());
   const [uncertainName, setUncertainName] = useState<string | null>(null);
   const stem = file.name.trim().replace(/\.[^.]+$/, '').trim().slice(0, 100).replace(/[\uD800-\uDFFF]$/u, '');
   const confirmedName = uncertainName ?? name ?? (stem || t(destination.kind === 'chat' ? 'transcript_import.default_chat_title' : 'transcript_import.default_branch_name'));
@@ -122,7 +123,7 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
       const fields = { requestId: requestId.current, turns: preview.turns };
       const path = destination.kind === 'chat' ? '/chats/import' : `/chat-groups/${encodeURIComponent(destination.groupId)}/branches/import`;
       const body: ImportChat | ImportBranch = destination.kind === 'chat'
-        ? { ...fields, title: confirmedName, ...participants } : { ...fields, name: confirmedName };
+        ? { ...fields, title: confirmedName, ...participants, interfaceLocale: interfaceLocale.current } : { ...fields, name: confirmedName };
       const result = transcriptImportResultSchema.parse(await api<unknown>(path, 'POST', body, controller.signal));
       if (controller.signal.aborted) return;
       if (datasetChanged()) throw new MessageError(message('errors.application_data_was_imported_or_wiped_reopen_the'));

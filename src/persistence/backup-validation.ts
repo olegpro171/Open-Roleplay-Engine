@@ -1,3 +1,4 @@
+import { validBuiltinRecords } from './builtin-presets.js';
 import { memoryModeSchema } from '../shared/memory-mode.js';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -175,6 +176,7 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
   }
   report?.(referencesPhase);
   if (z.array(z.unknown()).parse(db.prepare('SELECT 1 FROM pragma_foreign_key_check LIMIT 1').all()).length || db.pragma('quick_check', { simple: true }) !== 'ok') throw invalidBackup('SQLite integrity or foreign-key check failed.');
+  if (!validBuiltinRecords(db)) throw invalidBackup('Standard preset metadata does not match the saved library.');
   const libraryKind = db.prepare('SELECT kind FROM library WHERE id = ?').pluck();
   const connection = db.prepare('SELECT 1 FROM connections WHERE id = ?');
   const requireLibrary = (value: string | null | undefined, kind: string) => { if (value && libraryKind.get(value) !== kind) throw invalidBackup('A library reference is missing or has the wrong kind.'); };

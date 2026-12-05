@@ -1,5 +1,5 @@
 import { memoryModeSchema } from './memory-mode.js';
-import { message, type LocalizedMessage } from './localization.js';
+import { localeSchema, message, type LocalizedMessage } from './localization.js';
 import { pictureMutationSchema, type CharacterPicture } from './pictures.js';
 import { tagIdsSchema, type Tag, type CharacterTag } from './tags.js';
 import { z } from 'zod';
@@ -111,6 +111,8 @@ export type LibraryDates = { createdAt: string | null; updatedAt: string | null 
 export type ChatSummary = LibraryDates & { lastMessageAt: string | null; id: string; groupId?: string; branchName?: string | null; title: string; characterId: string | null; revision: number; turnCount: number; running: boolean };
 export type UnchangedLibrary = { unchanged: true; revision: number; chats: ChatSummary[] };
 export type LibrarySnapshot = {
+  builtinPresets?: Record<string, { modified: boolean; updateAvailable: boolean }>;
+  builtinPresetCatalog?: string;
   dates: Record<string, LibraryDates>;
   characterPictures: CharacterPicture[];
   tags: Tag[]; characterTags: CharacterTag[];
@@ -152,8 +154,11 @@ export const selectionsSchema = z.object({
   contextPresetId: z.string().min(1).max(100).nullable().optional(),
   lorebookId: z.string().min(1).max(100).nullable().optional(),
 }).strict();
+// Existing stories can still use their inline instructions. Omission keeps the saved selection.
+export const editSelectionsSchema = selectionsSchema.partial({ promptId: true, connectionId: true });
 // Omitted selections use current server defaults; explicit selections remain authoritative.
-export const createChatSchema = selectionsSchema.partial({ connectionId: true, promptId: true, targetInputTokens: true });
+export const createChatSchema = selectionsSchema.partial({ connectionId: true, promptId: true, targetInputTokens: true })
+  .extend({ interfaceLocale: localeSchema.optional() });
 export const libraryCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('personas'), revision: revisionSchema, data: libraryPersonaSchema }).strict(),
   z.object({ kind: z.literal('characters'), revision: revisionSchema, data: libraryCharacterSchema, tagIds: tagIdsSchema.optional(), requestId: z.string().uuid().optional(), expectedPicture: z.string().uuid().nullable().optional(), picture: pictureMutationSchema.optional() }).strict(),
@@ -192,7 +197,8 @@ export const importedTurnsSchema = z.array(importedTurnSchema).min(1).max(transc
 export type ImportedTurn = z.infer<typeof importedTurnSchema>;
 const transcriptCommand = { requestId: z.string().uuid(), turns: importedTurnsSchema };
 export const importChatSchema = selectionsSchema.pick({ title: true, characterId: true, personaId: true })
-  .extend({ characterId: selectionsSchema.shape.characterId.default(null), personaId: selectionsSchema.shape.personaId.default(null), ...transcriptCommand });
+  .extend({ characterId: selectionsSchema.shape.characterId.default(null), personaId: selectionsSchema.shape.personaId.default(null),
+    interfaceLocale: localeSchema.optional(), ...transcriptCommand });
 export const importBranchSchema = z.object({ name: branchNameSchema, ...transcriptCommand }).strict();
 export const transcriptImportResultSchema = z.object({ id: z.string().uuid() }).strict();
 export type ImportChat = z.infer<typeof importChatSchema>;

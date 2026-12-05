@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { chatSettingsSchema, revisionSchema } from './contracts.js';
 import { memoryModeSchema } from './memory-mode.js';
 import type { LibrarySnapshot } from './library.js';
+import { standardPresetIds, standardPresetLocale } from './standard-preset-ids.js';
 
 export const chatDefaultKindSchema = z.enum(['prompts', 'connections', 'contexts']);
 export type ChatDefaultKind = z.infer<typeof chatDefaultKindSchema>;
@@ -17,7 +18,7 @@ export const defaultChatPolicy: ChatDefaultPolicy = { targetInputTokens: default
 // Legacy files and responses omit policy fields. Keep their saved bookmarks and
 // supply the original creation behavior until the policy is edited.
 export const chatDefaultsSchema = z.object({
-  prompts: identity, connections: identity, contexts: identity,
+  prompts: identity.optional(), connections: identity, contexts: identity.optional(),
   targetInputTokens: chatDefaultPolicySchema.shape.targetInputTokens.default(defaultChatPolicy.targetInputTokens),
   memoryMode: memoryModeSchema.default(defaultChatPolicy.memoryMode),
 }).strict();
@@ -28,18 +29,24 @@ export const chatDefaultCommandSchema = z.union([
 ]);
 export type ChatDefaultsStatus = z.infer<typeof chatDefaultsStatusSchema>;
 export const initialChatDefaults: ChatDefaultsStatus = {
-  revision: 0, settings: { prompts: 'default', connections: null, contexts: 'default-context', ...defaultChatPolicy },
+  revision: 0, settings: { connections: null, ...defaultChatPolicy },
 };
 
-/** Deleted selections fall back to the original new-chat behavior. */
-export function resolveChatDefaults(settings: ChatDefaultsStatus['settings'], library: { [K in ChatDefaultKind]: Pick<LibrarySnapshot[K][number], 'id'>[] }) {
-  const selected = (kind: ChatDefaultKind) => library[kind].find(item => item.id === settings[kind])?.id;
+type DefaultLibrary = { [K in ChatDefaultKind]: Pick<LibrarySnapshot[K][number], 'id'>[] }
+  & { builtinPresets?: Readonly<Record<string, unknown>> };
+
+/** Unbookmarked prompts follow the interface. Clearing a memory bookmark explicitly selects no memory. */
+export function resolveChatDefaults(settings: ChatDefaultsStatus['settings'], library: DefaultLibrary, interfaceLocale = 'ru') {
+  const presets = standardPresetIds[standardPresetLocale(interfaceLocale)];
+  const present = (kind: ChatDefaultKind, id: string | null | undefined) => library[kind].find(item => item.id === id)?.id ?? null;
+  const builtin = (kind: 'prompts' | 'contexts') => library.builtinPresets && Object.hasOwn(library.builtinPresets, presets[kind])
+    ? present(kind, presets[kind]) : null;
   return {
     targetInputTokens: settings.targetInputTokens,
     memoryMode: settings.memoryMode,
-    promptId: selected('prompts') ?? 'default',
-    connectionId: selected('connections') ?? library.connections[0]?.id ?? null,
-    contextPresetId: selected('contexts') ?? null,
+    promptId: present('prompts', settings.prompts) ?? builtin('prompts'),
+    connectionId: present('connections', settings.connections) ?? library.connections[0]?.id ?? null,
+    contextPresetId: settings.contexts === undefined ? builtin('contexts') : present('contexts', settings.contexts),
   };
 }
 

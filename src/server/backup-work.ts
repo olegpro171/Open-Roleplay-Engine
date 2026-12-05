@@ -8,7 +8,7 @@ import { message } from '../shared/localization.js';
 export const metadataSql = 'CREATE TABLE backup_metadata (id INTEGER PRIMARY KEY CHECK(id = 1), data TEXT NOT NULL)';
 export const backupTaskSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('export'), snapshot: z.string(), compact: z.string(), metadata: backupMetadataSchema }),
-  z.object({ kind: z.literal('inspect'), source: z.string(), content: z.string(), snapshot: z.string(), version: z.number().int() }),
+  z.object({ kind: z.literal('inspect'), source: z.string(), content: z.string(), snapshot: z.string(), version: z.number().int(), protectedPresets: z.array(z.string()) }),
 ]);
 type BackupTask = z.infer<typeof backupTaskSchema>;
 const responseSchema = z.discriminatedUnion('kind', [

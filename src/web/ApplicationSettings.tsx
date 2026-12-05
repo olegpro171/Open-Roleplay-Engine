@@ -50,10 +50,13 @@ function recoveredCommand(): Command | null {
   try { const saved = localStorage.getItem(commandKey); return saved ? commandSchema.parse(JSON.parse(saved)) : null; }
   catch { return null; }
 }
-export function ApplicationSettings({ openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled }: {
+export function ApplicationSettings({ openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled, presetRevision, presetCatalog, runCommand }: {
   openLibraries: () => void;
   signOut: () => void;
   signingOutDisabled: boolean;
+  presetRevision: number;
+  presetCatalog?: string;
+  runCommand: (action: () => Promise<unknown>) => Promise<boolean>;
   appearance: SettingsAutosave<Appearance, AppearanceStatus>;
   chatBehavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>;
   chatDefaults: SettingsAutosave<ChatDefaultsStatus['settings'], ChatDefaultsStatus>;
@@ -73,6 +76,7 @@ export function ApplicationSettings({ openLibraries, appearance, chatBehavior, c
   const [fileAction, setFileAction] = useState<BackupFileAction | null>(null);
   const mounted = useRef(true), pending = useRef(false), stage = useRef<string|null>(null);
   const confirm = useConfirmation();
+  const [presetsRestored, setPresetsRestored] = useState(false);
   const scrollPanel = useRef<HTMLDivElement>(null);
   const settingsContent = useRef<HTMLDivElement>(null);
   const categoryNav = useRef<HTMLElement>(null);
@@ -247,7 +251,23 @@ export function ApplicationSettings({ openLibraries, appearance, chatBehavior, c
     {!recoverInReview && recovery}
     <LanguageSettings /><ChatAppearanceSettings autosave={appearance} />
     <ChatBehaviorSettings autosave={chatBehavior} />
-    <NewChatDefaultsSettings autosave={chatDefaults} />
+    <NewChatDefaultsSettings autosave={chatDefaults}>
+      <div className="settings-row preset-restore">
+        <button type="button" className="secondary" disabled={!presetCatalog || busy || signingOutDisabled} aria-haspopup="dialog"
+          onClick={event => {
+            setPresetsRestored(false);
+            confirm({
+              title: msg('builtin_presets.restore_title'), message: msg('builtin_presets.restore_warning'),
+              actionLabel: msg('libraries.restore_original'), returnFocus: event.currentTarget,
+              onConfirm: () => {
+                void runCommand(() => api('/library/builtin/restore', 'POST', { revision: presetRevision, catalog: presetCatalog }))
+                  .then(saved => { if (mounted.current) setPresetsRestored(saved); });
+              },
+            });
+          }}>{t('builtin_presets.restore')}</button>
+        {presetsRestored && <p role="status">{t('builtin_presets.restored')}</p>}
+      </div>
+    </NewChatDefaultsSettings>
     <LanSettings autosave={lan} />
     <section className="settings-section settings-session" aria-labelledby="session-heading">
       <h2 id="session-heading" tabIndex={-1}>{t('application_settings.session')}</h2>

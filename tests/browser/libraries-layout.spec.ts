@@ -637,7 +637,7 @@ test('restores the prompt list position after saving or discarding edits', async
 });
 
 
-test('sizes Restore and Delete consistently in prompt action menus at desktop and phone widths', async ({ page }, testInfo) => {
+test('sizes Delete consistently for standard and custom prompt cards at desktop and phone widths', async ({ page }, testInfo) => {
   await login(page);
   await addRecord(page, 'prompts', { ...defaultPrompt, name: 'Aligned prompt actions' });
   await page.getByRole('button', { name: 'Prompts', exact: true }).click();
@@ -646,12 +646,12 @@ test('sizes Restore and Delete consistently in prompt action menus at desktop an
   const custom = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Aligned prompt actions', exact: true }) });
   for (const width of [1440, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
-    const restore = (await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Restore', exact: true });
-    const restoreSize = await restore.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
+    const standardDelete = (await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Delete', exact: true });
+    const standardSize = await standardDelete.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
     await page.keyboard.press('Escape');
     const remove = (await openLibraryActions(page, custom)).getByRole('menuitem', { name: 'Delete', exact: true });
     const deleteSize = await remove.evaluate(element => ({ width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height }));
-    expect(restoreSize).toEqual(deleteSize);
+    expect(standardSize).toEqual(deleteSize);
     await page.keyboard.press('Escape');
     expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await builtIn.screenshot({ path: testInfo.outputPath(`default-prompt-${width}.png`) });
@@ -660,7 +660,7 @@ test('sizes Restore and Delete consistently in prompt action menus at desktop an
 });
 
 
-test('resets the built-in context and matches the Delete menu action width on desktop and phone', async ({ page }, testInfo) => {
+test('restores a customized standard memory preset from Settings and preserves a custom preset', async ({ page }, testInfo) => {
   await login(page);
   await addRecord(page, 'contexts', { ...defaultContextPreset, name: 'Independent context actions' });
   const saved = (await library(page)).contexts.find(item => item.id === 'default-context');
@@ -674,8 +674,6 @@ test('resets the built-in context and matches the Delete menu action width on de
   const panel = page.getByRole('region', { name: 'Memory presets', exact: true });
   const builtIn = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Customized context', exact: true }) });
   const custom = panel.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Independent context actions', exact: true }) });
-  await expect((await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Delete', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     const size = async (card: typeof builtIn, name: string) => {
@@ -687,16 +685,20 @@ test('resets the built-in context and matches the Delete menu action width on de
       await page.keyboard.press('Escape');
       return measured;
     };
-    expect(await size(builtIn, 'Reset')).toEqual(await size(custom, 'Delete'));
+    expect(await size(builtIn, 'Delete')).toEqual(await size(custom, 'Delete'));
     expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await builtIn.screenshot({ path: testInfo.outputPath(`context-reset-${width}.png`) });
   }
-  await (await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Reset', exact: true }).click();
-  await expect(page.getByRole('dialog').getByText(`Reset this memory preset to ${defaultContextPreset.name}?`, { exact: false })).toBeVisible();
+  await navigateWorkspace(page, 'Settings');
+  const restore = page.getByRole('button', { name: 'Restore standard presets', exact: true });
+  await restore.click();
+  await expect(page.getByRole('dialog')).toContainText('Edits to standard presets will be lost');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await library(page)).contexts.find(item => item.id === 'default-context')?.minTail).toBe(23);
-  await (await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Reset', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Reset', exact: true }).click();
+  await restore.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(page.getByText('Standard presets restored.', { exact: true })).toBeVisible();
+  await navigateWorkspace(page, 'Libraries');
   await expect(panel.getByRole('heading', { name: defaultContextPreset.name, exact: true })).toBeVisible();
   const reset = (await library(page)).contexts.find(item => item.id === 'default-context');
   expect(reset).toEqual({ ...defaultContextPreset, id: 'default-context', revision: reset?.revision });

@@ -1,3 +1,4 @@
+import { builtinCatalogToken } from '../src/persistence/builtin-presets.js';
 import { openStoryStore } from './support/story-fixture.js';
 import { seedTranscript } from './support/transcript-fixture.js';
 import { compactPrompt } from './support/compact-prompt.js';
@@ -78,6 +79,69 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
     setMode(value: typeof mode) { mode = value; }, holdNext(offset = 1) { holdAt = calls.length + offset; }, release() { release?.(); release = null; holdAt = -1; },
   };
 }
+
+it('restores a memory preset across committed old batch boundaries and prepares the remaining turns exactly once', async () => {
+  const f = fixture(24, 32_000, true);
+  const old = f.state();
+  const copy = f.store.saveLibrary(f.store.libraryRevision(), 'prompts', compactPrompt);
+  f.store.updateChat(old.revision, f.chatId, { ...old.settings, promptId: copy, connectionId: f.connectionId,
+    characterId: null, personaId: null, memoryMode: 'maximum' });
+  expect((await f.idle(f.start('step'))).status).toBe('succeeded');
+  const first = f.state();
+  expect(first.context.archivedTurnIds).toEqual(first.turns.slice(0, 2).map(turn => turn.id));
+  const historicalText = first.context.summaries[0].text;
+  const calls = f.calls.length;
+  f.store.applyBuiltinPresets(f.store.libraryRevision(), builtinCatalogToken);
+  const restored = f.state();
+  expect(f.calls).toHaveLength(calls);
+  expect(restored.context.summaries).toEqual(first.context.summaries);
+  expect(restored.context.selected).toEqual(first.context.selected);
+  expect(restored.context.archivedTurnIds).toEqual(first.context.archivedTurnIds);
+  expect(restored.context.preset?.batchSize).toBe(3);
+  const prepared = await f.idle(f.start());
+  expect(prepared.status, prepared.error ?? undefined).toBe('succeeded');
+  const final = f.state();
+  const archived = [...first.turns.slice(0, 14)].map(turn => turn.id);
+  // 2 committed + four new 3-turn batches. Ten turns remain in the protected tail.
+  expect(final.context.archivedTurnIds).toEqual(archived);
+  expect(final.context.summaries.find(node => node.id === first.context.summaries[0].id)?.text).toBe(historicalText);
+  const spans = final.context.selected.flatMap(ref => final.context.summaries.find(node => node.id === ref.id && node.revision === ref.revision)!.turns.map(turn => turn.turnId));
+  expect(spans).toEqual(archived);
+  const composed = assembleRequest(restored.connection!, final.settings, final.turns, final.sources, final.context);
+  expect(composed.history?.verbatimTurnIds).toEqual(first.turns.slice(14).map(turn => turn.id));
+});
+
+it('uses English for extraction and promotion, and keeps the existing language when repairing mixed-language sources', async () => {
+  const f = fixture(24, 32_000);
+  const old = f.state();
+  const summaryConnection = f.store.libraries().connections.find(connection => connection.model === 'summary-model')!;
+  f.store.updateChat(old.revision, f.chatId, { ...old.settings, promptId: 'default-en', connectionId: summaryConnection.id,
+    contextPresetId: 'default-context-en', characterId: null, personaId: null, memoryMode: 'maximum' });
+  f.store.editPart(f.state().revision, old.turns[0].id, 'user', 'Мира принесла латунный ключ.', f.chatId);
+  const prepared = await f.idle(f.start());
+  expect(prepared.status).toBe('succeeded');
+  const steps = f.store.contexts.details(prepared.id).steps;
+  for (const [level, expected] of [[1, 'complete summary in English'], [2, 'compressed replacement in English']] as const) {
+    const step = steps.find(step => step.operation.level === level)!;
+    const body = step.request?.body;
+    expect(body?.messages[0]).toMatchObject({ role: 'system', content: expect.stringContaining(expected) });
+    expect(body?.messages[0].content).not.toContain('in Russian');
+    expect(f.calls.some(call => call.request.body.messages[0].content === body?.messages[0].content)).toBe(true);
+    if (level === 1) expect(body?.messages.at(-1)?.content).toContain('Мира принесла латунный ключ.');
+  }
+
+  f.store.editPart(f.state().revision, old.turns[0].id, 'user', 'Мира оставила ключ дома.', f.chatId);
+  const repair = await f.idle(f.start('repair'));
+  expect(repair.status).toBe('awaiting_review');
+  const request = f.calls.at(-1)!.request;
+  expect(request.body.messages[0].content).toContain('Preserve all unaffected wording, sentence order, formatting, language');
+  expect(JSON.parse(request.body.messages.at(-1)!.content)).toMatchObject({
+    previous_summary: expect.stringContaining('Mira entrusted Leon'), changes: expect.arrayContaining([
+      expect.objectContaining({ before: 'Мира принесла латунный ключ.', after: 'Мира оставила ключ дома.' }),
+    ]),
+  });
+  expect(JSON.stringify(request.body)).not.toContain('summary-secret');
+});
 
 it('pages Story and memory attempts together without showing reused steps or loading bodies', async () => {
   const f = fixture(8);

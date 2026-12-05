@@ -25,6 +25,7 @@ import { LibraryDeletionDialog, readDeletionRetry, type LibraryDeletionTarget } 
 import { WarningDialog } from './WarningDialog';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { CharacterAvatar, PictureSquare } from './Pictures';
+import { PresetUpdateDot } from './PresetUpdateDot';
 import { LibraryCard } from './LibraryCard';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEventHandler, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -51,7 +52,9 @@ import { TagChips, TagFilterMenu } from './Tags';
 import { characterTagIndex, matchesCharacterTags } from '../shared/tags';
 import { api, ApiError, datasetEpoch } from './api';
 import { Dropdown, FadingLabel, NumberDraftContext, useNumberDraft } from './Controls';
-import { defaultContextPreset, type ContextPreset } from '../shared/context';
+import type { ContextPreset } from '../shared/context';
+import { defaultContextPreset, englishContextPreset } from '../shared/default-context-preset';
+import { standardPresetLocale } from '../shared/standard-preset-ids';
 import { newLorebook, type Lorebook, type LoreDiagnostic } from '../shared/lorebook';
 import { LorebookEditor, LorebookImport, LoreDiagnostics, type LorebookView } from './LorebookEditor';
 import { CopyLibraryDraft, LibraryDraftNotice, StaleLibraryDraft, useLibraryEditorDraft } from './LibraryDraft';
@@ -195,7 +198,11 @@ function savedEditor(library: LibrarySnapshot, kind: LibraryKind, id: string, re
 }
 
 function newEditor(kind: LibraryKind, revision: number): LibraryEditing {
-  const data = kind === 'lorebooks' ? newLorebook() : kind === 'connections' ? defaultConnection : kind === 'contexts' ? { ...structuredClone(defaultContextPreset), name: newLibraryLabel('contexts') } : kind === 'prompts' ? newPrompt() : kind === 'personas' ? { name: '', titleComment: '', description: '' } : { name: '', titleComment: '', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', lorebookId: null };
+  if (kind === 'contexts') {
+    const template = standardPresetLocale(locale()) === 'ru' ? defaultContextPreset : englishContextPreset;
+    return { kind, revision, data: { ...structuredClone(template), name: newLibraryLabel('contexts') } };
+  }
+  const data = kind === 'lorebooks' ? newLorebook() : kind === 'connections' ? defaultConnection : kind === 'prompts' ? newPrompt() : kind === 'personas' ? { name: '', titleComment: '', description: '' } : { name: '', titleComment: '', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', lorebookId: null };
   return { kind, revision, data };
 }
 
@@ -285,7 +292,6 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     if (destination) setupFinished(destination, participant);
   }
   const cancelEditor: MouseEventHandler<HTMLButtonElement> = event => leaveEditor(() => finishEditor(), { returnFocus: event.currentTarget });
-  const reviewMemoryCleanup = useMemoryCleanup(run, `${section}:${editing?.id ?? editing?.kind ?? ''}`);
   const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null);
   const panel = useRef<HTMLElement>(null);
   const categoryTrigger = useRef<HTMLButtonElement>(null);
@@ -453,18 +459,45 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         : section === 'lorebooks' ? msg("libraries.independent_lorebook_copy_saved") : msg("libraries.copy_saved"));
     }
   }
+  function updatePreset(item: Saved<LibraryRecord>, returnFocus: HTMLButtonElement) {
+    const preset = library.builtinPresets?.[item.id];
+    if (!preset?.updateAvailable || !library.builtinPresetCatalog) return;
+    const update = () => {
+      void run(async () => {
+        await api(`/library/builtin/${encodeURIComponent(item.id)}/update`, 'POST', {
+          revision: library.revision, catalog: library.builtinPresetCatalog, confirmModified: preset.modified,
+        });
+        setNotice(msg('builtin_presets.updated', { name: item.name }));
+      });
+    };
+    if (preset.modified) {
+      confirmAction({
+        title: msg('builtin_presets.update_title', { name: item.name }), message: msg('builtin_presets.update_warning'),
+        actionLabel: msg('builtin_presets.update'), returnFocus, onConfirm: update,
+      });
+    } else update();
+  }
+  const categoryOptions = libraryCategories.map(kind => {
+    const hasUpdate = (kind === 'prompts' || kind === 'contexts')
+      && library[kind].some(item => library.builtinPresets?.[item.id]?.updateAvailable);
+    return { value: kind, label: libraryLabel(kind), leading: libraryIcons[kind],
+      description: hasUpdate ? t('builtin_presets.available') : undefined, trailing: hasUpdate ? <PresetUpdateDot /> : undefined };
+  });
+  const currentCategory = categoryOptions.find(option => option.value === section);
   return <EditorActionsTarget.Provider value={actionsTarget}><div className="library-workspace"><main className="library-layout">
     <aside className="library-sidebar">
       <div className="library-navigation">
       <p className="eyebrow">{t("libraries.your_libraries")}</p>
       <nav className="library-tabs" aria-label={t("libraries.library_categories")}>
-        {libraryCategories.map(kind => <button
+        {categoryOptions.map(({ value: kind, label, leading, description, trailing }) => <button
           type="button"
           aria-pressed={section === kind}
+          aria-description={description}
+          title={description}
           key={kind}
           disabled={busy && editorOpen}
           onClick={event => changeSection(kind, event.currentTarget)}
-        >{libraryIcons[kind]}{libraryLabel(kind)}</button>)}
+        >{leading}<span>{label}{trailing}</span></button>)}
       </nav>
       </div>
       <div className="library-editor-target" ref={setActionsTarget} />
@@ -473,10 +506,10 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     <section ref={panel} className="document-panel library-panel" aria-labelledby="library-heading">
     <LibraryHeader editing={editorOpen}>
       <h1 id="library-heading" aria-label={libraryLabel(section)}>
-        <span className="library-desktop-heading">{libraryLabel(section)}</span>
+        <span className="library-desktop-heading">{libraryLabel(section)}{currentCategory?.trailing}</span>
         <Dropdown presentation="heading" triggerRef={categoryTrigger} aria-label={t('libraries.library_categories')}
           value={section} disabled={busy && editorOpen}
-          options={libraryCategories.map(kind => ({ value: kind, label: libraryLabel(kind), leading: libraryIcons[kind] }))}
+          options={categoryOptions}
           onChange={value => {
             const kind = libraryCategories.find(category => category === value);
             if (kind && kind !== section) changeSection(kind, categoryTrigger.current ?? undefined);
@@ -589,6 +622,10 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
           disabled={busy} open={() => editRecord(item.id)}
           description={'model' in item ? item.model : 'description' in item ? item.description : ''}
           details={libraryCardDetails(item, library.promptTextTokens?.[item.id])}
+          titleAction={library.builtinPresets?.[item.id]?.updateAvailable &&
+            <button type="button" className="quiet" disabled={busy}
+              aria-haspopup={library.builtinPresets[item.id].modified ? 'dialog' : undefined}
+              onClick={event => updatePreset(item, event.currentTarget)}>{t('builtin_presets.update')}</button>}
           tokenEstimate={section === 'characters' || section === 'personas' ? library.participantTextTokens?.[item.id] : undefined}
           tools={<>
             {(section === 'prompts' || section === 'connections' || section === 'contexts') && <DefaultBookmark kind={section} item={item} defaults={defaults} libraryRevision={library.revision} busy={busy} run={run} />}
@@ -597,21 +634,11 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
               {section === 'connections' ? <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={busy} aria-haspopup="dialog" onClick={() => {
                 setConnectionFile({ kind: 'export', id: item.id, name: item.name });
               }}><Icon name="Upload" />{t('connection_files.export_button')}</button> : <button className="secondary" role="menuitem" tabIndex={-1} aria-label={section === 'characters' ? t("libraries.export_json", { value: characterLabel(item) }) : undefined} onClick={() => void run(async () => download(await api(`/library/${section}/${item.id}/export`), `${item.name.replace(/[^a-z0-9_-]/gi, '_')}.json`))}><Icon name="Upload" />{section === 'characters' ? t("libraries.export_json_2") : t("libraries.export")}</button>}
-              {section === 'prompts' && item.id === 'default' && <button className="secondary" role="menuitem" tabIndex={-1} disabled={busy} onClick={() => { confirmAction({ title: t("libraries.restore_original_prompt"), message: t("libraries.restore_the_built_in_default_prompt_chats", { name: defaultPrompt.name }), actionLabel: t("libraries.restore_original"), onConfirm: () => { void run(() => api('/library/default/restore', 'POST', { revision: library.revision })); } }); }}><Icon name="TrashOutline" />{t("libraries.restore_original")}</button>}
-              {section === 'contexts' && item.id === 'default-context' && <button className="secondary" role="menuitem" tabIndex={-1} disabled={busy} onClick={() => {
-                const revision = library.revision;
-                void reviewMemoryCleanup({
-                  path: '/library/contexts/default-context/impact', body: { revision, data: defaultContextPreset }, alwaysConfirm: true,
-                  copy: { title: msg('libraries.reset_context'), message: msg('libraries.reset_context_confirmation', { name: defaultContextPreset.name }), actionLabel: msg('libraries.reset') },
-                  commit: memoryImpactToken => api('/library/default-context/reset', 'POST', { revision, memoryImpactToken }),
-                });
-              }}><Icon name="TrashOutline" />{t("libraries.reset")}</button>}
-              {!(section === 'prompts' && item.id === 'default') && !(section === 'contexts' && item.id === 'default-context') &&
-                <button type="button" className="secondary" role="menuitem" tabIndex={-1}
+              <button type="button" className="secondary" role="menuitem" tabIndex={-1}
                   aria-label={section === 'characters' ? t('libraries.delete', { value: characterLabel(item) }) : undefined}
                   aria-haspopup="dialog" disabled={busy} onClick={() => setDeletion({ kind: section, id: item.id })}>
                   <Icon name="TrashOutline" />{t('libraries.delete_2')}
-                </button>}
+              </button>
             </ActionMenu>
           </>} />)}{library[section].length === 0 && <p className="muted">{t("libraries.empty_section")}</p>}{section !== 'characters' && query && visibleRecords.length === 0 && library[section].length > 0 && <p className="muted" role="status">{t("libraries.no_match_your_search", { value: libraryLabel(section).toLowerCase() })}</p>}</div>
       {section === 'characters' && library.characters.length > 0 && visibleRecords.length === 0 && <p role="status">{query ? filters.length ? t("libraries.no_characters_match_your_search_and_selected") : t("libraries.no_characters_match_your_search") : t("libraries.no_characters_match_all_selected_tags_clear")}</p>}

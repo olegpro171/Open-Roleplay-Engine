@@ -2,6 +2,8 @@ import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigatio
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
+import { englishPrompt } from '../../src/shared/default-prompt-en';
+import { englishContextPreset } from '../../src/shared/default-context-preset';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { quadrantPicture } from '../support/pictures';
@@ -169,6 +171,8 @@ for (const width of [1440, 390]) {
     await expect(dialog).toHaveCount(0);
     await expect(button(page, 'Return without saving')).toBeVisible();
     await expect(page.getByLabel('Chat title')).toHaveValue('Harbor');
+    await expect(page.getByRole('combobox', { name: 'Prompt preset', exact: true })).toContainText(englishPrompt.name);
+    await expect(page.getByRole('combobox', { name: 'Memory preset', exact: true })).toContainText(englishContextPreset.name);
     expect((await library(page)).chats.map(chat => chat.title)).toEqual(['Harbor']);
     await page.reload();
     await expect(page.getByLabel('Conversation')).toContainText('The harbor bell rings.');
@@ -377,7 +381,7 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   await expect(panel).toContainText('A second model');
 
   const promptPanel = home(page).getByRole('region', { name: 'Prompt', exact: true });
-  await expect(promptPanel.getByRole('status')).toContainText(defaultPrompt.name);
+  await expect(promptPanel.getByRole('combobox', { name: 'Prompt' })).toContainText(englishPrompt.name);
   const promptName = 'Grove stories for travellers, wandering storytellers, and the keepers of the old forest';
   const addedPrompt = await page.request.post('/api/library', { headers, data: {
     kind: 'prompts', revision: (await library(page)).revision, data: { ...defaultPrompt, name: promptName },
@@ -406,7 +410,7 @@ test('imports a card before Connection setup and tracks bookmarks independently 
   await button(page, `Clear ${promptName} as default`).click();
   await expect(button(page, `Set ${promptName} as default`)).toBeVisible();
   await navigateWorkspace(page, 'New chat');
-  await expect(promptPanel.getByRole('combobox', { name: 'Prompt', exact: true })).toContainText(defaultPrompt.name);
+  await expect(promptPanel.getByRole('combobox', { name: 'Prompt', exact: true })).toContainText(englishPrompt.name);
 });
 
 test('edits selected cards from New chat and returns there after saving and recovering a draft', async ({ page, browserApp }) => {
@@ -650,6 +654,10 @@ test('New chat fits desktop and phone in each theme and updates when switched to
         await page.keyboard.press('Tab');
         await expect(button(page, 'Import chat')).toBeFocused();
         for (const label of compact ? compactActions : desktopActions) {
+          if (label === 'Prompts') {
+            await page.keyboard.press('Tab');
+            await expect(promptPanel.getByRole('combobox')).toBeFocused();
+          }
           await page.keyboard.press('Tab');
           await expect(button(page, label)).toBeFocused();
         }
@@ -662,10 +670,11 @@ test('New chat fits desktop and phone in each theme and updates when switched to
   await expect(optionalPersona).toHaveCount(0);
   for (const panel of [connectionPanel, promptPanel]) {
     const [title, selection, action] = await Promise.all([
-      panel.getByRole('heading').boundingBox(), panel.getByRole('status').boundingBox(), panel.getByRole('button').boundingBox(),
+      panel.getByRole('heading').boundingBox(), panel.locator('[role=status], .story-home-picker').boundingBox(), panel.getByRole('button').boundingBox(),
     ]);
     if (!title || !selection || !action) throw new Error('Missing summary panel content');
-    expect(selection.y - (title.y + title.height)).toBe(action.y - (selection.y + selection.height));
+    // A taller neighboring picker can leave a fractional pixel to distribute between the two gaps.
+    expect(selection.y - (title.y + title.height)).toBeCloseTo(action.y - (selection.y + selection.height), 1);
     await expect(panel).not.toContainText('Used for new chats');
   }
   await addCharacter(page, browserApp.url, 'Forest guide', 'Welcome to the forest.', true);
@@ -738,7 +747,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
       await expect(button(page, 'Create Connection')).toHaveCount(0);
       if (width <= 800) {
         for (const summaryPanel of [connectionPanel, promptPanel]) {
-          const bottomInset = await summaryPanel.getByRole('status').evaluate(summary => {
+          const bottomInset = await summaryPanel.locator('[role=status], .story-home-picker').evaluate(summary => {
             const section = summary.closest('section');
             if (!section) throw new Error('Missing summary panel');
             return section.getBoundingClientRect().bottom - summary.getBoundingClientRect().bottom
@@ -783,7 +792,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
   await expect(button(page, 'Начать чат')).toBeDisabled();
   const russianHome = page.getByRole('main', { name: 'Новый чат', exact: true });
   const russianPrompt = russianHome.getByRole('region', { name: 'Промпт', exact: true });
-  await expect(russianPrompt.getByRole('status').getByText(defaultPrompt.name, { exact: true })).toBeVisible();
+  await expect(russianPrompt.getByRole('combobox', { name: 'Промпт' })).toContainText(defaultPrompt.name);
   const categories = ['Персонажи', 'Персоны', 'Подключения', 'Промпты'];
   for (const category of categories) {
     await russianHome.getByRole('button', { name: category, exact: true }).click();

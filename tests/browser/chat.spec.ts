@@ -1,6 +1,6 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { enterModel } from './model-picker-helpers';
-import { chooseNewMarker, confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
+import { chooseNewMarker, confirmLeaveEditor, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
 import { expect, devices, type Page } from '@playwright/test';
 import { test as isolatedTest } from './isolated-app';
@@ -303,10 +303,13 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await page.getByRole('button', { name: 'Expand block 1', exact: true }).click();
   await page.getByLabel('Fallback text').fill('Modified default');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await (await openLibraryActions(page, builtIn)).getByRole('menuitem', { name: 'Restore', exact: true }).click();
-  const restoreDialog = page.locator('.confirmation-dialog');
-  await expect(restoreDialog.getByText(`Restore ${defaultPrompt.name}?`, { exact: false })).toBeVisible();
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('button', { name: 'Restore standard presets', exact: true }).click();
+  const restoreDialog = page.getByRole('dialog', { name: 'Restore standard presets?' });
+  await expect(restoreDialog).toContainText('Edits to standard presets will be lost');
   await restoreDialog.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(page.getByText('Standard presets restored.', { exact: true })).toBeVisible();
+  await navigateWorkspace(page, 'Libraries');
   await builtIn.getByRole('heading').getByRole('button').click();
   await page.getByRole('button', { name: 'Expand block 1', exact: true }).click();
   await expect(page.getByLabel('Fallback text')).toHaveValue('');

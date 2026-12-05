@@ -2,7 +2,8 @@ import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect } from '@playwright/test';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
-import { defaultContextPreset } from '../../src/shared/context';
+import { englishPrompt } from '../../src/shared/default-prompt-en';
+import { defaultContextPreset, englishContextPreset } from '../../src/shared/default-context-preset';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { newLorebook } from '../../src/shared/lorebook';
@@ -24,9 +25,9 @@ for (const width of [1440, 390]) {
     const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
     const fixtures = [
       { kind: 'prompts', key: 'promptId', category: 'Prompts', label: 'Prompt preset', data: defaultPrompt, sort: 'Name A–Z',
-        order: ['Amber Prompt preset', 'Default roleplay', 'Echo Prompt preset'] },
+        order: ['Amber Prompt preset', 'Default roleplay', 'Echo Prompt preset', englishPrompt.name] },
       { kind: 'contexts', key: 'contextPresetId', category: 'Memory presets', label: 'Memory preset', data: defaultContextPreset, sort: 'Name Z–A',
-        order: ['Layered narrative memory', 'Echo Memory preset', 'Amber Memory preset'] },
+        order: ['Layered narrative memory', englishContextPreset.name, 'Echo Memory preset', 'Amber Memory preset'] },
       { kind: 'connections', key: 'connectionId', category: 'Connections', label: 'Connection', sort: 'Name A–Z',
         data: { endpoint, model: 'mock', contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {} }, order: ['Amber Connection', 'Echo Connection'] },
       { kind: 'lorebooks', key: 'lorebookId', category: 'Lorebooks', label: 'Lorebook', data: newLorebook(), sort: 'Added: oldest',

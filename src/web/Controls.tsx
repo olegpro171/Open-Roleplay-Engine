@@ -4,7 +4,7 @@ import { capturePopupScroll, popupInput, restorePopupFocusAfterEscape, type Popu
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
-type Option = { value: string; label: string; disabled?: boolean; description?: ReactNode; leading?: ReactNode };
+type Option = { value: string; label: string; disabled?: boolean; description?: ReactNode; leading?: ReactNode; trailing?: ReactNode };
 type DropdownProps = {
   value: string; onChange: (value: string) => void; options: Option[];
   'aria-label'?: string; 'aria-describedby'?: string; disabled?: boolean; editable?: boolean; required?: boolean; minMenuWidth?: number;
@@ -143,7 +143,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
   };
   return <Anchor className={heading ? 'dropdown heading-dropdown' : 'dropdown'} ref={element => { anchor.current = element; }}>
     {editable ? <input {...props} required={required} autoComplete="off" value={value} onFocus={show} onClick={show} onChange={event => { onChange(event.target.value); setActive(0); setOpen(true); }} />
-      : <button {...props} ref={triggerRef} type="button" className="select-trigger" onClick={event => {
+      : <button {...props} aria-description={selected?.trailing && typeof selected.description === 'string' ? selected.description : undefined} ref={triggerRef} type="button" className="select-trigger" onClick={event => {
         if (expanded) setOpen(false);
         else {
           // WebKit can leave a pointer-activated button unfocused. The
@@ -152,7 +152,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
           show();
         }
       }}>
-        <OptionLabel label={selectedLabel} leading={heading ? undefined : selected?.leading} inTrigger />
+        <OptionLabel label={selectedLabel} leading={heading ? undefined : selected?.leading} trailing={selected?.trailing} inTrigger />
         <Icon name="ArrowShortBottom" />
       </button>}
     {expanded && heading && createPortal(<div className="heading-select-backdrop" aria-hidden="true"
@@ -169,8 +169,8 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
           // Changing the active option can scroll the list, so leave touch scrolling to the browser.
           if (event.pointerType !== 'touch') setActive(index);
         }} onClick={() => choose(option)}>
-        {option.description ? <span className="select-option-detail"><OptionLabel label={option.label} leading={option.leading} />
-          <small id={`${id}-detail-${index}`}>{option.description}</small></span> : <OptionLabel label={option.label} leading={option.leading} />}{option.value === value && <Icon name="Check" />}
+        {option.description ? <span className="select-option-detail"><OptionLabel {...option} />
+          <small id={`${id}-detail-${index}`}>{option.description}</small></span> : <OptionLabel {...option} />}{option.value === value && <Icon name="Check" />}
       </div>)}
     </div>, portalTarget)}
   </Anchor>;
@@ -192,13 +192,14 @@ export function FadingLabel({ label, className, id }: { label: string; className
     title={overflows ? label : undefined}>{label}</span>;
 }
 
-function OptionLabel({ label, leading, inTrigger }: Pick<Option, 'label' | 'leading'> & { inTrigger?: boolean }) {
+function OptionLabel({ label, leading, trailing, inTrigger }: Pick<Option, 'label' | 'leading' | 'trailing'> & { inTrigger?: boolean }) {
   const text = inTrigger ? <FadingLabel className="select-label select-option-text" label={label} />
     : <span className="select-option-text">{label}</span>;
-  if (!leading) return text;
+  const markedText = trailing ? <span className="label-with-indicator">{text}{trailing}</span> : text;
+  if (!leading) return markedText;
   return <span className="select-option-content">
     <span className="select-option-leading" aria-hidden="true">{leading}</span>
-    {text}
+    {markedText}
   </span>;
 }
 

@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { backupLimits, backupTables, type BackupTable, type BackupReview, type BackupPage, type BackupLeaf } from '../shared/backups';
 import type { MessageKey } from '../shared/localization';
 import { BackupFileSummary, type BackupFileInfo } from './BackupFileSummary';
-import { errorText, locale, t, useLocale, useTextState } from './localization';
+import { errorText, formatMessage, locale, t, useLocale, useTextState } from './localization';
 import { Dropdown } from './Controls';
 import { Icon } from './Icon';
 import { api } from './api';
@@ -13,6 +13,7 @@ const labels = {
   connections: 'labels.library.connections',
   tags: 'character_editor.tags',
   library: 'backup.table.library',
+  builtin_presets: 'backup.table.builtin_presets',
   chats: 'backup.table.chats',
   guidance_operations: 'guidance.operations',
   guidance_versions: 'guidance.history',
@@ -57,7 +58,7 @@ export function BackupInspection({ review, file, offset, loading, disabled, feed
       {review.totalEffects > 0 && <div><dt>{t('backup.retained')}</dt><dd>{review.totalEffects.toLocaleString(locale())}</dd></div>}
     </dl>
     {review.overlaps > 0 && <div className="backup-overwrite-note"><Icon name="ErrorOutline" /><p>{t('application_settings.overlapping_chats_are_replaced_completely_removing_their')}</p></div>}
-    {review.blockers.map((blocker, index) => <p role="alert" key={index}>{blocker}</p>)}
+    {review.blockers.map((blocker, index) => <p role="alert" key={index}>{formatMessage(index === 0 ? review.blockerMessage ?? blocker : blocker)}</p>)}
     {feedback}
     <div className="backup-review-actions actions">
       <button disabled={disabled || review.blockers.length > 0} onClick={commit}>{t('application_settings.import_entire_backup')}</button>
@@ -80,7 +81,7 @@ export function BackupInspection({ review, file, offset, loading, disabled, feed
           <div><strong>{unit.name}</strong><small>{t(unitKinds[unit.kind])} · <code>{unit.id}</code></small>
             {unit.children > 0 && <small>{t('application_settings.current_dependent_records_in_the_replaced_chat', { children: unit.children })}</small>}
           </div>
-          <span className={unit.overlap ? 'backup-overwrite' : ''}>{t(unit.overlap ? 'application_settings.overwrite' : 'application_settings.add')}</span>
+          <span className={unit.overlap ? 'backup-overwrite' : ''}>{t(unit.deletion ? 'backup.delete_preset' : unit.overlap ? 'application_settings.overwrite' : 'application_settings.add')}</span>
         </div>)}
         {review.effects.length > 0 && <section><h4>{t('application_settings.retained_chats_using_incoming_shared_records', { totalEffects: review.totalEffects })}</h4>
           <p className="small muted">{t('backup.retained_help')}</p><ul>{review.effects.map(effect => <li key={effect.id}>{effect.title}</li>)}</ul>

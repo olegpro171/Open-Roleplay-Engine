@@ -32,7 +32,7 @@ async function enterLibrary(page: Page, category: string) {
   await selectLibraryCategory(page, category);
 }
 
-test('shows the built-in prompt by name when deleting a linked prompt', async ({ page, browserApp }, testInfo) => {
+test('requires choosing the replacement by name before deleting a linked prompt', async ({ page, browserApp }, testInfo) => {
   const f = await fixture(page, browserApp.url);
   const name = 'Prompt to remove';
   const promptId = await f.save('prompts', { ...defaultPrompt, name });
@@ -44,8 +44,9 @@ test('shows the built-in prompt by name when deleting a linked prompt', async ({
   const confirm = dialog.getByRole('button', { name: 'Replace and delete', exact: true });
   const open = async () => {
     await (await openLibraryActions(page, card)).getByRole('menuitem', { name: 'Delete', exact: true }).click();
-    await expect(dialog.getByRole('radio', { name: `Use ${defaultPrompt.name}`, exact: true })).toBeChecked();
-    await expect(dialog.getByText(`Linked chats will use ${defaultPrompt.name}.`, { exact: true })).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole('combobox', { name: 'Replacement' }).click();
+    await dialog.getByRole('option', { name: defaultPrompt.name, exact: true }).click();
     await expect(confirm).toBeEnabled();
   };
   for (const theme of themeSchema.options) {

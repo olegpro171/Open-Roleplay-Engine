@@ -3,13 +3,42 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../core/errors.js';
 import { message } from '../shared/localization.js';
-import { chatDefaultCommandSchema, chatDefaultPolicySchema, chatDefaultsSchema, chatDefaultsStatusSchema, defaultChatPolicy, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults.js';
+import { chatDefaultCommandSchema, chatDefaultsSchema, chatDefaultsStatusSchema, defaultChatPolicy, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults.js';
 import type { Store } from '../persistence/store.js';
 
-const savedSchema = chatDefaultsStatusSchema.extend({ version: z.union([z.literal(1), z.literal(2)]) }).strict();
+const savedSchema = z.discriminatedUnion('version', [
+  chatDefaultsStatusSchema.extend({
+    version: z.union([z.literal(1), z.literal(2)]),
+    settings: chatDefaultsSchema.required({ prompts: true, contexts: true }),
+  }),
+  chatDefaultsStatusSchema.extend({ version: z.literal(3) }),
+]);
 
 export class ChatDefaultsSettings {
   constructor(private file: string) {}
+
+  private pending = false;
+  private get journal() { return this.file + '.pending-deletion'; }
+
+  stageReplacement(kind: 'contexts' | 'prompts', replacement: string, requestId: string, fingerprint: string) {
+    const current = this.status();
+    const next = { revision: current.revision + 1, settings: { ...current.settings, [kind]: replacement } };
+    this.write(this.journal, { requestId, fingerprint, next });
+    this.pending = true;
+  }
+
+  // The SQLite receipt decides which side of an interrupted cross-file commit survived.
+  recoverReplacement(store: Store, startup = false) {
+    if (!this.pending && !(startup && existsSync(this.journal))) return;
+    this.pending = true;
+    const intent = z.object({ requestId: z.string().uuid(), fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+      next: chatDefaultsStatusSchema }).parse(JSON.parse(readFileSync(this.journal, 'utf8')));
+    if (store.sqlite.prepare('SELECT 1 FROM lore_commands WHERE request_id = ? AND command = ?').get(intent.requestId, intent.fingerprint)) {
+      this.persist(intent.next);
+    }
+    unlinkSync(this.journal);
+    this.pending = false;
+  }
 
   status(): ChatDefaultsStatus {
     try {
@@ -24,6 +53,7 @@ export class ChatDefaultsSettings {
   }
 
   save(value: unknown, store: Store): ChatDefaultsStatus {
+    this.recoverReplacement(store);
     const input = chatDefaultCommandSchema.parse(value);
     const current = this.status();
     if (input.revision !== current.revision || ('kind' in input && input.libraryRevision !== store.libraryRevision())) {
@@ -41,16 +71,28 @@ export class ChatDefaultsSettings {
       Object.assign(settings, input.policy);
     }
     const next = { revision: current.revision + 1, settings };
+    this.persist(next);
+    return next;
+  }
+
+  private persist(next: ChatDefaultsStatus) {
+    const { settings } = next;
     const { memoryMode, targetInputTokens, ...bookmarks } = settings;
     // The original policy needs no new storage fields. Bookmark-only changes
     // should remain readable by an installation rolling back to version 1.
     const saveLegacy = memoryMode === defaultChatPolicy.memoryMode && targetInputTokens === defaultChatPolicy.targetInputTokens;
-    const saved = saveLegacy ? { version: 1, revision: next.revision, settings: bookmarks } : { version: 2, ...next };
-    const temporary = `${this.file}.${randomUUID()}.tmp`;
+    const automatic = bookmarks.prompts === undefined || bookmarks.contexts === undefined;
+    const saved = automatic ? { version: 3, ...next } : saveLegacy
+      ? { version: 1, revision: next.revision, settings: bookmarks } : { version: 2, ...next };
+    this.write(this.file, saved);
+  }
+
+  private write(file: string, saved: unknown) {
+    const temporary = `${file}.${randomUUID()}.tmp`;
     try {
       try {
         writeFileSync(temporary, JSON.stringify(saved), { mode: 0o600, flag: 'wx' });
-        renameSync(temporary, this.file);
+        renameSync(temporary, file);
       } finally {
         if (existsSync(temporary)) unlinkSync(temporary);
       }
@@ -59,6 +101,5 @@ export class ChatDefaultsSettings {
       failure.cause = error;
       throw failure;
     }
-    return next;
   }
 }

@@ -8,7 +8,7 @@ import type { LibraryDestination, SetupLibrary } from './Libraries';
 import { LibraryCard } from './LibraryCard';
 import { PictureSquare } from './Pictures';
 import { TranscriptImport } from './TranscriptImport';
-import { message as msg, t, useLocale } from './localization';
+import { locale, message as msg, t, useLocale } from './localization';
 import { useConfirmation } from './Confirmation';
 import { sortLibraryRecords } from './library-sorting';
 import { libraryLabel } from './localization-labels';
@@ -57,7 +57,7 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
     chooseSelection(key, id || null);
   }
 
-  const { connectionId, promptId } = resolveChatDefaults(defaults.settings, library);
+  const { connectionId, promptId } = resolveChatDefaults(defaults.settings, library, locale());
   const chosenConnection = library.connections.find(item => item.id === selections.connectionId);
   const chosenPrompt = library.prompts.find(item => item.id === selections.promptId);
   const connection = chosenConnection ?? library.connections.find(item => item.id === connectionId);
@@ -86,7 +86,7 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
   }
 
   function startChat(returnFocus: HTMLElement) {
-    if (!connection || !character) return;
+    if (!connection || !character || !prompt) return;
     confirmNewChat(returnFocus, 'new_chat.start', () => void createChat(character, {
       personaId: persona?.id ?? null, connectionId: chosenConnection?.id, promptId: chosenPrompt?.id,
     }));
@@ -131,16 +131,16 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
     onClick={() => create('connections')} disabled={busy || !!connection} />;
   const connectionHeading = t('libraries.connection');
   const noConnection = t('story_home.no_connection_selected');
-  function renderSelection(kind: 'connections' | 'prompts', selected: { id: string; name: string }, detail: string) {
+  function renderSelection(kind: 'connections' | 'prompts', selected: { id: string; name: string } | undefined, detail: string) {
     const records: readonly { id: string; name: string }[] = library[kind];
-    if (records.length === 1) return <p role="status" title={compact ? `${selected.name} · ${detail}` : undefined}>
+    if (selected && records.length === 1) return <p role="status" title={compact ? `${selected.name} · ${detail}` : undefined}>
       <strong>{selected.name}</strong>{compact ? ' · ' : <br />}<span className="muted">{detail}</span>
     </p>;
     const isConnection = kind === 'connections';
     return <div className="story-home-picker">
-      <Dropdown aria-label={isConnection ? connectionHeading : t('story_home.prompt')} disabled={busy}
-        value={selected.id} options={sortLibraryRecords(records, kind, library.dates).map(item => ({ value: item.id, label: item.name }))}
-        onChange={id => chooseSelection(isConnection ? 'connectionId' : 'promptId', id)} />
+      {records.length > 0 && <Dropdown aria-label={isConnection ? connectionHeading : t('story_home.prompt')} disabled={busy}
+        value={selected?.id ?? ''} options={sortLibraryRecords(records, kind, library.dates).map(item => ({ value: item.id, label: item.name }))}
+        onChange={id => chooseSelection(isConnection ? 'connectionId' : 'promptId', id)} />}
       <small className="muted" title={detail}>{detail}</small>
     </div>;
   }
@@ -170,10 +170,10 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
         {renderLibraryShortcut('connections')}
       </div>
     </section>
-    <section className="story-home-panel story-home-summary" aria-labelledby="story-home-prompt">
+    <section className={`story-home-panel story-home-summary${prompt ? '' : ' blocks-chat'}`} aria-labelledby="story-home-prompt">
       <div className="story-home-summary-content">
         <h2 id="story-home-prompt">{t('story_home.prompt')}</h2>
-        {prompt && renderSelection('prompts', prompt, t('libraries.block_count', { count: prompt.blocks.length }))}
+        {renderSelection('prompts', prompt, prompt ? t('libraries.block_count', { count: prompt.blocks.length }) : t('new_chat.prompt_required'))}
       </div>
       <div className="actions">
         {renderLibraryShortcut('prompts')}
@@ -198,7 +198,7 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
       {compact ? [...participantPanels, defaultPanels] : [defaultPanels, ...participantPanels]}
     </div>
     <div className="actions story-home-chat-actions">
-      <button type="button" disabled={busy || !connection || !character} onClick={event => startChat(event.currentTarget)}>{t('new_chat.start')}</button>
+      <button type="button" disabled={busy || !connection || !character || !prompt} onClick={event => startChat(event.currentTarget)}>{t('new_chat.start')}</button>
     </div>
   </main>;
 }

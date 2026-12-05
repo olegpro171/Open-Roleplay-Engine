@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, expect, test } from 'vitest';
+import { databaseSchemaVersion } from '../src/shared/build-info.js';
 import { Store } from '../src/persistence/store.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import type { Provider } from '../src/provider/openai.js';
@@ -58,7 +59,7 @@ function fixture() {
     await coordinator.shutdown(); store.close();
     if (old) {
       const legacy = new Database(path);
-      legacy.exec('DROP TABLE guidance_versions; DROP TABLE guidance_operations; PRAGMA user_version=21'); legacy.close();
+      legacy.exec('DROP TABLE builtin_presets; DROP TABLE guidance_versions; DROP TABLE guidance_operations; PRAGMA user_version=21'); legacy.close();
     }
     store = new Store(path); coordinator = new GenerationCoordinator(store, provider);
   }
@@ -314,7 +315,7 @@ test('upgrades populated schema 21 without changing the handwritten note or hist
   await expect.poll(() => f.store.generation(generation.generationId)?.status).toBe('succeeded');
   const before = f.store.snapshot();
   await f.reopen(true);
-  expect(f.store.sqlite.pragma('user_version',{ simple:true })).toBe(22);
+  expect(f.store.sqlite.pragma('user_version',{ simple:true })).toBe(databaseSchemaVersion);
   expect(f.store.snapshot()).toEqual(before);
   expect(f.store.guidance.compare('main',0)).toEqual({ previous:'',text:'' });
   expect(f.store.guidance.history('main',100)).toEqual([]);

@@ -1,3 +1,5 @@
+import { standardPresets } from '../shared/standard-presets.js';
+import { builtinCatalogToken, builtinMetadata, builtinStatuses, initializeBuiltinPresets, insertBuiltin, markInstalled, presetDigest } from './builtin-presets.js';
 import { inspectorHistory } from './request-history.js';
 import type { InspectorHistoryPage } from '../shared/request-history.js';
 import { message } from '../shared/localization.js';
@@ -29,7 +31,7 @@ import { regenerationView } from '../core/regeneration.js';
 import { isOpeningTurn, requireOpeningMessages } from '../core/opening.js';
 import { assertRefusalSelection } from '../core/summary-refusals.js';
 import { hasPromptMarker } from '../shared/library.js';
-import { readCharacterAlternateGreetings, characterLabel, characterSchema, libraryCharacterSchema, libraryPersonaSchema, personaSchema, defaultPrompt, defaultInstructions, selectionsSchema, type Character, type LibraryCharacter, type LibraryPersona, type ChatSummary, type ImportedTurn, type LibraryKind, type LibrarySnapshot, type Persona, type PromptPreset, type Saved, type UnchangedLibrary, type PromptSources } from '../shared/library.js';
+import { readCharacterAlternateGreetings, characterLabel, characterSchema, libraryCharacterSchema, libraryPersonaSchema, personaSchema, defaultPrompt, defaultInstructions, editSelectionsSchema, selectionsSchema, type Character, type LibraryCharacter, type LibraryPersona, type ChatSummary, type ImportedTurn, type LibraryKind, type LibrarySnapshot, type Persona, type PromptPreset, type Saved, type UnchangedLibrary, type PromptSources } from '../shared/library.js';
 import { lorebookSchema, loreDiagnosticSchema, type Lorebook, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
 import { importCharacterLorebook, importLorebook, loreCompatibility, markLoreEdits } from '../core/lorebook-formats.js';
 import { assertCharacterSourceDepth, importCharacter } from '../core/cards.js';
@@ -372,6 +374,14 @@ export class Store {
         })();
         version = 22;
       }
+      if (version === 22) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0023_builtin_presets.sql'), 'utf8'));
+          if (initializeBuiltinPresets(this.sqlite, newDatabase ? 'fresh' : 'upgrade')) this.bumpLibrary();
+          this.sqlite.pragma('user_version = 23');
+        })();
+        version = 23;
+      }
       this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
@@ -591,9 +601,9 @@ export class Store {
     }
     return { items, nextBefore: rows.length > input.limit ? items.at(-1)?.id ?? null : null, ...(input.selected ? { selected } : {}) };
   }
-  promptSources(input: ReturnType<typeof selectionsSchema.parse>): PromptSources {
+  promptSources(chatId: string, input: ReturnType<typeof editSelectionsSchema.parse>): PromptSources {
     return {
-      prompt: this.selected<PromptPreset>(input.promptId, 'prompts'),
+      prompt: this.selected<PromptPreset>(input.promptId ?? this.chat(chatId).settings.promptId, 'prompts'),
       character: this.selected<Character>(input.characterId, 'characters'),
       persona: this.selected<Persona>(input.personaId, 'personas'),
       lorebook: this.selected<Lorebook>(input.lorebookId, 'lorebooks'),
@@ -720,6 +730,7 @@ export class Store {
     const rows = this.db.select().from(schema.library).all();
     const list = <T>(kind: string) => rows.filter(r => r.kind === kind).map(r => ({ ...r.data, id: r.id, revision: r.revision })) as unknown as Saved<T>[];
     return {
+      builtinPresets: builtinStatuses(this.sqlite, rows), builtinPresetCatalog: builtinCatalogToken,
       characterPictures: this.pictures.list(),
       tags: this.tags.catalog(), characterTags: this.tags.links(),
       dates: Object.fromEntries([
@@ -735,6 +746,51 @@ export class Store {
       })),
       chats: this.chatSummaries(),
     };
+  }
+  applyBuiltinPresets(revision: number, catalog: string, selection?: { id: string; confirmModified: boolean } | { id: string; legacyReset: true }) {
+    this.sqlite.transaction(() => {
+      this.checkLibrary(revision);
+      if (catalog !== builtinCatalogToken) throw new AppError(409, 'catalog_changed', message('builtin.catalog_changed'));
+      const entries = selection ? standardPresets.filter(entry => entry.id === selection.id) : standardPresets;
+      if (!entries.length) throw new AppError(404, 'item_not_found', message('errors.library_item_not_found'));
+      let changed = false;
+      for (const entry of entries) {
+        const meta = builtinMetadata(this.sqlite, entry.id);
+        const row = this.db.select().from(schema.library).where(eq(schema.library.id, entry.id)).get();
+        const isUnowned = row && (!meta || row.kind !== entry.kind);
+        const connection = this.db.select({ id: schema.connections.id }).from(schema.connections).where(eq(schema.connections.id, entry.id)).get();
+        if (isUnowned || connection) {
+          throw new AppError(409, 'builtin_collision', message('builtin.collision'));
+        }
+        const digest = row && presetDigest(row.data);
+        if (selection && !row) throw new AppError(404, 'item_not_found', message('errors.library_item_not_found'));
+        // Older reset endpoints predate catalog review and only identified the v1 RU payload.
+        if (selection && 'legacyReset' in selection && entry.version !== 1) {
+          throw new AppError(409, 'catalog_changed', message('builtin.catalog_changed'));
+        }
+        if (selection && 'confirmModified' in selection) {
+          if (meta?.installed_version == null) throw new AppError(404, 'item_not_found', message('errors.library_item_not_found'));
+          if (meta.installed_version >= entry.version) throw new AppError(409, 'catalog_changed', message('builtin.catalog_changed'));
+          if (!selection.confirmModified && digest !== meta.baseline) throw new AppError(409, 'confirm_modified', message('builtin.confirm_modified'));
+        }
+        if (!row) {
+          insertBuiltin(this.sqlite, entry);
+          changed = true;
+          continue;
+        }
+        if (digest !== presetDigest(entry.data)) {
+          const affected = resolveLibraryDependencies(this.db, entry.kind, entry.id).chats.flatMap(chat => chat.branches);
+          for (const branch of affected) this.contexts.ensureLayoutReviewClosed(branch.id);
+          // Catalog replacement, like a backup overwrite, affects future requests.
+          // Preserve every saved summary and the branch's committed coverage.
+          this.updateLibraryRecord(entry.id, entry.data, row.revision + 1);
+          for (const branch of affected) this.bumpRevision(branch.id);
+        } else if (meta?.installed_version === entry.version && meta.baseline === digest) continue;
+        markInstalled(this.sqlite, entry);
+        changed = true;
+      }
+      if (changed) this.bumpLibrary();
+    }).immediate();
   }
   private legacyLorebookUses(books: Saved<Lorebook>[], characters: Saved<LibraryCharacter>[]) {
     const uses = new Map(books.map(book => [book.id, {
@@ -1065,8 +1121,6 @@ export class Store {
     this.sqlite.prepare('INSERT INTO lore_states (chat_id, book_id, epoch, data) VALUES (?, ?, ?, ?) ON CONFLICT(chat_id, book_id) DO UPDATE SET epoch = excluded.epoch, data = excluded.data').run(chatId, resolution.book.id, resolution.epoch, JSON.stringify({ ...state.entries, ...resolution.stateDelta }));
   }
   private checkDeletableLibraryItem(kind: LibraryKind, id: string) {
-    if (kind === 'prompts' && id === 'default') throw new AppError(409, 'default_prompt', message("errors.the_default_prompt_can_be_edited_or_restored"));
-    if (kind === 'contexts' && id === 'default-context') throw new AppError(409, 'default_context', message("errors.default_context_cannot_be_deleted"));
     const target = libraryItemLabels(this.db, kind, id)[0];
     if (!target) throw new AppError(404, 'item_not_found', message(kind === 'connections' ? 'errors.connection_not_found' : 'errors.library_item_not_found'));
     return target;
@@ -1076,17 +1130,24 @@ export class Store {
     const deleted = kind === 'connections'
       ? this.db.delete(schema.connections).where(eq(schema.connections.id, id)).run()
       : this.db.delete(schema.library).where(and(eq(schema.library.id, id), eq(schema.library.kind, kind))).run();
+    if (kind === 'prompts' || kind === 'contexts') {
+      this.sqlite.prepare('UPDATE builtin_presets SET installed_version = NULL, baseline = NULL WHERE id = ?').run(id);
+    }
     if (deleted.changes !== 1) throw new Error('Library deletion did not remove its target.');
   }
   private finishLibraryDeletion() {
     this.pictures.cleanup();
     this.bumpLibrary();
   }
-  deleteLibrary(expected: number, kind: LibraryKind, id: string) {
+  deleteLibrary(expected: number, kind: LibraryKind, id: string, defaults?: () => ChatDefaultsStatus['settings']) {
     this.sqlite.transaction(() => {
       this.checkLibrary(expected);
       this.checkDeletableLibraryItem(kind, id);
       const dependencies = resolveLibraryDependencies(this.db, kind, id);
+      if (kind === 'contexts' || kind === 'prompts') {
+        if (defaults?.()[kind] === id) throw new AppError(409, 'item_in_use', message('library_delete.preset_default'));
+        if (dependencies.chats.length) throw new AppError(409, 'item_in_use', message('library_delete.preset_in_use'));
+      }
       if (kind === 'lorebooks' && hasLibraryDependencies(dependencies)) {
         const uses = [...dependencies.characters.map(card => `character “${card.name}”`),
           ...dependencies.chats.map(chat => `chat “${chat.name}”`)];
@@ -1100,23 +1161,25 @@ export class Store {
       this.finishLibraryDeletion();
     })();
   }
-  newChatDefaults(settings: ChatDefaultsStatus['settings']) {
-    return resolveChatDefaults(settings, this.chatDefaultItems());
+  newChatDefaults(settings: ChatDefaultsStatus['settings'], interfaceLocale?: string) {
+    return resolveChatDefaults(settings, this.chatDefaultItems(), interfaceLocale);
   }
   private chatDefaultItems() {
+    const installed = this.sqlite.prepare('SELECT id FROM builtin_presets WHERE installed_version IS NOT NULL').pluck().all();
     return {
+      builtinPresets: Object.fromEntries(z.array(z.string()).parse(installed).map(id => [id, true])),
       connections: libraryItemLabels(this.db, 'connections'),
       prompts: libraryItemLabels(this.db, 'prompts'),
       contexts: libraryItemLabels(this.db, 'contexts'),
     };
   }
-  private deletionBookmark(kind: LibraryKind, id: string, defaults: () => ChatDefaultsStatus['settings']) {
+  private deletionBookmark(kind: LibraryKind, id: string, defaults: () => ChatDefaultsStatus['settings'], interfaceLocale?: string) {
     if (kind !== 'connections' && kind !== 'prompts' && kind !== 'contexts') return null;
     const settings = defaults();
     if (settings[kind] !== id) return null;
     const items = this.chatDefaultItems();
     items[kind] = items[kind].filter(item => item.id !== id);
-    const { connectionId, promptId, contextPresetId } = resolveChatDefaults(settings, items);
+    const { connectionId, promptId, contextPresetId } = resolveChatDefaults(settings, items, interfaceLocale);
     const fallbackId = kind === 'connections' ? connectionId : kind === 'prompts' ? promptId : contextPresetId;
     const fallback = items[kind].find(item => item.id === fallbackId);
     return { fallback: fallback ? { id: fallback.id, name: fallback.name } : null };
@@ -1132,7 +1195,7 @@ export class Store {
     const inUse = uses.chats.length > 0 || uses.characters.some(character => character.id !== characterId);
     return { book, inUse };
   }
-  private resolveLibraryDeletion(kind: LibraryKind, id: string, choice: LibraryDeletionChoice, settings: () => ChatDefaultsStatus['settings'], includeReplacements: boolean, coordinatingWork: boolean) {
+  private resolveLibraryDeletion(kind: LibraryKind, id: string, choice: LibraryDeletionChoice, settings: () => ChatDefaultsStatus['settings'], includeReplacements: boolean, coordinatingWork: boolean, interfaceLocale?: string) {
     const target = this.checkDeletableLibraryItem(kind, id);
     const dependencies = resolveLibraryDependencies(this.db, kind, id);
     const labels = dependencies.chats.flatMap(chat => chat.branches.map(({ id, branchName }) => ({
@@ -1150,9 +1213,13 @@ export class Store {
     const repairs = labels.filter(branch => this.contexts.hasOpenLayoutReview(branch.id));
     if (repairs.length) blockers.push({ reason: 'repair', branches: repairs });
 
-    const replacementId = choice.mode === 'replace' ? choice.replacementId : kind === 'prompts' && dependencies.chats.length ? 'default' : null;
+    const builtin = builtinMetadata(this.sqlite, id);
+    const preset = kind === 'prompts' || kind === 'contexts';
+    const bookmark = this.deletionBookmark(kind, id, settings, interfaceLocale);
+    const needsChoice = hasLibraryDependencies(dependencies) || Boolean(preset && bookmark);
+    const replacementId = choice.mode === 'replace' ? choice.replacementId : null;
     const replacement = replacementId && replacementId !== id ? libraryItemLabels(this.db, kind, replacementId)[0] : undefined;
-    if ((replacementId && !replacement) || (choice.mode === 'replace' && !hasLibraryDependencies(dependencies))) {
+    if (choice.mode === 'replace' ? !replacement || !needsChoice : preset && needsChoice) {
       actionBlockers.push({ reason: 'replacement', branches: [] });
     }
     const memory = kind === 'contexts' ? labels.map(branch => ({ ...branch, ...this.contexts.selectionCheckpoint(branch.id) })) : [];
@@ -1171,10 +1238,10 @@ export class Store {
     const layoutChanges = new Set(layout.filter(branch => branch.deletedIds.length || branch.altersCoverage).map(branch => branch.id));
     if (layoutChanges.size) actionBlockers.push({ reason: 'layout', branches: labels.filter(branch => layoutChanges.has(branch.id)) });
 
-    const bookmark = this.deletionBookmark(kind, id, settings);
     const version = this.libraryCommandFingerprint([
       'library-deletion-v1', datasetEpoch(this.sqlite), kind, target, dependencies, memory, bookmark,
       ...(linkedLorebook ? [linkedLorebook] : []),
+      ...(builtin ? [builtinCatalogToken, this.libraryRevision()] : []),
     ]);
     const token = this.libraryCommandFingerprint([version, choice, replacement, layout, actionBlockers]);
     const named = ({ id, name }: { id: string; name: string }) => ({ id, name });
@@ -1182,19 +1249,19 @@ export class Store {
       target: named(target), version, bookmark, blockers,
       ...(linkedLorebook && { linkedLorebook: { ...named(linkedLorebook.book), inUse: linkedLorebook.inUse } }),
       dependencies: {
-        chats: dependencies.chats.map(({ id, name, direct, memoryPreset }) => ({ id, name, direct, memoryPreset: memoryPreset && named(memoryPreset) })),
+        chats: dependencies.chats.map(({ id, name, direct, branches, memoryPreset }) => ({ id, name, direct, ...(preset && { branches: branches.map(branch => ({ id: branch.id, branchName: branch.branchName, name })) }), memoryPreset: memoryPreset && named(memoryPreset) })),
         characters: dependencies.characters.map(named), contexts: dependencies.contexts.map(named),
       },
-      replacements: includeReplacements && hasLibraryDependencies(dependencies)
+      replacements: includeReplacements && needsChoice
         ? libraryItemLabels(this.db, kind).filter(item => item.id !== id).map(named) : [],
       action: { choice, token, blockers: actionBlockers },
     };
     return { review, dependencies, replacementId };
   }
-  reviewLibraryDeletion(kind: LibraryKind, id: string, choice: LibraryDeletionChoice, settings: () => ChatDefaultsStatus['settings'], coordinatingWork = false) {
-    return this.sqlite.transaction(() => this.resolveLibraryDeletion(kind, id, choice, settings, true, coordinatingWork).review)();
+  reviewLibraryDeletion(kind: LibraryKind, id: string, choice: LibraryDeletionChoice, settings: () => ChatDefaultsStatus['settings'], coordinatingWork = false, interfaceLocale?: string) {
+    return this.sqlite.transaction(() => this.resolveLibraryDeletion(kind, id, choice, settings, true, coordinatingWork, interfaceLocale).review)();
   }
-  commitLibraryDeletion(id: string, command: LibraryDeletionCommand, settings: () => ChatDefaultsStatus['settings'], hasCoordinatingWork: () => boolean = () => false) {
+  commitLibraryDeletion(id: string, command: LibraryDeletionCommand, settings: () => ChatDefaultsStatus['settings'], hasCoordinatingWork: () => boolean = () => false, stageBookmark?: (kind: 'contexts' | 'prompts', replacement: string, fingerprint: string) => void) {
     const transaction = { phase: 'receipt' as 'receipt' | 'mutation' | 'commit' };
     try {
       return this.sqlite.transaction(() => {
@@ -1204,10 +1271,14 @@ export class Store {
           message('errors.that_request_identity_was_already_used_for_a'));
         if (recorded.found) return { result: recorded.result, affectedBranches: [] };
         transaction.phase = 'mutation';
-        const { review, dependencies, replacementId } = this.resolveLibraryDeletion(kind, id, choice, settings, false, hasCoordinatingWork());
+        const { review, dependencies, replacementId } = this.resolveLibraryDeletion(kind, id, choice, settings, false, hasCoordinatingWork(), command.interfaceLocale);
         if (review.action.token !== token) throw new AppError(409, 'library_deletion_stale', message('library_delete.stale'));
         const blocker = [...review.blockers, ...review.action.blockers][0];
         if (blocker) throw new AppError(409, 'library_deletion_blocked', message(`library_delete.${blocker.reason}`));
+        if (review.bookmark && (kind === 'contexts' || kind === 'prompts') && replacementId) {
+          if (!stageBookmark) throw new Error('Missing bookmark transaction participant');
+          stageBookmark(kind, replacementId, fingerprint);
+        }
         this.applyLibraryDeletionSelections(kind, dependencies, replacementId);
         if (hasLibraryDependencies(resolveLibraryDependencies(this.db, kind, id))) {
           throw new AppError(409, 'library_deletion_stale', message('library_delete.stale'));
@@ -1254,7 +1325,7 @@ export class Store {
       this.updateLibraryRecord(id, sql`json_set(${schema.library.data}, '$.lorebookId', ${replacementId})`);
     }
   }
-  private validateSelections(settings: ReturnType<typeof selectionsSchema.parse>) {
+  private validateSelections(settings: ReturnType<typeof editSelectionsSchema.parse>) {
     if (settings.connectionId && !this.db.select().from(schema.connections).where(eq(schema.connections.id, settings.connectionId)).get()) throw new AppError(422, 'missing_connection', message("errors.selected_connection_not_found"));
     this.selected(settings.promptId, 'prompts'); this.selected(settings.characterId, 'characters'); this.selected(settings.personaId, 'personas');
     this.contextPreset(settings.contextPresetId);
@@ -1283,11 +1354,19 @@ export class Store {
       this.bumpLibrary(); return id;
     })();
   }
-  updateChat(expected: number, chatId: string, input: ReturnType<typeof selectionsSchema.parse>, memoryImpactToken?: string) {
+  updateChat(expected: number, chatId: string, input: ReturnType<typeof editSelectionsSchema.parse>, memoryImpactToken?: string) {
     this.sqlite.transaction(() => {
       this.checkRevision(expected, chatId); this.ensureIdle(chatId); this.validateSelections(input);
       const previous = this.chat(chatId).settings;
-      const settings = { ...previous, ...input, instructions: '', character: '', persona: '' };
+      const promptId = input.promptId ?? previous.promptId;
+      // Preserve inline content still supplying an effective source. Unlinking a
+      // library participant must not bring back their obsolete inline description.
+      const settings = { ...previous, ...input, promptId,
+        connectionId: input.connectionId === undefined ? previous.connectionId : input.connectionId,
+        instructions: promptId ? '' : previous.instructions,
+        character: !input.characterId && !previous.characterId ? previous.character : '',
+        persona: !input.personaId && !previous.personaId ? previous.persona : '',
+      };
       this.saveSharedSettings(chatId, settings, memoryImpactToken);
       // Lorebook usage labels and links are cached with the library revision.
       if (settings.title !== previous.title || settings.lorebookId !== previous.lorebookId) this.bumpLibrary();
@@ -1414,7 +1493,7 @@ export class Store {
     return id;
   }
   importChat(input: ImportChat, resolveSettings: () => ReturnType<typeof selectionsSchema.parse>) {
-    return this.commitTranscriptImport(input, ['chat', input.title, input.characterId, input.personaId],
+    return this.commitTranscriptImport(input, ['chat', input.title, input.characterId, input.personaId, ...(input.interfaceLocale ? [input.interfaceLocale] : [])],
       () => this.insertNewChat(resolveSettings()).id);
   }
   importBranch(groupId: string, input: ImportBranch) {

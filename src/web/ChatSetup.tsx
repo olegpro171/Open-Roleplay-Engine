@@ -1,9 +1,10 @@
 import { MemoryModeField } from './MemoryModeField';
 import { hasPromptMarker } from '../shared/library';
+import { roleplayConnectionId } from '../shared/chat-defaults';
 import { usesMaximumCompression } from '../shared/memory-mode';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { StorySnapshot } from '../shared/transcript';
-import type { LibraryKind, LibrarySnapshot, selectionsSchema } from '../shared/library';
+import type { LibraryKind, LibrarySnapshot, editSelectionsSchema } from '../shared/library';
 import type { PromptDiagnostic } from '../shared/prompt-diagnostics';
 import { api } from './api';
 import { characterDropdownOptions, personaDropdownOptions } from './ChatParticipants';
@@ -18,9 +19,9 @@ import { errorText, formatMessage, message as msg, t, useLocale, type MessageTex
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { WarningDetails } from './WarningDialog';
 import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
-
 import { finishEditorFieldOnEnter } from './editor-field-keys';
-type Selection = ReturnType<typeof selectionsSchema.parse>;
+
+type Selection = ReturnType<typeof editSelectionsSchema.parse>;
 type SelectionKey = Exclude<keyof Selection, 'title' | 'targetInputTokens' | 'memoryMode'>;
 
 function selection(snapshot: StorySnapshot): Selection {
@@ -29,8 +30,8 @@ function selection(snapshot: StorySnapshot): Selection {
     title: settings.title,
     memoryMode: settings.memoryMode ?? 'target',
     targetInputTokens: settings.targetInputTokens,
-    connectionId: settings.connectionId ?? null,
-    promptId: settings.promptId ?? 'default',
+    connectionId: settings.connectionId,
+    promptId: settings.promptId,
     characterId: settings.characterId ?? null,
     personaId: settings.personaId ?? null,
     contextPresetId: settings.contextPresetId ?? null,
@@ -97,7 +98,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   const fieldsDisabled = leavingDisabled || working;
   const saveDisabled = fieldsDisabled || revision !== snapshot.revision;
   const leaveForStory = (returnFocus?: HTMLElement) => leaveGuard.leave(returnToChat, { returnFocus });
-  const model = library.connections.find(connection => connection.id === value.connectionId)?.model;
+  const connectionId = roleplayConnectionId(value.connectionId);
+  const model = library.connections.find(connection => connection.id === connectionId)?.model;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -133,8 +135,9 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   }
 
   function selector(key: SelectionKey, label: string, options: ReturnType<typeof libraryDropdownOptions>, describedBy?: string) {
-    return <label>{label}<Dropdown aria-label={label} aria-describedby={describedBy} disabled={fieldsDisabled} value={value[key] ?? ''} onChange={selected => {
-      setValue(previous => ({ ...previous, [key]: key === 'promptId' ? selected : selected || null }));
+    const current = key === 'connectionId' ? connectionId : value[key];
+    return <label>{label}<Dropdown aria-label={label} aria-describedby={describedBy} disabled={fieldsDisabled} value={current ?? ''} onChange={selected => {
+      setValue(previous => ({ ...previous, [key]: key === 'promptId' ? selected || undefined : selected || null }));
     }} options={options} /></label>;
   }
 
@@ -150,12 +153,12 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
         label={t('counts.warnings', { count: diagnostics.warnings.length })} title={diagnosticsLabel}>{close => (
         <ul className="warning-messages">{diagnostics.warnings.map(warning => <li key={warning.code}>
           <p>{formatMessage(warning.localized ?? warning.message)}</p>
-          <button type="button" className="secondary" disabled={leavingDisabled} onClick={() => {
+          {(warning.target !== 'prompts' || value.promptId) && <button type="button" className="secondary" disabled={leavingDisabled} onClick={() => {
             close();
             leaveGuard.leave(() => openLibraryItem({ kind: warning.target, id: warning.itemId }), { returnFocus: warningTrigger.current ?? undefined });
           }}>
             <Icon name="EditOutline" />{t('libraries.edit', { value: warning.target === 'prompts' ? t('interface.prompt_preset') : warning.target === 'characters' ? t('app.character') : t('libraries.lorebook') })}
-          </button>
+          </button>}
         </li>)}</ul>
       )}</WarningDetails>;
 
@@ -192,7 +195,10 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
               }}>{t('story_home.add_connection')}</button>}
             </div>
             <div className="chat-settings-field">
-              {selector('promptId', t('libraries.prompt_preset'), libraryDropdownOptions(library, 'prompts'))}
+              {selector('promptId', t('libraries.prompt_preset'), [
+                ...(snapshot.settings.promptId === undefined ? [{ value: '', label: t('chat_setup.inline_prompt') }] : []),
+                ...libraryDropdownOptions(library, 'prompts'),
+              ])}
               {promptWarnings}
             </div>
           </div>

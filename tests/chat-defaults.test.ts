@@ -39,7 +39,7 @@ it('applies current authenticated defaults only to new chats, preserves override
     if (!cookie) throw new Error('Missing session cookie');
     const auth = { ...headers, cookie };
     expect((await instance.app.inject({ method: 'GET', url, headers: auth })).json()).toEqual({
-      revision: 0, settings: { prompts: 'default', connections: null, contexts: 'default-context', ...defaultChatPolicy },
+      revision: 0, settings: { connections: null, ...defaultChatPolicy },
     });
     const cmd = (kind: ChatDefaultKind, id: string | null, revision: number, libraryRevision = instance.store.libraryRevision()) =>
       instance.app.inject({ method: 'PUT', url, headers: auth, payload: { kind, id, revision, libraryRevision } });
@@ -126,7 +126,7 @@ it('applies saved input target and memory mode at creation without modifying exi
     const saved = await save(0, settings);
     expect(saved.statusCode, saved.body).toBe(200);
     expect(saved.json()).toEqual({ revision: 1, settings: { ...initialChatDefaults.settings, ...settings } });
-    expect(JSON.parse(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8'))).toEqual({ version: 2, ...saved.json() });
+    expect(JSON.parse(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8'))).toEqual({ version: 3, ...saved.json() });
     expect((await save(0, settings)).statusCode).toBe(409);
     expect((await save(1, settings)).json()).toEqual(saved.json());
     const bookmark = await instance.app.inject({ method: 'PUT', url, headers, payload: {
@@ -144,7 +144,7 @@ it('applies saved input target and memory mode at creation without modifying exi
     expect(instance.store.snapshot(existing.id)).toEqual(existing);
     expect((await save(2, defaultChatPolicy)).statusCode).toBe(200);
     expect(JSON.parse(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8'))).toEqual({
-      version: 1, revision: 3, settings: { prompts: 'default', connections: null, contexts: null },
+      version: 3, revision: 3, settings: { connections: null, contexts: null, ...defaultChatPolicy },
     });
   } finally { await instance.app.close(); }
 });
@@ -212,5 +212,73 @@ it('falls back safely after unused defaults are deleted without changing other s
     const result = await app.inject({ method: 'POST', url: '/api/chats', headers: { ...headers, cookie }, payload: newChat });
     expect(result.statusCode).toBe(200);
     expect(store.snapshot(result.json().id).settings).toMatchObject({ promptId: 'default', connectionId: first, contextPresetId: null });
+  } finally { await app.close(); }
+});
+
+it('resolves language per category only on standalone creation, including transcript import', async () => {
+  const database = join(directory(), 'locale.sqlite');
+  const { app, store } = await createApp({ database });
+  const base = { host: 'localhost', origin: 'http://localhost' };
+  try {
+    const login = await app.inject({ method: 'POST', url: '/api/setup', headers: base, payload: { password: 'synthetic-locale-owner' } });
+    const headers = { ...base, cookie: login.headers['set-cookie']!.toString().split(';')[0] };
+    const post = async (url: string, payload: object) => {
+      const result = await app.inject({ method: 'POST', url, headers, payload });
+      expect(result.statusCode, result.body).toBe(200);
+      return store.snapshot(result.json().id);
+    };
+    const create = (interfaceLocale: string) => post('/api/chats', { ...newChat, interfaceLocale });
+    const ru = await create('ru-RU');
+    const en = await create('en-GB');
+    const ruPair = { promptId: 'default', contextPresetId: 'default-context' };
+    const enPair = { promptId: 'default-en', contextPresetId: 'default-context-en' };
+    expect(ru.settings).toMatchObject(ruPair);
+    expect(en.settings).toMatchObject(enPair);
+    expect((await create('de')).settings).toMatchObject(enPair);
+    expect(ru.settings).not.toHaveProperty('interfaceLocale');
+
+    const input = { title: 'Imported English', interfaceLocale: 'en', requestId: crypto.randomUUID(),
+      turns: [{ user: 'Open the door.', assistant: 'The door opens.', complete: true }] };
+    const imported = await post('/api/chats/import', input);
+    expect(imported.settings).toMatchObject(enPair);
+    const bookmark = await app.inject({ method: 'PUT', url: '/api/application/chat-defaults', headers,
+      payload: { revision: 0, libraryRevision: store.libraryRevision(), kind: 'prompts', id: 'default' } });
+    expect(bookmark.statusCode, bookmark.body).toBe(200);
+    expect((await create('en')).settings).toMatchObject({ promptId: 'default', contextPresetId: 'default-context-en' });
+    expect((await post('/api/chats/import', input)).id).toBe(imported.id);
+    const copied = await post(`/api/chats/${en.id}/branches`, { name: 'Another path', requestId: crypto.randomUUID(), revision: en.revision });
+    expect(copied.settings).toEqual(en.settings);
+    const branch = await post(`/api/chat-groups/${en.id}/branches/import`, { name: 'Alternate ending', requestId: crypto.randomUUID(), turns: input.turns });
+    expect(branch.settings).toEqual(en.settings);
+    expect(store.snapshot(ru.id).settings).toEqual(ru.settings);
+    expect(store.snapshot(en.id).settings).toEqual(en.settings);
+  } finally { await app.close(); }
+});
+
+it('preserves explicit legacy bookmarks and requires a prompt when the matching standard preset was removed', async () => {
+  const database = join(directory(), 'locale.sqlite');
+  const { app, store } = await createApp({ database });
+  try {
+    const base = { host: 'localhost', origin: 'http://localhost' };
+    const login = await app.inject({ method: 'POST', url: '/api/setup', headers: base, payload: { password: 'synthetic-locale-owner' } });
+    const headers = { ...base, cookie: login.headers['set-cookie']!.toString().split(';')[0] };
+    const create = (selections: object = {}) => app.inject({ method: 'POST', url: '/api/chats', headers,
+      payload: { ...newChat, interfaceLocale: 'en', ...selections } });
+    const old = { version: 1, revision: 7, settings: { connections: null, prompts: 'default', contexts: null } };
+    fs.writeFileSync(`${database}.chat-defaults.json`, JSON.stringify(old));
+    const retained = await create();
+    expect(retained.statusCode, retained.body).toBe(200);
+    expect(store.snapshot(retained.json().id).settings).toMatchObject({ promptId: 'default', contextPresetId: null });
+    expect(JSON.parse(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8'))).toEqual(old);
+
+    fs.unlinkSync(`${database}.chat-defaults.json`);
+    store.deleteLibrary(store.libraryRevision(), 'prompts', 'default-en');
+    store.deleteLibrary(store.libraryRevision(), 'contexts', 'default-context-en');
+    const missing = await create();
+    expect(missing.statusCode).toBe(409);
+    expect(missing.json().localized.key).toBe('new_chat.prompt_required');
+    const explicit = await create({ promptId: 'default' });
+    expect(explicit.statusCode, explicit.body).toBe(200);
+    expect(store.snapshot(explicit.json().id).settings).toMatchObject({ promptId: 'default', contextPresetId: null });
   } finally { await app.close(); }
 });

@@ -361,8 +361,13 @@ export function App() {
       };
       const cached = libraryCache.current;
       const scope = cached ? requested : fullRefresh;
+      const libraryQuery = new URLSearchParams({ includeLorebookUses: 'false' });
+      if (cached?.builtinPresetCatalog) {
+        libraryQuery.set('knownRevision', String(cached.revision));
+        libraryQuery.set('knownBuiltinCatalog', cached.builtinPresetCatalog);
+      }
       const [update, appearanceResult, defaults, behaviorResult] = await Promise.all([
-        scope.library ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?includeLorebookUses=false${cached ? `&knownRevision=${cached.revision}` : ''}`) : null,
+        scope.library ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?${libraryQuery}`) : null,
         scope.appearance ? read<unknown>('/application/appearance')
           .then(value => ({ value: appearanceStatusSchema.parse(value), error: null }))
           .catch(error => ({ value: null, error: errorText(error, msg("app.chat_appearance_could_not_be_loaded")) })) : null,
@@ -1165,6 +1170,7 @@ export function App() {
     <header className="topbar">
       <div className="brand"><BrandMark /><div><strong>{t("app.ore")}</strong><small>{t("app.your_stories_room_to_continue")}</small></div></div>
       <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
+        presetUpdates={Object.values(library.builtinPresets ?? {}).some(preset => preset.updateAvailable)}
         busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
       {view === 'story' && snapshot && <div className="story-sidebar-control">
         <button type="button" className="quiet" title={sidebarToggleLabel} aria-label={sidebarToggleLabel}
@@ -1187,7 +1193,9 @@ export function App() {
       ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
       ...(chatBehaviorError ? [msg('chat_behavior.shortcuts_unavailable', { error: chatBehaviorError })] : []),
     ]} actions={() => <button type="button" className="secondary" onClick={() => void refresh()}>{t('app.retry_loading')}</button>} />
-    {tab === 'data' && <ApplicationSettings signOut={signOut} signingOutDisabled={busy} chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
+    {tab === 'data' && <ApplicationSettings signOut={signOut} signingOutDisabled={busy}
+      presetRevision={library.revision} presetCatalog={library.builtinPresetCatalog} runCommand={command}
+      chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
     {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <div className="error-banner" role="alert">{toolError}<button onClick={() => setToolRetry(value => value + 1)}>{t("app.retry_loading")}</button></div>}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
     {view === 'story' && !snapshot && !failure && <main className="document-panel"><p role="status">{t('app.loading_your_story')}</p></main>}

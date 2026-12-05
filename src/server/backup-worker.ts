@@ -2,8 +2,9 @@ import Database from 'better-sqlite3';
 import { closeSync, openSync, rmSync } from 'node:fs';
 import { z } from 'zod';
 import { BackupValidationError } from '../core/errors.js';
-import { compareSnapshot, insertRow, sanitizePortable } from '../persistence/backup-store.js';
+import { compareSnapshot, insertRow, sanitizePortable, stateToken } from '../persistence/backup-store.js';
 import { backupTextFieldLimit, checkUploadedFieldSizes, invalidBackup, portableRowCount, rows, validateContent } from '../persistence/backup-validation.js';
+import { initializeBuiltinPresets } from '../persistence/builtin-presets.js';
 import { upgradeSingleBranches } from '../persistence/branch-upgrade.js';
 import { backupLimits, backupTables, type ReportBackupProgress } from '../shared/backups.js';
 import { backupTaskSchema, metadataSql } from './backup-work.js';
@@ -36,14 +37,15 @@ function inspect(task: Extract<Task, { kind: 'inspect' }>, report: ReportBackupP
       content.pragma('temp_store = FILE');
       const singleBranches = task.version < 16;
       const largeCards = task.version >= 18;
-      const tables = backupTables.filter(table => (!singleBranches || table !== 'chat_groups')
+      const tables = backupTables.filter(table => (task.version >= 23 || table !== 'builtin_presets')
+        && (!singleBranches || table !== 'chat_groups')
         && (task.version >= 22 || (table !== 'guidance_versions' && table !== 'guidance_operations')));
       const total = portableRowCount(source, tables);
       if (total > backupLimits.rows) throw invalidBackup('Portable content exceeds the 100,000-row limit.');
       report('reconstruct', 0, total);
       content.transaction(() => {
         content.pragma('defer_foreign_keys = ON');
-        content.exec('DELETE FROM chat_groups; DELETE FROM library;');
+        content.exec('DELETE FROM chat_groups; DELETE FROM library; DELETE FROM builtin_presets;');
         let count = 0;
         for (const table of tables) {
           phase = `Reading table ${table}`;
@@ -59,6 +61,7 @@ function inspect(task: Extract<Task, { kind: 'inspect' }>, report: ReportBackupP
             report('reconstruct', count, total);
           }
         }
+        if (task.version < 23) initializeBuiltinPresets(content, 'legacy-backup');
         if (singleBranches) upgradeSingleBranches(content);
         phase = 'Committing reconstructed backup tables';
       })();
@@ -76,7 +79,7 @@ function inspect(task: Extract<Task, { kind: 'inspect' }>, report: ReportBackupP
     try {
       preview.pragma('foreign_keys = ON');
       preview.pragma('temp_store = FILE');
-      return compareSnapshot(preview, content, undefined, report);
+      return compareSnapshot(preview, content, stateToken(preview, task.protectedPresets), report, task.protectedPresets);
     } finally { preview.close(); }
   } catch (error) {
     if (isDiskFull(error)) throw error;

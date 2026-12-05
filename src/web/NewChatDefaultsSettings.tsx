@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { chatDefaultPolicySchema, defaultChatPolicy, type ChatDefaultsStatus } from '../shared/chat-defaults';
 import { memoryModeSchema } from '../shared/memory-mode';
 import { Dropdown, NumberInput } from './Controls';
@@ -5,8 +6,9 @@ import { t, useLocale } from './localization';
 import type { SettingsAutosave } from './settings-autosave';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 
-export function NewChatDefaultsSettings({ autosave }: {
+export function NewChatDefaultsSettings({ autosave, children }: {
   autosave: SettingsAutosave<ChatDefaultsStatus['settings'], ChatDefaultsStatus>;
+  children?: ReactNode;
 }) {
   useLocale();
   const { draft, saving, error } = useSettingsState(autosave);
@@ -38,5 +40,6 @@ export function NewChatDefaultsSettings({ autosave }: {
         <p id="chat-defaults-mode-help" className="field-help small muted">{t('chat_defaults.mode_help')}</p>
       </div>
     </div>
+    {children}
   </section>;
 }
