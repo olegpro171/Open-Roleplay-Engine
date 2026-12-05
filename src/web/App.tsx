@@ -18,7 +18,6 @@ import { appearanceStatusSchema, defaultAppearance, type AppearanceStatus } from
 import { roleplayConnectionId, chatDefaultsStatusSchema, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults';
 import { newId } from './uuid';
 import { Icon } from './Icon';
-import { PersonaIcon } from './PersonaIcon';
 import { ApplicationSettings } from './ApplicationSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
@@ -1372,7 +1371,7 @@ export function App() {
                 </button>}
                 <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={!canImpersonate}
                   aria-keyshortcuts={mobileKeyboard ? undefined : macKeyboard ? 'Meta+I' : 'Control+I'} onClick={requestImpersonation}>
-                  <PersonaIcon />{t('impersonate.action')}
+                  {t('impersonate.action')}
                   {!mobileKeyboard && <kbd className="composer-action-shortcut" aria-hidden="true">{macKeyboard ? '⌘I' : 'Ctrl+I'}</kbd>}
                 </button>
               </ActionMenu>

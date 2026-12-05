@@ -216,6 +216,7 @@ for (const device of [
       await page.getByRole('button', { name: 'Composer actions', exact: true }).click();
       const action = page.getByRole('menuitem', { name: 'Impersonate', exact: true });
       await expect(action).toBeInViewport();
+      await expect(action.locator('svg')).toHaveCount(0);
       const badge = action.locator('kbd');
       if (device.badge && device.shortcut) {
         await expect(badge).toHaveText(device.badge);
