@@ -291,7 +291,7 @@ test('preserves an editor draft across layout changes and submits from the keybo
     await expect(page.getByRole('group', { name: 'Editor actions', exact: true })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();
   }
-  await page.getByLabel('Name', { exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   expect((await library(page)).personas.find(record => record.name === name)?.description).toBe('This draft survives changing the layout.');
 });

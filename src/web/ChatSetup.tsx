@@ -19,6 +19,7 @@ import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { WarningDetails } from './WarningDialog';
 import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
 
+import { finishEditorFieldOnEnter } from './editor-field-keys';
 type Selection = ReturnType<typeof selectionsSchema.parse>;
 type SelectionKey = Exclude<keyof Selection, 'title' | 'targetInputTokens' | 'memoryMode'>;
 
@@ -169,7 +170,7 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
         <p role="status">{dirty ? t('chat_setup.unsaved_changes') : ''}</p>
       </div>
       <SaveInPlaceShortcut formId={formId} enabled={!saveDisabled && dirty} />
-      <form id={formId} onSubmit={save}>
+      <form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={save}>
         {revision !== snapshot.revision && <p role="status">{t('libraries.this_chat_changed_reopen_chat_settings_to')}</p>}
         <section className="chat-settings-group" aria-labelledby={`${formId}-story`}>
           <h2 id={`${formId}-story`}>{t('app.story')}</h2>

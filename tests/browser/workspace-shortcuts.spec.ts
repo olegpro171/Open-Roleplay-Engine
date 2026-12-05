@@ -97,8 +97,57 @@ test('keeps the active Lorebook entry across a save in place', async ({ page }) 
   await expect.poll(async () => (await read()).lorebooks.find(book => book.name === 'Shortcut atlas')?.entries.length).toBe(2);
   await expect(entry).toHaveValue('Second marker');
   await entry.fill('Updated second marker');
+  await entry.press('Enter');
+  await expect(entry).not.toBeFocused();
+  await expect(entry).toHaveValue('Updated second marker');
+  expect((await read()).lorebooks.find(book => book.name === 'Shortcut atlas')?.entries.map(item => item.name))
+    .toEqual(['First marker', 'Second marker']);
   await entry.press('Control+s');
   await expect.poll(async () => (await read()).lorebooks.find(book => book.name === 'Shortcut atlas')?.entries.map(item => item.name))
     .toEqual(['First marker', 'Updated second marker']);
   await expect(entry).toHaveValue('Updated second marker');
+});
+
+test('Enter in a Library field ends editing without saving the draft', async ({ page }) => {
+  await setupScene(page, 'Mira waits.');
+  await navigateWorkspace(page, 'Libraries');
+  await selectLibraryCategory(page, 'Personas');
+  await page.getByRole('button', { name: 'New persona' }).click();
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  const description = page.getByRole('textbox', { name: 'Persona description', exact: true });
+  const read = async (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
+  const revision = (await read()).revision;
+  await name.fill('Enter draft');
+  await name.press('Enter');
+  await expect(name).toHaveValue('Enter draft');
+  await expect(name).not.toBeFocused();
+  expect((await read()).revision).toBe(revision);
+
+  await description.fill('First line');
+  await description.press('End');
+  await description.press('Enter');
+  await description.pressSequentially('Second line');
+  await expect(description).toHaveValue('First line\nSecond line');
+  expect((await read()).revision).toBe(revision);
+
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await save.press('Enter');
+  await expect(name).toBeHidden();
+  expect((await read()).personas.find(persona => persona.name === 'Enter draft')?.description).toBe('First line\nSecond line');
+});
+
+test('Enter in Chat settings keeps the new title as an unsaved draft', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const savedTitle = (await f.state()).settings.title;
+  await openChatTool(page, 'Chat settings');
+  const title = page.getByLabel('Chat title', { exact: true });
+  await title.fill('Draft chat title');
+  await title.press('Enter');
+  await expect(title).toHaveValue('Draft chat title');
+  await expect(title).not.toBeFocused();
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+  expect((await f.state()).settings.title).toBe(savedTitle);
+  await title.press('Control+s');
+  await expect.poll(async () => (await f.state()).settings.title).toBe('Draft chat title');
+  await expect(title).toBeVisible();
 });

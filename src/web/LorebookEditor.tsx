@@ -1,5 +1,6 @@
 import type { LibrarySaveReceipt } from './LibraryDraft';
 import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
+import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { flushSync } from 'react-dom';
 import { compareInsertionOrder, rankLoreEntry } from '../core/lore-entry-order';
 import { moveListItem } from './useListReorder';
@@ -245,7 +246,7 @@ export function LorebookEditor({ initial, recovered, currentRevision, busy, run,
   function panel(tabId: LoreTab) {
     return { id: `${formId}-${tabId}-panel`, role: 'tabpanel', 'aria-labelledby': `${formId}-${tabId}-tab`, hidden: tab !== tabId };
   }
-  return <NumberDraftContext.Provider value={numberDraft}><form ref={form} id={formId} className="lorebook-editor" onSubmit={event => void save(event)}>
+  return <NumberDraftContext.Provider value={numberDraft}><form ref={form} id={formId} className="lorebook-editor" onKeyDown={finishEditorFieldOnEnter} onSubmit={event => void save(event)}>
     <SaveInPlaceShortcut formId={formId} enabled={!busy && !stale && (!initial.id || dirty)} />
     <LibraryDraftNotice recovered={recovered} storageError={storageError} />
     <fieldset disabled={busy} className="tabbed-library-editor">

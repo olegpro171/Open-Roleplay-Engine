@@ -1,5 +1,6 @@
 import type { LibrarySaveReceipt } from './LibraryDraft';
 import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
+import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { DisclosureSummary } from './DisclosureSummary';
 import { moveListItem, useListReorder } from './useListReorder';
 import { LibraryImport } from './LibraryImport';
@@ -770,7 +771,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
       });
     })) saved();
   }
-  return <NumberDraftContext.Provider value={numberDraft}><form id={formId} onSubmit={e => void save(e)}><SaveInPlaceShortcut formId={formId} enabled={!busy && !stale && !outputConflict && (!initial.id || dirty)} /><LibraryDraftNotice recovered={recovered} storageError={storageError} /><fieldset disabled={busy} className={persona ? 'persona-editor' : 'tabbed-library-editor'}>
+  return <NumberDraftContext.Provider value={numberDraft}><form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={e => void save(e)}><SaveInPlaceShortcut formId={formId} enabled={!busy && !stale && !outputConflict && (!initial.id || dirty)} /><LibraryDraftNotice recovered={recovered} storageError={storageError} /><fieldset disabled={busy} className={persona ? 'persona-editor' : 'tabbed-library-editor'}>
     <legend className="sr-only">{libraryEditorTitle(initial.kind, Boolean(initial.id))}</legend>
     {contextPreset ? <ContextPresetFields value={contextPreset} change={setData} connections={connections} /> : connection ? <>
       <ConnectionFields value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}

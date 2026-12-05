@@ -1,5 +1,6 @@
 import type { LibrarySaveReceipt } from './LibraryDraft';
 import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
+import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { DisclosureSummary } from './DisclosureSummary';
 import { useTextState, errorText, t, message as msg, useLocale } from './localization';
 import { cardInstructionLabel, stateLabel } from './localization-labels';
@@ -180,7 +181,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
       placeholder={placeholder} maxLength={100_000} value={data[field]} onChange={event => setData({ ...data, [field]: event.target.value })} />;
   }
   return <EditorTokenEstimates><NumberDraftContext.Provider value={numberDraft}>
-    <form id={formId} onSubmit={event => { event.preventDefault(); void save(undefined, savesInPlace(event)); }}>
+    <form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={event => { event.preventDefault(); void save(undefined, savesInPlace(event)); }}>
       <SaveInPlaceShortcut formId={formId} enabled={!draftControlsDisabled && !processing && !stale && (!initial.id || dirty)} />
       <LibraryDraftNotice recovered={recovered} storageError={storageError} />
       <fieldset disabled={draftControlsDisabled} className="tabbed-library-editor character-editor">
