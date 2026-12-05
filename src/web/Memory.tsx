@@ -1,3 +1,4 @@
+import { RangeSlider } from './RangeSlider';
 import { DisclosureSummary } from './DisclosureSummary';
 import { type MemoryMode, usesMaximumCompression } from '../shared/memory-mode';
 import { MemoryModeField } from './MemoryModeField';
@@ -249,7 +250,7 @@ export function Memory({ snapshot, library, busy, run, editPreset, behavior, ope
         <label className="checkbox"><input type="checkbox" checked={zoom} onChange={e => setZoom(e.target.checked)} />{t("memory.zoom_timeline")}</label>
       </div>
       <label>{t("memory.saved_preparation")}<Dropdown aria-label={t("memory.saved_preparation")} disabled={Boolean(reviewToken)} value={historyId} onChange={id => { setHistoryId(id); setFrame(0); setInspected(null); }} options={[{ value: '', label: t("memory.current_committed_selection") }, ...snapshot.context.jobs.map(job => ({ value: job.id, label: `${new Date(job.createdAt).toLocaleString(locale())} · ${stateLabel(job.mode)} · ${stateLabel(job.status)}` }))]} /></label>
-      {details && <label className="snapshot-slider">{t("memory.saved_step", { frame: frame, frameCount: frameCount })}<input type="range" aria-label={t("memory.saved_preparation_step")} min={0} max={frameCount} value={frame} onChange={e => { setFrame(Number(e.target.value)); setInspected(null); }} /><small>{t("memory.history_inspection_only_current_chat_memory_is")}</small></label>}
+      {details && <label className="snapshot-slider">{t("memory.saved_step", { frame: frame, frameCount: frameCount })}<RangeSlider aria-label={t("memory.saved_preparation_step")} min={0} max={frameCount} value={frame} onChange={e => { setFrame(Number(e.target.value)); setInspected(null); }} /><small>{t("memory.history_inspection_only_current_chat_memory_is")}</small></label>}
       <div className="memory-plot">
         <MemoryTimeline nodes={nodes} selected={selected} stale={stale} archived={archived} turnIds={viewTurnIds} operation={operation} reusable={reusable} levels={levels} zoom={zoom} inspectedId={inspected?.id ?? null} deleting={deletion?.deletedIds} restoring={restoring} inspect={inspectSummary} />
         <div className="memory-legend">

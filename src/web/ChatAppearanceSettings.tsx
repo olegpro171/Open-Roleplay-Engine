@@ -1,6 +1,7 @@
-import { useId, useRef, type CSSProperties } from 'react';
+import { RangeSlider, RangeTicks } from './RangeSlider';
+import { useId, useRef } from 'react';
 import { t, useLocale } from './localization';
-import { chatTextScales, chatTextScaleSchema, themeSchema, type Appearance, type AppearanceStatus, type Theme } from '../shared/appearance';
+import { chatTextScales, chatTextScaleSchema, defaultAppearance, themeSchema, type Appearance, type AppearanceStatus, type Theme } from '../shared/appearance';
 import type { MessageKey } from '../shared/localization';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 import { ChatTextPreview, type ChatPreviewAppearance } from './ChatTextPreview';
@@ -63,10 +64,6 @@ export function ChatAppearanceSettings({ autosave }: { autosave: SettingsAutosav
   const { draft, status, saving, error } = useSettingsState(autosave);
   if (!draft) return null;
 
-  const textScaleStyle: CSSProperties & { '--text-scale-progress': string } = {
-    '--text-scale-progress': `${100 * (draft.chatTextScale - minTextScale) / (maxTextScale - minTextScale)}%`,
-  };
-
   return <section className="settings-section" aria-labelledby="chat-appearance-heading">
     <h2 id="chat-appearance-heading" tabIndex={-1}>{t("application_settings.chat_appearance")}</h2>
     <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />
@@ -94,18 +91,17 @@ export function ChatAppearanceSettings({ autosave }: { autosave: SettingsAutosav
         <h3 id="chat-text-size-heading">{t("chat_appearance_settings.chat_text_size")}</h3>
         <label htmlFor="chat-text-scale">{t("chat_appearance_settings.text_scale", { chatTextScale: draft.chatTextScale, value: '' })}</label>
         <p className="small muted" id="chat-text-scale-help">{t("chat_appearance_settings.adjust_message_text_independently_of_the_rest")}</p>
-        <div className="chat-text-scale-control" style={textScaleStyle}>
-          <input id="chat-text-scale" type="range" min={minTextScale} max={maxTextScale} step={textScaleStep} value={draft.chatTextScale}
-            aria-describedby="chat-text-scale-help" aria-valuetext={`${draft.chatTextScale}%`}
+        <div className="range-field">
+          <RangeSlider id="chat-text-scale" min={minTextScale} max={maxTextScale} step={textScaleStep} value={draft.chatTextScale}
+            aria-describedby="chat-text-scale-help chat-text-scale-default" aria-valuetext={`${draft.chatTextScale}%`}
             onChange={event => {
               const chatTextScale = chatTextScaleSchema.parse(Number(event.target.value));
               autosave.update({ chatTextScale });
             }} />
-          <div className="chat-text-scale-labels" aria-hidden="true">
-            {chatTextScales.map(scale => <div className="chat-text-scale-stop" key={scale}>
-              <span>{scale}%{scale === 100 && <small>{t("chat_appearance_settings.default")}</small>}</span>
-            </div>)}
-          </div>
+          <RangeTicks stops={chatTextScales} label={stop => `${stop}%`} defaultStop={{
+            id: 'chat-text-scale-default', value: defaultAppearance.chatTextScale,
+            label: t('controls.range_default_percent', { value: defaultAppearance.chatTextScale }),
+          }} />
         </div>
         <ChatTextPreview {...draft} />
       </fieldset>

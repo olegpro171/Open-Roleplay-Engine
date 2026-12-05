@@ -1,3 +1,4 @@
+import { RangeSlider, RangeTicks } from './RangeSlider';
 import { DisclosureSummary } from './DisclosureSummary';
 import { useId, useRef, useState } from 'react';
 import { EditorNameField, revealInvalidField } from './LibraryEditorFields';
@@ -50,7 +51,7 @@ export function ContextPresetFields({ value, change, connections }: {
     const percent = rates[field];
     const sliderValue = Math.max(5, Math.round(percent / 5) * 5);
     const defaultValue = defaultSummaryPercent[field];
-    const defaultLabel = t('libraries.summary_percent_default', { value: defaultValue });
+    const defaultLabel = t('controls.range_default_percent', { value: defaultValue });
     const sliderId = `${id}-${field}-percent`;
     const defaultId = `${sliderId}-default`;
     const savedId = `${sliderId}-saved`;
@@ -59,21 +60,17 @@ export function ContextPresetFields({ value, change, connections }: {
     const { low, high, lowMessage, highMessage } = summaryPercentAdvice[field];
     const warning = percent <= low ? lowMessage : percent >= high ? highMessage : null;
     const hints = [defaultId, offStep && savedId, warning && warningId].filter(Boolean).join(' ');
-    return <div className="memory-percentage">
+    return <div className="range-field memory-percentage">
       <div className="memory-percentage-heading">
         <label htmlFor={sliderId}>{t(label)}</label>
         <span aria-hidden="true">{percent}%</span>
       </div>
-      <input id={sliderId} type="range" min={5} max={100} step={5} value={sliderValue}
+      <RangeSlider id={sliderId} min={5} max={100} step={5} value={sliderValue}
         aria-valuetext={`${percent}%`} aria-describedby={hints} onChange={event => change({
           ...value, summaryPercent: { ...rates, [field]: Number(event.target.value) },
         })} />
-      <div className="memory-percentage-scale">
-        {summaryPercentStops.map(stop => <span key={stop} data-default={stop === defaultValue || undefined}>
-          {stop === 5 || stop === 100 ? <span aria-hidden="true">{stop}%</span> : stop === defaultValue
-            ? <span id={defaultId}>{defaultLabel}</span> : null}
-        </span>)}
-      </div>
+      <RangeTicks stops={summaryPercentStops} label={stop => stop === 5 || stop === 100 ? `${stop}%` : undefined}
+        defaultStop={{ value: defaultValue, label: defaultLabel, id: defaultId }} />
       {offStep && <small className="muted" id={savedId}>{t('libraries.summary_percent_saved', { value: percent })}</small>}
       <div role="status" id={warningId}>{warning && <p className="memory-percentage-warning">{t(warning)}</p>}</div>
     </div>;

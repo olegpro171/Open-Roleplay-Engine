@@ -1,3 +1,4 @@
+import { RangeSlider } from './RangeSlider';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
@@ -120,7 +121,7 @@ function ColorPickerDialog({ label, value, speaker, appearance, instant, change,
       <div className="color-picker-controls">
         <div className="color-picker-channels" dir="ltr">{channels.map(({ channel, label: key, max, unit, background }) => <label key={channel}>
           <span>{t(key)}<output>{Math.round(hsl[channel])}{unit}</output></span>
-          <input type="range" min={0} max={max} step={1} value={hsl[channel]} aria-label={t(key)} aria-valuetext={`${Math.round(hsl[channel])}${unit}`}
+          <RangeSlider colorTrack min={0} max={max} step={1} value={hsl[channel]} aria-label={t(key)} aria-valuetext={`${Math.round(hsl[channel])}${unit}`}
             style={{ backgroundImage: background }} onChange={event => changeHsl(channel, Number(event.target.value))} />
         </label>)}</div>
         <label className="color-picker-hex">{t('color_picker.hex')}

@@ -153,6 +153,9 @@ for (const width of [1440, 801, 800, 390, 320]) {
           expect(await content.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
           await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`settings-${category}-${theme}-${width}.png`) });
           if (category === 'Chat appearance') {
+            const size = section.getByRole('group', { name: 'Chat text size', exact: true });
+            await expect(size.getByRole('slider')).toHaveAccessibleDescription(/Default: 100%/);
+            await size.screenshot({ path: testInfo.outputPath(`text-size-${theme}-${width}.png`) });
             const preview = section.getByRole('region', { name: 'Chat text preview', exact: true });
             await preview.screenshot({ path: testInfo.outputPath(`chat-preview-${theme}-${width}.png`) });
             await expect(preview).toBeInViewport({ ratio: 0.99 });

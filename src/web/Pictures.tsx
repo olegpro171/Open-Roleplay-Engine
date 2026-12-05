@@ -1,3 +1,4 @@
+import { RangeSlider } from './RangeSlider';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { LocalizedError, useTextState, errorText, t, message as msg, useLocale } from './localization';
@@ -155,9 +156,9 @@ export function CropDialog({ image, close, apply, focusTarget }: { focusTarget?:
       const top = Math.max(0, Math.min(image.height - start.side, start.top - (event.clientY - start.y) * start.side / start.screen));
       setCrop(cropFromControls(image, controls.zoom, image.width === start.side ? 50 : left / (image.width - start.side) * 100, image.height === start.side ? 50 : top / (image.height - start.side) * 100));
     }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}><CroppedPicture image={image} crop={crop} /><div className="crop-grid" /></div>
-    <div className="crop-controls"><label>{t("pictures.zoom")}<output>{controls.zoom.toFixed(2)}×</output><input type="range" aria-label={t("pictures.zoom_2")} min="1" max="4" step="0.01" value={controls.zoom} onChange={event => update({ zoom: Number(event.target.value) })} /></label>
-      <label>{t("pictures.horizontal_position")}<output>{image.width === region.width ? t("pictures.centered_no_horizontal_travel") : `${Math.round(controls.horizontal)}%`}</output><input type="range" aria-label={t("pictures.horizontal_position_2")} min="0" max="100" step="1" disabled={image.width === region.width} value={controls.horizontal} onChange={event => update({ horizontal: Number(event.target.value) })} /></label>
-      <label>{t("pictures.vertical_position")}<output>{image.height === region.height ? t("pictures.centered_no_vertical_travel") : `${Math.round(controls.vertical)}%`}</output><input type="range" aria-label={t("pictures.vertical_position_2")} min="0" max="100" step="1" disabled={image.height === region.height} value={controls.vertical} onChange={event => update({ vertical: Number(event.target.value) })} /></label></div>
+    <div className="crop-controls"><label>{t("pictures.zoom")}<output>{controls.zoom.toFixed(2)}×</output><RangeSlider aria-label={t("pictures.zoom_2")} min="1" max="4" step="0.01" value={controls.zoom} onChange={event => update({ zoom: Number(event.target.value) })} /></label>
+      <label>{t("pictures.horizontal_position")}<output>{image.width === region.width ? t("pictures.centered_no_horizontal_travel") : `${Math.round(controls.horizontal)}%`}</output><RangeSlider aria-label={t("pictures.horizontal_position_2")} min="0" max="100" step="1" disabled={image.width === region.width} value={controls.horizontal} onChange={event => update({ horizontal: Number(event.target.value) })} /></label>
+      <label>{t("pictures.vertical_position")}<output>{image.height === region.height ? t("pictures.centered_no_vertical_travel") : `${Math.round(controls.vertical)}%`}</output><RangeSlider aria-label={t("pictures.vertical_position_2")} min="0" max="100" step="1" disabled={image.height === region.height} value={controls.vertical} onChange={event => update({ vertical: Number(event.target.value) })} /></label></div>
     <div className="actions crop-footer"><button type="button" className="secondary" onClick={() => setCrop(cropFromControls(image))}>{t("pictures.reset_crop")}</button><button type="button" onClick={() => apply(crop)}>{t("pictures.use_crop")}</button><button type="button" className="quiet" onClick={close}>{t("character_import.cancel")}</button></div>
   </ModalDialog>;
 }
