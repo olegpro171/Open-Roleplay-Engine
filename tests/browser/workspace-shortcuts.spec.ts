@@ -3,8 +3,59 @@ import type { LibrarySnapshot } from '../../src/shared/library';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
 import { openChatTool } from './chat-tools';
-import { navigateWorkspace } from './workspace-navigation';
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
+
+test('number shortcuts switch workspaces and protect drafts and open dialogs', async ({ page }) => {
+  await setupScene(page, 'Mira waits.');
+  const composer = page.getByLabel('Your next turn');
+  await composer.fill('Wait for the ferry.');
+  await composer.press('Control+Shift+2');
+  await composer.dispatchEvent('keydown', { code: 'Digit2', ctrlKey: true, isComposing: true });
+  await composer.dispatchEvent('keydown', { code: 'Digit2', ctrlKey: true, repeat: true });
+  await expect(composer).toBeFocused();
+  await composer.press('Control+2');
+  await expectCurrentWorkspace(page, 'Libraries');
+  await page.keyboard.press('Meta+3');
+  await expectCurrentWorkspace(page, 'Settings');
+  await page.keyboard.press('Meta+1');
+  await expect(composer).toHaveValue('Wait for the ferry.');
+
+  await openChatTool(page, 'Chat settings');
+  const title = page.getByLabel('Chat title', { exact: true });
+  await title.fill('Unsaved ferry title');
+  await title.press('Control+3');
+  const confirm = page.getByRole('dialog', { name: 'Leave editor?' });
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Meta+2');
+  await confirm.getByRole('button', { name: 'Go back' }).press('Enter');
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue('Unsaved ferry title');
+  await title.press('Meta+2');
+  await confirm.getByRole('button', { name: 'Leave editor', exact: true }).click();
+  await expectCurrentWorkspace(page, 'Libraries');
+});
+
+test.describe('with no selected chat', () => {
+  test.use({ starterChat: false });
+  test('number shortcuts return to New chat from compact navigation', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.goto('/');
+    await page.getByLabel('Owner password').fill('browser-synthetic-password');
+    await page.getByRole('button', { name: 'Create owner account' }).click();
+    const newChat = page.getByRole('main', { name: 'New chat', exact: true });
+    await expect(newChat).toBeVisible();
+    await page.getByRole('button', { name: 'Workspace', exact: true }).click();
+    await page.keyboard.press('Control+3');
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(newChat).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+3');
+    await expectCurrentWorkspace(page, 'Settings');
+    await page.keyboard.press('Control+1');
+    await expect(newChat).toBeVisible();
+  });
+});
 
 test('Impersonate shortcut acts on the Story draft without submitting it or repeating while held', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');

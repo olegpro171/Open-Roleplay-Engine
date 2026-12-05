@@ -11,7 +11,7 @@ export function savesInPlace(event: { nativeEvent: Event }) {
 export function SaveInPlaceShortcut({ formId, enabled }: { formId: string; enabled: boolean }) {
   useEffect(() => {
     const save = (event: KeyboardEvent) => {
-      if (!workspaceShortcut(event, 'KeyS') || document.querySelector('dialog[open], [role="menu"], [role="listbox"]')) return;
+      if (!workspaceShortcut(event, 'KeyS')) return;
       const form = document.getElementById(formId);
       if (!(form instanceof HTMLFormElement)) return;
       event.preventDefault();

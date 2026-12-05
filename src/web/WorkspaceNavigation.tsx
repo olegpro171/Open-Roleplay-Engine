@@ -1,8 +1,9 @@
-import { useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { ActionMenu } from './ActionMenu';
 import { PresetUpdateDot } from './PresetUpdateDot';
 import { Icon } from './Icon';
 import { t } from './localization';
+import { workspaceShortcut } from './composer-shortcuts';
 
 const destinations = ['story', 'library', 'data'] as const;
 export type WorkspaceDestination = (typeof destinations)[number];
@@ -12,14 +13,32 @@ export function WorkspaceNavigation({ current, labels, presetUpdates, busyLeavin
   labels: Record<WorkspaceDestination, string>;
   presetUpdates: boolean;
   busyLeavingEditor: boolean;
-  navigate: (destination: WorkspaceDestination, returnFocus: HTMLButtonElement) => void;
+  navigate: (destination: WorkspaceDestination, returnFocus?: HTMLButtonElement) => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+
+  function disabled(key: WorkspaceDestination) {
+    return busyLeavingEditor && !(key === 'library' && current === 'library');
+  }
+
+  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const destination = destinations.find((_, index) => workspaceShortcut(event, `Digit${index + 1}`));
+    if (!destination) return;
+    event.preventDefault();
+    if (!event.repeat && !disabled(destination)) navigate(destination);
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => handleShortcut(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   function links(compact: boolean) {
-    return destinations.map(key => <button key={key} type="button" role={compact ? 'menuitem' : undefined}
+    return destinations.map((key, index) => <button key={key} type="button" role={compact ? 'menuitem' : undefined}
       tabIndex={compact ? -1 : undefined} aria-current={key === current ? 'page' : undefined}
+      aria-keyshortcuts={`Meta+${index + 1} Control+${index + 1}`}
       aria-description={key === 'library' && presetUpdates ? t('builtin_presets.available') : undefined}
-      disabled={busyLeavingEditor && !(key === 'library' && current === 'library')}
+      disabled={disabled(key)}
       onClick={event => navigate(key, (compact && trigger.current) || event.currentTarget)}>
       {labels[key]}{key === 'library' && presetUpdates && <PresetUpdateDot />}
       {compact && key === current && <Icon name="Check" />}

@@ -848,8 +848,7 @@ export function App() {
   }
 
   const handleImpersonateShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (!canImpersonate || !workspaceShortcut(event, 'KeyI')
-      || document.querySelector('dialog[open], [role="menu"], [role="listbox"]')) return;
+    if (!canImpersonate || !workspaceShortcut(event, 'KeyI')) return;
     const target = event.target;
     if (target instanceof HTMLElement && target !== composerForm.current?.elements.namedItem('turn-input')
       && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], [role="combobox"]'))) return;
@@ -1153,7 +1152,7 @@ export function App() {
     story: t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story'),
     library: t('app.libraries'), data: t('app.settings'),
   };
-  function navigateWorkspace(destination: WorkspaceDestination, returnFocus: HTMLButtonElement) {
+  function navigateWorkspace(destination: WorkspaceDestination, returnFocus?: HTMLButtonElement) {
     if (destination === 'library' && tab === 'library') return;
     leaveEditor(() => {
       if (destination === 'library') setLibraryTarget(null);
