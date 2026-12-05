@@ -21,7 +21,7 @@ import { Icon } from './Icon';
 import { PersonaIcon } from './PersonaIcon';
 import { ApplicationSettings } from './ApplicationSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MemorySnapshot } from '../shared/contracts';
 import { api, ApiError, datasetChanged } from './api';
 import { changeSchema } from '../shared/changes';
@@ -846,14 +846,24 @@ export function App() {
     void command(() => impersonate(snapshot.id, snapshot.revision, draft, undefined, suggestion?.requestId));
   }
 
+  const handleImpersonateShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (!canImpersonate || !workspaceShortcut(event, 'KeyI')
+      || document.querySelector('dialog[open], [role="menu"], [role="listbox"]')) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && target !== composerForm.current?.elements.namedItem('turn-input')
+      && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], [role="combobox"]'))) return;
+    event.preventDefault();
+    if (!event.repeat) requestImpersonation();
+  });
+  const storyShortcutActive = view === 'story' && session?.authenticated === true && Boolean(snapshot && library);
+  useEffect(() => {
+    if (!storyShortcutActive) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => handleImpersonateShortcut(event);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [storyShortcutActive]);
+
   function submitWithChatShortcut(event: KeyboardEvent<HTMLTextAreaElement>, allowed: boolean) {
-    if (workspaceShortcut(event.nativeEvent, 'KeyI') && !document.querySelector('dialog[open], [role="menu"], [role="listbox"]')) {
-      if (!composerEdit) {
-        event.preventDefault();
-        if (!event.repeat) requestImpersonation();
-      }
-      return;
-    }
     if (!isComposerSendKey(event.nativeEvent, enterKeyBehavior, mobileKeyboard, macKeyboard)) return;
     event.preventDefault();
     if (!event.repeat && allowed) event.currentTarget.form?.requestSubmit();
@@ -1360,8 +1370,10 @@ export function App() {
                   onClick={event => composerNotices.restore(event.detail === 0)}>
                   <Icon name="ErrorOutline" />{showComposerNotices}
                 </button>}
-                <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={!canImpersonate} aria-keyshortcuts="Control+I Meta+I" title={macKeyboard ? "⌘I" : "Ctrl+I"} onClick={requestImpersonation}>
+                <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={!canImpersonate}
+                  aria-keyshortcuts={mobileKeyboard ? undefined : macKeyboard ? 'Meta+I' : 'Control+I'} onClick={requestImpersonation}>
                   <PersonaIcon />{t('impersonate.action')}
+                  {!mobileKeyboard && <kbd className="composer-action-shortcut" aria-hidden="true">{macKeyboard ? '⌘I' : 'Ctrl+I'}</kbd>}
                 </button>
               </ActionMenu>
             </div>

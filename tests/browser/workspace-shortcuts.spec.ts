@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { devices, expect } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
@@ -18,6 +18,45 @@ test('Impersonate shortcut acts on the Story draft without submitting it or repe
   await input.press('Control+i');
   await expect(panel).toBeVisible();
   await input.dispatchEvent('keydown', { key: 'i', code: 'KeyI', ctrlKey: true, repeat: true });
+  await f.write('/__test/finish', {});
+  await expect(panel.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
+  expect(await f.calls()).toHaveLength(1);
+  expect((await f.state()).turns).toHaveLength(1);
+  await expect(input).toHaveValue('Let Mira go first.');
+});
+
+test('Impersonate shortcut works off the composer only on the active Story page', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const input = page.getByLabel('Your next turn');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  await f.setMode('hold');
+  await input.fill('Let Mira go first.');
+
+  await page.getByRole('button', { name: 'Composer actions', exact: true }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Meta+i');
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expect(panel).toBeHidden();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Guidance', exact: true }).click();
+  const guidance = page.getByRole('dialog', { name: 'Guidance', exact: true });
+  await guidance.getByLabel('Author’s note').press('Meta+i');
+  await expect(guidance).toBeVisible();
+  await expect(panel).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(guidance).toBeHidden();
+
+  await openChatTool(page, 'Chat settings');
+  await page.getByLabel('Chat title', { exact: true }).press('Meta+i');
+  await page.getByRole('button', { name: 'Return without saving' }).click();
+  await expect(input).toHaveValue('Let Mira go first.');
+  expect(await f.calls()).toHaveLength(0);
+
+  await input.evaluate(field => field.blur());
+  await expect(input).not.toBeFocused();
+  await page.keyboard.press('Meta+i');
+  await expect(panel).toBeVisible();
   await f.write('/__test/finish', {});
   await expect(panel.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
   expect(await f.calls()).toHaveLength(1);
@@ -45,7 +84,9 @@ test('save shortcut in Chat settings updates the baseline without leaving the ed
   await expect(page.getByRole('button', { name: 'Save and return' })).toBeEnabled();
 
   await title.fill('Second saved title');
-  await title.press('Control+s');
+  await title.press('Enter');
+  await expect(title).not.toBeFocused();
+  await page.keyboard.press('Meta+s');
   await expect.poll(async () => (await f.state()).settings.title).toBe('Second saved title');
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeHidden();
   await page.getByRole('button', { name: 'Return without saving' }).click();
@@ -74,7 +115,9 @@ test('saving a new Library editor in place can update the same record again', as
   await expect(name).toHaveValue('Saved persona');
   expect((await read()).revision).toBe(revision);
   await name.fill('Revised persona');
-  await name.press('Meta+s');
+  await name.press('Enter');
+  await expect(name).not.toBeFocused();
+  await page.keyboard.press('Meta+s');
   await expect.poll(async () => (await read()).personas.find(persona => persona.id === id)?.name).toBe('Revised persona');
   await expect(name).toBeVisible();
   await expect((await read()).personas.filter(persona => /Saved persona|Revised persona/.test(persona.name))).toHaveLength(1);
@@ -150,4 +193,40 @@ test('Enter in Chat settings keeps the new title as an unsaved draft', async ({ 
   await title.press('Control+s');
   await expect.poll(async () => (await f.state()).settings.title).toBe('Draft chat title');
   await expect(title).toBeVisible();
+});
+
+for (const device of [
+  { label: 'Mac', platform: 'MacIntel', userAgent: devices['Desktop Chrome'].userAgent.replace(/\(.*?\)/, '(Macintosh; Intel Mac OS X 10_15_7)'), badge: '⌘I', shortcut: 'Meta+I' },
+  { label: 'Windows', platform: 'Win32', userAgent: devices['Desktop Chrome'].userAgent.replace(/\(.*?\)/, '(Windows NT 10.0; Win64; x64)'), badge: 'Ctrl+I', shortcut: 'Control+I' },
+  { label: 'Linux', platform: 'Linux x86_64', userAgent: devices['Desktop Chrome'].userAgent.replace(/\(.*?\)/, '(X11; Linux x86_64)'), badge: 'Ctrl+I', shortcut: 'Control+I' },
+  { label: 'iPhone', platform: 'iPhone', userAgent: devices['iPhone 13'].userAgent },
+  { label: 'Android', platform: 'Linux armv8l', userAgent: devices['Pixel 7'].userAgent },
+]) test(`Impersonate shows the right keyboard hint on ${device.label}`, async ({ browser, baseURL }, testInfo) => {
+  const desktop = Boolean(device.badge);
+  const context = await browser.newContext({
+    baseURL, userAgent: device.userAgent, hasTouch: !desktop,
+    viewport: desktop ? { width: 1280, height: 800 } : { width: 320, height: 760 },
+  });
+  try {
+    await context.addInitScript(platform => Object.defineProperty(navigator, 'platform', { get: () => platform }), device.platform);
+    const page = await context.newPage();
+    const f = await setupScene(page, 'Mira waits.');
+    for (const theme of ['dark', ...(device.label === 'Mac' || device.label === 'iPhone' ? ['light', 'midnight-black', 'porcelain'] as const : [])] as const) {
+      if (theme !== 'dark') await f.setTheme(theme);
+      await page.getByRole('button', { name: 'Composer actions', exact: true }).click();
+      const action = page.getByRole('menuitem', { name: 'Impersonate', exact: true });
+      await expect(action).toBeInViewport();
+      const badge = action.locator('kbd');
+      if (device.badge && device.shortcut) {
+        await expect(badge).toHaveText(device.badge);
+        await expect(badge).toBeVisible();
+        await expect(action).toHaveAttribute('aria-keyshortcuts', device.shortcut);
+      } else {
+        await expect(badge).toHaveCount(0);
+        await expect(action).not.toHaveAttribute('aria-keyshortcuts');
+      }
+      await action.screenshot({path:testInfo.outputPath(`impersonate-${theme}.png`)});
+      await page.keyboard.press('Escape');
+    }
+  } finally { await context.close(); }
 });
