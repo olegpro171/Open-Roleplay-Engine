@@ -982,6 +982,7 @@ export const russianMessages = {
   "connection_parameters.frequency_penalty": "Frequency penalty",
   "connection_parameters.seed": "Seed",
   "connection_parameters.reasoning_effort": "Уровень рассуждения",
+  "connection_parameters.reasoning_effort_help": "Чем выше уровень, тем больше усилий модель может потратить на обдумывание ответа.",
   "connection_parameters.provider_default": "По умолчанию",
   "connection_parameters.stop_sequence": "Стоп-последовательность {{number}}",
   "connection_parameters.remove": "Удалить",

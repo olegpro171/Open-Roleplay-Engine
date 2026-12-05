@@ -967,6 +967,7 @@ export const englishMessages = {
   "connection_parameters.frequency_penalty": "Frequency penalty",
   "connection_parameters.seed": "Seed",
   "connection_parameters.reasoning_effort": "Reasoning effort",
+  "connection_parameters.reasoning_effort_help": "Higher levels let the model spend more effort reasoning before it answers.",
   "connection_parameters.provider_default": "Provider default",
   "connection_parameters.stop_sequence": "Stop sequence {{number}}",
   "connection_parameters.remove": "Remove",
