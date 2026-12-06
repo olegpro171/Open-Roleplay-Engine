@@ -738,6 +738,7 @@ export const englishMessages = {
   "lan_settings.hostname_publish_failed": "ORE couldn’t publish its hostname on this network. Use the local IPv4 address while ORE retries.",
   "lan_settings.ipv4_fallback": "Local IPv4 — try this if the hostname does not work",
   "lan_settings.ipv4_address": "Local IPv4 address",
+  "lan_settings.firewall_help": "If another device on the same network can’t open the local IPv4 address, check the firewall on the computer running ORE. Allow incoming TCP connections from {{subnet}} to port {{port}}.",
   "lan_settings.vpn_help": "If you’re using a VPN and can’t connect to ORE over the local network, check the VPN settings on both the computer running ORE and the device you’re connecting from. Wherever a VPN is active, add this subnet to its exclusions (split tunneling).",
   "lan_settings.local_subnet": "Local subnet",
   "lan_settings.address_help": "Switching addresses may require signing in again. IPv4 may change; check this page for the current address.",

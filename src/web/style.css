@@ -1289,7 +1289,7 @@ label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-
 .lan-network-fields { max-inline-size:38rem; margin-block-start:8px; }
 .lan-network-fields > label { min-width:0; }
 .lan-address + .lan-address { margin-block-start:12px; }
-#lan-vpn-help { font-size:13px; color:var(--muted); }
+.lan-troubleshooting { font-size:13px; color:var(--muted); }
 .settings-panel h3, .settings-panel h4, .settings-panel h5 { font-size: 16px; font-weight: 550; }
 @media(max-width:800px) {
   .application-settings { display:grid; grid-template: auto minmax(0,1fr) / minmax(0,1fr); overflow:hidden; }

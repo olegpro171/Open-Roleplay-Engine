@@ -133,6 +133,14 @@ On Windows, ORE publishes its own `.local` name on the selected network. You can
 
 If the hostname fails, open the local IPv4 address shown alongside it. Switching addresses may require signing in again. If IPv4 works, check whether Wi-Fi, a VPN or Windows Firewall blocks multicast DNS (UDP port 5353) on your trusted private network. If both addresses fail, check that ORE selected the network your phone uses. On Windows, check that the firewall allows incoming connections to ORE’s `node.exe` on that private network. The Windows launcher uses the copy under `ORE-internal/runtime/`. Settings shows the current IPv4 address while LAN access is listening.
 
+On a Linux server with UFW enabled, allow incoming TCP connections to ORE from your trusted local subnet. The following example is for a Raspberry Pi running ORE on port `3000` with Wi-Fi interface `wlan0` on subnet `192.168.1.0/24`.
+
+```sh
+sudo ufw allow in on wlan0 from 192.168.1.0/24 to any port 3000 proto tcp
+```
+
+Use your server’s interface name and the subnet and port shown in ORE’s LAN settings.
+
 ## Data and backups
 
 The app stores chat content, character data, API keys, and other data locally on the computer where it is installed.

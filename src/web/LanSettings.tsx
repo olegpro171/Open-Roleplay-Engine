@@ -47,9 +47,10 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
       <label className="lan-address">{t('lan_settings.ipv4_fallback')}<input aria-label={t('lan_settings.ipv4_address')} aria-describedby="lan-address-help" type="text" readOnly spellCheck={false} value={status.runtime.ipv4Url} />
         <small id="lan-address-help">{t('lan_settings.address_help')}</small>
       </label>
+      <p className="lan-troubleshooting field-help">{t('lan_settings.firewall_help', { port: new URL(status.runtime.ipv4Url).port, subnet: status.runtime.subnet })}</p>
     </div>}
     {draft?.enabled && <fieldset className="settings-row" aria-describedby="lan-vpn-help">
-      <p id="lan-vpn-help">{t('lan_settings.vpn_help')}</p>
+      <p id="lan-vpn-help" className="lan-troubleshooting">{t('lan_settings.vpn_help')}</p>
       {status?.runtime.state === 'listening' && <label className="lan-address">{t('lan_settings.local_subnet')}
         <input className="settings-field" aria-label={t('lan_settings.local_subnet')} aria-describedby="lan-vpn-help" type="text" readOnly spellCheck={false} value={status.runtime.subnet} />
       </label>}
