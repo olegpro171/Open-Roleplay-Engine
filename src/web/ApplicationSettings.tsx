@@ -283,7 +283,7 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
           <section aria-labelledby="import-backup-heading"><div><h4 id="import-backup-heading" tabIndex={-1}>{t('application_settings.import_backup')}</h4>
             <p>{t('backup.import_help')}</p></div>
             <LibraryImport label={t('application_settings.select_backup_file')} dialogTitle={t('application_settings.import_backup')}
-              description={t('library_import.backup_description')} accept=".orebackup,.sqlite,.db,application/octet-stream"
+              accept=".orebackup,.sqlite,.db,application/octet-stream"
               disabled={busy || loading || Boolean(uncertain)} onChange={event => {
                 const file = event.target.files?.[0]; event.target.value = '';
                 if (file) { setError(''); setErrorDetails(''); setFileAction({ kind: 'import', file }); }
