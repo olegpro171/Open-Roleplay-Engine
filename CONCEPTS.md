@@ -63,6 +63,8 @@ Standard presets support explicit updates and restoration. Replacing locally mod
 
 A fresh installation starts without chats. Interactive creation requires a Connection, Character and prompt preset. Persona is optional. The previous chat and draft stay available until creation succeeds. New-chat choices apply to that chat alone.
 
+First-time owner setup selects **Maximum compression** for new chats. Existing installations retain their saved policy or the original **Fit input target** default if they never saved one.
+
 Before an explicit bookmark, standalone creation and transcript import select standard prompt and memory presets by the creating browser’s language (RU for Russian, EN otherwise). A bookmark pins the identity across languages. Clearing the prompt bookmark restores the language-based choice. Clearing the memory bookmark selects no memory preset. A deleted language-matched prompt requires a selection or bookmark. A missing memory preset leaves memory unselected. A missing Connection bookmark falls back to the first Connection or None. Changes to owner defaults apply to future standalone chats.
 
 Transcript import can create a standalone chat with optional participants or a branch using its parent’s settings. Both use the imported turns and skip greetings. JSONL export includes archived originals and selected replies. Unsupported metadata stays inert. Local tags, comments, speech colors and pictures do not become model instructions. [Interchange and presentation contracts](docs/COMPATIBILITY.md)

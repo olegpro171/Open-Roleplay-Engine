@@ -30,7 +30,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   const preset = { ...defaultContextPreset, name: 'Refinement memory', connectionId, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 };
   const { id: contextId } = await command('/api/library', { revision: (await libraries()).revision, kind: 'contexts', data: preset });
   const promptId = await createCompactPrompt(page);
-  const { id: chatId } = await command('/api/chats', { title: 'Refinement proof', targetInputTokens: 35_000, connectionId, promptId, characterId: null, personaId: null, contextPresetId: contextId });
+  const { id: chatId } = await command('/api/chats', { title: 'Refinement proof', targetInputTokens: 35_000, memoryMode: 'target', connectionId, promptId, characterId: null, personaId: null, contextPresetId: contextId });
   const state = () => page.request.get(`/api/chats/${chatId}`).then(response => response.json() as Promise<ChatSnapshot>);
   await command(`/api/__test/transcripts/${chatId}`, { revision: (await state()).revision, turns: Array.from({ length: 8 }, (_, i) => ({ user: `Turn ${i + 1}. ${'Mira offers Leon her brass key. '.repeat(7)}`, assistant: 'Leon promises to stay out of the cellar. '.repeat(7), complete: true })) }, 'PUT');
   await navigateWorkspace(page, 'Libraries');

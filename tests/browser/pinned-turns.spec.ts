@@ -229,7 +229,7 @@ test('an over-target managed request with pins prepares on Send without a Story 
   const prompt = await command('POST', '/api/library', { revision: await libraryRevision(), kind: 'prompts',
     data: { name: 'Managed pins', blocks: defaultPrompt.blocks.filter(block => block.kind === 'marker' && ['summary', 'pinned_messages', 'messages'].includes(block.marker)) },
   });
-  const { id } = await command('POST', '/api/chats', { title: 'Managed pinned story', targetInputTokens: 400, connectionId: storyModel.id,
+  const { id } = await command('POST', '/api/chats', { title: 'Managed pinned story', targetInputTokens: 400, memoryMode: 'target', connectionId: storyModel.id,
     promptId: prompt.id, contextPresetId: context.id, characterId: null, personaId: null,
   });
   const story = () => page.request.get(`/api/chats/${id}/story`).then(response => response.json() as Promise<StorySnapshot>);

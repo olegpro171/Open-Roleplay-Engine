@@ -24,7 +24,7 @@ test('inspects alternate identities and old versions without timeline collisions
   const connection = await command('/api/library', { revision: (await libraries()).revision, kind: 'connections', data: { name: 'Alternative inspector', endpoint, model: 'synthetic-summary', contextWindow: 100_000, maxOutputTokens: 1_000, customParameters: {} } });
   const preset = await command('/api/library', { revision: (await libraries()).revision, kind: 'contexts', data: { ...defaultContextPreset, name: 'Alternative context', connectionId: connection.id, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 } });
   const promptId = await createCompactPrompt(page);
-  const chat = await command('/api/chats', { title: 'Alternate memories', targetInputTokens: 500, connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
+  const chat = await command('/api/chats', { title: 'Alternate memories', targetInputTokens: 500, memoryMode: 'target', connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
   const state = () => page.request.get(`/api/chats/${chat.id}`).then(response => response.json() as Promise<ChatSnapshot>);
   const prepare = async (replacedId?: string) => {
     const { jobId } = await command(`/api/chats/${chat.id}/context/prepare`, { revision: (await state()).revision, requestId: crypto.randomUUID(), mode: 'prepare' });

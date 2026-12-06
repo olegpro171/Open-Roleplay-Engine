@@ -24,7 +24,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   const connection = await command('/api/library', { revision: (await libraries()).revision, kind: 'connections', data: { name: 'Variant model', model: 'synthetic-roleplay', endpoint, contextWindow: 100000, maxOutputTokens: 1000, customParameters: {} } });
   const preset = await command('/api/library', { revision: (await libraries()).revision, kind: 'contexts', data: { ...defaultContextPreset, connectionId: connection.id, minTail: 1, batchSize: 1, retainedPerLevel: 0 } });
   const promptId = await createCompactPrompt(page);
-  const chat = await command('/api/chats', { title: 'Variant proof', targetInputTokens: 10000, connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
+  const chat = await command('/api/chats', { title: 'Variant proof', targetInputTokens: 10000, memoryMode: 'target', connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
   const state = () => page.request.get(`/api/chats/${chat.id}`).then(response => response.json() as Promise<ChatSnapshot>);
   await command(`/api/__test/transcripts/${chat.id}`, { revision: (await state()).revision, turns: [{ user: 'An invitation. ' + 'The rain falls. '.repeat(100), assistant: 'Original A.', complete: true }] }, 'PUT');
   await page.reload();

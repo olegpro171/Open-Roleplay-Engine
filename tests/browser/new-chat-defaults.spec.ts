@@ -28,16 +28,17 @@ for (const width of [1440, 390]) {
     const target = defaults.getByRole('textbox', { name: 'Target input tokens', exact: true });
     const mode = defaults.getByRole('combobox', { name: 'Memory mode', exact: true });
     await expect(target).toHaveValue('32000');
+    await expect(mode).toHaveText('Maximum compression');
     await target.fill('0');
     expect((await readDefaults(page)).settings.targetInputTokens).toBe(defaultChatPolicy.targetInputTokens);
     await target.fill('24000');
     await mode.click();
-    await page.getByRole('option', { name: 'Maximum compression', exact: true }).click();
-    await expect.poll(async () => (await readDefaults(page)).settings).toMatchObject({ targetInputTokens: 24000, memoryMode: 'maximum' });
+    await page.getByRole('option', { name: 'Fit input target', exact: true }).click();
+    await expect.poll(async () => (await readDefaults(page)).settings).toMatchObject({ targetInputTokens: 24000, memoryMode: 'target' });
     await page.reload();
     await openDefaults();
     await expect(target).toHaveValue('24000');
-    await expect(mode).toHaveText('Maximum compression');
+    await expect(mode).toHaveText('Fit input target');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`new-chat-defaults-${width}.png`) });
     await expect.poll(async () => (await f.state()).settings).toEqual(before);
@@ -51,18 +52,19 @@ for (const width of [1440, 390]) {
     const created = (await readLibrary(page)).chats.find(chat => !earlier.chats.some(old => old.id === chat.id));
     if (!created) throw new Error('Missing created chat');
     const snapshot: ChatSnapshot = await page.request.get(`/api/chats/${created.id}`).then(response => response.json());
-    expect(snapshot.settings).toMatchObject({ targetInputTokens: 24000, memoryMode: 'maximum' });
+    expect(snapshot.settings.targetInputTokens).toBe(24000);
+    expect(snapshot.settings.memoryMode ?? 'target').toBe('target');
   });
 }
 
 for (const width of [1440, 390]) {
-  test(`fresh installations use both English presets without pinning a bookmark at ${width}px`, async ({ page, browserApp }, testInfo) => {
+  test(`fresh installations use Maximum compression and both English presets at ${width}px`, async ({ page, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
-    expect((await readDefaults(page)).settings).toEqual({ connections: null, ...defaultChatPolicy });
+    expect((await readDefaults(page)).settings).toEqual({ connections: null, targetInputTokens: 32_000, memoryMode: 'maximum' });
     const library = await readLibrary(page);
     const builtIns = [
       { category: 'Prompts', preset: library.prompts.find(item => item.id === 'default-en') },
@@ -75,6 +77,11 @@ for (const width of [1440, 390]) {
       expect(saved.ok()).toBe(true);
       await page.reload();
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await navigateWorkspace(page, 'Settings');
+      await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
+      const defaults = page.getByRole('region', { name: 'New chat defaults', exact: true });
+      await expect(defaults.getByRole('combobox', { name: 'Memory mode', exact: true })).toHaveText('Maximum compression');
+      await defaults.screenshot({ path: testInfo.outputPath(`${theme}-maximum-compression-${width}.png`), animations: 'disabled' });
       await navigateWorkspace(page, 'Libraries');
       for (const { category, preset } of builtIns) {
         if (!preset) throw new Error('Missing factory preset');
@@ -90,6 +97,7 @@ for (const width of [1440, 390]) {
     await chooseNewChatCharacter(page, 'Factory defaults character');
     await page.getByRole('button', { name: 'Start chat', exact: true }).click();
     await openNewChatSettings(page);
+    await expect(page.getByRole('radio', { name: 'Maximum compression', exact: true })).toBeChecked();
     for (const { category, preset } of builtIns) {
       if (!preset) throw new Error('Missing factory preset');
       await expect(page.getByRole('combobox', { name: category === 'Prompts' ? 'Prompt preset' : 'Memory preset', exact: true })).toContainText(preset.name);
@@ -97,7 +105,7 @@ for (const width of [1440, 390]) {
     const created = (await readLibrary(page)).chats.find(chat => !library.chats.some(old => old.id === chat.id));
     if (!created) throw new Error('Missing created chat');
     const snapshot: ChatSnapshot = await page.request.get(`/api/chats/${created.id}`).then(response => response.json());
-    expect(snapshot.settings).toMatchObject({ promptId: 'default-en', contextPresetId: 'default-context-en' });
+    expect(snapshot.settings).toMatchObject({ promptId: 'default-en', contextPresetId: 'default-context-en', memoryMode: 'maximum' });
   });
 }
 

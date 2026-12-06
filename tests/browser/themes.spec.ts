@@ -364,7 +364,7 @@ for (const choice of themeCases) test(`${choice.theme} covers story, menus, memo
   const preset = (await library()).contexts.find(item => item.name === 'Theme memory');
   if (!preset) throw new Error('Missing memory preset');
   const promptId = await createCompactPrompt(page);
-  await command('/api/chats', { title: 'Theme review', targetInputTokens: 800, connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
+  await command('/api/chats', { title: 'Theme review', targetInputTokens: 800, memoryMode: 'target', connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
   const chat = (await library()).chats.find(item => item.title === 'Theme review');
   if (!chat) throw new Error('Missing chat');
   const state = (): Promise<ChatSnapshot> => page.request.get(`/api/chats/${chat.id}`).then(response => response.json());

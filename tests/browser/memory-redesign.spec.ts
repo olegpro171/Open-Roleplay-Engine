@@ -57,7 +57,7 @@ async function memoryStory(page: Page, url: string, title: string, length: numbe
     data: { ...defaultContextPreset, name: `${title} preset`, minTail: 2, batchSize: 2, promotionGroup: 2 },
   });
   const { id } = await write<{ id: string }>('POST', '/api/chats', {
-    title, targetInputTokens: 200, connectionId: connection.id, contextPresetId: preset.id, promptId,
+    title, targetInputTokens: 200, memoryMode: 'target', connectionId: connection.id, contextPresetId: preset.id, promptId,
     characterId: null, personaId: null,
   });
   const path = `/api/chats/${id}`;

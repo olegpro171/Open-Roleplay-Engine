@@ -298,7 +298,7 @@ test('an unresolved note never disables Stop for memory work started by another 
   const current = await state(page, id);
   const selection = await page.request.put(`/api/chats/${id}/selections`, { headers, data: { revision: current.revision, settings: {
     title: current.settings.title, connectionId: current.settings.connectionId, promptId: 'default', characterId: null, personaId: null,
-    contextPresetId, targetInputTokens: 600,
+    contextPresetId, targetInputTokens: 600, memoryMode: 'target',
   } } });
   expect(selection.ok()).toBe(true);
   const imported = await page.request.put(`/api/__test/transcripts/${id}`, { headers, data: { revision: (await state(page, id)).revision,

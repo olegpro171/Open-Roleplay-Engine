@@ -21,7 +21,7 @@ async function setup(page: Page, targetInputTokens = 20_000) {
     name: 'Sweep mock', endpoint, model: 'synthetic-roleplay', contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {},
   } });
   const chat = await post('/api/chats', { title: `Sweep ${test.info().testId}`, connectionId: connection.id,
-    promptId: 'default', characterId: null, personaId: null, contextPresetId: 'default-context', targetInputTokens });
+    promptId: 'default', characterId: null, personaId: null, contextPresetId: 'default-context', targetInputTokens, memoryMode: 'target' });
   let snapshot: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
   // Both parts of this turn exceed the available editing height.
   await post(`/api/__test/transcripts/${chat.id}`, { revision: snapshot.revision, turns: [{ complete: true,

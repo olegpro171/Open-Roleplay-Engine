@@ -60,7 +60,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const contextId = (await libraries()).contexts.find(preset => preset.name === 'Imported story memory')!.id;
   expect((await libraries()).contexts.find(preset => preset.id === contextId)?.repairPrompt).toContain('Keep unaffected wording exactly');
   const promptId = await createCompactPrompt(page);
-  const original = await post('/api/chats', { title: 'Imported compaction proof', targetInputTokens: 700, connectionId: roleplay.id, promptId, characterId: null, personaId: null, contextPresetId: contextId });
+  const original = await post('/api/chats', { title: 'Imported compaction proof', targetInputTokens: 700, memoryMode: 'target', connectionId: roleplay.id, promptId, characterId: null, personaId: null, contextPresetId: contextId });
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Imported compaction proof', exact: true }) }).click();
   await navigateWorkspace(page, 'Story');

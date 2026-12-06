@@ -48,7 +48,7 @@ export async function addChatCharacter(page: Page, name: string) {
 export async function openBlankChatFixture(page: Page) {
   const response = await page.request.post('/api/chats', {
     headers: { Origin: new URL(page.url()).origin },
-    data: { title: 'A new story', targetInputTokens: defaultChatInputTarget, characterId: null, personaId: null },
+    data: { title: 'A new story', targetInputTokens: defaultChatInputTarget, memoryMode: 'target', characterId: null, personaId: null },
   });
   expect(response.ok(), await response.text()).toBe(true);
   const { id } = await response.json();

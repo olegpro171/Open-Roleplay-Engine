@@ -285,6 +285,8 @@ export async function createApp(options: {
   app.post('/api/setup', async (request, reply) => {
     if (!isLoopback(request.ip) || lan.isLanRequest(request.raw)) throw new AppError(403, 'local_setup_only', message("errors.create_the_owner_account_from_the_server_computer"));
     const { password } = passwordSchema.parse(request.body);
+    // Save the initial policy before committing the owner so a failed write can be retried through setup.
+    if (options.database !== ':memory:' && auth.setupRequired()) chatDefaults.initialize();
     setSession(reply, await auth.setup(password));
     return { ok: true };
   });
