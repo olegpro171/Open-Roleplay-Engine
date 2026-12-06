@@ -1,4 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
+import { dismissWarning } from './warning-dialog';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -411,6 +412,7 @@ test('Send pauses for deletion review, survives reload, and resumes only after c
   await expect(page.locator(`[data-summary-id="${summary.id}"]`)).toHaveClass(/deleting/);
   await inspectReview(page, review, testInfo, browserApp.url, 'Decline and stop');
   await review.getByRole('button', { name: 'Decline and stop', exact: true }).click();
+  await dismissWarning(page, 'Last preparation stopped: The owning response was cancelled. Committed memory remains selected.');
   await expect(review).toHaveCount(0);
   expect((await state()).context.summaries.map(node => node.id)).toContain(summary.id);
   expect((await state()).turns.at(-1)?.complete).toBe(false);

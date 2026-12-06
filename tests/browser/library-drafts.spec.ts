@@ -1,4 +1,5 @@
 import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
+import { dismissWarning } from './warning-dialog';
 import { selectLibraryCategory } from './library-card-helpers';
 import { openNewChatSettings, openBlankChatFixture } from './chat-tools';
 import { expect, type Dialog, type Page } from '@playwright/test';
@@ -339,6 +340,7 @@ test('can reopen and edit a collapsed prompt block after a conflicting save', as
   });
   await page.getByRole('textbox', { name: 'Name', exact: true }).evaluate((input: HTMLInputElement) => input.form?.requestSubmit());
   await reloadWithWarning(page);
+  await dismissWarning(page, 'The Library changed since this draft was opened. Copy your edits before discarding the draft and opening the current record.');
   await page.getByText('Show draft fields to copy', { exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Draft fields', exact: true })).toHaveValue(/Updated local prompt draft\./);
   expect(writes).toEqual([]);

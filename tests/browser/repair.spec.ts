@@ -148,7 +148,7 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   // Approval is durable even if generating the following candidate fails.
   await request.post('/__test/mode', { data: { mode: 'placeholder' } });
   await dialog.getByRole('button', { name: 'Approve & Next', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveText('The summarizer returned placeholder text instead of a summary.');
   expect((await state()).context.summaries.some(node => node.approved && node.text === 'Reviewed continuity: Mira kept her key.')).toBe(true);
   await request.post('/__test/mode', { data: { mode: 'reasoning' } });
   await dialog.getByRole('button', { name: 'Regenerate', exact: true }).click();
@@ -184,6 +184,7 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await request.post('/__test/mode', { data: { mode: 'refusal' } });
   await page.getByRole('button', { name: 'Repair summaries', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('refused');
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   await dialog.getByText('Inspect rejected summary anyway', { exact: true }).click();
   await expect(dialog.getByRole('region', { name: 'Rejected summary', exact: true })).toContainText("I can't help with this.");
   await expect(dialog.getByRole('button', { name: /^Approve &/ })).toBeDisabled();

@@ -1,4 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
+import { dismissWarning } from './warning-dialog';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { test, expect, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -316,10 +317,11 @@ test('refreshes another tab, prunes deleted filters, retains failed drafts and r
   await expect(filters(page)).toHaveCount(0);
   await row(page, 'Tag concurrent').getByRole('heading').getByRole('button').click(); await page.getByLabel('Character description').fill('Draft retained on conflict');
   await page.route(`**/api/library/${character.id}`, route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic tag save conflict' }) }));
-  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByRole('alert').filter({ hasText: 'Synthetic tag save conflict' }).first()).toBeVisible();
-  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await dismissWarning(page, 'Synthetic tag save conflict');
   await expect(page.getByLabel('Character description')).toHaveValue('Draft retained on conflict'); await page.unroute(`**/api/library/${character.id}`);
   await command(other, '/library/tags', { revision: (await library(other)).revision, name: 'concurrent-change' });
+  await dismissWarning(page, 'The library changed. Your unsaved edits and picture draft remain here.');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await confirmLeaveEditor(page);
   await row(page, 'Tag concurrent').getByRole('heading').getByRole('button').click();

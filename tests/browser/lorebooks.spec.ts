@@ -1,4 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
+import { dismissWarning } from './warning-dialog';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
 import { test, expect, type Page } from '@playwright/test';
@@ -242,6 +243,7 @@ test('reviews separate and embedded imports and retries a lost import acknowledg
   const commands: unknown[] = [];
   await page.route('**/api/library/lorebooks/import', async route => { commands.push(route.request().postDataJSON()); await route.fetch(); await route.abort('failed'); });
   await page.getByRole('button', { name: 'Import reviewed lorebook', exact: true }).click();
+  await dismissWarning(page, 'Could not reach the server. Check your connection and try again.');
   await expect(page.getByRole('button', { name: 'Retry reviewed import', exact: true })).toBeEnabled();
   await expect.poll(async () => (await library(page)).lorebooks.length).toBe(before + 1);
   await page.unroute('**/api/library/lorebooks/import');
@@ -278,13 +280,17 @@ test('reviews separate and embedded imports and retries a lost import acknowledg
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Legacy harbor keeper', exact: true }) }).getByRole('heading').getByRole('button').click();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
   await page.getByRole('button', { name: 'Extract embedded lorebook', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Embedded lorebook extracted' })).toBeVisible();
-  await expect(page.getByLabel('Book name', { exact: true })).toHaveValue("Legacy harbor keeper's lorebook");
+  const extractedName = "Legacy harbor keeper's lorebook";
+  await expect(page.getByLabel('Book name', { exact: true })).toHaveValue(extractedName);
+  await expect(page.getByLabel('Lore content', { exact: true })).toHaveValue('The bell is bronze.');
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   const afterExtraction = await library(page);
   expect(afterExtraction.lorebooks.length).toBe(beforeExtraction + 1);
+  const extracted = afterExtraction.lorebooks.find(book => book.name === extractedName);
+  expect(extracted).toBeDefined();
   const linked = afterExtraction.characters.find(item => item.id === legacy.id);
   expect(linked?.description).toBe('Existing editable description.');
-  expect(linked?.lorebookId).toBeTruthy();
+  expect(linked?.lorebookId).toBe(extracted?.id);
 });
 
 test('preserves regex commas and key boundaries when switching modes and entries', async ({ page }, testInfo) => {

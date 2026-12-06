@@ -1,4 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
+import { dismissWarning } from './warning-dialog';
 import { selectLibraryCategory } from './library-card-helpers';
 import { openChatTool } from './chat-tools';
 import { test, expect, devices, type Page } from '@playwright/test';
@@ -898,6 +899,7 @@ test('an unanswered Send keeps the text selectable and releases the composer eve
   await expect(more).toBeDisabled();
   await expect(more).not.toHaveAccessibleDescription('Show composer notices');
   await expect(composer).toBeEditable({ timeout: 12_000 });
+  await dismissWarning(page, 'Confirmation timed out.');
   await unconfirmed.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(more).toHaveAccessibleDescription('Show composer notices');
   await more.click();
@@ -926,9 +928,11 @@ test('keeps edits made after an uncertain Send when the reconnect reveals a comm
     await route.abort('failed');
   });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await dismissWarning(page, 'Could not reach the server. Check your connection and try again.');
   await expect(page.getByRole('article')).toHaveCount(1);
   await expect(composer).toBeEditable();
   await composer.fill(edited);
+  await expect(composer).toHaveValue(edited);
   await page.unroute(`**${path}`);
   await page.reload();
   const keep = page.getByRole('button', { name: 'Use recovered draft' });

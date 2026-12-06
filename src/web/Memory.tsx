@@ -178,7 +178,9 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const levels = Math.max(2, ...nodes.map(node => node.level), operation?.level ?? 0);
   const repairJob = snapshot.context.jobs.find(job => job.mode === 'repair' && (job.status === 'running' || job.status === 'awaiting_review' || job.id === repairSession && ['failed', 'interrupted'].includes(job.status)));
   const latestJob = snapshot.context.jobs[0];
-  const failedPreparation = latestJob?.error && latestJob.sourceRevision === snapshot.revision && planCurrent && !plan?.ready
+  // An open repair review already presents its job's error and recovery actions.
+  const failedPreparation = latestJob?.error && latestJob.id !== repairJob?.id
+    && latestJob.sourceRevision === snapshot.revision && planCurrent && !plan?.ready
     ? { id: 'preparation' as const, occurrence: latestJob.id } : null;
   const start = (mode: Exclude<ContextJob['mode'], 'refresh'>) => run(async () => {
     if (mode !== 'repair' && (!retrySettings.draft || retrySettings.saving || retrySettings.error || autoRetry && !retryControls.current?.querySelector<HTMLInputElement>('input[required]')?.reportValidity())) return;

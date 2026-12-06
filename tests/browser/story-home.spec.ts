@@ -1,4 +1,5 @@
 import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
+import { dismissWarning } from './warning-dialog';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -480,7 +481,7 @@ test('edits selected cards from New chat and returns there after saving and reco
     status: 422, json: { message: 'Synthetic character save rejection.' },
   }), { times: 1 });
   await button(page, 'Save').click();
-  await expect(page.getByText('Synthetic character save rejection.').first()).toBeVisible();
+  await dismissWarning(page, 'Synthetic character save rejection.');
   await expect(name).toHaveValue('Grove guide');
   expect((await library(page)).characters).toEqual(before.characters);
   await button(page, 'Save').click();

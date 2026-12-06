@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { dismissWarning } from './warning-dialog';
 import { authorNoteStatusSchema } from '../../src/shared/author-note';
 import type { RequestPreview, ChatSnapshot } from '../../src/shared/contracts';
 import type { StorySnapshot } from '../../src/shared/transcript';
@@ -469,7 +470,7 @@ test.describe('Automatic guidance', () => {
     });
     await skip.click();
     await input.press('ControlOrMeta+Enter');
-    await expect(page.getByText('Temporary save failure', { exact: true })).toBeVisible();
+    await dismissWarning(page, 'Temporary save failure');
     await expect(input).toHaveValue('The door opens slowly.');
     await expect(skipStatus).toBeVisible();
     expect((await state(page, id)).turns[0].assistant.text).toBe('The door opens.');
@@ -726,7 +727,7 @@ test.describe('Automatic guidance', () => {
       } else await route.continue();
     });
     await learn.click();
-    await expect(page.getByText('Lost acknowledgement',{exact:true})).toBeVisible();
+    await dismissWarning(page, 'Lost acknowledgement');
     await expect.poll(() => guidanceStatus(page, id)).toBe('unchanged');
     await learn.click();
     await expect(learn).toHaveCount(0);
