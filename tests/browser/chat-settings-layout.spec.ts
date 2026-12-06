@@ -97,8 +97,27 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   await branchContext.click();
   await peekButton.click();
   const peek = page.getByRole('dialog', { name: 'Prompt peek', exact: true });
+  const usage = peek.getByRole('region', { name: 'Estimated input', exact: true });
+  const breakdown = peek.getByRole('region', { name: 'Input breakdown', exact: true });
+  await expect(usage).toContainText(`${savedTokens.toLocaleString('en')} tokens`);
+  const targetShare = (savedTokens / targetInputTokens).toLocaleString('en', { style: 'percent', maximumFractionDigits: 1 });
+  await expect(usage).toContainText(`${targetShare} of input target (${savedTarget})`);
   await expect(peek.getByRole('region', { name: 'Assembled prompt', exact: true })).toBeVisible();
   await expect(peek.locator('.prompt-message.draft')).toHaveCount(0);
+  for (const width of [580, 560]) {
+    await page.setViewportSize({ width, height: 900 });
+    const usageBox = (await usage.boundingBox())!;
+    const breakdownBox = (await breakdown.boundingBox())!;
+    if (width === 560) {
+      expect(breakdownBox.y).toBeGreaterThan(usageBox.y + usageBox.height);
+      expect(breakdownBox.x).toBeCloseTo(usageBox.x);
+    } else {
+      expect(breakdownBox.x).toBeGreaterThan(usageBox.x + usageBox.width);
+      expect(breakdownBox.y).toBeCloseTo(usageBox.y);
+    }
+    expect(await peek.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Close peek', exact: true }).click();
   await branchContext.click();
 
@@ -121,6 +140,11 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
       await peekButton.scrollIntoViewIfNeeded();
       await expect(sidebar.getByRole('meter')).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}-context.png`), animations: 'disabled' });
+      await peekButton.click();
+      await expect(breakdown.getByRole('list')).toBeVisible();
+      expect(await peek.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await peek.screenshot({ path: testInfo.outputPath(`${theme}-${width}-peek.png`), animations: 'disabled' });
+      await peek.getByRole('button', { name: 'Close peek' }).click();
       await branchContext.click();
       if (width === 390) await chatDetails.click();
       await expect(save).toBeInViewport();

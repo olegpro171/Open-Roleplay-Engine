@@ -434,7 +434,17 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .allocation-legend.compact li > span:first-child { overflow-wrap:anywhere; }
 .allocation-legend.compact .allocation-values { display:contents; }
 .allocation-legend.compact .allocation-values > * { text-align:end; white-space:nowrap; }
-.prompt-peek .allocation-legend.compact { inline-size:fit-content; max-inline-size:100%; column-gap:12px; }
+.peek-input-summary { display:flex; flex-wrap:wrap; align-items:flex-start; gap:20px 32px; }
+.peek-input-summary > section { min-inline-size:0; overflow-wrap:anywhere; }
+.peek-input-summary > section:first-child { flex:3 1 11.25rem; }
+.peek-input-summary > section:last-child { flex:5 1 18.75rem; }
+.peek-input-summary h3 { margin:0 0 8px; font-size:14px; }
+.peek-token-count, .peek-limit-share { margin:0; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.peek-token-count strong { font-size:30px; font-weight:650; line-height:1.2; color:var(--text); }
+.peek-input-summary .input-meter { height:5px; margin:9px 0 6px; }
+.peek-input-summary .allocation-bar { height:10px; margin:0 0 10px; }
+.peek-input-summary .allocation-legend.compact { margin:0; gap:6px 12px; font-size:13px; }
+.peek-input-summary .allocation-legend small { font-size:12px; }
 .allocation-bar{display:flex;height:16px;border-radius:5px;overflow:hidden;background:var(--surface-raised);margin:16px 0}
 .allocation{display:block;min-width:1px;background:var(--input-prompt)}.allocation.prompt{background:var(--input-prompt)}.allocation.character{background:var(--input-character)}.allocation.persona{background:var(--input-persona)}.allocation.memory{background:var(--input-memory)}.allocation.pinned{background:var(--input-pinned)}.allocation.history{background:var(--input-history)}.allocation.draft{background:var(--input-draft)}.allocation.overhead{background:var(--input-overhead)}
 .allocation-legend{list-style:none;padding:0;margin:12px 0 18px;display:grid;gap:5px;font-size:12px}.allocation-legend li{display:flex;justify-content:space-between;gap:15px}.allocation-legend li>span:first-child{display:flex;align-items:center;gap:7px}.allocation-legend i{width:8px;height:8px;border-radius:2px;flex-shrink:0}.allocation-legend small{color:var(--muted)}

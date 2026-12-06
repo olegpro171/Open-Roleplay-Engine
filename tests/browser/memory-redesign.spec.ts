@@ -724,6 +724,7 @@ test('saves maximum compression across both editors and gauges input against cap
   await sidebar.getByRole('button', { name: 'Prompt peek' }).click();
   const peek = page.getByRole('dialog', { name: 'Prompt peek' });
   await expect(peek.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
+  await expect(peek.getByRole('region', { name: 'Estimated input' })).toContainText('of input capacity (99,000)');
   await peek.getByRole('button', { name: 'Close peek' }).click();
   await openChatTool(page, 'Pinned turns');
   const pins = page.getByRole('dialog', { name: 'Pinned turns' });

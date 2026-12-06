@@ -72,6 +72,27 @@ export function BudgetBreakdown({ request, compact = false }: { request: Request
   </div>;
 }
 
+function PromptInputSummary({ request }: { request: RequestPreview }) {
+  useLocale();
+  const { inputTokens } = request.budget;
+  const { limit, kind } = requestInputLimit(request.budget);
+  const share = (inputTokens / limit).toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 1 });
+  return <div className="peek-input-summary">
+    <section aria-labelledby="peek-estimated-input">
+      <h3 id="peek-estimated-input">{t('prompt_peek.estimated_input')}</h3>
+      <p className="peek-token-count"><strong>{inputTokens.toLocaleString(locale())}</strong>{' '}
+        {t('prompt_peek.token_unit', { count: inputTokens })}</p>
+      <InputMeter input={inputTokens} limit={limit} kind={kind} />
+      <p className="peek-limit-share">{t(kind === 'capacity' ? 'prompt_peek.capacity_share' : 'prompt_peek.target_share',
+        { share, limit: limit.toLocaleString(locale()) })}</p>
+    </section>
+    <section aria-labelledby="peek-input-breakdown">
+      <h3 id="peek-input-breakdown">{t('chat_workspace.input_breakdown')}</h3>
+      <BudgetBreakdown request={request} compact />
+    </section>
+  </div>;
+}
+
 export function LoreInspection({ request, historical = false }: { request: RequestPreview; historical?: boolean }) {
   useLocale();
   const [page, setPage] = useState(0);
@@ -115,8 +136,7 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
       {request ? <>
       <p className="small muted">{t("prompt_peek.resolved_messages_in_model_order_including_unsent")}</p>
       <WarningMessages messages={[...(stale ? [message("prompt_peek.memory_is_out_of_date_repair_and")] : []), ...requestWarnings(request)]} />
-      <RequestInputGauge budget={request.budget} />
-      <BudgetBreakdown request={request} compact />
+      <PromptInputSummary request={request} />
       {request.lore && <details className="peek-lore" open={loreOpen}>
         <DisclosureSummary onClick={event => {
           event.preventDefault();
