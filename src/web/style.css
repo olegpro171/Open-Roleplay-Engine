@@ -520,8 +520,10 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .composer-actions,.composer-field{pointer-events:auto}
 .composer-actions{position:relative;display:flex}
 .composer-actions > .action-menu{
-  position:absolute;inset-inline-start:0;bottom:calc(100% + 6px);max-width:100cqi;
+  position:absolute;inset-inline-start:0;bottom:calc(100% + 6px);
+  align-items:flex-start;min-width:0;max-width:100cqi;
 }
+.composer-actions > .action-menu > button{max-width:100%}
 /* Keep message text behind the dimmed action out of its label. */
 .composer-actions > .action-menu:has(> button:only-child:disabled){border-radius:8px;background:var(--surface)}
 .composer-action-shortcut{margin-inline-start:auto;padding-inline-start:6px;white-space:nowrap;font:inherit}
