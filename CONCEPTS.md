@@ -69,7 +69,7 @@ Transcript import can create a standalone chat with optional participants or a b
 
 ## Chat branches
 
-Every chat has at least one branch. Shared settings apply across its branches. Each branch owns its transcript, variants, pins, memory, lore activation and running work. Closing a chat clears the current browser’s selection while preserving drafts and active server work. Deleting the chat requires confirmation and checks every branch.
+Every chat has at least one branch. Shared settings apply across its branches. Each branch owns its transcript, variants, pins, memory, lore activation and running work. Each browser restores its selected branch when it still exists. With no saved selection, or when that branch has been deleted, Story opens the New chat page with no chat selected. Closing a chat clears the current browser’s selection while preserving drafts and active server work. Deleting the chat requires confirmation and checks every branch.
 
 Duplicate copies committed story state, including memory, requests, pins, lore activation and the saved Author’s note. An earlier fork copies turns through the chosen completed turn and only memory versions whose full dependency chain survives. It starts fresh lore activation and reselects compatible memory under the chat’s mode. Pins on copied turns become independent. Both operations preserve the source branch and make zero model calls. Shared composer drafts are excluded from copies.
 

@@ -78,12 +78,8 @@ export function ChatBranches({ current, branches, fork, locked, close, open, ref
       message: t('branches.delete_prompt', { name: branchName(branch) }),
       actionLabel: t('branches.delete'),
       onConfirm: () => { void perform(async () => {
-        const result = await api<{ id: string }>(`/chats/${encodeURIComponent(id)}/branch`, 'DELETE', { revision });
+        await api(`/chats/${encodeURIComponent(id)}/branch`, 'DELETE', { revision });
         if (!dialog.current) return;
-        if (id === current.id) {
-          open(result.id);
-          return;
-        }
         setEdit(null);
         await refresh();
       }); },

@@ -10,7 +10,7 @@ import { ActionMenu } from './ActionMenu';
 import { impersonate, SuggestionPanel, type SendableSuggestion } from './Impersonation';
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
 import { ChatBranches } from './ChatBranches';
-import { chatGroupId, preferredBranch, readBranchSelections, storeBranchSelection } from './chat-selection';
+import { chatGroupId, readBranchSelections, storeBranchSelection } from './chat-selection';
 import { applyInstallIcon, applyTheme, brandMarkUrl, useTheme } from './theme';
 import { faviconLinks } from '../shared/favicon';
 import { stateLabel } from './localization-labels';
@@ -89,8 +89,8 @@ function keepComposerKeyboard(event: MouseEvent) {
     && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
 }
 function lastChat() {
-  try { return (localStorage.getItem('roleplay-chat') ?? 'main') || null; }
-  catch { return 'main'; }
+  try { return localStorage.getItem('roleplay-chat') || null; }
+  catch { return null; }
 }
 function rememberChat(id: string | null) {
   try {
@@ -419,13 +419,15 @@ export function App() {
       };
       const cached = libraryCache.current;
       const scope = cached ? requested : fullRefresh;
+      // Creation and import can select a branch before a queued refresh sees it in the library.
+      const readLibrary = scope.library || (requestedChat && !cached?.chats.some(branch => branch.id === requestedChat));
       const libraryQuery = new URLSearchParams({ includeLorebookUses: 'false' });
       if (cached?.builtinPresetCatalog) {
         libraryQuery.set('knownRevision', String(cached.revision));
         libraryQuery.set('knownBuiltinCatalog', cached.builtinPresetCatalog);
       }
       const [update, appearanceResult, defaults, behaviorResult] = await Promise.all([
-        scope.library ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?${libraryQuery}`) : null,
+        readLibrary ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?${libraryQuery}`) : null,
         scope.appearance ? read<unknown>('/application/appearance')
           .then(value => ({ value: appearanceStatusSchema.parse(value), error: null }))
           .catch(error => ({ value: null, error: errorText(error, msg("app.chat_appearance_could_not_be_loaded")) })) : null,
@@ -444,16 +446,7 @@ export function App() {
         if (!cached || cached.revision !== update.revision) throw new LocalizedError(msg("app.library_refresh_has_no_matching_saved_version"));
         items = { ...cached, chats: update.chats };
       } else items = update;
-      const previousGroup = snapshotRef.current?.groupId;
-      let selected = items.chats.find(branch => branch.id === requestedChat)?.id ?? null;
-      if (!selected && requestedChat !== null) {
-        const groupId = previousGroup && items.chats.some(branch => chatGroupId(branch) === previousGroup)
-          ? previousGroup : items.chats[0] && chatGroupId(items.chats[0]);
-        if (groupId) {
-          const branches = items.chats.filter(branch => chatGroupId(branch) === groupId);
-          selected = preferredBranch(branches, branchSelections.get(groupId))?.id ?? null;
-        }
-      }
+      const selected = items.chats.find(branch => branch.id === requestedChat)?.id ?? null;
       // The loading layout can use confirmed appearance and branch metadata before the transcript arrives.
       if (appearanceResult?.value) {
         const nextAppearance = appearanceResult.value;
@@ -502,7 +495,6 @@ export function App() {
               setBranchSelections(previous => new Map(previous).set(groupId, state.id));
             }
             storeBranchSelection(groupId, state.id);
-            rememberChat(state.id);
           }
         }
         if (update) setLibrary(items);
@@ -516,7 +508,7 @@ export function App() {
         if (behaviorResult) setChatBehaviorError(behaviorResult.error);
         if (selected !== requestedChat) {
           setChatId(selected); setEdit(null); setPeek(false); setInspectorRequestId('');
-          if (!selected) rememberChat(null);
+          if (lastChat() === requestedChat) rememberChat(null);
         }
         if (!selected) setTab(current => current === 'library' || current === 'data' ? current : 'story');
         setFailure(current => {
@@ -529,17 +521,8 @@ export function App() {
     } catch (error) {
       if (id !== loadId.current || datasetChanged()) return;
       if (error instanceof ApiError && error.status === 401) void refreshSession();
-      else if (error instanceof ApiError && error.status === 404 && requestedChat !== null) {
-        // The branch can be removed after the library read. Resolve again from fresh membership.
-        if (!requested.library) void refresh({ library: true, story: true });
-        else {
-          rememberChat(null);
-          setChatId(null);
-          setSnapshot(null);
-          setEdit(null);
-          setTab(current => current === 'library' || current === 'data' ? current : 'story');
-        }
-      }
+      // The selected branch may have been deleted between the library and story reads.
+      else if (error instanceof ApiError && error.code === 'chat_not_found') void refresh(workspaceRefresh);
       else if (error instanceof ApiError) reportLoadFailure(errorText(error));
       else if (signal.aborted) {
         if (await refreshSession() && id === loadId.current && requestedChat === selectedChat.current && !datasetChanged()) {
@@ -627,12 +610,7 @@ export function App() {
     };
   }, [session?.authenticated, refresh, refreshDraft, refreshSession, clearServerError, reportServerError, recoverConnection]);
   useEffect(() => {
-    const cached = libraryCache.current;
-    if (session?.authenticated && cached) {
-      // Library already knows a normal destination. A new or imported branch
-      // may need fresh membership before it can be selected.
-      void refresh(chatId && !cached.chats.some(branch => branch.id === chatId) ? workspaceRefresh : { story: true });
-    }
+    if (session?.authenticated && libraryCache.current) void refresh({ story: true });
   }, [chatId, session?.authenticated, refresh]);
   useEffect(() => {
     // State notifications keep the saved window current while it is hidden.

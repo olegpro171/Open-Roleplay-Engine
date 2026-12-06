@@ -228,10 +228,12 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
   await confirmDelete.click();
   const deletedBranch = await deletion;
   expect(deletedBranch.ok(), await deletedBranch.text()).toBe(true);
-  const { id: remainingBranch } = await deletedBranch.json();
   expect(branchDeletes).toHaveLength(1);
   await expect(manager).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('roleplay-chat'))).toBe(remainingBranch);
+  await expect(page.getByRole('main', { name: 'New chat' })).toBeVisible();
+  await openChats();
+  await expect(sourceCard).not.toContainText('Current chat');
+  await openSource.click();
   await openBranches();
   await expect(duplicateButton).toHaveCount(0);
   await manager.getByRole('button', { name: 'Main', exact: true }).click();
