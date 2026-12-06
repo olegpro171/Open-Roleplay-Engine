@@ -193,13 +193,14 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   await navigateWorkspace(page, 'Libraries');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).click();
   const transcript = page.locator('.transcript');
+  const composer = page.getByLabel('Your next turn');
+  await expect(composer).toBeVisible();
   await expect(page.getByRole('button', { name: 'Latest turn', exact: false })).toHaveCount(0);
   const composerPositions = () => page.locator('.composer').evaluate(node => {
     const input = node.querySelector('textarea')!.getBoundingClientRect(), send = node.querySelector('.send-turn')!.getBoundingClientRect();
     return { right: send.left >= input.right, centered: Math.abs(send.y + send.height / 2 - input.y - input.height / 2) < 1 };
   });
   expect((await composerPositions()).right).toBe(true);
-  const composer = page.getByLabel('Your next turn');
   const bottomGap = () => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
   for (const width of [1380, 390]) {
     await page.setViewportSize({ width, height: 900 });
