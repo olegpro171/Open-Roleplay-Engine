@@ -75,7 +75,7 @@ import { validationMessage } from '../shared/localization-validation.js';
 import { summaryFileBytes, summaryFileSchema, summaryImportCommandSchema, summaryUploadBytes } from '../shared/summary-file.js';
 import { portableDownloadFilename } from '../shared/downloads.js';
 
-const contentSecurityPolicy = (styleNonce?: string) => `default-src 'self'; script-src 'self'; style-src 'self'${styleNonce ? ` 'nonce-${styleNonce}'` : ''}; connect-src 'self'; img-src 'self' data: https: http:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
+const contentSecurityPolicy = (styleNonce?: string, startupScriptHash?: string) => `default-src 'self'; script-src 'self'${startupScriptHash ? ` 'sha256-${startupScriptHash}'` : ''}; style-src 'self'${styleNonce ? ` 'nonce-${styleNonce}'` : ''}; connect-src 'self'; img-src 'self' data: https: http:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
 function loreImport<T>(parse: () => T): T {
   try { return parse(); }
   catch (error) {
@@ -1188,11 +1188,14 @@ export async function createApp(options: {
   });
   if (options.staticDirectory && existsSync(options.staticDirectory)) {
     const index = readFileSync(join(options.staticDirectory, 'index.html'), 'utf8');
+    // Authorize only the fixed first-paint script shipped in the client document.
+    const startupScript = /<script id="story-startup-layout">([\s\S]*?)<\/script>/.exec(index)?.[1];
+    const startupScriptHash = startupScript && createHash('sha256').update(startupScript.replace(/\r\n?/g, '\n')).digest('base64');
     const defaultFavicon = faviconLinks('dark');
     const defaultInstall = installIconLinks('dark');
     const sendIndex = (reply: FastifyReply) => {
       const nonce = randomBytes(24).toString('base64');
-      reply.header('Content-Security-Policy', contentSecurityPolicy(nonce));
+      reply.header('Content-Security-Policy', contentSecurityPolicy(nonce, startupScriptHash));
       reply.header('Cache-Control', 'no-store');
       // Appearance failure must not prevent login or recovery; the authenticated read reports it.
       let settings = defaultAppearance;

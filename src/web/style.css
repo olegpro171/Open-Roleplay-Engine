@@ -407,7 +407,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .input-meter>div{height:100%;background:var(--success)}.input-meter.near>div{background:var(--info)}.input-meter.overflow>div{background:var(--danger)}
 .over-limit{color:var(--danger-text)}.turn-usage{letter-spacing:0;font-size:10px;margin-left:12px;margin-right:auto;color:var(--muted);white-space:nowrap}
 .story-meta{overflow-y:auto}.story-meta dl{margin:22px 0 18px}.context-dropdown{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0 0 20px;background:var(--surface)}
-.context-dropdown>summary{font-size:13px;color:var(--text)}.context-dropdown>summary small{display:block;color:var(--muted);font-size:11px;margin-block-start:5px}
+.context-dropdown>.disclosure-summary{font-size:13px;color:var(--text)}.context-dropdown>.disclosure-summary small{display:block;color:var(--muted);font-size:11px;margin-block-start:5px}
 .context-dropdown .small{font-size:11px}.context-dropdown button{width:100%;font-size:12px;padding:8px}.context-dropdown .allocation-legend{font-size:11px}.context-dropdown .allocation-legend li{display:block;margin-bottom:8px}.context-dropdown .allocation-legend li>span:last-child{display:block;margin-left:15px}
 .allocation-bar{display:flex;height:16px;border-radius:5px;overflow:hidden;background:var(--surface-raised);margin:16px 0}
 .allocation{display:block;min-width:1px;background:var(--input-prompt)}.allocation.prompt{background:var(--input-prompt)}.allocation.character{background:var(--input-character)}.allocation.persona{background:var(--input-persona)}.allocation.memory{background:var(--input-memory)}.allocation.pinned{background:var(--input-pinned)}.allocation.history{background:var(--input-history)}.allocation.draft{background:var(--input-draft)}.allocation.overhead{background:var(--input-overhead)}
@@ -1060,7 +1060,7 @@ button.danger{background:var(--danger-button);color:var(--on-danger-button);bord
 .chat-details>.eyebrow{color:var(--accent)}
 .chat-page-actions{display:flex;flex-direction:column;gap:10px}
 .chat-page-actions .chat-navigation-action{justify-content:flex-start}
-.chat-page-actions button{width:100%;font-size:13px;min-height:44px;padding:10px 12px}
+.chat-page-actions :is(button,.story-skeleton-action){width:100%;font-size:13px;min-height:44px;padding:10px 12px}
 .workspace-nav { display:flex; align-self:stretch; align-items:center; min-width:0; }
 .workspace-nav .tabs button { position:relative; }
 .workspace-shortcut-hint {
@@ -1178,6 +1178,60 @@ body:has(.tag-filter-panel, .character-import:not([hidden]) .character-import-re
   .compact-navigation,.workspace-title { display:none; }
   .chat-details-slot:not(:empty) { margin-inline-start:auto; }
 }
+
+.story-skeleton-line {
+  display:block;
+  block-size:10px;
+  max-inline-size:100%;
+  border-radius:6px;
+  background:var(--skeleton-fill);
+}
+.story-skeleton-navigation .tabs { align-items:center; }
+.story-skeleton-navigation .tabs .story-skeleton-line { inline-size:48px; }
+.story-skeleton-navigation .compact-navigation { padding:15px; }
+.story-skeleton-navigation .compact-navigation .story-skeleton-line,
+.story-sidebar-control > .story-skeleton-line { inline-size:20px; block-size:20px; }
+.story-sidebar-control > .story-skeleton-line { margin-inline:12px; }
+.story-skeleton-chat-title { inline-size:112px; block-size:16px; margin-inline:6px; }
+.story-skeleton-brand .brand-mark { inline-size:60px; block-size:60px; }
+.story-skeleton-brand > div > :first-child { inline-size:26px; block-size:14px; margin-block-end:6px; }
+.story-skeleton-brand > div > :last-child { inline-size:164px; }
+
+.story-skeleton .transcript { overflow:hidden; }
+.story-skeleton .conversation { --story-side-gutter:0px; }
+.story-skeleton .transcript-frame::after { content:none; }
+.story-skeleton .character-avatar { background:var(--skeleton-fill); }
+.story-skeleton-text { display:flex; align-items:center; block-size:1lh; }
+.story-skeleton-text > .story-skeleton-line { inline-size:100%; }
+.story-skeleton .eyebrow .story-skeleton-line { inline-size:56%; }
+.story-skeleton h1 .story-skeleton-line { inline-size:86%; block-size:.7lh; }
+.story-skeleton h1 > :last-child:not(:only-child) .story-skeleton-line { inline-size:48%; }
+.story-skeleton h1 + p .story-skeleton-line { inline-size:84%; }
+.story-skeleton h1 + p > :last-child:not(:only-child) .story-skeleton-line { inline-size:56%; }
+.story-skeleton .chat-character-portrait:not([hidden]) + h1 .story-skeleton-text,
+.story-skeleton .chat-character-portrait:not([hidden]) + h1 + p .story-skeleton-text { justify-content:center; }
+.story-skeleton-stats dt { inline-size:32%; }
+.story-skeleton-stats dd { inline-size:11%; }
+.story-skeleton-stats > :last-child dt { inline-size:16%; }
+.story-skeleton-stats > :last-child dd { inline-size:50%; }
+.story-skeleton .disclosure-summary { cursor:inherit; }
+.story-skeleton-context-label { inline-size:46%; }
+.story-skeleton-context-label > .story-skeleton-text > .story-skeleton-line { inline-size:72%; }
+.story-skeleton-icon { flex:none; inline-size:16px; block-size:16px; border-radius:4px; }
+.story-skeleton-action { display:flex; align-items:center; gap:10px; border:1px solid transparent; }
+.story-skeleton-action-label { inline-size:42%; }
+.story-skeleton-action:nth-child(even) .story-skeleton-action-label { inline-size:52%; }
+.story-skeleton .turn-heading .story-skeleton-line { inline-size:46px; }
+.story-skeleton .part-heading .story-skeleton-line { inline-size:75px; }
+.story-skeleton .part.assistant { border-color:var(--line); }
+.story-skeleton-prose { display:grid; gap:12px; }
+.story-skeleton-prose > :first-child { inline-size:96%; }
+.story-skeleton-prose > :nth-child(2) { inline-size:82%; }
+.story-skeleton-prose > :last-child { inline-size:62%; }
+.story-skeleton .composer .action-menu-trigger { border:1px solid var(--control-border); }
+.story-skeleton .composer-field .story-skeleton-line { inline-size:min(40%, 140px); margin-inline-start:12px; }
+.story-skeleton .composer .send-turn { background:var(--skeleton-fill); }
+
 .chat-panel{container:chat-panel / inline-size}
 .chat-panel fieldset{min-width:0}
 @container chat-panel (max-width:600px){

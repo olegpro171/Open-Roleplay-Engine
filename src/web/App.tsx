@@ -60,6 +60,8 @@ import { ChatMarkdown } from './ChatMarkdown';
 import { ChatTextarea, focusComposerAtEnd, readComposerPosition, restoreComposerPosition } from './ChatTextarea';
 import { ChatDetailsTarget, ChatWorkspace, useEscapeAction } from './ChatWorkspace';
 import { ChatCharacterPortrait } from './Pictures';
+import { StorySkeleton, WorkspaceNavigationSkeleton } from './StorySkeleton';
+import { readStorySidebarLayout, StorySidebarIdentity } from './StorySidebarIdentity';
 import { useComposerKeyboard } from './useComposerKeyboard';
 import { useTouchScrollGuard } from './useTouchScrollGuard';
 import { useSettingsAutosave } from './useSettingsAutosave';
@@ -94,6 +96,10 @@ function rememberChat(id: string | null) {
     // An explicit close must survive reloads, even with saved chats available.
     localStorage.setItem('roleplay-chat', id ?? '');
   } catch { /* Selection is optional; the composer separately reports draft storage failures. */ }
+}
+function storyHasPicture(library: LibrarySnapshot | null, chatId: string | null) {
+  const characterId = library?.chats.find(chat => chat.id === chatId)?.characterId;
+  return Boolean(characterId && library?.characterPictures.some(picture => picture.characterId === characterId));
 }
 
 export function App() {
@@ -137,6 +143,7 @@ export function App() {
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
   const libraryCache = useRef<LibrarySnapshot | null>(null);
   const [liveStory, setSnapshot] = useState<StorySnapshot | null>(null);
+  const [loadingStoryPicture, setLoadingStoryPicture] = useState<{ requestedChat: string; hasPicture: boolean } | null>(null);
   const snapshotRef = useRef(liveStory);
   snapshotRef.current = liveStory;
   const [storyBeforeCommand, setStoryBeforeCommand] = useState<StorySnapshot | null>(null);
@@ -346,6 +353,7 @@ export function App() {
         libraryCache.current = null;
         setLibrary(null);
       }
+      if (!current.authenticated) setLoadingStoryPicture(null);
       setSession(current);
       clearServerError();
       return current.authenticated;
@@ -426,7 +434,7 @@ export function App() {
           .catch(error => ({ value: null, error: errorText(error, msg('chat_behavior.read_failed')) })) : null,
       ]);
       // Keep existing editors/transcript available to copy after a dataset replacement.
-      if (datasetChanged()) return;
+      if (id !== loadId.current || requestedChat !== selectedChat.current || datasetChanged()) return;
       let items: LibrarySnapshot;
       if (!update) {
         if (!cached) throw new LocalizedError(msg('app.library_refresh_has_no_matching_saved_version'));
@@ -444,6 +452,15 @@ export function App() {
           const branches = items.chats.filter(branch => chatGroupId(branch) === groupId);
           selected = preferredBranch(branches, branchSelections.get(groupId))?.id ?? null;
         }
+      }
+      // The loading layout can use confirmed appearance and branch metadata before the transcript arrives.
+      if (appearanceResult?.value) {
+        const nextAppearance = appearanceResult.value;
+        setAppearanceLoaded(true);
+        setAppearance(current => nextAppearance.revision >= current.revision ? nextAppearance : current);
+      }
+      if (requestedChat && snapshotRef.current?.id !== selected) {
+        setLoadingStoryPicture({ requestedChat, hasPicture: storyHasPicture(items, selected) });
       }
       // Reconcile streamed replies at the destination of a pending Send, even from an older page.
       const current = forceLatest.current || (selected && pendingDraftSend.current === selected) ? null : snapshotRef.current;
@@ -477,6 +494,7 @@ export function App() {
         if (readStory) {
           const selectionChanged = snapshotRef.current?.id !== state?.id;
           publishStory(state);
+          setLoadingStoryPicture(null);
           if (state && selectionChanged) {
             const groupId = state.groupId ?? state.id;
             if (branchSelections.get(groupId) !== state.id) {
@@ -489,12 +507,6 @@ export function App() {
         if (update) setLibrary(items);
         if (scope.tools) setToolRefresh(value => value + 1);
         if (defaults) setChatDefaults(current => defaults.revision >= current.revision ? defaults : current);
-        // A settings save can commit while this refresh is waiting for chat state.
-        if (appearanceResult?.value) {
-          const nextAppearance = appearanceResult.value;
-          setAppearanceLoaded(true);
-          setAppearance(current => nextAppearance.revision >= current.revision ? nextAppearance : current);
-        }
         if (appearanceResult) setAppearanceError(appearanceResult.error);
         if (behaviorResult?.value) {
           const nextBehavior = behaviorResult.value;
@@ -1124,8 +1136,7 @@ export function App() {
   const failureDialog = !dataChanged && !connectionWarning && error && (failure?.kind === 'loading'
     ? <ConditionWarning message={error} recovery={{ label: t('app.retry_loading'), run: () => { setFailure(null); void refresh(); } }} />
     : <WarningDialog message={error} close={() => setFailure(null)} />);
-  if (!session) return <main className="login"><p>{t("app.opening_ore")}</p>{failureDialog}{connectionDialog}</main>;
-  if (!session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
+  if (session && !session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
   function selectChat(id: string | null, destination: 'story' | 'settings') {
     loadId.current++;
     pageRequest.current?.controller.abort();
@@ -1136,6 +1147,7 @@ export function App() {
     if (deferred) void refresh(deferred.scope, deferred.resume);
     rememberChat(id);
     setChatId(id);
+    setLoadingStoryPicture(null);
     setNewChatRequested(false);
     setTab(destination);
     setStoryBeforeCommand(null);
@@ -1181,9 +1193,61 @@ export function App() {
   function chooseHomeSelection(key: keyof NewChatSelections, id: string | null) {
     setHomeSelections(current => ({ ...current, [key]: id }));
   }
-  if (!library) return <main className="login">{dataChanged ? datasetChangeNotice : <p>{t("app.loading_your_story")}</p>}
-    {failureDialog}
-    {connectionDialog}</main>;
+  const currentWorkspace = tab === 'library' || tab === 'data' ? tab : 'story';
+  const workspaceLabels = {
+    story: t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story'),
+    library: t('app.libraries'), data: t('app.settings'),
+  };
+  function navigateWorkspace(destination: WorkspaceDestination, returnFocus?: HTMLButtonElement) {
+    if (destination === 'library' && tab === 'library') return;
+    leaveEditor(() => {
+      if (destination === 'library') setLibraryTarget(null);
+      if (destination === 'story' && (tab === 'settings' || tab === 'memory' || tab === 'request')) returnToChat();
+      else setTab(destination);
+    }, { returnFocus });
+  }
+  const loading = !failure && !connectionWarning && !dataChanged;
+  const storyLoading = loading && view === 'story' && (!library || !snapshot);
+  const sidebarLayout = storyLoading ? readStorySidebarLayout(chatId) : undefined;
+  const hasPicture = loadingStoryPicture?.requestedChat === chatId ? loadingStoryPicture.hasPicture
+    : storyLoading && library ? storyHasPicture(library, chatId) : undefined;
+  const showCharacterPicture = hasPicture === undefined ? sidebarLayout?.hasPicture ?? false
+    : appearance.settings.displayCharacterPicture && hasPicture;
+  const storySkeleton = storyLoading && <StorySkeleton sidebarVisible={storySidebarVisible} ios={isIOS}
+    titleLines={sidebarLayout?.titleLines} connectionLines={sidebarLayout?.connectionLines} showCharacterPicture={showCharacterPicture}
+    loadingLabel={t('app.loading_your_story')} />;
+  const appStyle = keyboardViewport ? {
+    position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
+    '--composer-viewport-height': `${keyboardViewport.height}px`,
+  } as CSSProperties : undefined;
+  const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
+  const header = <header className="topbar">
+    <div className="brand"><BrandMark /><div><strong>{t("app.ore")}</strong><small>{t("app.your_stories_room_to_continue")}</small></div></div>
+    {library ? <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
+      presetUpdates={Object.values(library.builtinPresets ?? {}).some(preset => preset.updateAvailable)}
+      busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
+      : <WorkspaceNavigationSkeleton />}
+    {view === 'story' && library && snapshot ? <div className="story-sidebar-control">
+      <button type="button" className="quiet" title={sidebarToggleLabel} aria-label={sidebarToggleLabel}
+        aria-controls="story-sidebar" aria-expanded={storySidebarVisible} onClick={() => setStorySidebarVisible(!storySidebarVisible)}>
+        <Icon name={storySidebarVisible ? 'SidebarHide' : 'SidebarShow'} />
+      </button>
+    </div> : storyLoading && <div className="story-sidebar-control" aria-hidden="true"><span className="story-skeleton-line" /></div>}
+    <div className="chat-details-slot" ref={setChatDetailsTarget}>
+      {storyLoading && <span className="story-skeleton-line story-skeleton-chat-title" aria-hidden="true" />}
+    </div>
+    <FadingLabel className="workspace-title" label={workspaceLabels[currentWorkspace]} />
+    {connectionWarning === 'dismissed' && <div className="server-outage" role="status">
+      <Icon name="ErrorOutline" />{t('app.server_unreachable')}
+    </div>}
+  </header>;
+  if (!session || !library) return <div className="app" style={appStyle}>
+    {header}
+    {storySkeleton || <main className="document-panel">
+      {loading && <p role="status" className="sr-only">{t('app.opening_ore')}</p>}
+    </main>}
+    {datasetChangeNotice}{failureDialog}{connectionDialog}
+  </div>;
   const selectedCharacter = library.characters.find(character => character.id === snapshot?.settings.characterId);
   const selectedCharacterPicture = library.characterPictures.find(picture => picture.characterId === snapshot?.settings.characterId);
   const selectedPersona = library.personas.find(persona => persona.id === snapshot?.settings.personaId);
@@ -1199,11 +1263,13 @@ export function App() {
   }
   const activeBranch = library.chats.find(branch => branch.id === snapshot?.id);
   const chatBranches = activeBranch ? library.chats.filter(branch => chatGroupId(branch) === chatGroupId(activeBranch)) : [];
+  const displayPortrait = appearance.settings.displayCharacterPicture;
   const sidebar = snapshot && <>
     <p className="eyebrow">{t('app.current_chat')}</p>
-    {appearance.settings.displayCharacterPicture && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
-    <h1>{snapshot.settings.title}</h1>
-    <p>{snapshot.connection ? `${snapshot.connection.name} · ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}</p>
+    {displayPortrait && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
+    <StorySidebarIdentity title={snapshot.settings.title}
+      connection={snapshot.connection ? `${snapshot.connection.name} · ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}
+      hasPicture={displayPortrait && Boolean(selectedCharacterPicture)} rememberForChat={view === 'story' && !dataChanged ? snapshot.id : undefined} />
     <dl>
       <div><dt>{t('app.total_turns')}</dt><dd>{snapshot.totalTurns.toLocaleString(locale())}</dd></div>
       <div title={t('app.saved_turns_kept_verbatim_in_the_current')}><dt>{t('app.active_turns')}</dt>
@@ -1228,19 +1294,6 @@ export function App() {
       </> : <p className="small muted">{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
     </details>
   </>;
-  const currentWorkspace = tab === 'library' || tab === 'data' ? tab : 'story';
-  const workspaceLabels = {
-    story: t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story'),
-    library: t('app.libraries'), data: t('app.settings'),
-  };
-  function navigateWorkspace(destination: WorkspaceDestination, returnFocus?: HTMLButtonElement) {
-    if (destination === 'library' && tab === 'library') return;
-    leaveEditor(() => {
-      if (destination === 'library') setLibraryTarget(null);
-      if (destination === 'story' && (tab === 'settings' || tab === 'memory' || tab === 'request')) returnToChat();
-      else setTab(destination);
-    }, { returnFocus });
-  }
   function signOut() {
     void command(async () => {
       await api('/logout', 'POST', {});
@@ -1253,29 +1306,8 @@ export function App() {
     });
   }
 
-  const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
-  return <WorkspaceReadsContext.Provider value={workspaceReads}><BranchReadsContext.Provider value={branchReads}><ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app"
-    style={keyboardViewport ? {
-      position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
-      '--composer-viewport-height': `${keyboardViewport.height}px`,
-    } as CSSProperties : undefined}>
-    <header className="topbar">
-      <div className="brand"><BrandMark /><div><strong>{t("app.ore")}</strong><small>{t("app.your_stories_room_to_continue")}</small></div></div>
-      <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
-        presetUpdates={Object.values(library.builtinPresets ?? {}).some(preset => preset.updateAvailable)}
-        busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
-      {view === 'story' && snapshot && <div className="story-sidebar-control">
-        <button type="button" className="quiet" title={sidebarToggleLabel} aria-label={sidebarToggleLabel}
-          aria-controls="story-sidebar" aria-expanded={storySidebarVisible} onClick={() => setStorySidebarVisible(!storySidebarVisible)}>
-          <Icon name={storySidebarVisible ? 'SidebarHide' : 'SidebarShow'} />
-        </button>
-      </div>}
-      <div className="chat-details-slot" ref={setChatDetailsTarget} />
-      <FadingLabel className="workspace-title" label={workspaceLabels[currentWorkspace]} />
-      {connectionWarning === 'dismissed' && <div className="server-outage" role="status">
-        <Icon name="ErrorOutline" />{t('app.server_unreachable')}
-      </div>}
-    </header>
+  return <WorkspaceReadsContext.Provider value={workspaceReads}><BranchReadsContext.Provider value={branchReads}><ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app" style={appStyle}>
+    {header}
     <FloatingWarningActions>
       <WarningMessages label={t('warning.application')} messages={[
         ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
@@ -1290,7 +1322,7 @@ export function App() {
     {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <ConditionWarning key={snapshot.id} message={toolError}
       recovery={{ label: t('app.retry_loading'), run: memoryRead.retry }} />}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
-    {view === 'story' && !snapshot && !failure && <main className="document-panel"><p role="status">{t('app.loading_your_story')}</p></main>}
+    {storySkeleton}
     {view === 'new-chat' && <NewChatPage library={library} defaults={chatDefaults} busy={busy || dataChanged} pendingTurnEdit={Boolean(edit)}
       run={command} openLibrary={openLibrary} openChat={(id, destination) => {
         setHomeSelections(emptyNewChatSelections);
