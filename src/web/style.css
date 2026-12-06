@@ -406,7 +406,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .input-meter{display:block;height:8px;flex-shrink:0;background:var(--surface-raised);border-radius:6px;overflow:hidden;margin:12px 0}
 .input-meter>span{display:block;height:100%;background:var(--success)}.input-meter.near>span{background:var(--info)}.input-meter.overflow>span{background:var(--danger)}
 .over-limit{color:var(--danger-text)}.turn-usage{letter-spacing:0;font-size:10px;margin-left:12px;margin-right:auto;color:var(--muted);white-space:nowrap}
-.story-meta{overflow-y:auto}.story-meta dl{margin:22px 0 18px}
+.story-meta{overflow-y:auto}
 .context-dropdown { --context-inset:12px; --context-radius:8px; border:1px solid var(--line); border-radius:var(--context-radius); margin:0 0 20px; background:var(--surface); }
 .context-dropdown > .disclosure-summary {
   display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 8px; align-content:center;
@@ -418,8 +418,16 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .context-dropdown > .disclosure-summary small { color:var(--muted); font-size:11px; font-weight:400; }
 .context-subtitle { grid-row:2; grid-column:1 / -1; }
 .context-dropdown > .disclosure-summary > :last-child { grid-row:1; grid-column:2; }
-.chat-details dl { position:relative; }
-.chat-details dd .input-meter { position:absolute; inset-inline:0; bottom:10px; margin:0; }
+.sidebar-stats { margin:22px 0 18px; padding:0; border:0; font-variant-numeric:tabular-nums; }
+.sidebar-stats > div { margin:0; }
+.sidebar-stat-row { flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
+.sidebar-stat-row dd { margin-inline-start:auto; }
+.sidebar-stat-row:first-child dt { color:var(--text); }
+.sidebar-stats .sidebar-request { display:block; margin-block-start:12px; border-block-start:1px solid var(--line); padding-block-start:10px; }
+.sidebar-request dd { position:relative; margin-block-start:2px; padding-block-end:12px; }
+.sidebar-request strong { font-size:20px; font-weight:550; }
+.sidebar-request .input-meter { position:absolute; inset-inline:0; bottom:0; margin:0; height:5px; }
+.sidebar-stats .sidebar-limit { margin-block-start:6px; color:var(--muted); }
 .context-dropdown .small{font-size:11px}.context-dropdown button{width:100%;font-size:12px;padding:8px}
 .context-dropdown h3 { margin:0 0 6px; font-size:12px; }
 .context-dropdown .allocation-bar { margin:0; }
@@ -1195,7 +1203,7 @@ body:has(.tag-filter-panel, .character-import:not([hidden]) .character-import-re
   .chat-details{position:absolute;top:100%;left:0;right:0;z-index:30;max-height:min(75dvh,calc(100dvh - 180px));overflow:auto;overscroll-behavior:contain;padding:24px;background:var(--surface);border-bottom:1px solid var(--line);box-shadow:0 18px 30px var(--shadow)}
   .chat-details:not(.expanded){display:none}
   .chat-details h1{font-size:22px}
-  .chat-details dl{margin-top:16px}
+  .sidebar-stats{margin-top:16px}
   .chat-page-actions{flex-shrink:0;flex-direction:row;flex-wrap:wrap;gap:8px}
   .chat-page-actions button{flex:1 1 130px;width:auto;font-size:12px}
   .chat-details .chat-page-actions{flex-direction:column}
@@ -1248,10 +1256,9 @@ body:has(.tag-filter-panel, .character-import:not([hidden]) .character-import-re
 .story-skeleton h1 + p > :last-child:not(:only-child) .story-skeleton-line { inline-size:56%; }
 .story-skeleton .chat-character-portrait:not([hidden]) + h1 .story-skeleton-text,
 .story-skeleton .chat-character-portrait:not([hidden]) + h1 + p .story-skeleton-text { justify-content:center; }
-.story-skeleton-stats dt { inline-size:32%; }
-.story-skeleton-stats dd { inline-size:11%; }
-.story-skeleton-stats > :last-child dt { inline-size:16%; }
-.story-skeleton-stats > :last-child dd { inline-size:50%; }
+.story-skeleton-stats dt { inline-size:34%; }
+.story-skeleton-stats dd { inline-size:54%; }
+.story-skeleton-stats .sidebar-limit dd { inline-size:25%; }
 .story-skeleton .disclosure-summary { cursor:inherit; }
 .story-skeleton-context-label { inline-size:46%; }
 .story-skeleton-context-label > .story-skeleton-text > .story-skeleton-line { inline-size:72%; }

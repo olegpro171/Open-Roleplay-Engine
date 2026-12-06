@@ -20,14 +20,14 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   async function createConnection(name: string, model: string): Promise<string> {
     const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
     const response = await page.request.post('/api/library', { headers, data: { revision: library.revision, kind: 'connections',
-      data: { name, endpoint, model, contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {} },
+      data: { name, endpoint, model, contextWindow: 1_000_000, maxOutputTokens: 1000, customParameters: {} },
     } });
     expect(response.ok(), await response.text()).toBe(true);
     return (await response.json()).id;
   }
   const connectionId = await createConnection('Saved Connection', 'saved-model');
   const alternateConnectionId = await createConnection('Alternate Connection', 'alternate-model');
-  const targetInputTokens = 40_000;
+  const targetInputTokens = 991_804;
   const { revision, settings } = await page.request.get('/api/chats/main').then(response => response.json());
   const selected = await page.request.put('/api/chats/main/selections', { headers, data: { revision, settings: {
     title: settings.title, targetInputTokens, promptId: 'default', connectionId, characterId: null, personaId: null,
@@ -56,11 +56,11 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   const sidebar = page.getByRole('complementary', { name: 'Current chat' });
   const stats = sidebar.locator('dl dd');
   const savedTarget = targetInputTokens.toLocaleString('en');
-  const inputEstimate = (tokens: number) => `≈ ${tokens.toLocaleString('en')} / ${savedTarget}`;
+  const inputEstimate = (tokens: number) => `≈ ${tokens.toLocaleString('en')} tokens`;
   expect(draftTokens).toBeGreaterThan(savedTokens);
   await expect(sidebar.getByText('Saved Connection · saved-model', { exact: true })).toBeVisible();
   await composer.fill(draft);
-  await expect(stats).toHaveText(['2', '2', inputEstimate(draftTokens)]);
+  await expect(stats).toHaveText(['2 total · 2 active', inputEstimate(draftTokens), savedTarget]);
 
   const panel = page.getByRole('region', { name: 'Chat settings', exact: true });
   const context = panel.getByRole('region', { name: 'Context', exact: true });
@@ -76,7 +76,7 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   try {
     await openChatTool(page, 'Chat settings');
     await expect(target).toBeVisible();
-    await expect(stats).toHaveText(['2', '2', `— / ${savedTarget}`]);
+    await expect(stats).toHaveText(['2 total · 2 active', '—', savedTarget]);
   } finally {
     releasePreview();
   }
@@ -92,7 +92,7 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   await expect(panel.getByText('Unsaved changes', { exact: true })).toBeVisible();
   await expect(context.locator('details')).toHaveCount(0);
   await expect(sidebar.getByText('Saved Connection · saved-model', { exact: true })).toBeVisible();
-  await expect(stats).toHaveText(['2', '2', inputEstimate(savedTokens)]);
+  await expect(stats).toHaveText(['2 total · 2 active', inputEstimate(savedTokens), savedTarget]);
   await expect(branchContext).toContainText('Full history');
   await branchContext.click();
   await peekButton.click();
@@ -136,6 +136,10 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
       expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}.png`), animations: 'disabled' });
       if (width === 390) await chatDetails.click();
+      const summary = sidebar.locator('.sidebar-stats');
+      await expect(summary).toBeInViewport({ ratio: 1 });
+      expect(await summary.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await summary.screenshot({ path: testInfo.outputPath(`sidebar-${theme}-${width}.png`) });
       await branchContext.click();
       await peekButton.scrollIntoViewIfNeeded();
       await expect(sidebar.getByRole('meter')).toBeInViewport();
@@ -162,6 +166,10 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await navigateWorkspace(page, 'История');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const russianSummary = page.locator('.chat-details .sidebar-stats');
+  await expect(russianSummary).toContainText('2 всего · 2 активных');
+  await expect(russianSummary).toContainText('Цель ввода');
   await openNewChatSettings(page, 'ru');
   const russian = page.getByRole('region', { name: 'Настройки чата', exact: true });
   await expect(russian.getByRole('combobox', { name: 'Подключение', exact: true })).toHaveAccessibleDescription('Модель · alternate-model');

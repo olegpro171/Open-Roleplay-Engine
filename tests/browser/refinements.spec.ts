@@ -36,11 +36,10 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await navigateWorkspace(page, 'Libraries');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Refinement proof', exact: true }) }).click();
   const meta = page.locator('.story-meta');
-  await expect(meta.locator('dl div').filter({ hasText: 'Total turns' })).toHaveText('Total turns8');
-  await expect(meta.locator('dl div').filter({ hasText: 'Active turns' })).toHaveText('Active turns8');
+  await expect(meta.getByText('8 total · 8 active', { exact: true })).toBeVisible();
   await expect(page.getByText('Your transcript is saved on the Mac.', { exact: true })).toHaveCount(0);
   await expect(page.locator('.composer label')).toHaveCount(0);
-  const estimate = meta.locator('dl div').filter({ has: page.getByText('Input target', { exact: true }) }).locator('dd');
+  const estimate = meta.locator('.sidebar-request dd');
   const before = await estimate.textContent();
   await page.getByLabel('Your next turn').fill('Mira keeps the key for herself.');
   await expect(estimate).not.toHaveText(before!);
@@ -121,7 +120,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Target input tokens').fill('45000');
   await page.getByRole('button', { name: 'Save and return', exact: true }).click();
-  await expect(meta.locator('dl div').filter({ hasText: 'Active turns' })).toHaveText('Active turns7');
+  await expect(meta.getByText(/^\d+ total · 7 active$/)).toBeVisible();
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('region', { name: 'Request inspector' }).getByRole('meter')).toHaveAttribute('aria-valuemax', '45000');

@@ -56,7 +56,7 @@ test('keeps chat and memory budget panels mounted during debounced and delayed r
   await context.locator('summary').click();
   await expect(context.locator('.allocation-legend')).toBeVisible();
   const meter = await page.locator('.chat-details dl').getByRole('meter').elementHandle();
-  const estimate = page.locator('.story-meta dl div').filter({ has: page.getByText('Input target', { exact: true }) }).locator('dd');
+  const estimate = page.locator('.chat-details .sidebar-request dd');
   const originalEstimate = await estimate.textContent();
   let releasePreview!: () => void;
   const previewGate = new Promise<void>(resolve => { releasePreview = resolve; });

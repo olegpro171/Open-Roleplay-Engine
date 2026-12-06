@@ -45,10 +45,10 @@ export function StorySkeleton({ sidebarVisible, showCharacterPicture, titleLines
         </div>}
         <h1><SkeletonText lines={titleLines} /></h1>
         <p><SkeletonText lines={connectionLines} /></p>
-        <dl className="story-skeleton-stats">
-          {[0, 1, 2].map(row => <div key={row}>
-            <dt><SkeletonText /></dt><dd><SkeletonText /></dd>
-          </div>)}
+        <dl className="sidebar-stats story-skeleton-stats">
+          <div className="sidebar-stat-row"><dt><SkeletonText /></dt><dd><SkeletonText /></dd></div>
+          <div className="sidebar-request"><dt><SkeletonText /></dt><dd><strong><SkeletonText /></strong></dd></div>
+          <div className="sidebar-stat-row sidebar-limit"><dt><SkeletonText /></dt><dd><SkeletonText /></dd></div>
         </dl>
         <div className="context-dropdown">
           <div className="disclosure-summary">

@@ -82,10 +82,11 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
   const calls = () => read<unknown[]>('/__test/requests');
   const initial = await plan();
   await openChatTool(page, 'Inspect memory');
-  const sidebarEstimate = page.locator('.chat-details dl > div').filter({ has: page.getByText('Input target', { exact: true }) }).locator('dd');
+  const sidebarEstimate = page.locator('.chat-details .sidebar-request dd');
   const memoryEstimate = page.getByText(/^Estimated input: [\d,]+ \/ 200$/);
   const format = (input: number) => input.toLocaleString('en');
-  await expect(sidebarEstimate).toHaveText(`≈ ${format(initial.inputTokens)} / 200`);
+  await expect(page.locator('.chat-details .sidebar-limit')).toHaveText('Input target200');
+  await expect(sidebarEstimate).toHaveText(`≈ ${format(initial.inputTokens)} tokens`);
   await expect(memoryEstimate).toHaveText(`Estimated input: ${format(initial.inputTokens)} / 200`);
 
   await page.request.post('/__test/mode', { data: { mode: 'hold' } });
@@ -111,7 +112,7 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
       await expect(memoryEstimate).toHaveText(`Estimated input: ${format(progress.inputTokens)} / 200`);
       if (width === 390) await toggle.click();
       await expect(sidebarEstimate).toBeVisible();
-      await expect(sidebarEstimate).toHaveText(`≈ ${format(progress.inputTokens)} / 200`);
+      await expect(sidebarEstimate).toHaveText(`≈ ${format(progress.inputTokens)} tokens`);
       if (width === 390) await toggle.click();
     }
   }
@@ -714,9 +715,10 @@ test('saves maximum compression across both editors and gauges input against cap
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
   const sidebar = page.getByRole('complementary', { name: 'Current chat', exact: true });
-  const inputRow = sidebar.locator('dl > div').filter({ has: page.getByText('Input capacity', { exact: true }) });
+  const inputRow = sidebar.locator('.sidebar-request');
+  await expect(sidebar.locator('.sidebar-limit')).toHaveText('Input capacity99,000');
   await expect(inputRow.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
-  await expect(inputRow.locator('dd')).toHaveText(/^≈ [\d,]+ \/ 99,000$/);
+  await expect(inputRow.locator('dd')).toHaveText(/^≈ [\d,]+ tokens$/);
   const dropdown = sidebar.locator('.context-dropdown');
   await expect(dropdown.locator('summary')).toHaveAccessibleName('Context 2 summaries Maximum compression');
   await dropdown.locator('summary').click();

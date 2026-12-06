@@ -45,7 +45,7 @@ import { appendContinuation, trimBoundaryNewlines } from '../shared/text';
 import { Memory } from './Memory';
 import { PreparationStatus, TranscriptNotices } from './PreparationStatus';
 import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot, type StorySuggestion } from '../shared/transcript';
-import { BudgetBreakdown, InputMeter, limitLabel, PromptPeek } from './PromptPeek';
+import { BudgetBreakdown, InputMeter, PromptPeek } from './PromptPeek';
 import { ConditionWarning, FloatingWarningActions, WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
 import { useTranscriptScroll } from './useTranscriptScroll';
 import { TranscriptScrollBoundary } from './TranscriptScrollBoundary';
@@ -1260,26 +1260,32 @@ export function App() {
     : snapshot?.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history');
   const maximumCompression = sidebarBudget?.memoryMode === 'maximum';
   const coverageBesideTitle = maximumCompression || (summariesEnabled && Boolean(snapshot?.memory.selectedCount));
+  const activeTurns = currentRequest?.history?.verbatimTurns ?? (snapshot ? snapshot.totalTurns - snapshot.memory.archivedCount : 0);
   const sidebar = snapshot && <>
     <p className="eyebrow">{t('app.current_chat')}</p>
     {displayPortrait && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
     <StorySidebarIdentity title={snapshot.settings.title}
       connection={snapshot.connection ? `${snapshot.connection.name} · ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}
       hasPicture={displayPortrait && Boolean(selectedCharacterPicture)} rememberForChat={view === 'story' && !dataChanged ? snapshot.id : undefined} />
-    <dl>
-      <div><dt>{t('app.total_turns')}</dt><dd>{snapshot.totalTurns.toLocaleString(locale())}</dd></div>
-      <div title={t('app.saved_turns_kept_verbatim_in_the_current')}><dt>{t('app.active_turns')}</dt>
-        <dd>{(currentRequest?.history?.verbatimTurns ?? snapshot.totalTurns - snapshot.memory.archivedCount).toLocaleString(locale())}</dd></div>
-      <div><dt>{sidebarLimit ? limitLabel(sidebarLimit.kind) : t('chat_workspace.input')}</dt>
-        <dd className={currentRequest && sidebarLimit && currentRequest.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : ''}>
-          {currentRequest && sidebarLimit ? t('chat_workspace.input_estimate_value', {
-            estimate: currentRequest.budget.inputTokens.toLocaleString(locale()),
-            target: sidebarLimit.limit.toLocaleString(locale()),
-          }) : sidebarLimit ? t('chat_workspace.input_estimate_unavailable', {
-            target: sidebarLimit.limit.toLocaleString(locale()),
-          }) : '—'}
+    <dl className="sidebar-stats">
+      <div className="sidebar-stat-row">
+        <dt>{t('memory_timeline.turns')}</dt>
+        <dd title={t('app.saved_turns_kept_verbatim_in_the_current')}>{t('chat_workspace.turn_summary', {
+          count: activeTurns, active: activeTurns.toLocaleString(locale()), total: snapshot.totalTurns.toLocaleString(locale()),
+        })}</dd>
+      </div>
+      <div className="sidebar-request">
+        <dt>{t('app.current_request')}</dt>
+        <dd className={currentRequest && sidebarLimit && currentRequest.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : undefined}>
+          {currentRequest ? <><strong>≈ {currentRequest.budget.inputTokens.toLocaleString(locale())}</strong>{' '}
+            {t('prompt_peek.token_unit', { count: currentRequest.budget.inputTokens })}</> : <strong>—</strong>}
           {currentRequest && sidebarLimit && <InputMeter input={currentRequest.budget.inputTokens} {...sidebarLimit} />}
-        </dd></div>
+        </dd>
+      </div>
+      <div className="sidebar-stat-row sidebar-limit">
+        <dt>{t(sidebarLimit?.kind === 'target' ? 'chat_workspace.input_target' : 'chat_workspace.input_capacity')}</dt>
+        <dd>{sidebarLimit?.limit.toLocaleString(locale()) ?? '—'}</dd>
+      </div>
     </dl>
     <details className="context-dropdown" open={contextExpanded} onToggle={event => setContextExpanded(event.currentTarget.open)}>
       <DisclosureSummary>
