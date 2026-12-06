@@ -302,9 +302,14 @@ test('dismisses a suggestion across open devices and fresh client sessions', asy
     const other = await device.newPage();
     await other.goto(page.url());
     const otherPanel = other.getByRole('region', { name: title });
-    await expect(otherPanel).toBeVisible();
+    await expect(otherPanel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+    await navigateWorkspace(other, 'Libraries');
+    const dismissal = other.waitForResponse(async response => response.ok() &&
+      new URL(response.url()).pathname === `/api/chats/${f.chatId}/story` && !(await response.json()).suggestion);
     await panel.getByRole('button', { name: 'Dismiss' }).click();
     await expect(panel).toHaveCount(0);
+    await dismissal;
+    await navigateWorkspace(other, 'Story');
     await expect(otherPanel).toHaveCount(0);
   } finally { await device.close(); }
 

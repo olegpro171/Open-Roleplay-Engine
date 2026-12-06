@@ -233,8 +233,14 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   await openReasoning();
   await expect(popup.getByRole('alert')).toContainText('Synthetic reasoning fetch failure');
   await page.unroute(reasoningUrl);
+  let savedReads = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/reasoning')) savedReads++; });
   await popup.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(stream).toHaveText(syntheticReasoningStart + syntheticReasoningTail);
+  await popup.getByRole('button', { name: 'Close', exact: true }).click();
+  await openReasoning();
+  await expect(stream).toHaveText(syntheticReasoningStart + syntheticReasoningTail);
+  expect(savedReads).toBe(1);
   await popup.getByRole('button', { name: 'Close', exact: true }).click();
 
   const hiddenAppearance = await readAppearance();

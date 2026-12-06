@@ -1,3 +1,5 @@
+import { useBranchReads } from './retained-reads';
+import { useRetainedRead } from './useRetainedRead';
 import { DisclosureSummary } from './DisclosureSummary';
 import { errorText, formatMessage, message, t, useLocale, locale, type MessageText } from './localization';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -8,8 +10,6 @@ import { staleSummarySources } from '../core/context';
 import { Dropdown } from './Controls';
 import { api, datasetChanged } from './api';
 import { EditorTokenEstimates, EditorTokenLabel } from './EditorTokenEstimate';
-
-type TokenCountResult = { path: string } & ({ tokens: number } | { error: MessageText });
 
 function SummarySource({ chatId, revision, turnId, ordinal }: {
   chatId: string; revision: number; turnId: string; ordinal?: number;
@@ -39,8 +39,8 @@ function SummarySource({ chatId, revision, turnId, ordinal }: {
   </details>;
 }
 
-export function SummaryInspection({ snapshot, node, historical, selected, locked, inspect, saved, run, previewDelete }: {
-  snapshot: MemorySnapshot; node: SummaryNode; historical: boolean; selected: Set<string>; locked: boolean;
+export function SummaryInspection({ reportDirty, snapshot, node, historical, selected, locked, inspect, saved, run, previewDelete }: {
+  reportDirty: (dirty: boolean) => void; snapshot: MemorySnapshot; node: SummaryNode; historical: boolean; selected: Set<string>; locked: boolean;
   inspect: (node: SummaryNode) => void; saved: () => void; run: (action: () => Promise<unknown>) => Promise<boolean>;
   previewDelete: (node: SummaryNode) => void;
 }) {
@@ -49,23 +49,14 @@ export function SummaryInspection({ snapshot, node, historical, selected, locked
   const [edit, setEdit] = useState<{ summary: string; text: string; revision: number } | null>(null);
   const summaryKey = refKey(node);
   if (edit && edit.summary !== summaryKey) setEdit(null);
+  const dirty = Boolean(edit && edit.summary === summaryKey && edit.text !== node.text);
+  useLayoutEffect(() => { reportDirty(dirty); return () => reportDirty(false); }, [dirty, reportDirty]);
   const summaryText = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { summaryText.current?.scrollTo(0, 0); }, [summaryKey]);
   const countPath = `/chats/${snapshot.id}/context/summaries/${node.id}/versions/${node.revision}/token-count`;
-  const [countResult, setCountResult] = useState<TokenCountResult>();
-  const [countAttempt, setCountAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    api<SummaryTokenCount>(countPath, 'GET', undefined, controller.signal)
-      .then(({ tokens }) => {
-        if (!controller.signal.aborted && !datasetChanged()) setCountResult({ path: countPath, tokens });
-      })
-      .catch(error => {
-        if (!controller.signal.aborted && !datasetChanged()) setCountResult({ path: countPath, error: errorText(error) });
-      });
-    return () => controller.abort();
-  }, [countPath, countAttempt]);
-  const count = countResult?.path === countPath ? countResult : undefined;
+  const retained = useBranchReads();
+  const count = useRetainedRead(retained.counts, countPath, async signal =>
+    (await api<SummaryTokenCount>(countPath, 'GET', undefined, signal)).tokens);
   const versions = snapshot.context.summaries.filter(version => version.id === node.id && version.approved).sort((a, b) => b.revision - a.revision);
   const latest = versions[0]?.revision === node.revision;
   const stale = staleSummarySources(snapshot.turnSources, snapshot.context).has(refKey(node));
@@ -83,18 +74,15 @@ export function SummaryInspection({ snapshot, node, historical, selected, locked
     <h2>{t("summary_inspection.level_summary_revision", { level: node.level, revision: node.revision })}</h2>
     <label>{t("summary_inspection.summary_version")}<Dropdown aria-label={t("summary_inspection.summary_version")} value={refKey(node)} onChange={key => {
       const version = versions.find(version => refKey(version) === key);
-      if (version) { setEdit(null); inspect(version); }
+      if (version) inspect(version);
     }} options={versions.map(version => ({ value: refKey(version), label: t("summary_inspection.revision", { revision: version.revision, value: version.revision === versions[0]?.revision ? t("interface.current_approved") : t("interface.historical"), value2: version.manual ? t("interface.manually_corrected") : '' }) }))} /></label>
-    {!count ? <p className="small muted">{t('summary_inspection.counting_text_tokens')}</p>
-      : 'error' in count ? <p className="small muted"><span role="alert">{formatMessage(count.error)}</span>{' '}
-        <button type="button" className="quiet" onClick={() => {
-          setCountResult(undefined);
-          setCountAttempt(attempt => attempt + 1);
-        }}>{t('app.retry_loading')}</button>
+    {count.value === undefined && !count.error ? <p className="small muted">{t('summary_inspection.counting_text_tokens')}</p>
+      : count.error ? <p className="small muted"><span role="alert">{formatMessage(count.error)}</span>{' '}
+        <button type="button" className="quiet" onClick={count.retry}>{t('app.retry_loading')}</button>
       </p>
       : <p className="small muted">{t("summary_inspection.source_turns_and_tokens", {
         count: node.turns.length,
-        tokens: count.tokens.toLocaleString(locale()),
+        tokens: count.value!.toLocaleString(locale()),
         selection: selected.has(summaryKey) ? t("interface.selected_in_this_view") : t("interface.retained_in_this_view"),
         freshness: stale ? t("interface.stale") : t("interface.fresh"),
         correction: node.manual ? t("interface.manually_corrected_2") : '',

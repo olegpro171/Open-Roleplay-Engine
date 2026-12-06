@@ -514,8 +514,14 @@ test('keeps tag tools optional, dismisses the picker, and retains visible remova
   await page.keyboard.press('Escape');
   await selectLibraryCategory(page, 'Personas');
   await selectLibraryCategory(page, 'Characters');
-  await expect(row(page, 'Quiet untagged card')).toBeVisible();
+  await navigateWorkspace(page, 'Settings');
+  await navigateWorkspace(page, 'Libraries');
+  await expect(row(page, 'Quiet tagged card')).toBeVisible();
+  await expect(row(page, 'Quiet untagged card')).toHaveCount(0);
   await expect(filters(page)).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Active tag filters' })).toContainText('quiet-ui-tag');
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(row(page, 'Quiet untagged card')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Active tag filters' })).toHaveCount(0);
 });
 

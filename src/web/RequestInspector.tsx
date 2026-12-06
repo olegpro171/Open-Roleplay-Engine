@@ -1,12 +1,14 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { RequestPreview } from '../shared/contracts';
-import { api, datasetChanged } from './api';
+import { useBranchReads } from './retained-reads';
+import { useRetainedRead } from './useRetainedRead';
+import { api } from './api';
 import { CopyText } from './CopyText';
 import { FadingLabel } from './Controls';
 import { DisclosureSummary } from './DisclosureSummary';
 import { EditorTabs } from './EditorTabs';
 import { Icon } from './Icon';
-import { errorText, formatMessage, locale, t, useLocale, type MessageText } from './localization';
+import { formatMessage, locale, t, useLocale, type MessageText } from './localization';
 import { RequestHistoryPicker, attemptLabel } from './RequestHistoryPicker';
 import { BudgetBreakdown, LoreInspection, RequestInputGauge, requestWarnings } from './PromptPeek';
 import { RequestMessages } from './RequestMessages';
@@ -21,25 +23,20 @@ const savedViews = [...views, ['compare', 'inspector.compare']] as const;
 export type InspectorView = typeof savedViews[number][0];
 
 function useSavedRequest(chatId: string, attempt: InspectorAttempt | null) {
-  const [retry, setRetry] = useState(0);
-  const id = attempt?.id;
   const path = attempt?.requestAvailable ? attempt.source === 'generation'
     ? `/chats/${chatId}/generations/${encodeURIComponent(attempt.requestId)}/request`
     : `/chats/${chatId}/requests/${attempt.source}/${encodeURIComponent(attempt.requestId)}`
     : null;
   const isGeneration = attempt?.source === 'generation';
-  const [result, setResult] = useState<{ chatId: string; id: string; retry: number; saved: InspectorSavedUtility | null; error?: MessageText } | null>(null);
-  useEffect(() => {
-    if (!path || !id) return;
-    const controller = new AbortController();
-    const current = () => !controller.signal.aborted && !datasetChanged();
-    const load = isGeneration ? api<RequestPreview | null>(path, 'GET', undefined, controller.signal).then(request => request ? { request } : null)
-      : api<InspectorSavedUtility>(path, 'GET', undefined, controller.signal);
-    void load.then(saved => { if (current()) setResult({ chatId, id, retry, saved }); })
-      .catch(cause => { if (current()) setResult({ chatId, id, retry, saved: null, error: errorText(cause) }); });
-    return () => controller.abort();
-  }, [chatId, id, path, isGeneration, retry]);
-  return { result: path && result?.chatId === chatId && result.id === id && result.retry === retry ? result : null, retry: () => setRetry(value => value + 1) };
+  const cache = useBranchReads().requests;
+  const key = path && JSON.stringify([path, attempt?.status]);
+  const read = useRetainedRead(cache, key, async signal => {
+    if (!path) return null;
+    if (!isGeneration) return api<InspectorSavedUtility>(path, 'GET', undefined, signal);
+    const request = await api<RequestPreview | null>(path, 'GET', undefined, signal);
+    return request ? { request } : null;
+  }, { retain: attempt?.status !== 'running' });
+  return { result: read.value !== undefined || read.error ? { saved: read.value, error: read.error } : null, retry: read.retry };
 }
 
 function RequestContext({ request, historical, utility }: { request: RequestPreview; historical: boolean; utility: boolean }) {

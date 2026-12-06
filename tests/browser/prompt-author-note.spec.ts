@@ -586,6 +586,16 @@ test.describe('Automatic guidance', () => {
     const guide = dialog.getByRole('textbox',{name:'Automatic guidance',exact:true});
     await expect(guide).toHaveValue(title);
     await expect(guide).toHaveAccessibleDescription('≈ 4 tok.');
+    const historyReads: string[] = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (path.includes('/guidance/versions')) historyReads.push(path);
+    });
+    const historyToggle = automatic.locator('details > summary');
+    await historyToggle.click();
+    await historyToggle.click();
+    await expect(dialog.getByRole('heading', { name: 'Selected version #1' })).toBeVisible();
+    expect(historyReads).toEqual([]);
     for (const width of [1280,390]) {
       await page.setViewportSize({width,height:844});
       for (const theme of themeSchema.options) {
@@ -596,6 +606,8 @@ test.describe('Automatic guidance', () => {
       }
     }
     await dialog.getByRole('button',{name:'Initial empty guide'}).click();
+    await expect(dialog.getByRole('heading', { name: 'Selected version #0' })).toBeVisible();
+    expect(historyReads).toEqual([`/api/chats/${id}/guidance/versions/0`]);
     await dialog.getByRole('button',{name:'Restore this version'}).click();
     await expect(guide).toHaveValue('');
     await expect(guide).toHaveAccessibleDescription('≈ 0 tok.');

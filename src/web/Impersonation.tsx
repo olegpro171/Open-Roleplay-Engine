@@ -3,7 +3,8 @@ import { impersonateSchema, type SuggestionChoice } from '../shared/contracts';
 import type { StoryGeneration, StorySuggestion } from '../shared/transcript';
 import type { ChatTextScale } from '../shared/appearance';
 import { ChatMarkdown } from './ChatMarkdown';
-import { api } from './api';
+import type { SuggestionReads } from './retained-reads';
+import { api, datasetChanged } from './api';
 import { errorText, formatMessage, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
@@ -22,9 +23,9 @@ export function impersonate(chatId: string, revision: number, draft: string, ses
 
 export type SendableSuggestion = { chatId: string; attemptId: string; text: string };
 
-export function SuggestionPanel({ chatId, attempt, generation, showReasoning, draft, speechColor, textScale, canGenerate, canReplace,
+export function SuggestionPanel({ retained, chatId, attempt, generation, showReasoning, draft, speechColor, textScale, canGenerate, canReplace,
   canSend, replace, send, onSendable, retry, stop, dismiss, preparing, actionsBlocked }: {
-  chatId: string; generation?: StoryGeneration; showReasoning: boolean; attempt: StorySuggestion;
+  retained: SuggestionReads; chatId: string; generation?: StoryGeneration; showReasoning: boolean; attempt: StorySuggestion;
   speechColor: string; textScale: ChatTextScale;
   draft: string; canGenerate: boolean; canReplace: boolean; replace: (text: string) => void;
   canSend: boolean; send: () => void; onSendable: (suggestion: SendableSuggestion | null) => void;
@@ -32,7 +33,7 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
 }) {
   useLocale();
   const session = attempt.sessionId;
-  const [selected, select] = useState<{ attempt: string; number: number }>();
+  const [selected, select] = useState(retained.selection);
   const [version, reload] = useState(0);
   const [loaded, setLoaded] = useState<{ request: string; choice: SuggestionChoice | null }>();
   const [failure, setFailure] = useState<{ request: string; error: MessageText }>();
@@ -44,17 +45,23 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
   const failed = attempt.status === 'failed' || attempt.status === 'interrupted';
   const number = selected?.attempt === attempt.id ? selected.number : attempt.completedCount;
   const request = [attempt.id, attempt.status, number, version].join(':');
+  const choiceKey = session + ':' + number;
+  const savedChoice = retained.choices.get(choiceKey);
   useEffect(() => {
-    if (running || !number) return;
+    if (running || !number || savedChoice) return;
     const controller = new AbortController();
     const path = `/chats/${encodeURIComponent(chatId)}/suggestions/${encodeURIComponent(session)}`;
     api<SuggestionChoice | null>(path + '?version=' + number, 'GET', undefined, controller.signal)
-      .then(choice => { if (!controller.signal.aborted) setLoaded({ request, choice }); })
+      .then(choice => {
+        if (controller.signal.aborted || datasetChanged()) return;
+        if (choice) retained.choices.save(choiceKey, choice);
+        setLoaded({ request, choice });
+      })
       .catch(reason => { if (!controller.signal.aborted) setFailure({ request, error: errorText(reason) }); });
     return () => controller.abort();
-  }, [request, chatId, session, number, running]);
-  const choice = loaded?.choice;
-  const ready = !number || loaded?.request === request;
+  }, [request, chatId, session, number, running, savedChoice, choiceKey, retained]);
+  const choice = savedChoice ?? loaded?.choice;
+  const ready = !number || Boolean(savedChoice) || loaded?.request === request;
   const error = !ready && failure?.request === request ? failure.error : undefined;
   const total = attempt.completedCount + Number(running);
   const activeNumber = running ? total : number;
@@ -112,7 +119,10 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
     <div className="turn-controls suggestion-controls">
       <VariantSelector kind="suggestion" number={activeNumber} total={total} selectionIdentity={request}
         locked={running || (!ready && !error)} nextAction={nextAction}
-        choose={number => select({ attempt: attempt.id, number })} />
+        choose={number => {
+          retained.selection = { attempt: attempt.id, number };
+          select(retained.selection);
+        }} />
       <div className="turn-actions">
         <TurnActionButton {...storyShortcutProps(running ? 'cancel' : undefined)} action="cancel" label={t('character_import.cancel')} aria-hidden={!running || undefined}
           disabled={!running || !stop} onClick={stop} />

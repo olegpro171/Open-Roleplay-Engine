@@ -45,7 +45,8 @@ function recoveredCommand(): Command | null {
   try { const saved = localStorage.getItem(commandKey); return saved ? commandSchema.parse(JSON.parse(saved)) : null; }
   catch { return null; }
 }
-export function ApplicationSettings({ openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled, presetRevision, presetCatalog, runCommand }: {
+export function ApplicationSettings({ serverConnection, openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled, presetRevision, presetCatalog, runCommand }: {
+  serverConnection: number;
   openLibraries: () => void;
   signOut: () => void;
   signingOutDisabled: boolean;
@@ -329,7 +330,7 @@ export function ApplicationSettings({ openLibraries, appearance, chatBehavior, c
         <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>
       </section>
     </section>
-    <About /></div></div>
+    <About serverConnection={serverConnection} /></div></div>
   {restoreOpen && <BackupRestoreDialog busy={busy} error={error} close={() => setRestoreOpen(false)} />}
   {fileAction && <BackupFileDialog action={fileAction} progressId={progressId} uploaded={uploaded} busy={busy} error={error} errorDetails={errorDetails}
     cancel={() => { if (!pending.current) { setFileAction(null); setError(''); setErrorDetails(''); } }}

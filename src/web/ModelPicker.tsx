@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { RecentReads, useWorkspaceReads } from './retained-reads';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { connectionSchema, modelDiscoverySchema, type DiscoveredModel } from '../shared/contracts';
 import { api } from './api';
@@ -14,11 +15,14 @@ type Discovery = { kind: 'loading' } | { kind: 'ready'; models: DiscoveredModel[
 type ReportWindow = (endpoint: string, model: DiscoveredModel) => void;
 const pageSize = 100;
 
-export function ModelField({ value, change, reportWindow, disabled, error, ...source }: ModelSource & {
-  value: string; change: (model: DiscoveredModel) => void; reportWindow: ReportWindow; disabled: boolean; error?: string;
+export function ModelField({ libraryRevision, value, change, reportWindow, disabled, error, ...source }: ModelSource & {
+  libraryRevision: number; value: string; change: (model: DiscoveredModel) => void; reportWindow: ReportWindow; disabled: boolean; error?: string;
 }) {
   useLocale();
   const id = useId();
+  const workspace = useWorkspaceReads();
+  const cache = useMemo(() => new RecentReads<DiscoveredModel[]>(),
+    [workspace, source.endpoint, source.connectionId, source.apiKey, libraryRevision]);
   const [open, setOpen] = useState(false);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   return <div className="full model-field">
@@ -30,15 +34,15 @@ export function ModelField({ value, change, reportWindow, disabled, error, ...so
       <Icon name="ArrowShortBottom" />
     </button>
     <EditorFieldError id={`${id}-error`} error={error} />
-    {open && !disabled && <ModelPicker {...source} value={value} reportWindow={reportWindow} cancel={() => setOpen(false)} select={model => {
+    {open && !disabled && <ModelPicker cache={cache} {...source} value={value} reportWindow={reportWindow} cancel={() => setOpen(false)} select={model => {
       change(model);
       setOpen(false);
     }} />}
   </div>;
 }
 
-function ModelPicker({ value, endpoint, connectionId, apiKey, cancel, select, reportWindow }: ModelSource & {
-  value: string; cancel: () => void; select: (model: DiscoveredModel) => void; reportWindow: ReportWindow;
+function ModelPicker({ cache, value, endpoint, connectionId, apiKey, cancel, select, reportWindow }: ModelSource & {
+  cache: RecentReads<DiscoveredModel[]>; value: string; cancel: () => void; select: (model: DiscoveredModel) => void; reportWindow: ReportWindow;
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -85,6 +89,13 @@ function ModelPicker({ value, endpoint, connectionId, apiKey, cancel, select, re
 
   useLayoutEffect(() => {
     const controller = new AbortController();
+    const saved = cache.get('models');
+    if (saved) {
+      setDiscovery({ kind: 'ready', models: saved });
+      const selected = saved.find(model => model.id === value);
+      if (selected) reportWindow(endpoint, selected);
+      return;
+    }
     setDiscovery({ kind: 'loading' });
     void (async () => {
       try {
@@ -94,6 +105,7 @@ function ModelPicker({ value, endpoint, connectionId, apiKey, cancel, select, re
         if (controller.signal.aborted) return;
         if (!result.success) throw new LocalizedError(message('libraries.could_not_fetch_models_check_the_api'));
         const { models } = result.data;
+        cache.save('models', models);
         setDiscovery({ kind: 'ready', models });
         const selected = models.find(model => model.id === value);
         if (selected) reportWindow(endpoint, selected);
@@ -102,7 +114,7 @@ function ModelPicker({ value, endpoint, connectionId, apiKey, cancel, select, re
       }
     })();
     return () => controller.abort();
-  }, [endpoint, connectionId, apiKey, attempt, value, reportWindow]);
+  }, [cache, endpoint, connectionId, apiKey, attempt, value, reportWindow]);
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>) {
     const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[data-model]') ?? []);
@@ -155,6 +167,10 @@ function ModelPicker({ value, endpoint, connectionId, apiKey, cancel, select, re
         </> : <p className="small muted" role="status">{t(discovery.models.length ? 'model_picker.no_matches' : 'libraries.the_provider_returned_an_empty_model_list')}</p>)}
       </div>
       <div className="model-picker-footer">
+        {discovery.kind === 'ready' && <button type="button" className="quiet" onClick={() => {
+          cache.forget('models');
+          setAttempt(current => current + 1);
+        }}>{t('model_picker.refresh')}</button>}
         <button type="button" className="secondary" onClick={cancel}>{t('character_import.cancel')}</button>
         <button type="submit" disabled={!manual.success}>{t('model_picker.submit')}</button>
       </div>

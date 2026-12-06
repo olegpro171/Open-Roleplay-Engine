@@ -1021,6 +1021,7 @@ export const russianMessages = {
   "model_picker.search": "Поиск или идентификатор модели",
   "model_picker.models": "Модели",
   "model_picker.loading": "Загрузка моделей…",
+  "model_picker.refresh": "Обновить список",
   "model_picker.retry": "Повторить",
   "model_picker.more": "Показать ещё модели",
   "model_picker.no_matches": "Совпадений нет. Введите идентификатор и нажмите «Подтвердить», чтобы использовать его.",

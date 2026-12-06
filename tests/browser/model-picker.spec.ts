@@ -21,7 +21,7 @@ async function editor(page: Page) {
 for (const width of [1280, 801, 800, 390]) {
   test.describe(`model picker at ${width}px`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: width === 390 });
-    for (const theme of ['dark', 'light', 'midnight-black'] as const) {
+    for (const theme of themeSchema.options) {
       test(`${theme} browses and filters in a compact keyboard-safe modal`, async ({ page, browserApp }, testInfo) => {
         await page.addInitScript(() => {
           const viewport = window.visualViewport;
@@ -90,7 +90,7 @@ for (const width of [1280, 801, 800, 390]) {
         await search.fill('MOON');
         await expect(list.locator('[data-model]')).toHaveCount(3);
         expect(calls).toHaveLength(1);
-        await page.screenshot({ path: testInfo.outputPath('picker-filtered.png') });
+        await page.screenshot({ path: testInfo.outputPath(`picker-filtered-${theme}-${width}.png`) });
 
         // Emulation cannot show an iOS keyboard. Exercise resize/pan signals
         // without resizing the layout viewport, including the retained footer.
@@ -137,7 +137,7 @@ for (const width of [1280, 801, 800, 390]) {
         await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-model-viewport', { detail: { height: 844, top: 0, type: 'resize' } })));
         await page.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(page.getByRole('article')).toContainText(models[1]);
-        expect(calls).toHaveLength(2);
+        expect(calls).toHaveLength(1);
       });
     }
   });
@@ -175,6 +175,8 @@ test('manual identifiers work during loading, after errors/empty lists, and afte
   await dialog.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect(trigger).toHaveText('manual-after-empty');
   await trigger.click();
+  await expect(dialog.getByRole('status')).toContainText('empty model list');
+  await dialog.getByRole('button', { name: 'Refresh list' }).click();
   await expect(dialog.getByRole('button', { name: 'listed-model', exact: true })).toBeVisible();
   await dialog.getByRole('textbox').fill('unlisted-model');
   await expect(dialog.getByRole('status')).toContainText('No matching models');

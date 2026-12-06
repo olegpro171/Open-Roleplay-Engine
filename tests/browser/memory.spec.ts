@@ -128,9 +128,16 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect(await page.locator('body').textContent()).not.toContain('memory-summary-secret');
   await page.locator('.memory-chart').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/desktop-memory.png', fullPage: true });
+  let frameReads = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/frames')) frameReads++; });
+  await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
+  await page.getByRole('option', { name: /prepare · succeeded/ }).first().click();
+  await expect(page.getByLabel('Saved preparation step', { exact: true })).toBeVisible();
+  await choose(page, 'Saved preparation', 'Current committed selection');
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await page.getByRole('option', { name: /prepare · succeeded/ }).first().click();
   await page.getByLabel('Saved preparation step', { exact: true }).focus();
+  expect(frameReads).toBe(1);
   await page.getByLabel('Saved preparation step', { exact: true }).press('Home');
   await expect(page.getByText('Read-only history.')).toBeVisible();
   expect((await state()).context.selected).toEqual(saved.context.selected);

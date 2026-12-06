@@ -509,11 +509,15 @@ test('keeps the Memory view in place when switching summaries and localizes auth
     await expect.poll(async () => (await state()).context.selected.length).toBe(count);
   }
   const picker = page.getByRole('combobox', { name: 'Inspect saved summary', exact: true });
+  const countReads: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/token-count')) countReads.push(request.url()); });
   await picker.click();
   const list = page.getByRole('listbox', { name: 'Inspect saved summary', exact: true });
   await list.getByRole('option').nth(1).click();
   const authority = page.getByTestId('summary-authority');
   await expect(authority).toHaveText('Represented directly in the saved model input.');
+  const tokenCount = page.getByText(/source turns? · [\d,]+ estimated text tokens/);
+  await expect(tokenCount).toBeVisible();
   await page.getByRole('button', { name: 'Edit summary', exact: true }).click();
   const edit = page.getByRole('textbox', { name: 'Summary text', exact: true });
   const original = await edit.inputValue();
@@ -521,12 +525,22 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await picker.click();
   const before = await page.locator('.memory-panel').evaluate(node => node.scrollTop);
   await list.getByRole('option').nth(2).click();
+  const discard = page.getByRole('dialog', { name: 'Leave editor?' });
+  await discard.getByRole('button', { name: 'Go back' }).click();
+  await expect(edit).toHaveValue('Unsaved edit in the first summary.');
+  await picker.click();
+  await list.getByRole('option').nth(2).click();
+  await discard.getByRole('button', { name: 'Leave editor' }).click();
   await expect(edit).toHaveCount(0);
   expect(Math.abs(await page.locator('.memory-panel').evaluate(node => node.scrollTop) - before)).toBeLessThanOrEqual(2);
+  await expect(tokenCount).toBeAttached();
   const timeline = page.getByLabel('Layered memory timeline', { exact: true });
   await timeline.getByRole('button').first().click();
   await expect(timeline.getByRole('button').first()).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('region', { name: 'Summary text', exact: true })).toHaveText(original);
+  await expect(tokenCount).toBeAttached();
+  expect(new Set(countReads).size).toBe(2);
+  expect(countReads).toHaveLength(2);
   let sourceReads = 0;
   await page.route('**/api/chats/*/turns/*/source?*', async route => {
     if (++sourceReads === 1) await route.fulfill({ status: 503, json: { message: 'Synthetic source read failure' } });

@@ -4,10 +4,11 @@ import { requestEstimate } from '../shared/contracts';
 import type { StorySnapshot } from '../shared/transcript';
 import { api, datasetChanged } from './api';
 import { errorText, type MessageText } from './localization';
+import type { RecentReads } from './retained-reads';
 
-type Inspection = { chatId: string | null; key: string; estimate: RequestEstimate | null; request: RequestPreview | null; error: MessageText };
+type Inspection = { owner: RecentReads<RequestEstimate>; chatId: string | null; key: string; estimate: RequestEstimate | null; request: RequestPreview | null; error: MessageText };
 
-export function useRequestPreview(snapshot: StorySnapshot | null, draft: string, enabled: boolean, full: boolean, instruction?: TurnInstruction) {
+export function useRequestPreview(estimates: RecentReads<RequestEstimate>, snapshot: StorySnapshot | null, draft: string, enabled: boolean, full: boolean, instruction?: TurnInstruction) {
   const pending = snapshot?.latestTurn?.complete === false;
   // The next composer draft is not part of the pending turn's model input.
   const input = pending || instruction || !draft.trim() ? '' : draft;
@@ -16,8 +17,13 @@ export function useRequestPreview(snapshot: StorySnapshot | null, draft: string,
   const [settled, setSettled] = useState('');
   const inputReady = !input || input === settled;
   const [retry, setRetry] = useState(0);
-  const [inspection, setInspection] = useState<Inspection>({ chatId: null, key: '', estimate: null, request: null, error: '' });
+  const [inspection, setInspection] = useState<Inspection>({ owner: estimates, chatId: null, key: '', estimate: null, request: null, error: '' });
   const cached = useRef(inspection);
+  useEffect(() => {
+    const empty = { owner: estimates, chatId: null, key: '', estimate: null, request: null, error: '' };
+    cached.current = empty;
+    setInspection(empty);
+  }, [estimates]);
   const key = JSON.stringify([snapshot?.id, snapshot?.revision, snapshot?.memory.revision, snapshot?.connection, input, instruction, retry]);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(input), 1000);
@@ -32,6 +38,13 @@ export function useRequestPreview(snapshot: StorySnapshot | null, draft: string,
     if (!enabled || !snapshot?.connection || !inputReady) return;
     const previous = cached.current;
     if (previous.key === key && !previous.error && (!full || previous.request)) return;
+    const saved = estimates.get(key);
+    if (!full && saved) {
+      const next = { owner: estimates, chatId: snapshot.id, key, estimate: saved, request: null, error: '' };
+      cached.current = next;
+      setInspection(next);
+      return;
+    }
     const controller = new AbortController();
     void api<RequestPreview | RequestEstimate>(`/chats/${snapshot.id}/preview`, 'POST', {
       revision: snapshot.revision, inspection: true, detail: full ? 'full' : 'estimate',
@@ -39,25 +52,28 @@ export function useRequestPreview(snapshot: StorySnapshot | null, draft: string,
     }, controller.signal).then(result => {
       if (controller.signal.aborted || datasetChanged()) return;
       const estimate = 'body' in result ? requestEstimate(result) : result;
-      const next = { chatId: snapshot.id, key, estimate, request: 'body' in result ? result : null, error: '' };
+      estimates.save(key, estimate);
+      const next = { owner: estimates, chatId: snapshot.id, key, estimate, request: 'body' in result ? result : null, error: '' };
       cached.current = next;
       setInspection(next);
     }).catch(error => {
       if (controller.signal.aborted || datasetChanged()) return;
       const retained = cached.current.chatId === snapshot.id ? cached.current : null;
-      const next = { chatId: snapshot.id, key, estimate: retained?.estimate ?? null, request: retained?.request ?? null, error: errorText(error) };
+      const next = { owner: estimates, chatId: snapshot.id, key, estimate: retained?.estimate ?? null, request: retained?.request ?? null, error: errorText(error) };
       cached.current = next;
       setInspection(next);
     });
     return () => controller.abort();
-  }, [key, inputReady, enabled, full]);
-  const matching = inspection.chatId === snapshot?.id;
+  }, [estimates, key, inputReady, enabled, full]);
+  const matching = inspection.owner === estimates && inspection.chatId === snapshot?.id;
+  const savedEstimate = estimates.get(key);
+  const exact = matching && inspection.key === key && !inspection.error;
   return {
-    estimate: matching ? inspection.estimate : null,
-    estimateCurrent: matching && inspection.key === key && !inspection.error && Boolean(inspection.estimate),
+    estimate: savedEstimate ?? (matching ? inspection.estimate : null),
+    estimateCurrent: Boolean(savedEstimate || (exact && inspection.estimate)),
     request: matching ? inspection.request : null,
-    current: inspection.key === key && !inspection.error && (!full || Boolean(inspection.request)),
-    error: inspection.key === key ? inspection.error : '',
+    current: (!full && Boolean(savedEstimate)) || (exact && (!full || Boolean(inspection.request))),
+    error: matching && inspection.key === key ? inspection.error : '',
     retry: () => setRetry(value => value + 1),
   };
 }

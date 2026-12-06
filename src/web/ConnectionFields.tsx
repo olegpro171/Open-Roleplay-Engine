@@ -19,13 +19,14 @@ type Props = {
   removeKey: boolean; setRemoveKey: (remove: boolean) => void;
   windowSource: WindowSource; setWindowSource: (source: WindowSource) => void; baselineWindow: number;
   numberDraft: ReturnType<typeof useNumberDraft>; outputConflict: boolean;
+  libraryRevision: number;
   reportWindow: (endpoint: string, model: DiscoveredModel) => void;
   tab: ConnectionTab; selectTab: (tab: ConnectionTab) => void;
   parameters: ConnectionParameterDraft; setParameters: (value: ConnectionParameterDraft) => void;
   fieldError?: ConnectionFieldError; clearFieldError: (field: ConnectionField) => void;
 };
 
-export function ConnectionFields({ value, change, id, busy, hasApiKey, apiKey, setApiKey, removeKey, setRemoveKey,
+export function ConnectionFields({ libraryRevision, value, change, id, busy, hasApiKey, apiKey, setApiKey, removeKey, setRemoveKey,
   windowSource, setWindowSource, baselineWindow, numberDraft, outputConflict, reportWindow,
   tab, selectTab, parameters, setParameters, fieldError, clearFieldError }: Props) {
   const fieldId = useId();
@@ -96,7 +97,7 @@ export function ConnectionFields({ value, change, id, busy, hasApiKey, apiKey, s
             {hasApiKey && <label className="checkbox"><input type="checkbox" checked={removeKey}
               onChange={event => { clearFieldError('apiKey'); setRemoveKey(event.target.checked); }} />{t('libraries.remove_the_saved_api_key')}</label>}
           </div>
-          <ModelField value={value.model} endpoint={value.endpoint} connectionId={id}
+          <ModelField libraryRevision={libraryRevision} value={value.model} endpoint={value.endpoint} connectionId={id}
             error={fieldError?.field === 'model' ? formatMessage(fieldError.localized) : undefined}
             apiKey={removeKey ? '' : apiKey || undefined} disabled={busy} change={selectModel} reportWindow={reportWindow} />
         </div>

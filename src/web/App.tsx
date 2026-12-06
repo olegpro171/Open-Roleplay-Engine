@@ -1,3 +1,5 @@
+import { BranchReads, BranchReadsContext, SuggestionReads, WorkspaceReads, WorkspaceReadsContext } from './retained-reads';
+import { useRetainedRead } from './useRetainedRead';
 import { popupInput } from './popup-input';
 import { DisclosureSummary } from './DisclosureSummary';
 import { requestInputLimit, usesMaximumCompression } from '../shared/memory-mode';
@@ -22,7 +24,7 @@ import { newId } from './uuid';
 import { Icon } from './Icon';
 import { ApplicationSettings } from './ApplicationSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MemorySnapshot } from '../shared/contracts';
 import { api, ApiError, datasetChanged } from './api';
 import { changeSchema } from '../shared/changes';
@@ -138,11 +140,10 @@ export function App() {
   const snapshotRef = useRef(liveStory);
   snapshotRef.current = liveStory;
   const [storyBeforeCommand, setStoryBeforeCommand] = useState<StorySnapshot | null>(null);
-  const [toolSnapshot, setToolSnapshot] = useState<MemorySnapshot | null>(null);
-  const [toolError, setToolError] = useTextState('');
+  const workspaceReads = useMemo(() => new WorkspaceReads(), [session?.authenticated, dataChanged]);
+  const branchReads = useMemo(() => new BranchReads(), [chatId, workspaceReads]);
   const swipePreference = usePreviousSwipesPreference();
   const [storySidebarVisible, setStorySidebarVisible] = useBrowserBooleanPreference('ore-story-sidebar-visible', true);
-  const [toolRetry, setToolRetry] = useState(0);
   const [toolRefresh, setToolRefresh] = useState(0);
   const [loadingPage, setLoadingPage] = useState<PageRequest | null>(null);
   const pageRequest = useRef<PageRequest | null>(null);
@@ -165,6 +166,7 @@ export function App() {
       return { kind: 'loading', message, timedOut: timedOut && [...new Set([...(current?.timedOut ?? []), ...timedOut])] };
     });
   }, []);
+  const [serverConnection, setServerConnection] = useState(0);
   const [online, setOnline] = useState(false);
   const connected = online && !connectionWarning;
   const [tab, setTab] = useState<'story' | 'settings' | 'request' | 'library' | 'memory' | 'data'>(() => libraryLeave.drafts.recovered() ? 'library' : 'story');
@@ -178,8 +180,22 @@ export function App() {
   // Keep the edit or submitted draft paired with its original transcript until confirmation.
   const snapshot = view === 'story' && liveStory?.id === chatId && storyBeforeCommand?.id === chatId
     ? storyBeforeCommand : liveStory;
+  const memoryKey = snapshot && snapshot.id === chatId && tab === 'memory' && session?.authenticated && !dataChanged
+    ? JSON.stringify([snapshot.revision, snapshot.memory.revision, toolRefresh]) : null;
+  const memoryRead = useRetainedRead(branchReads.memory, memoryKey, async signal => ({
+    snapshot: await api<MemorySnapshot>(`/chats/${chatId}/tools?detail=memory`, 'GET', undefined, signal), refreshId: toolRefresh,
+  }), { fallback: 'app.cannot_load_chat_tools' });
+  // Keep the currently open Memory editor available to copy after a dataset replacement.
+  const displayedMemory = useRef<typeof memoryRead.value>(undefined);
+  const displayed = dataChanged && tab === 'memory' && displayedMemory.current?.snapshot.id === chatId
+    ? displayedMemory.current : memoryRead.value ?? memoryRead.previous;
+  const toolSnapshot = displayed?.snapshot;
+  useLayoutEffect(() => { displayedMemory.current = tab === 'memory' ? displayed : undefined; }, [tab, displayed]);
+  const toolError = formatMessage(memoryRead.error);
+  const memoryLeave = useEditorLeaveGuard(tab === 'memory' ? chatId : null);
+  const leaveMemory = (action: () => void) => memoryLeave.leave(action);
   const chatSettingsLeave = useEditorLeaveGuard(session?.authenticated && tab === 'settings' ? snapshot?.id ?? null : null);
-  const leaveEditor = tab === 'settings' ? chatSettingsLeave.leave : libraryLeave.leave;
+  const leaveEditor = tab === 'settings' ? chatSettingsLeave.leave : tab === 'memory' ? memoryLeave.leave : libraryLeave.leave;
   const visibleView = useRef(view);
   visibleView.current = view;
   const keyboardViewport = useComposerKeyboard(isPhoneOrTablet(navigator) && view === 'story');
@@ -507,7 +523,6 @@ export function App() {
           rememberChat(null);
           setChatId(null);
           setSnapshot(null);
-          setToolSnapshot(null);
           setEdit(null);
           setTab(current => current === 'library' || current === 'data' ? current : 'story');
         }
@@ -551,6 +566,7 @@ export function App() {
     // Reading saved state must also work when the observer cannot connect.
     void refresh();
     const opened = () => {
+      setServerConnection(value => value + 1);
       setOnline(true); clearServerError(); void refresh();
       if (selectedChat.current && visibleView.current === 'story') void refreshDraft(selectedChat.current);
     };
@@ -615,20 +631,6 @@ export function App() {
   }, [view, session?.authenticated, refresh]);
 
   useEffect(() => { setPeek(false); setInspectorRequestId(''); }, [snapshot?.id]);
-  useEffect(() => {
-    if (!snapshot || tab !== 'memory') {
-      setToolSnapshot(null);
-      setToolError('');
-      return;
-    }
-    const controller = new AbortController();
-    setToolError('');
-    void api<MemorySnapshot>(`/chats/${snapshot.id}/tools?detail=memory`, 'GET', undefined, controller.signal).then(value => {
-      if (!controller.signal.aborted && !datasetChanged()) setToolSnapshot(value);
-    }).catch(error => { if (!controller.signal.aborted) setToolError(errorText(error, msg("app.cannot_load_chat_tools"))); });
-    return () => controller.abort();
-  }, [tab, snapshot?.id, snapshot?.revision, snapshot?.memory.revision, toolRefresh, toolRetry]);
-
   useEffect(() => {
     return () => { pageRequest.current?.controller.abort(); };
   }, [chatId, view, session?.authenticated]);
@@ -766,6 +768,7 @@ export function App() {
     && !snapshot.page.turns.some(turn => turn.id === edit.turnId) ? edit : null;
   const composerEdit = recoveredEdit ? null : edit;
   const hasDraft = Boolean(draft.trim());
+  const suggestionReads = useMemo(() => new SuggestionReads(), [branchReads, suggestion?.sessionId]);
   const hasSuggestionPanel = Boolean(suggestion?.sessionId);
   const continuationTarget = !hasSuggestionPanel && !drafts.unconfirmedSubmission && !hasDraft && snapshot?.latestTurn?.complete ? snapshot.latestTurn : null;
   const continuationBlocked = continuationTarget?.continuationBlocked;
@@ -776,7 +779,7 @@ export function App() {
   const interruption = preparation?.status === 'interrupted' && preparation.generationId === latest?.id
     ? preparation.errorMessage ?? preparation.error : null;
   const latestError = interruption ?? latest?.errorMessage ?? latest?.error;
-  const preview = useRequestPreview(snapshot, tab === 'settings' || preparing?.mode === 'prepare' || regenerationPreparation ? '' : draft,
+  const preview = useRequestPreview(branchReads.estimates, snapshot, tab === 'settings' || preparing?.mode === 'prepare' || regenerationPreparation ? '' : draft,
     view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && (!inspectorRequestId || inspectorView === 'compare') || peek,
     tab === 'memory' || tab === 'settings' ? undefined
       : openingPreview ? { kind: 'opening' }
@@ -1141,7 +1144,6 @@ export function App() {
     if (snapshotRef.current?.id !== id) {
       snapshotRef.current = null;
       setSnapshot(null);
-      setToolSnapshot(null);
     }
   }
   function openChat(id: string, destination: 'story' | 'settings' = 'story') {
@@ -1249,7 +1251,7 @@ export function App() {
   }
 
   const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
-  return <ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app"
+  return <WorkspaceReadsContext.Provider value={workspaceReads}><BranchReadsContext.Provider value={branchReads}><ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app"
     style={keyboardViewport ? {
       position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
       '--composer-viewport-height': `${keyboardViewport.height}px`,
@@ -1280,10 +1282,10 @@ export function App() {
       ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
       ...(chatBehaviorError ? [msg('chat_behavior.shortcuts_unavailable', { error: chatBehaviorError })] : []),
     ]} actions={() => <button type="button" className="secondary" onClick={() => void refresh()}>{t('app.retry_loading')}</button>} />
-    {tab === 'data' && <ApplicationSettings signOut={signOut} signingOutDisabled={busy}
+    {tab === 'data' && <ApplicationSettings serverConnection={serverConnection} signOut={signOut} signingOutDisabled={busy}
       presetRevision={library.revision} presetCatalog={library.builtinPresetCatalog} runCommand={command}
       chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
-    {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <div className="error-banner" role="alert">{toolError}<button onClick={() => setToolRetry(value => value + 1)}>{t("app.retry_loading")}</button></div>}
+    {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <div className="error-banner" role="alert">{toolError}<button onClick={memoryRead.retry}>{t("app.retry_loading")}</button></div>}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
     {view === 'story' && !snapshot && !failure && <main className="document-panel"><p role="status">{t('app.loading_your_story')}</p></main>}
     {view === 'new-chat' && <NewChatPage library={library} defaults={chatDefaults} busy={busy || dataChanged} pendingTurnEdit={Boolean(edit)}
@@ -1421,7 +1423,7 @@ export function App() {
           </button>}
         </div>
         <div className="composer-notices" ref={composerNotices.stack}>
-          {suggestion?.sessionId && <SuggestionPanel key={snapshot.id + suggestion.sessionId}
+          {suggestion?.sessionId && <SuggestionPanel retained={suggestionReads} key={snapshot.id + suggestion.sessionId}
             chatId={snapshot.id} attempt={suggestion} generation={active?.id === suggestion.id ? active : undefined}
             showReasoning={appearance.settings.showReasoningDuringGeneration} draft={draft}
             speechColor={personaSpeechColor} textScale={appearance.settings.chatTextScale}
@@ -1513,7 +1515,16 @@ export function App() {
       busy={busy} working={working} run={command} sidebar={sidebar} returnToChat={returnToChat} leaveGuard={chatSettingsLeave}
       addConnection={() => openLibrary({ kind: 'connections', action: 'create', returnTo: 'settings' })}
       openLibraryItem={openLibrary} />}
-    {tab === 'memory' && snapshot && toolSnapshot?.id === snapshot.id && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}><Memory behavior={behaviorEditor} key={snapshot.id} snapshot={toolSnapshot} library={library} busy={busy} run={command} openPins={openPins} preparation={preparing} inspectRequest={id => { setInspectorRequestId(id); setInspectorView('messages'); setTab('request'); }} editPreset={id => { setLibraryTarget({ kind: 'contexts', id }); setTab('library'); }} /></ChatWorkspace>}
+    {tab === 'memory' && snapshot && displayed?.snapshot.id === snapshot.id && <ChatWorkspace chatTitle={snapshot.settings.title}
+      sidebar={sidebar} returnToChat={() => leaveMemory(returnToChat)} actions={<button type="button" className="secondary"
+        onClick={() => leaveMemory(returnToChat)} aria-label={t('app.return_to_chat')} title={t('app.return_to_chat')}>
+        <Icon name="Close" /><span>{t('app.return_to_chat')}</span></button>}>
+      <Memory key={snapshot.id} snapshot={displayed.snapshot} library={library} behavior={behaviorEditor} leaveGuard={memoryLeave}
+        refreshId={displayed.refreshId} busy={busy || !memoryRead.value} run={command} preparation={preparing}
+        openPins={() => leaveMemory(openPins)} inspectRequest={id => leaveMemory(() => {
+          setInspectorRequestId(id); setInspectorView('messages'); setTab('request');
+        })} editPreset={id => leaveMemory(() => openLibrary({ kind: 'contexts', id }))} />
+    </ChatWorkspace>}
     {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}>
       <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
         selectedId={inspectorRequestId} select={id => { setInspectorRequestId(id); if ((!id || !id.startsWith('generation:')) && inspectorView === 'compare') setInspectorView('messages'); }}
@@ -1541,7 +1552,7 @@ export function App() {
       saving={authorNote.saving} error={authorNote.error} storageError={authorNote.storageError} close={() => setAuthorNoteOpen(false)} />}
 
     {connectionDialog}
-  </div></ChatDetailsTarget.Provider>;
+  </div></ChatDetailsTarget.Provider></BranchReadsContext.Provider></WorkspaceReadsContext.Provider>;
 }
 
 const openingActionSlot = '{{action}}';

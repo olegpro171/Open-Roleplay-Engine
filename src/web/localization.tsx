@@ -67,6 +67,7 @@ export function publishLanguages(status: LanguageStatus) {
 }
 let selection = 0;
 let activePack = englishPack;
+let activeRevision: string | undefined;
 
 async function read<T>(path: string, parse: (value: unknown) => T, body?: unknown): Promise<T> {
   if (body !== undefined) return parse(await api(`/localization${path}`, 'POST', body));
@@ -91,12 +92,14 @@ function choose(status: LanguageStatus): string {
 
 export async function selectLanguage(language: string, remember = true): Promise<boolean> {
   const request = ++selection;
+  const revision = loaded?.languages.find(item => item.locale === language)?.revision;
   const pack = language === 'en' ? englishPack : await read(`/${encodeURIComponent(language)}`, value => languagePackSchema.parse(value));
   if (request !== selection) return true;
   if (pack.locale !== language) throw new Error(t('language.unavailable'));
   i18n.removeResourceBundle(language, 'translation');
   i18n.addResourceBundle(language, 'translation', validateTranslations(pack).messages);
   activePack = pack;
+  activeRevision = revision;
   await i18n.changeLanguage(language);
   if (request !== selection) return true;
   document.documentElement.lang = language;
@@ -116,7 +119,9 @@ export async function loadLanguages(reload = false): Promise<LanguageStatus> {
   loaded = status;
   for (const listener of languageListeners) listener();
   // An older discovery response must not supersede a user's explicit selection.
-  if (request === selection) await selectLanguage(choose(status), false);
+  const language = choose(status);
+  const revision = status.languages.find(item => item.locale === language)?.revision;
+  if (request === selection && (language !== locale() || revision !== activeRevision)) await selectLanguage(language, false);
   return status;
 }
 

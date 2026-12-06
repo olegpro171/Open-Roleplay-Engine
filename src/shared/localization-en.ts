@@ -1006,6 +1006,7 @@ export const englishMessages = {
   "model_picker.search": "Search or enter model identifier",
   "model_picker.models": "Models",
   "model_picker.loading": "Loading models…",
+  "model_picker.refresh": "Refresh list",
   "model_picker.retry": "Retry",
   "model_picker.more": "Show more models",
   "model_picker.no_matches": "No matching models. Enter an identifier and Submit to use it.",

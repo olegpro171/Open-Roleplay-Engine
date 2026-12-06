@@ -1,3 +1,4 @@
+import { useWorkspaceReads } from './retained-reads';
 import { actionShortcutProps } from './action-shortcuts';
 import { cardShortcutProps, sectionKeys, useLibraryShortcuts } from './library-shortcuts';
 import type { LibrarySaveReceipt } from './LibraryDraft';
@@ -328,19 +329,25 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
   }, [editing, section]);
   const [deletion, setDeletion] = useState<LibraryDeletionTarget | null>(() => readDeletionRetry()?.target ?? null);
   const [connectionFile, setConnectionFile] = useState<ConnectionFileAction | null>(null);
-  const [notice, setNotice] = useTextState(''), [diagnostics, setDiagnostics] = useState<LoreDiagnostic[]>([]), [search, setSearch] = useState('');
+  const [notice, setNotice] = useTextState(''), [diagnostics, setDiagnostics] = useState<LoreDiagnostic[]>([]);
+  const browsing = useWorkspaceReads();
+  const [searches, setSearches] = useState(browsing.searches);
+  const search = searches[section] ?? '';
+  function setSearch(value: string) {
+    browsing.searches = { ...browsing.searches, [section]: value };
+    setSearches(browsing.searches);
+  }
   const [warning, setWarning] = useState<{ message: MessageText; returnFocus?: HTMLElement | null } | null>(null);
   const presetImportTrigger = useRef<HTMLButtonElement>(null);
   const [pendingBook, setPendingBook] = useState<string | null>(null);
-  const [filters, setFilters] = useState<string[]>([]);
+  const [filters, setFilters] = useState(browsing.characterFilters);
+  useLayoutEffect(() => { browsing.characterFilters = filters; }, [browsing, filters]);
   function changeSection(kind: LibraryCategory, returnFocus?: HTMLElement) {
     leaveEditor(() => {
-      if (kind !== 'characters') setFilters([]);
       setSection(kind);
       closeEditor();
       setNotice('');
       setDiagnostics([]);
-      setSearch('');
     }, { returnFocus });
   }
   const pictureIndex = useMemo(() => new Map(library.characterPictures.map(picture => [picture.characterId, picture])), [library.characterPictures]);
@@ -382,15 +389,13 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     const book = library.lorebooks.find(item => item.id === pendingBook);
     if (!book) return;
     const { id, revision: _revision, ...data } = book;
-    setFilters([]); setSearch(''); setSection('lorebooks'); setEditing({ kind: 'lorebooks', id, revision: library.revision, data }); setPendingBook(null);
+    setSection('lorebooks'); setEditing({ kind: 'lorebooks', id, revision: library.revision, data }); setPendingBook(null);
   }, [pendingBook, library]);
   function openBook(id: string, returnFocus: HTMLElement) {
     const book = savedEditor(library, 'lorebooks', id);
     if (!book) { setWarning({ message: msg("libraries.the_lorebook_is_not_yet_loaded_reopen") }); return; }
     leaveEditor(() => {
       setRecovery(null);
-      setFilters([]);
-      setSearch('');
       setSection('lorebooks');
       setEditing(book);
     }, { returnFocus });
@@ -421,7 +426,6 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         }}
         extracted={id => {
           closeEditor();
-          setFilters([]);
           setSection('lorebooks');
           setNotice(msg("libraries.embedded_lorebook_extracted_review_its_shared_library"));
           setPendingBook(id);
@@ -804,7 +808,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   return <NumberDraftContext.Provider value={numberDraft}><form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={e => void save(e)}><SaveInPlaceShortcut formId={formId} enabled={!busy && !stale && !outputConflict && (!initial.id || dirty)} /><LibraryDraftNotice recovered={recovered} storageError={storageError} /><fieldset disabled={busy} className={persona ? 'persona-editor' : 'tabbed-library-editor'}>
     <legend className="sr-only">{libraryEditorTitle(initial.kind, Boolean(initial.id))}</legend>
     {contextPreset ? <ContextPresetFields value={contextPreset} change={setData} connections={connections} /> : connection ? <>
-      <ConnectionFields value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
+      <ConnectionFields libraryRevision={currentRevision} value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
         apiKey={key} setApiKey={setKey} removeKey={Boolean(removeKey)} setRemoveKey={setRemoveKey}
         windowSource={windowSource} setWindowSource={setWindowSource} baselineWindow={baselineWindow}
         numberDraft={numberDraft} outputConflict={outputConflict} busy={busy}
