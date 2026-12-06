@@ -1,4 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
+import { dismissWarning } from './warning-dialog';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
 import { test, expect, type Page } from '@playwright/test';
@@ -110,7 +111,15 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await page.getByLabel('Primary keys', { exact: true }).fill(' MoonGate, Silver Hall\n,, harbor,  \nBell Tower \n');
   await page.getByLabel('Secondary keys', { exact: true }).fill(' crescent, moonlight\n, silver \n');
   await page.getByLabel('Require a secondary-key match', { exact: true }).check();
-  await page.getByLabel('Lore content', { exact: true }).fill('The Moon Gate is sealed with a silver crescent.');
+  const content = page.getByRole('textbox', { name: 'Lore content', exact: true });
+  await content.fill('@@additional_keys secret phrase\n\nHello world');
+  await expect(content).toHaveAccessibleDescription(/≈ 2 tok\./, { timeout: 3_000 });
+  await content.fill('@@role system\n@@@depth 3\n\nHello\n\n![secret map](https://example.test/map.png)');
+  await expect(content).toHaveAccessibleDescription(/≈ 1 tok\./);
+  await content.fill('@@activate');
+  await expect(content).toHaveAccessibleDescription(/≈ 0 tok\./);
+  const loreDraft = '@@role system\n\nThe Moon Gate is sealed with a silver crescent.';
+  await content.fill(loreDraft);
   await page.getByText('Entry comment', { exact: true }).click();
   await page.getByLabel('Entry comment', { exact: true }).fill('Never send this human-only comment.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -122,7 +131,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await bookRow.getByRole('heading').getByRole('button').click();
   await expect(page.getByLabel('Primary keys', { exact: true })).toHaveValue('MoonGate\nSilver Hall\nharbor\nBell Tower');
   await expect(page.getByLabel('Secondary keys', { exact: true })).toHaveValue('crescent\nmoonlight\nsilver');
-  await expect(page.getByLabel('Lore content', { exact: true })).toHaveValue('The Moon Gate is sealed with a silver crescent.');
+  await expect(content).toHaveValue(loreDraft);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await (await openLibraryActions(page, bookRow)).getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
   const copyRow = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Moon Gate atlas copy', exact: true }) });
@@ -159,6 +168,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory · admitted');
   await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   await expect(page.getByTestId('request-body')).toContainText('silver crescent');
+  await expect(page.getByTestId('request-body')).not.toContainText('@@role');
   await expect(page.getByTestId('request-body')).not.toContainText('human-only');
   await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -233,6 +243,7 @@ test('reviews separate and embedded imports and retries a lost import acknowledg
   const commands: unknown[] = [];
   await page.route('**/api/library/lorebooks/import', async route => { commands.push(route.request().postDataJSON()); await route.fetch(); await route.abort('failed'); });
   await page.getByRole('button', { name: 'Import reviewed lorebook', exact: true }).click();
+  await dismissWarning(page, 'Could not reach the server. Check your connection and try again.');
   await expect(page.getByRole('button', { name: 'Retry reviewed import', exact: true })).toBeEnabled();
   await expect.poll(async () => (await library(page)).lorebooks.length).toBe(before + 1);
   await page.unroute('**/api/library/lorebooks/import');
@@ -254,7 +265,7 @@ test('reviews separate and embedded imports and retries a lost import acknowledg
   await expect(page.locator('.character-import-review')).toHaveCount(0);
   const keeper = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Imported harbor keeper', exact: true }) });
   await expect(keeper).toBeVisible();
-  await expect(page.locator('.library-notice')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   await keeper.getByRole('heading').getByRole('button').click();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Default lorebook', exact: true })).toContainText("Imported harbor keeper's lorebook");
@@ -269,13 +280,17 @@ test('reviews separate and embedded imports and retries a lost import acknowledg
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Legacy harbor keeper', exact: true }) }).getByRole('heading').getByRole('button').click();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
   await page.getByRole('button', { name: 'Extract embedded lorebook', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Embedded lorebook extracted' })).toBeVisible();
-  await expect(page.getByLabel('Book name', { exact: true })).toHaveValue("Legacy harbor keeper's lorebook");
+  const extractedName = "Legacy harbor keeper's lorebook";
+  await expect(page.getByLabel('Book name', { exact: true })).toHaveValue(extractedName);
+  await expect(page.getByLabel('Lore content', { exact: true })).toHaveValue('The bell is bronze.');
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   const afterExtraction = await library(page);
   expect(afterExtraction.lorebooks.length).toBe(beforeExtraction + 1);
+  const extracted = afterExtraction.lorebooks.find(book => book.name === extractedName);
+  expect(extracted).toBeDefined();
   const linked = afterExtraction.characters.find(item => item.id === legacy.id);
   expect(linked?.description).toBe('Existing editable description.');
-  expect(linked?.lorebookId).toBeTruthy();
+  expect(linked?.lorebookId).toBe(extracted?.id);
 });
 
 test('preserves regex commas and key boundaries when switching modes and entries', async ({ page }, testInfo) => {
@@ -365,6 +380,7 @@ test('keeps unsaved entries on failures and revision conflicts, with bounded edi
   await page.route(`**/api/library/${created.id}`, route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic shared-edit conflict.' }) }));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Synthetic shared-edit conflict');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByLabel('Lore content', { exact: true })).toHaveValue('Unsaved detail survives the failed write.');
   await expect(page.getByLabel('Primary keys', { exact: true })).toHaveValue(' key-124, lighthouse\n bell ');
   await page.unroute(`**/api/library/${created.id}`);
@@ -372,7 +388,9 @@ test('keeps unsaved entries on failures and revision conflicts, with bounded edi
   if (!current) throw new Error('Missing large book.');
   const { id: _id, revision: _revision, ...data } = current;
   await command(page, `/api/library/${created.id}`, { kind: 'lorebooks', revision: (await library(page)).revision, data: { ...data, description: 'Changed from another tab.' } }, 'PUT');
-  await expect(page.getByRole('status').filter({ hasText: 'Your unsaved edits remain here' })).toBeVisible();
+  const conflict = page.getByRole('dialog', { name: 'Warning', exact: true });
+  await expect(conflict).toContainText('Your unsaved edits remain here');
+  await conflict.getByRole('button', { name: 'Dismiss' }).click();
   await page.getByLabel('Search entries', { exact: true }).fill('key-123');
   await page.getByRole('button', { name: /^Record 123/ }).click();
   await expect(page.getByLabel('Lore content', { exact: true })).toHaveValue('Saved detail 123.');

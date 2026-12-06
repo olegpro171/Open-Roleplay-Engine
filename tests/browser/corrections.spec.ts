@@ -102,6 +102,7 @@ test('inspects alternate identities and old versions without timeline collisions
   await expect(page.getByTestId('summary-authority')).toContainText('Retained for inspection.');
   const repair = page.getByRole('button', { name: 'Repair summaries', exact: true });
   await expect(repair).toBeEnabled();
+  const countsBeforeRevisiting = countRequests;
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const selector = page.getByRole('combobox', { name: 'Summary version', exact: true });
@@ -128,6 +129,12 @@ test('inspects alternate identities and old versions without timeline collisions
     expect((await text.boundingBox())!.height).toBe(bounds!.height);
     await text.screenshot({ path: `test-results/summary-text-${width}.png` });
   }
+  expect(countRequests).toBe(countsBeforeRevisiting);
+
+  // Reload to exercise a failed historical count without an already saved client result.
+  await page.reload();
+  await openChatTool(page, 'Inspect memory');
+  await editedBox.click();
   await page.route(`**/api/chats/${chat.id}/context/summaries/${old.id}/versions/${old.revision}/token-count`,
     route => route.abort(), { times: 1 });
   await inspector.getByRole('combobox', { name: 'Summary version', exact: true }).click();

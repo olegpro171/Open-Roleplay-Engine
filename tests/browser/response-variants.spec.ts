@@ -123,6 +123,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await expect(turn.locator('.part.assistant .prose')).toHaveText('Original A.');
   releaseSelection();
   await expect(page.getByRole('alert')).toContainText('Synthetic selection conflict');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(version).toBeEnabled();
   await expect(sendButton).toBeEnabled();
   await expect(sendButton).toHaveAttribute('title', /^Send \(Ctrl(?: \/ ⌘)? \+ Enter\)$/);

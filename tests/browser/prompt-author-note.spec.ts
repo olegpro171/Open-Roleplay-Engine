@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { dismissWarning } from './warning-dialog';
 import { authorNoteStatusSchema } from '../../src/shared/author-note';
 import type { RequestPreview, ChatSnapshot } from '../../src/shared/contracts';
 import type { StorySnapshot } from '../../src/shared/transcript';
@@ -73,6 +74,7 @@ for (const width of [1280, 390]) test(`autosaves the per-chat note and sends it 
   await role.press('Enter');
   await expect.poll(async () => (await note(page, id)).settings.role).toBe('user');
   await dialog.getByLabel('Author’s note').fill('Let {{char}} trust {{user}}.');
+  await expect(dialog.getByLabel('Author’s note')).toHaveAccessibleDescription('≈ 9 tok.');
   await dialog.getByLabel('Depth', { exact: true }).fill('1');
   await role.click();
   await dialog.getByRole('option', { name: 'assistant', exact: true }).click();
@@ -468,7 +470,7 @@ test.describe('Automatic guidance', () => {
     });
     await skip.click();
     await input.press('ControlOrMeta+Enter');
-    await expect(page.getByText('Temporary save failure', { exact: true })).toBeVisible();
+    await dismissWarning(page, 'Temporary save failure');
     await expect(input).toHaveValue('The door opens slowly.');
     await expect(skipStatus).toBeVisible();
     expect((await state(page, id)).turns[0].assistant.text).toBe('The door opens.');
@@ -584,6 +586,17 @@ test.describe('Automatic guidance', () => {
     await expect(dialog.getByRole('button',{name:/From edit to turn 1/})).toBeVisible();
     const guide = dialog.getByRole('textbox',{name:'Automatic guidance',exact:true});
     await expect(guide).toHaveValue(title);
+    await expect(guide).toHaveAccessibleDescription('≈ 4 tok.');
+    const historyReads: string[] = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (path.includes('/guidance/versions')) historyReads.push(path);
+    });
+    const historyToggle = automatic.locator('details > summary');
+    await historyToggle.click();
+    await historyToggle.click();
+    await expect(dialog.getByRole('heading', { name: 'Selected version #1' })).toBeVisible();
+    expect(historyReads).toEqual([]);
     for (const width of [1280,390]) {
       await page.setViewportSize({width,height:844});
       for (const theme of themeSchema.options) {
@@ -594,8 +607,11 @@ test.describe('Automatic guidance', () => {
       }
     }
     await dialog.getByRole('button',{name:'Initial empty guide'}).click();
+    await expect(dialog.getByRole('heading', { name: 'Selected version #0' })).toBeVisible();
+    expect(historyReads).toEqual([`/api/chats/${id}/guidance/versions/0`]);
     await dialog.getByRole('button',{name:'Restore this version'}).click();
     await expect(guide).toHaveValue('');
+    await expect(guide).toHaveAccessibleDescription('≈ 0 tok.');
     await dialog.getByRole('button',{name:/From edit to turn 1/}).click();
     await dialog.getByRole('button',{name:'Restore this version'}).click();
     await expect(guide).toHaveValue(title);
@@ -666,6 +682,7 @@ test.describe('Automatic guidance', () => {
     await setAutomaticGuidance(page, id, true);
     await saveEdit.click();
     await expect(page.getByRole('alert').filter({ hasText: 'This message changed' })).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(input).toHaveValue('My unsaved wording.');
     expect((await state(page, id)).turns[0].assistant.text).toBe('Wording saved by another device.');
     expect(await requests()).toHaveLength(baseline+3);
@@ -710,7 +727,7 @@ test.describe('Automatic guidance', () => {
       } else await route.continue();
     });
     await learn.click();
-    await expect(page.getByText('Lost acknowledgement',{exact:true})).toBeVisible();
+    await dismissWarning(page, 'Lost acknowledgement');
     await expect.poll(() => guidanceStatus(page, id)).toBe('unchanged');
     await learn.click();
     await expect(learn).toHaveCount(0);

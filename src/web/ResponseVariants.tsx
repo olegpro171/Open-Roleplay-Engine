@@ -2,10 +2,11 @@ import { t, useLocale } from './localization';
 import { NumberSelector } from './NumberSelector';
 import type { TranscriptTurn } from '../shared/transcript';
 
-export function ResponseVariants({ turn, locked, generatingVersion, regenerate, select }: {
+export function ResponseVariants({ turn, locked, generatingVersion, regenerate, regenerateShortcut, select }: {
   turn: TranscriptTurn; locked: boolean;
   generatingVersion: boolean;
   regenerate?: () => void;
+  regenerateShortcut?: 'regenerate';
   select: (id: string) => Promise<boolean>;
 }) {
   useLocale();
@@ -16,13 +17,13 @@ export function ResponseVariants({ turn, locked, generatingVersion, regenerate, 
   const activeNumber = generatingVersion ? versionCount : activeIndex + 1;
   return <VariantSelector kind="response" number={activeNumber} total={versionCount} locked={locked}
     selectionIdentity={turn.assistant.variantId + ':' + turn.assistant.revision}
-    nextAction={regenerate && activeIndex === variants.length - 1 ? { label: t('turn_controls.regenerate_response'), run: regenerate } : undefined}
+    nextAction={regenerate && activeIndex === variants.length - 1 ? { label: t('turn_controls.regenerate_response'), run: regenerate, shortcut: regenerateShortcut } : undefined}
     choose={number => select(variants[number - 1].id)} />;
 }
 
 export function VariantSelector({ kind, number, total, locked, selectionIdentity, choose, nextAction }: {
   kind: 'response' | 'suggestion'; number: number; total: number; locked: boolean; selectionIdentity: string;
-  choose: (number: number) => Promise<unknown> | void; nextAction?: { label: string; run: () => void };
+  choose: (number: number) => Promise<unknown> | void; nextAction?: { label: string; run: () => void; shortcut?: 'regenerate' };
 }) {
   useLocale();
   const suggestion = kind === 'suggestion';

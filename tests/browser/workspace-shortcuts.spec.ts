@@ -3,8 +3,126 @@ import type { LibrarySnapshot } from '../../src/shared/library';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
 import { openChatTool } from './chat-tools';
-import { navigateWorkspace } from './workspace-navigation';
+import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
+
+test('workspace hints follow the held modifier and clear on blur', async ({ page }) => {
+  await setupScene(page);
+  const nav = page.getByRole('navigation', { name: 'Workspace' });
+  const hints = nav.locator('kbd:visible');
+  await expect(nav).toBeVisible();
+  for (const modifier of ['Control', 'Meta']) {
+    await page.keyboard.down(modifier);
+    await expect(hints).toHaveText(['1', '2', '3']);
+    await page.keyboard.down('Shift');
+    await expect(hints).toHaveCount(0);
+    await page.keyboard.up('Shift');
+    await expect(hints).toHaveCount(3);
+    await page.keyboard.up(modifier);
+    await expect(hints).toHaveCount(0);
+  }
+  await page.keyboard.down('Control');
+  await expect(hints).toHaveCount(3);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect(hints).toHaveCount(0);
+  await page.keyboard.up('Control');
+});
+
+test('dragging a link clears workspace hints when the modifier is released during the drag', async ({ page }) => {
+  await setupScene(page, 'Visit [the dock](#dock).');
+  const link = page.getByRole('link', { name: 'the dock' });
+  await expect(link).toBeVisible();
+  const hints = page.getByRole('navigation', { name: 'Workspace' }).locator('kbd:visible');
+  await page.keyboard.down('Meta');
+  await expect(hints).toHaveCount(3);
+  const point = await link.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  });
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 55, point.y + 12, { steps: 10 });
+  try {
+    await expect(hints).toHaveCount(0);
+  } finally {
+    await page.keyboard.up('Meta');
+    await page.mouse.up();
+  }
+  await expect(hints).toHaveCount(0);
+  await page.keyboard.down('Meta');
+  await expect(hints).toHaveCount(3);
+  await page.keyboard.up('Meta');
+});
+
+test('installed Mac app hints account for Safari reserving Command', async ({ page, browserName }) => {
+  await page.addInitScript(() => {
+    const match = window.matchMedia.bind(window);
+    window.matchMedia = query => match(query === '(display-mode: standalone)' ? 'all' : query);
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
+  });
+  await setupScene(page);
+  const nav = page.getByRole('navigation', { name: 'Workspace' });
+  const hints = nav.locator('kbd:visible');
+  await expect(nav).toBeVisible();
+  await page.keyboard.down('Meta');
+  await expect(hints).toHaveCount(browserName === 'webkit' ? 0 : 3);
+  await page.keyboard.up('Meta');
+  await page.keyboard.down('Control');
+  await expect(hints).toHaveText(['1', '2', '3']);
+  await page.keyboard.up('Control');
+  await expect(hints).toHaveCount(0);
+});
+
+test('number shortcuts switch workspaces and protect drafts and open dialogs', async ({ page }) => {
+  await setupScene(page, 'Mira waits.');
+  const composer = page.getByLabel('Your next turn');
+  await composer.fill('Wait for the ferry.');
+  await composer.press('Control+Shift+2');
+  await composer.dispatchEvent('keydown', { code: 'Digit2', ctrlKey: true, isComposing: true });
+  await composer.dispatchEvent('keydown', { code: 'Digit2', ctrlKey: true, repeat: true });
+  await expect(composer).toBeFocused();
+  await composer.press('Control+2');
+  await expectCurrentWorkspace(page, 'Libraries');
+  await page.keyboard.press('Meta+3');
+  await expectCurrentWorkspace(page, 'Settings');
+  await page.keyboard.press('Meta+1');
+  await expect(composer).toHaveValue('Wait for the ferry.');
+
+  await openChatTool(page, 'Chat settings');
+  const title = page.getByLabel('Chat title', { exact: true });
+  await title.fill('Unsaved ferry title');
+  await title.press('Control+3');
+  const confirm = page.getByRole('dialog', { name: 'Leave editor?' });
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Meta+2');
+  await confirm.getByRole('button', { name: 'Go back' }).press('Enter');
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue('Unsaved ferry title');
+  await title.press('Meta+2');
+  await confirm.getByRole('button', { name: 'Leave editor', exact: true }).click();
+  await expectCurrentWorkspace(page, 'Libraries');
+});
+
+test.describe('with no selected chat', () => {
+  test.use({ starterChat: false });
+  test('number shortcuts return to New chat from compact navigation', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.goto('/');
+    await page.getByLabel('Owner password').fill('browser-synthetic-password');
+    await page.getByRole('button', { name: 'Create owner account' }).click();
+    const newChat = page.getByRole('main', { name: 'New chat', exact: true });
+    await expect(newChat).toBeVisible();
+    await page.getByRole('button', { name: 'Workspace', exact: true }).click();
+    await page.keyboard.press('Control+3');
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(newChat).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+3');
+    await expectCurrentWorkspace(page, 'Settings');
+    await page.keyboard.press('Control+1');
+    await expect(newChat).toBeVisible();
+  });
+});
 
 test('Impersonate shortcut acts on the Story draft without submitting it or repeating while held', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
@@ -13,7 +131,8 @@ test('Impersonate shortcut acts on the Story draft without submitting it or repe
   await f.setMode('hold');
   await input.fill('Let Mira go first.');
   await input.dispatchEvent('keydown', { key: 'i', code: 'KeyI', ctrlKey: true, isComposing: true });
-  await input.press('Control+Shift+i');
+  // Control+Shift+I opens Request inspector on Mac. Command+Shift+I is unbound.
+  await input.press('Meta+Shift+i');
   await expect(panel).toBeHidden();
   await input.press('Control+i');
   await expect(panel).toBeVisible();
@@ -64,6 +183,48 @@ test('Impersonate shortcut works off the composer only on the active Story page'
   await expect(input).toHaveValue('Let Mira go first.');
 });
 
+test('compact Chat details blocks the Impersonate shortcut until dismissed', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 900 });
+  const f = await setupScene(page, 'Mira waits.');
+  const input = page.getByLabel('Your next turn');
+  const toggle = page.getByRole('button', { name: /Chat details$/ });
+  await input.fill('Stay at the dock.');
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Control+i');
+  await page.keyboard.press('Meta+i');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await input.fill('Look for the ferry.');
+  await input.press('Control+i');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+  const calls = await f.calls();
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body.messages.at(-1)?.content).toContain('Look for the ferry.');
+});
+
+test('a focused closed dropdown lets Save through and still accepts typed letters', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
+  await f.write('/api/library', { revision: library.revision, kind: 'characters', data: {
+    name: 'Scout', description: 'A scout.', personality: '', scenario: '', mes_example: '', first_mes: '',
+  } });
+  await openChatTool(page, 'Chat settings');
+  const title = page.getByLabel('Chat title', { exact: true });
+  const picker = page.getByRole('combobox', { name: 'Character', exact: true });
+  await title.fill('Saved from picker');
+  await picker.press('Meta+s');
+  await expect(picker).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(async () => (await f.state()).settings.title).toBe('Saved from picker');
+  await expect(picker).toBeEnabled();
+  await picker.press('s');
+  await expect(picker).toHaveAttribute('aria-expanded', 'true');
+  await picker.press('Enter');
+  await expect(picker).toContainText('Scout');
+});
+
 test('save shortcut in Chat settings updates the baseline without leaving the editor', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
   await openChatTool(page, 'Chat settings');
@@ -74,6 +235,7 @@ test('save shortcut in Chat settings updates the baseline without leaving the ed
   }), { times: 1 });
   await title.press('Meta+s');
   await expect(page.getByRole('alert')).toContainText('Save was rejected.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(title).toHaveValue('First saved title');
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   expect((await f.state()).settings.title).not.toBe('First saved title');
@@ -102,7 +264,7 @@ test('saving a new Library editor in place can update the same record again', as
   const name = page.getByRole('textbox', { name: 'Name', exact: true });
   const read = async (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   await name.fill('Saved persona');
-  await name.press('Control+s');
+  await name.press('Meta+s');
   await expect.poll(async () => (await read()).personas.find(persona => persona.name === 'Saved persona')?.id).toBeTruthy();
   const id = (await read()).personas.find(persona => persona.name === 'Saved persona')!.id;
   await expect(name).toBeVisible();
@@ -110,7 +272,7 @@ test('saving a new Library editor in place can update the same record again', as
   const revision = (await read()).revision;
   await name.fill(' Saved persona ');
   const noOp = page.waitForResponse(response => response.url().endsWith('/api/library/' + id) && response.request().method() === 'PUT');
-  await name.press('Control+s');
+  await name.press('Meta+s');
   expect((await noOp).ok()).toBe(true);
   await expect(name).toHaveValue('Saved persona');
   expect((await read()).revision).toBe(revision);
@@ -135,7 +297,7 @@ test('keeps the active Lorebook entry across a save in place', async ({ page }) 
     await entry.fill(marker);
     await page.getByLabel('Lore content', { exact: true }).fill(marker + ' content.');
   }
-  await entry.press('Control+s');
+  await entry.press('Meta+s');
   const read = async (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   await expect.poll(async () => (await read()).lorebooks.find(book => book.name === 'Shortcut atlas')?.entries.length).toBe(2);
   await expect(entry).toHaveValue('Second marker');
@@ -145,7 +307,7 @@ test('keeps the active Lorebook entry across a save in place', async ({ page }) 
   await expect(entry).toHaveValue('Updated second marker');
   expect((await read()).lorebooks.find(book => book.name === 'Shortcut atlas')?.entries.map(item => item.name))
     .toEqual(['First marker', 'Second marker']);
-  await entry.press('Control+s');
+  await entry.press('Meta+s');
   await expect.poll(async () => (await read()).lorebooks.find(book => book.name === 'Shortcut atlas')?.entries.map(item => item.name))
     .toEqual(['First marker', 'Updated second marker']);
   await expect(entry).toHaveValue('Updated second marker');
@@ -180,6 +342,7 @@ test('Enter in a Library field ends editing without saving the draft', async ({ 
 });
 
 test('Enter in Chat settings keeps the new title as an unsaved draft', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
   const f = await setupScene(page, 'Mira waits.');
   const savedTitle = (await f.state()).settings.title;
   await openChatTool(page, 'Chat settings');
@@ -190,9 +353,23 @@ test('Enter in Chat settings keeps the new title as an unsaved draft', async ({ 
   await expect(title).not.toBeFocused();
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   expect((await f.state()).settings.title).toBe(savedTitle);
+  await page.route('**/api/chats/' + f.chatId + '/selections', route => route.fulfill({
+    status: 409, json: { message: 'Save was rejected.' },
+  }), { times: 1 });
   await title.press('Control+s');
+  await expect(page.getByRole('alert')).toContainText('Save was rejected.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(title).toHaveValue('Draft chat title');
+  await title.focus();
+  await page.keyboard.down('Control');
+  for (const [label, key] of [['Save and return', 'S'], ['Return without saving', 'Esc']]) {
+    const button = page.getByRole('button', { name: label, exact: true });
+    expect(await button.evaluate(b => getComputedStyle(b, '::after').content)).toContain(key);
+  }
+  await page.keyboard.press('KeyS');
+  await page.keyboard.up('Control');
   await expect.poll(async () => (await f.state()).settings.title).toBe('Draft chat title');
-  await expect(title).toBeVisible();
+  await expect(page.getByLabel('Your next turn')).toBeVisible();
 });
 
 for (const device of [

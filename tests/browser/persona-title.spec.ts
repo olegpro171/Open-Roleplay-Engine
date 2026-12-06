@@ -46,6 +46,7 @@ for (const width of [1440, 390]) {
       : route.continue(), { times: 1 });
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Synthetic save rejection.');
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(page.getByLabel('Title / comment', { exact: true })).toHaveValue('University version');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('heading', { name: university, exact: true })).toBeVisible();

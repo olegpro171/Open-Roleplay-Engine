@@ -1,3 +1,4 @@
+import { actionShortcutProps } from './action-shortcuts';
 import { useId, useLayoutEffect, useRef, useState, type ChangeEventHandler, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { openModal } from './dialog-focus';
@@ -6,13 +7,14 @@ import { Icon } from './Icon';
 import { t, useLocale } from './localization';
 
 /** File selection only; validation and import/recovery remain with the caller. */
-export function LibraryImport({ label, dialogTitle = label, description, inputLabel = label, accept, disabled, triggerRef, renderTrigger, onChange }: {
+export function LibraryImport({ label, dialogTitle = label, description, inputLabel = label, accept, disabled, triggerRef, renderTrigger, libraryShortcut, onChange }: {
   label: string;
   dialogTitle?: string;
-  description: string;
+  description?: string;
   inputLabel?: string;
   accept: string;
   disabled: boolean;
+  libraryShortcut?: boolean;
   triggerRef?: Ref<HTMLButtonElement>;
   renderTrigger?: (open: () => void) => ReactNode;
   onChange: ChangeEventHandler<HTMLInputElement>;
@@ -28,7 +30,7 @@ export function LibraryImport({ label, dialogTitle = label, description, inputLa
   }
   return <>
     {renderTrigger ? renderTrigger(chooseFile) : <button ref={triggerRef} type="button" className="secondary"
-      disabled={disabled} onClick={chooseFile}><Icon name="Import" />{label}</button>}
+      {...(libraryShortcut && actionShortcutProps('I'))} disabled={disabled} onClick={chooseFile}><Icon name="Import" />{label}</button>}
     <input ref={input} type="file" hidden accept={accept} aria-label={inputLabel} disabled={disabled} onChange={event => {
       if (!event.target.files?.length) return;
       setOpen(false);
@@ -45,7 +47,7 @@ export function LibraryImport({ label, dialogTitle = label, description, inputLa
 
 function ImportPopup({ title, description, formats, disabled, close, browse, drop }: {
   title: string;
-  description: string;
+  description?: string;
   formats: string;
   disabled: boolean;
   close: () => void;
@@ -61,11 +63,12 @@ function ImportPopup({ title, description, formats, disabled, close, browse, dro
   const [dragging, setDragging] = useState(false);
   const [multiple, setMultiple] = useState(false);
   useLayoutEffect(() => openModal(dialog.current), []);
-  return createPortal(<ModalDialog ref={dialog} className="confirmation-dialog library-import-dialog" aria-labelledby={heading} aria-describedby={descriptionId}
+  return createPortal(<ModalDialog ref={dialog} className="confirmation-dialog library-import-dialog" aria-labelledby={heading}
+    aria-describedby={description ? descriptionId : undefined}
     onDismiss={close}
     onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
     <div className="library-import-heading"><div><h2 id={heading}>{title}</h2>
-      <p id={descriptionId}>{description}</p></div>
+      {description && <p id={descriptionId}>{description}</p>}</div>
       <button type="button" className="secondary" aria-label={t('library_import.close')} title={t('library_import.close')} onClick={close}><Icon name="Close" /></button>
     </div>
     <button type="button" className={`secondary library-import-drop${dragging ? ' is-dragging' : ''}`} aria-labelledby={dropLabel} aria-describedby={formatsId} disabled={disabled} onClick={browse}

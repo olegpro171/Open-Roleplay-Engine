@@ -133,7 +133,6 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
   await choose(JSON.stringify(file), 390);
   await review.getByRole('button', { name: 'Replace summaries' }).click();
   await expect(review).toHaveCount(0);
-  await expect(page.getByText('Summaries replaced.', { exact: true })).toBeVisible();
   await expect(repair).toBeDisabled();
   const after = store.engineSnapshot('main');
   expect(after.context.summaries.map(node => node.text)).toEqual([file.summaries[0].text]);

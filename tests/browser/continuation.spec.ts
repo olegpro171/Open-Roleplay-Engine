@@ -298,6 +298,7 @@ test('replays the same continuation after losing its acknowledgement and reloadi
   await extend.click();
   await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
   await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   expect(accepted).toBe(true);
   await page.unroute(path);
   await page.reload();

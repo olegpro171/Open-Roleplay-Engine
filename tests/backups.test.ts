@@ -110,6 +110,7 @@ describe('portable backup persistence',() => {
       budget:{ inputTokens:11,targetInputTokens:950,reservedOutputTokens:50,contextWindow:1000,verified:false as const,method:'test' } };
     source.guidance.recordRequest('main',command.requestId,request);
     source.guidance.finish('main',command.requestId,'succeeded','Prefer short replies.',{inputTokens:5,outputTokens:4,totalTokens:9});
+    expect(source.guidance.dismissUpdate('main', command.requestId)).toBe(true);
     source.guidance.restore('main',source.authorNote('main').revision,0);
     const second = { revision:source.authorNote('main').revision,requestId:randomUUID(),text:'Another edit' };
     source.guidance.editTurn('main', turn, 'assistant', second);
@@ -125,8 +126,8 @@ describe('portable backup persistence',() => {
     const { recordedAt, ...recorded } = JSON.parse(saved);
     expect(recordedAt).toEqual(expect.any(String));
     expect(recorded).toEqual(request);
-    expect(destination.sqlite.prepare("SELECT request,usage FROM guidance_operations WHERE status='updated'").get())
-      .toEqual({request:saved,usage:JSON.stringify({inputTokens:5,outputTokens:4,totalTokens:9})});
+    expect(destination.sqlite.prepare("SELECT request,usage,notice_dismissed FROM guidance_operations WHERE status='updated'").get())
+      .toEqual({request:saved,usage:JSON.stringify({inputTokens:5,outputTokens:4,totalTokens:9}), notice_dismissed:1});
     destination.guidance.restore('main',destination.authorNote('main').revision,1);
     expect(destination.guidance.text('main')).toBe('Prefer short replies.');
   });
@@ -230,6 +231,7 @@ describe('portable backup persistence',() => {
   });
 
   it.each([
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 24 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 23 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 22 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 21 },
@@ -271,6 +273,12 @@ describe('portable backup persistence',() => {
     const expectedTurns = source.snapshot(chatId).turns;
     const path = join(directory,'input.sqlite');
     writeFileSync(path,await bytes(sourceBackups));
+    if (version < 24) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("ALTER TABLE guidance_operations DROP COLUMN notice_dismissed; PRAGMA user_version=23; UPDATE backup_metadata SET data=json_set(data,'$.schema',23)");
+      } finally { legacy.close(); }
+    }
     if (version < 23) {
       const legacy = new Database(path);
       try {

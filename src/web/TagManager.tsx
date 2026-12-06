@@ -91,7 +91,8 @@ export function TagManager({ library, busy, run, committed, close }: Props) {
     setPending(true); setError(''); setStatus('');
     const deletedIds = body.tagIds && new Set(body.tagIds);
     try {
-      return await run(async () => {
+      let rejected = false;
+      const refreshed = await run(async () => {
         try {
           const result = await api<{ revision: number }>(path, method, body);
           if (committed) {
@@ -112,9 +113,10 @@ export function TagManager({ library, busy, run, committed, close }: Props) {
           }
           setError(deletedIds && cause instanceof ApiError && cause.code === 'revision_conflict'
             ? message('tags.review_changed') : errorText(cause, message('tags.could_not_save_tags')));
-          throw cause;
+          rejected = true;
         }
       });
+      return refreshed && !rejected;
     } finally { setPending(false); }
   }
   async function saveName() {

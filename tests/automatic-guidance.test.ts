@@ -55,11 +55,14 @@ function fixture() {
     const current = store.authorNote(chat);
     return store.saveAuthorNote(chat, { revision: current.revision, settings: { ...current.settings, automaticGuidanceEnabled } });
   }
-  async function reopen(old = false) {
+  async function reopen(legacyVersion?: 21 | 23) {
     await coordinator.shutdown(); store.close();
-    if (old) {
+    if (legacyVersion) {
       const legacy = new Database(path);
-      legacy.exec('DROP TABLE builtin_presets; DROP TABLE guidance_versions; DROP TABLE guidance_operations; PRAGMA user_version=21'); legacy.close();
+      if (legacyVersion === 21) legacy.exec('DROP TABLE builtin_presets; DROP TABLE guidance_versions; DROP TABLE guidance_operations');
+      else legacy.exec('ALTER TABLE guidance_operations DROP COLUMN notice_dismissed');
+      legacy.pragma(`user_version=${legacyVersion}`);
+      legacy.close();
     }
     store = new Store(path); coordinator = new GenerationCoordinator(store, provider);
   }
@@ -314,12 +317,61 @@ test('upgrades populated schema 21 without changing the handwritten note or hist
   const generation = f.coordinator.start(f.revision(),randomUUID(),'Third turn');
   await expect.poll(() => f.store.generation(generation.generationId)?.status).toBe('succeeded');
   const before = f.store.snapshot();
-  await f.reopen(true);
+  await f.reopen(21);
   expect(f.store.sqlite.pragma('user_version',{ simple:true })).toBe(databaseSchemaVersion);
   expect(f.store.snapshot()).toEqual(before);
   expect(f.store.guidance.compare('main',0)).toEqual({ previous:'',text:'' });
   expect(f.store.guidance.history('main',100)).toEqual([]);
   expect(f.calls).toHaveLength(1);
+});
+
+test('upgrades a saved guidance update and dismisses only that branch and attempt across restart', async () => {
+  const f = fixture();
+  f.setLearning(true);
+  f.start(f.input('An earlier edit.'));
+  await f.settle('updated');
+  const first = f.input('First revision.');
+  f.result('{"change":true,"guide":"Use vivid verbs."}');
+  f.start(first);
+  await f.settle('updated');
+  const history = () => f.store.requestHistory('main', { page: 1, limit: 10 });
+  const retained = history();
+  const original = f.store.guidance.outcome('main');
+  await f.reopen(23);
+  expect(f.store.guidance.outcome('main')).toEqual(original);
+  expect(history()).toEqual(retained);
+
+  const copy = { name: 'Other branch', revision: f.revision(), requestId: randomUUID() };
+  const source = f.store.forkSource('main', copy);
+  const branch = f.store.commitBranch('main', copy, source, source.snapshot.context);
+  const other = f.store.guidance.outcome(branch);
+  expect(other?.status).toBe('updated');
+  expect(f.store.guidance.dismissUpdate(branch, first.requestId)).toBe(false);
+  const revision = f.revision();
+  expect(f.store.guidance.dismissUpdate('main', first.requestId)).toBe(true);
+  expect(f.revision()).toBe(revision);
+  await f.reopen();
+  expect(f.store.guidance.outcome('main')).toBeUndefined();
+  expect(f.store.guidance.outcome(branch)).toEqual(other);
+  expect(history()).toEqual(retained);
+
+  const second = f.input('Second revision.');
+  f.result('{"change":true,"guide":"Use dialogue."}');
+  f.start(second);
+  await f.settle('updated');
+  expect(f.store.guidance.dismissUpdate('main', first.requestId)).toBe(false);
+  expect(f.store.guidance.outcome('main')).toMatchObject({ id: second.requestId, resultVersion: 3 });
+  const third = f.input('Third revision.');
+  f.result('{"change":true,"guide":"Use plain dialogue."}');
+  f.hold();
+  f.start(third);
+  expect(f.store.guidance.dismissUpdate('main', third.requestId)).toBe(false);
+  expect(f.store.guidance.dismissUpdate('main', second.requestId)).toBe(true);
+  await f.settle('running');
+  f.release();
+  await f.settle('updated');
+  expect(f.store.guidance.text('main')).toBe('Use plain dialogue.');
+  expect(f.calls).toHaveLength(4);
 });
 
 test('captures an edited alternative when it is back in history, and copies its retained request and provenance', async () => {

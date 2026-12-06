@@ -794,6 +794,12 @@ export async function createApp(options: {
     coordinator.guidance.cancel(chatId(request.params), id);
     return { ok: true };
   });
+  app.post('/api/chats/:chatId/guidance/:id/dismiss', async request => {
+    const branch = chatId(request.params);
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    if (store.guidance.dismissUpdate(branch, id)) coordinator.changed({ kind: 'chat', chatId: branch, detail: 'state' });
+    return { ok: true };
+  });
   app.get('/api/chats/:chatId/guidance/versions', async request => {
     const { before } = z.object({ before: z.coerce.number().int().positive().default(Number.MAX_SAFE_INTEGER) }).strict().parse(request.query);
     return store.guidance.history(chatId(request.params), before);

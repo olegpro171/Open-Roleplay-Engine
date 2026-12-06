@@ -1,4 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
+import { dismissWarning } from './warning-dialog';
 import { openChatTool, openSidebarPromptPeek } from './chat-tools';
 import { expect, devices } from '@playwright/test';
 import { test } from './appearance-test';
@@ -91,12 +92,13 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await command(`/api/library/${contextId}`, { revision: (await libraries()).revision, kind: 'contexts', data: { ...preset, minTail: tail.length } }, 'PUT');
   const settings = { title: saved.settings.title, targetInputTokens: required + 1, connectionId, promptId, characterId: null, personaId: null, contextPresetId: contextId };
   await command(`/api/chats/${chatId}/selections`, { revision: (await state()).revision, settings }, 'PUT');
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
   await command(`/api/chats/${chatId}/context/prepare`, { revision: (await state()).revision, requestId: crypto.randomUUID(), mode: 'prepare' });
   await expect.poll(async () => (await state()).context.jobs[0]?.status).toBe('failed');
   const targetWarning = 'Memory can’t make this chat fit. Raise the input target to continue.';
-  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
   const storyWarning = page.getByRole('status').filter({ hasText: targetWarning });
   await storyWarning.getByRole('button', { name: 'Inspect memory', exact: true }).click();
+  await dismissWarning(page, `Last preparation stopped: ${targetWarning}`);
   const memoryStatus = page.getByTestId('memory-status');
   await expect(memoryStatus).toHaveText(targetWarning);
   await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
@@ -131,7 +133,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByTestId('memory-status')).toContainText('Current input fits.');
-  await expect(page.locator('.memory-failure')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Memory', exact: true }).getByRole('meter', { name: 'Input budget' })).toHaveClass(/fits/);
   // The next plan request starts after Memory receives the updated chat revision.
   const updatedPlan = page.waitForResponse(response => response.ok() && response.url().endsWith(`/api/chats/${chatId}/context/plan`));

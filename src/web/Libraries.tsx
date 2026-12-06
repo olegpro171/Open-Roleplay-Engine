@@ -1,3 +1,6 @@
+import { useWorkspaceReads } from './retained-reads';
+import { actionShortcutProps } from './action-shortcuts';
+import { cardShortcutProps, sectionKeys, useLibraryShortcuts } from './library-shortcuts';
 import type { LibrarySaveReceipt } from './LibraryDraft';
 import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from './editor-field-keys';
@@ -22,7 +25,7 @@ import { PersonaIcon } from './PersonaIcon';
 import type { ChatDefaultsStatus, ChatDefaultKind } from '../shared/chat-defaults';
 import { useConfirmation } from './Confirmation';
 import { LibraryDeletionDialog, readDeletionRetry, type LibraryDeletionTarget } from './LibraryDeletionDialog';
-import { WarningDialog } from './WarningDialog';
+import { ConditionWarning, FloatingWarningActions, WarningDialog } from './WarningDialog';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { CharacterAvatar, PictureSquare } from './Pictures';
 import { PresetUpdateDot } from './PresetUpdateDot';
@@ -43,7 +46,7 @@ import { EditorActions, EditorActionsTarget } from './EditorActions';
 import type { LeaveEditor } from './EditorLeaveGuard';
 import { ContextPresetFields } from './ContextPresetFields';
 import { EditorNameField, EstimatedEditorTextarea } from './LibraryEditorFields';
-import { EditorTokenCount, EditorTokenEstimates, useEditorTokenEstimate } from './EditorTokenEstimate';
+import { EditorTokenCount, EditorTokenEstimates, EditorTokenLabel, useEditorTokenEstimate } from './EditorTokenEstimate';
 import { MarkerOptionDescription, PromptMarkerTools, type MarkerRepair } from './PromptMarkerTools';
 import { markerOccupied, otherActivePlacements, promptMarkerSources, type MarkerSource } from './prompt-marker-coverage';
 import { EditorTabs } from './EditorTabs';
@@ -291,6 +294,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
   }
   const cancelEditor: MouseEventHandler<HTMLButtonElement> = event => leaveEditor(() => finishEditor(), { returnFocus: event.currentTarget });
   const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null);
+  const layout = useRef<HTMLElement>(null);
+  useLibraryShortcuts(layout, editorOpen);
   const panel = useRef<HTMLElement>(null);
   const categoryTrigger = useRef<HTMLButtonElement>(null);
   const previousEditor = useRef(editing);
@@ -324,19 +329,24 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
   }, [editing, section]);
   const [deletion, setDeletion] = useState<LibraryDeletionTarget | null>(() => readDeletionRetry()?.target ?? null);
   const [connectionFile, setConnectionFile] = useState<ConnectionFileAction | null>(null);
-  const [notice, setNotice] = useTextState(''), [diagnostics, setDiagnostics] = useState<LoreDiagnostic[]>([]), [search, setSearch] = useState('');
+  const [diagnostics, setDiagnostics] = useState<LoreDiagnostic[]>([]);
+  const browsing = useWorkspaceReads();
+  const [searches, setSearches] = useState(browsing.searches);
+  const search = searches[section] ?? '';
+  function setSearch(value: string) {
+    browsing.searches = { ...browsing.searches, [section]: value };
+    setSearches(browsing.searches);
+  }
   const [warning, setWarning] = useState<{ message: MessageText; returnFocus?: HTMLElement | null } | null>(null);
   const presetImportTrigger = useRef<HTMLButtonElement>(null);
   const [pendingBook, setPendingBook] = useState<string | null>(null);
-  const [filters, setFilters] = useState<string[]>([]);
+  const [filters, setFilters] = useState(browsing.characterFilters);
+  useLayoutEffect(() => { browsing.characterFilters = filters; }, [browsing, filters]);
   function changeSection(kind: LibraryCategory, returnFocus?: HTMLElement) {
     leaveEditor(() => {
-      if (kind !== 'characters') setFilters([]);
       setSection(kind);
       closeEditor();
-      setNotice('');
       setDiagnostics([]);
-      setSearch('');
     }, { returnFocus });
   }
   const pictureIndex = useMemo(() => new Map(library.characterPictures.map(picture => [picture.characterId, picture])), [library.characterPictures]);
@@ -378,15 +388,13 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     const book = library.lorebooks.find(item => item.id === pendingBook);
     if (!book) return;
     const { id, revision: _revision, ...data } = book;
-    setFilters([]); setSearch(''); setSection('lorebooks'); setEditing({ kind: 'lorebooks', id, revision: library.revision, data }); setPendingBook(null);
+    setSection('lorebooks'); setEditing({ kind: 'lorebooks', id, revision: library.revision, data }); setPendingBook(null);
   }, [pendingBook, library]);
   function openBook(id: string, returnFocus: HTMLElement) {
     const book = savedEditor(library, 'lorebooks', id);
     if (!book) { setWarning({ message: msg("libraries.the_lorebook_is_not_yet_loaded_reopen") }); return; }
     leaveEditor(() => {
       setRecovery(null);
-      setFilters([]);
-      setSearch('');
       setSection('lorebooks');
       setEditing(book);
     }, { returnFocus });
@@ -411,15 +419,13 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       return <CharacterEditor key={(initial.id ?? 'new-character') + ':' + editorVisit} initial={{ ...initial, data: initial.data, startTab: initial.view?.kind === 'characters' ? initial.view.tab : undefined }}
         recovered={recovered?.kind === 'characters' ? recovered : undefined} library={library} appearance={appearance} busy={hold} run={run}
         close={cancelEditor} openBook={openBook}
-        saved={(receipt, keepOpen, tab) => {
-          setNotice(msg("libraries.character_saved", { value: filters.length ? t("interface.it_may_be_hidden_by_your_tag_filters") : '' }));
+        saved={(receipt, keepOpen, tab, savedTags) => {
+          if (!keepOpen && !matchesCharacterTags(new Set(savedTags), filters)) setWarning({ message: msg('libraries.saved_character_hidden') });
           saveComplete(receipt, keepOpen, { kind: 'characters', id: receipt.id }, { kind: 'characters', tab });
         }}
         extracted={id => {
           closeEditor();
-          setFilters([]);
           setSection('lorebooks');
-          setNotice(msg("libraries.embedded_lorebook_extracted_review_its_shared_library"));
           setPendingBook(id);
         }} />;
     }
@@ -450,11 +456,9 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       } });
     }
     if (section === 'connections') {
-      setNotice('');
       setWarning({ message: msg("libraries.connection_copied_add_its_api_key_in") });
-    } else {
-      setNotice(section === 'characters' && 'lorebookId' in item && item.lorebookId ? msg("libraries.character_copied_its_default_lorebook_is_shared")
-        : section === 'lorebooks' ? msg("libraries.independent_lorebook_copy_saved") : msg("libraries.copy_saved"));
+    } else if (section === 'characters' && 'lorebookId' in item && item.lorebookId) {
+      setWarning({ message: msg("libraries.character_copied_its_default_lorebook_is_shared") });
     }
   }
   function updatePreset(item: Saved<LibraryRecord>, returnFocus: HTMLButtonElement) {
@@ -465,7 +469,6 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         await api(`/library/builtin/${encodeURIComponent(item.id)}/update`, 'POST', {
           revision: library.revision, catalog: library.builtinPresetCatalog, confirmModified: preset.modified,
         });
-        setNotice(msg('builtin_presets.updated', { name: item.name }));
       });
     };
     if (preset.modified) {
@@ -482,19 +485,20 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       description: hasUpdate ? t('builtin_presets.available') : undefined, trailing: hasUpdate ? <PresetUpdateDot /> : undefined };
   });
   const currentCategory = categoryOptions.find(option => option.value === section);
-  return <EditorActionsTarget.Provider value={actionsTarget}><div className="library-workspace"><main className="library-layout">
+  return <EditorActionsTarget.Provider value={actionsTarget}><div className="library-workspace"><main ref={layout} className="library-layout">
     <aside className="library-sidebar">
       <div className="library-navigation">
       <p className="eyebrow">{t("libraries.your_libraries")}</p>
       <nav className="library-tabs" aria-label={t("libraries.library_categories")}>
         {categoryOptions.map(({ value: kind, label, leading, description, trailing }) => <button
           type="button"
+          {...actionShortcutProps(sectionKeys[kind])}
           aria-pressed={section === kind}
           aria-description={description}
           title={description}
           key={kind}
           disabled={busy && editorOpen}
-          onClick={event => changeSection(kind, event.currentTarget)}
+          onClick={event => changeSection(kind, event.currentTarget.getClientRects().length ? event.currentTarget : categoryTrigger.current ?? undefined)}
         >{leading}<span>{label}{trailing}</span></button>)}
       </nav>
       </div>
@@ -514,31 +518,30 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
           }} />
       </h1>
       <Fragment key={section}>
-      {section === 'chats' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button disabled={busy} onClick={openNewChat}><Icon name="AddToList" />{t("libraries.new_chat")}</button>
-        <TranscriptImport destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')} />
+      {section === 'chats' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button {...actionShortcutProps('N')} disabled={busy} onClick={openNewChat}><Icon name="AddToList" />{t("libraries.new_chat")}</button>
+        <TranscriptImport libraryShortcut destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')} />
       </div>}
-      {!editorOpen && section !== 'chats' && section !== 'characters' && section !== 'lorebooks' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button disabled={busy} onClick={create}><Icon name="AddToList" />{newLibraryLabel(section)}</button>
-        {section === 'connections' && <LibraryImport label={t('connection_files.import_button')} description={t('library_import.connection_description')} accept=".oreconnection,application/octet-stream" disabled={busy} onChange={event => {
+      {!editorOpen && section !== 'chats' && section !== 'characters' && section !== 'lorebooks' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{newLibraryLabel(section)}</button>
+        {section === 'connections' && <LibraryImport libraryShortcut label={t('connection_files.import_button')} description={t('library_import.connection_description')} accept=".oreconnection,application/octet-stream" disabled={busy} onChange={event => {
           const file = event.target.files?.[0]; event.target.value = '';
           if (file) setConnectionFile({ kind: 'import', file, revision: library.revision });
         }} />}
-        {(section === 'personas') && <LibraryImport label={t("libraries.import_personas")} description={t('library_import.persona_description')} accept=".json" disabled={busy} onChange={async e => {
+        {(section === 'personas') && <LibraryImport libraryShortcut label={t("libraries.import_personas")} description={t('library_import.persona_description')} accept=".json" disabled={busy} onChange={async e => {
           const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
           await run(async () => {
             if (file.size > 2_000_000) throw new LocalizedError(msg("libraries.card_imports_are_limited_to_2_mb"));
             const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
-            const result = await api<{ ids: string[]; books?: { id: string; name: string; entries: number }[]; diagnostics?: LoreDiagnostic[] }>('/library/import', 'POST', { revision: library.revision, requestId: newId(), kind: section, base64: btoa(binary) });
-            setNotice(msg("libraries.imported_persona_s", { length: result.ids.length, value: result.books?.map(book => t("interface.lorebook_entries", { name: String(book.name), entries: String(book.entries) })).join('') ?? '' })); setDiagnostics(result.diagnostics ?? []);
+            const result = await api<{ diagnostics?: LoreDiagnostic[] }>('/library/import', 'POST', { revision: library.revision, requestId: newId(), kind: section, base64: btoa(binary) });
+            setDiagnostics(result.diagnostics ?? []);
           });
         }} />}
-        {(section === 'prompts' || section === 'contexts') && <LibraryImport
+        {(section === 'prompts' || section === 'contexts') && <LibraryImport libraryShortcut
           label={t("libraries.import", { value: section === 'contexts' ? t("interface.context_preset") : t("interface.prompt_preset") })}
           description={t(section === 'contexts' ? 'library_import.context_description' : 'library_import.prompt_description')}
           accept=".json" disabled={busy} triggerRef={presetImportTrigger} onChange={async event => {
             const file = event.target.files?.[0];
             event.target.value = '';
             if (!file) return;
-            setNotice('');
             const returnFocus = presetImportTrigger.current;
             let usedChatConnection = false;
             const saved = await run(async () => {
@@ -554,9 +557,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             if (saved && usedChatConnection) setWarning({ message: msg('library_import.context_connection_missing'), returnFocus });
           }} />}
       </div>}
-      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<button disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_lorebook")}</button>} revision={library.revision} busy={busy} run={run} imported={(_id, message) => setNotice(message)} />}
-      {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<button disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_character")}</button>} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
-        setNotice('');
+      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_lorebook")}</button>} revision={library.revision} busy={busy} run={run} />}
+      {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_character")}</button>} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
         if (missing) setWarning({ message: msg("libraries.the_original_import_was_saved_but_its") });
         setDiagnostics(result.diagnostics);
       }} />}
@@ -566,17 +568,17 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       </Fragment>
     </LibraryHeader>
     <Fragment key={section}>
-    {notice && <p className="library-notice" role="status">{notice}</p>}<LoreDiagnostics diagnostics={diagnostics} />
+    <FloatingWarningActions><LoreDiagnostics diagnostics={diagnostics} /></FloatingWarningActions>
     {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}
     {section === 'chats' ? <>
       <div className="library-list chat-list">
-        {visibleChats.map(({ id, branch, branches, lastMessageAt, running }) => {
+        {visibleChats.map(({ id, branch, branches, lastMessageAt, running }, index) => {
           const isCurrent = currentBranchId === branch.id;
           const messageTime = lastMessageAt ? Date.parse(lastMessageAt) : NaN;
           return <article key={id} className="chat-card">
             <CharacterAvatar url={branch.characterId ? pictureIndex.get(branch.characterId)?.thumbnailUrl : undefined} />
             <div className="chat-card-text">
-              <h2><button type="button" className="chat-card-open" aria-current={isCurrent || undefined}
+              <h2><button type="button" className="chat-card-open" {...cardShortcutProps(index)} aria-current={isCurrent || undefined}
                 onClick={() => openChat(branch.id)}>{branch.title}</button></h2>
               <div className="chat-card-meta">
                 <span>{t('counts.turns', { count: branch.turnCount })}</span>
@@ -615,7 +617,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         <span className="small muted" role="status">{t("libraries.of_characters", { length: visibleRecords.length, length2: library.characters.length })}</span>
       </div>}
       <div className={`library-list ${section === 'characters' || section === 'personas' ? 'participant-card-list' : 'soft-card-list'}`}>
-        {visibleRecords.map(item => <LibraryCard key={item.id} title={item}
+        {visibleRecords.map((item, index) => <LibraryCard shortcutIndex={index} key={item.id} title={item}
           picture={section === 'characters' ? <PictureSquare url={pictureIndex.get(item.id)?.thumbnailUrl} /> : undefined}
           disabled={busy} open={() => editRecord(item.id)}
           description={'model' in item ? item.model : 'description' in item ? item.description : ''}
@@ -648,10 +650,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     name={library[deletion.kind].find(item => item.id === deletion.id)?.name}
     dates={library.dates} busy={busy} run={run} cancel={() => setDeletion(null)} complete={() => {
       setDeletion(null);
-      setNotice('');
     }} />}{connectionFile && <ConnectionFileDialog action={connectionFile} cancel={() => setConnectionFile(null)} complete={kind => {
     setConnectionFile(null);
-    setNotice(kind === 'import' ? msg('connection_files.imported') : '');
     if (kind === 'import') void run(async () => {});
   }} />}</div></EditorActionsTarget.Provider>;
 }
@@ -728,7 +728,6 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   const dirty = dataChanged || !sameDraftValue(parameters, baselineParameters) || removeKey || key !== '' || numberDraft.dirty;
   const storageError = useLibraryEditorDraft(draft, dirty);
   const [fieldError, setFieldError] = useState<ConnectionFieldError>();
-  const [staleWarningDismissed, setStaleWarningDismissed] = useState(false);
   const stale = initial.revision !== currentRevision;
   const reviewMemoryCleanup = useMemoryCleanup(run, initial.id);
   const rememberModelWindow = useCallback((endpoint: string, model: DiscoveredModel) => {
@@ -799,7 +798,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   return <NumberDraftContext.Provider value={numberDraft}><form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={e => void save(e)}><SaveInPlaceShortcut formId={formId} enabled={!busy && !stale && !outputConflict && (!initial.id || dirty)} /><LibraryDraftNotice recovered={recovered} storageError={storageError} /><fieldset disabled={busy} className={persona ? 'persona-editor' : 'tabbed-library-editor'}>
     <legend className="sr-only">{libraryEditorTitle(initial.kind, Boolean(initial.id))}</legend>
     {contextPreset ? <ContextPresetFields value={contextPreset} change={setData} connections={connections} /> : connection ? <>
-      <ConnectionFields value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
+      <ConnectionFields libraryRevision={currentRevision} value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
         apiKey={key} setApiKey={setKey} removeKey={Boolean(removeKey)} setRemoveKey={setRemoveKey}
         windowSource={windowSource} setWindowSource={setWindowSource} baselineWindow={baselineWindow}
         numberDraft={numberDraft} outputConflict={outputConflict} busy={busy}
@@ -823,8 +822,8 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
       <SpeechColorSelector speaker="persona" appearance={appearance} value={persona.speechColor}
         change={speechColor => setData({ ...persona, speechColor })} disabled={busy} />
     </EditorTokenEstimates>}</fieldset>
-    {stale && !staleWarningDismissed && <WarningDialog message={msg('libraries.the_library_changed_close_this_editor_and')} close={() => setStaleWarningDismissed(true)} />}
-    {stale && dirty && <CopyLibraryDraft editor={draft} />}
+    {stale && <ConditionWarning deferred={busy} message={msg('libraries.the_library_changed_close_this_editor_and')} />}
+    {stale && !busy && dirty && <CopyLibraryDraft editor={draft} />}
     <EditorActions formId={formId} disabled={busy || stale || outputConflict} cancelDisabled={busy} close={close} />
   </form></NumberDraftContext.Provider>;
 }
@@ -887,10 +886,11 @@ function PromptInstructionField({ label, help, value, change }: {
   const id = useId();
   return <div className="prompt-instruction-field">
     <div>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}><EditorTokenLabel id={`${id}-tokens`} label={label} value={value}
+        options={{ omitBlank: true, visibleOnly: true }} /></label>
       <small className="muted" id={`${id}-help`}>{help}</small>
     </div>
-    <EditorTextarea id={id} aria-describedby={`${id}-help`} maxLength={100_000}
+    <EditorTextarea id={id} aria-label={label} aria-describedby={`${id}-help ${id}-tokens`} maxLength={100_000}
       value={value} onChange={event => change(event.target.value)} />
   </div>;
 }
@@ -978,7 +978,7 @@ function PromptEditor({ value, change, activeTab, setActiveTab }: { value: Promp
     const { marker, fields } = command;
     return append({ id: newId(), kind: 'marker', name: markerLabel(marker), marker, ...(fields ? { fields } : {}), enabled: true, role: 'system' });
   }
-  return <>
+  return <EditorTokenEstimates>
     <EditorNameField value={value.name} change={name => change({ ...value, name })} />
     <header className="prompt-editor-header" ref={header}>
       <EditorTabs id={id} label={t('libraries.prompt_editor_sections')} tabs={promptEditorTabs}
@@ -999,7 +999,7 @@ function PromptEditor({ value, change, activeTab, setActiveTab }: { value: Promp
         // Reveal invalid block fields before the browser moves focus to the first one.
         if (activeTab !== 'main') flushSync(() => setActiveTab('main'));
       }}>
-      <EditorTokenEstimates><PromptBlocks value={value} change={change} sources={sources} revealId={revealId} finishReveal={finishReveal} /></EditorTokenEstimates>
+      <PromptBlocks value={value} change={change} sources={sources} revealId={revealId} finishReveal={finishReveal} />
     </div>
     <div role="tabpanel" id={`${id}-instructions-panel`}
       aria-labelledby={`${id}-instructions-tab`} hidden={activeTab !== 'instructions'}>
@@ -1021,7 +1021,7 @@ function PromptEditor({ value, change, activeTab, setActiveTab }: { value: Promp
           change={openingInstruction => change({ ...value, openingInstruction })} />
       </PromptActionSection>
     </div>
-  </>;
+  </EditorTokenEstimates>;
 }
 
 function PromptBlocks({ value, change, sources, revealId, finishReveal }: {
@@ -1173,7 +1173,11 @@ function PromptBlockEditor({ block, sources, reveal, finishReveal, index, count,
               disabled: block.enabled && markerOccupied(source) && source.marker !== block.marker,
               description: <MarkerOptionDescription source={source} currentBlockId={source.marker === block.marker ? block.id : undefined} />,
             }))} /></label>
-            {(block.marker === 'card_system_prompt' || block.marker === 'card_post_history_instructions') && <label>{t("libraries.fallback_text")}<EditorTextarea aria-label={t("libraries.fallback_text")} maxLength={100_000} value={block.fallback ?? ''} onChange={event => update({ ...block, fallback: event.target.value })} /><small>{t("libraries.used_when_the_card_field_is_empty", { value: '{{original}}' })}</small></label>}
+            {(block.marker === 'card_system_prompt' || block.marker === 'card_post_history_instructions') &&
+              <EstimatedEditorTextarea label={t('libraries.fallback_text')}
+                help={t('libraries.used_when_the_card_field_is_empty', { value: '{{original}}' })}
+                options={{ omitBlank: true, visibleOnly: true }} maxLength={100_000} value={block.fallback ?? ''}
+                onChange={event => update({ ...block, fallback: event.target.value })} />}
             {block.marker === 'messages' && <label className="checkbox messages-marker-option"><input type="checkbox" checked={block.allowDepthPrompt ?? false} onChange={event => update({ ...block, allowDepthPrompt: event.target.checked })} />{t("libraries.allow_character_depth_prompt_injection")}</label>}
             {block.marker === 'character' && <MarkerFieldSelection label={t("libraries.included_character_fields")} options={characterFields.map(field => ({ value: field, label: characterFieldLabel(field) }))} selected={block.fields ?? [...characterFields]} change={fields => update({ ...block, fields })} />}
           </>}

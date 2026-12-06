@@ -106,6 +106,7 @@ test('rejects a stale edit to the same message and keeps the unsaved draft', asy
   expect(remote.ok(), await remote.text()).toBe(true);
   await page.getByRole('button', { name: 'Save edit', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'This message changed' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(editor).toHaveValue('My local edit.');
   expect((await f.state()).turns[0].assistant.text).toBe('Already saved elsewhere.');
 });

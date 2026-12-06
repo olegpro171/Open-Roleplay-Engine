@@ -132,7 +132,7 @@ async function enableAutomaticGuidance(page: Page, id: string) {
 }
 
 for (const theme of ['dark', 'light', 'midnight-black'] as const) {
-  test(`keyboard-open taps submit once and preserve recovery in ${theme}`, async ({ page, browserApp, browserName }, testInfo) => {
+  test(`keyboard-open taps submit once and preserve recovery in ${theme}`, async ({ page, browserApp }, testInfo) => {
     const id = await setup(page, browserApp.url, theme);
     const input = page.getByLabel('Your next turn');
     const send = page.getByRole('button', { name: 'Send', exact: true });
@@ -185,6 +185,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await page.route(`**/api/chats/${id}/turns`, route => route.fulfill({ status: 503, json: { message: 'Synthetic send failure.' } }));
     await tap(.7);
     await expect(page.getByRole('alert')).toContainText('Synthetic send failure.');
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(send).toBeEnabled();
     await expect(input).toHaveValue('I wait by the lantern.');
     await page.screenshot({ path: testInfo.outputPath('phone-send-failed.png') });
@@ -210,8 +211,10 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
 
     // Explicit keyboard focus and native button activation remain available.
     await page.request.post('/__test/mode', { data: { mode: 'normal' } });
-    // WebKit's default Tab traversal skips buttons; Option+Tab includes them.
-    await input.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+    // Story reserves plain Tab for the composer. Space activates the explicitly focused Send button.
+    await input.press('Tab');
+    await expect(input).toBeFocused();
+    await send.focus();
     await expect(send).toBeFocused();
     await page.screenshot({ path: testInfo.outputPath('phone-keyboard-focused-send.png') });
     await send.press('Space');

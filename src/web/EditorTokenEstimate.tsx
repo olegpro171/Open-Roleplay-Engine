@@ -1,19 +1,20 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { modelText } from '../core/model-text';
 import { locale, t, useLocale } from './localization';
 import type { TokenEstimateRequest, TokenEstimateResponse } from './editor-token-estimate.worker';
 
 type EstimateResult = (tokens: number | null) => void;
-type Estimate = (text: string, omitBlank: boolean, receive: EstimateResult) => (() => void) | undefined;
+type PrepareText = (text: string) => string;
+type Estimate = (text: string, omitBlank: boolean, receive: EstimateResult, prepareText?: PrepareText) => (() => void) | undefined;
 const EstimateContext = createContext<Estimate | null>(null);
 
 export function EditorTokenEstimates({ children }: { children: ReactNode }) {
   const worker = useRef<Worker | null>(null);
   const pending = useRef(new Map<number, EstimateResult>());
   const nextId = useRef(0);
-  const estimate = useCallback<Estimate>((text, omitBlank, receive) => {
+  const estimate = useCallback<Estimate>((text, omitBlank, receive, prepareText) => {
     let content: string;
-    try { content = modelText(text); }
+    try { content = modelText(prepareText ? prepareText(text) : text); }
     catch { receive(null); return; }
     if (content === '') { receive(0); return; }
     if (!worker.current) {
@@ -52,17 +53,17 @@ export function EditorTokenEstimates({ children }: { children: ReactNode }) {
   return <EstimateContext.Provider value={estimate}>{children}</EstimateContext.Provider>;
 }
 
-export type TokenEstimateOptions = { omitBlank?: boolean; visibleOnly?: boolean };
+export type TokenEstimateOptions = { omitBlank?: boolean; visibleOnly?: boolean; prepareText?: PrepareText };
 
-export function useEditorTokenEstimate<T extends HTMLElement>(value: string | undefined, { omitBlank = false, visibleOnly = false }: TokenEstimateOptions = {}) {
+export function useEditorTokenEstimate<T extends HTMLElement>(value: string | undefined, { omitBlank = false, visibleOnly = false, prepareText }: TokenEstimateOptions = {}) {
   const estimate = useContext(EstimateContext);
   const estimateNode = useRef<T>(null);
   const [visible, setVisible] = useState(false);
-  const [result, setResult] = useState<{ value: string; omitBlank: boolean; tokens: number | null }>();
+  const [result, setResult] = useState<{ value: string; omitBlank: boolean; prepareText?: PrepareText; tokens: number | null }>();
   const hasText = value !== undefined;
   const active = !visibleOnly || visible;
   const tokens = value === undefined ? undefined : value === '' || (omitBlank && !value.trim()) ? 0
-    : result?.value === value && result.omitBlank === omitBlank ? result.tokens : undefined;
+    : result?.value === value && result.omitBlank === omitBlank && result.prepareText === prepareText ? result.tokens : undefined;
   useEffect(() => {
     const container = estimateNode.current?.parentElement;
     if (!hasText || !visibleOnly || !container) return;
@@ -74,10 +75,10 @@ export function useEditorTokenEstimate<T extends HTMLElement>(value: string | un
     if (value === undefined || !active || !estimate || tokens !== undefined) return;
     let cancel: (() => void) | undefined;
     const timer = setTimeout(() => {
-      cancel = estimate(value, omitBlank, tokens => setResult({ value, omitBlank, tokens }));
+      cancel = estimate(value, omitBlank, tokens => setResult({ value, omitBlank, prepareText, tokens }), prepareText);
     }, 250);
     return () => { clearTimeout(timer); cancel?.(); };
-  }, [active, estimate, omitBlank, tokens, value]);
+  }, [active, estimate, omitBlank, prepareText, tokens, value]);
   return { tokens, estimateNode };
 }
 
@@ -91,9 +92,14 @@ export function EditorTokenLabel({ id, label, value, options }: {
   </span>;
 }
 
-export function EditorTokenCount({ id, tokens }: { id: string; tokens: number | null | undefined }) {
+export function LiveEditorTokenCount({ id, value, options }: { id: string; value: string; options?: TokenEstimateOptions }) {
+  const { tokens, estimateNode } = useEditorTokenEstimate<HTMLElement>(value, options);
+  return <EditorTokenCount id={id} tokens={tokens} ref={estimateNode} />;
+}
+
+export function EditorTokenCount({ id, tokens, ref }: { id: string; tokens: number | null | undefined; ref?: Ref<HTMLElement> }) {
   useLocale();
-  return <small id={id} className="editor-token-estimate">
+  return <small id={id} ref={ref} className="editor-token-estimate">
     {typeof tokens === 'number' ? t('libraries.participant_card_token_estimate', { tokens: tokens.toLocaleString(locale()) })
       : tokens === null ? t('libraries.field_token_estimate_unavailable') : <>
       <span aria-hidden="true">—</span>

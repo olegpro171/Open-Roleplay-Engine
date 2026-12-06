@@ -1,3 +1,4 @@
+import { useBranchReads } from './retained-reads';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RequestEstimate } from '../shared/contracts';
@@ -41,7 +42,8 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const alive = useRef(false);
-  const [list, setList] = useState<PinList | null>(null);
+  const cache = useBranchReads().pins;
+  const [list, setList] = useState<PinList | null>(() => cache.get(String(revision)) ?? null);
   const [retained, setRetained] = useState<Row[]>([]);
   const [search, setSearch] = useState('');
   const [visibleRows, setVisibleRows] = useState(pageSize);
@@ -60,15 +62,24 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
     };
   }, []);
   useEffect(() => {
-    const controller = new AbortController();
     setReadError('');
+    const saved = cache.get(String(revision));
+    if (saved) { setList(saved); return; }
+    const controller = new AbortController();
     void api<PinList>(`/chats/${encodeURIComponent(branch)}/pins`, 'GET', undefined, controller.signal).then(value => {
-      if (!controller.signal.aborted && !datasetChanged()) setList(current => current && current.revision > value.revision ? current : value);
+      if (controller.signal.aborted || datasetChanged()) return;
+      cache.save(String(value.revision), value);
+      setList(current => current && current.revision > value.revision ? current : value);
     }).catch(error => {
       if (!controller.signal.aborted) setReadError(errorText(error, message('pins.loading_failed')));
     });
     return () => controller.abort();
-  }, [branch, revision, reload]);
+  }, [cache, branch, revision, reload]);
+
+  function reloadList() {
+    cache.forget(String(revision));
+    setReload(value => value + 1);
+  }
 
   async function perform(action: () => Promise<void>, fallback: MessageText, change?: PinChange) {
     if (inFlight.current || datasetChanged()) return;
@@ -79,7 +90,7 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
     catch (error) {
       if (alive.current) {
         setFailure({ message: errorText(error, fallback), change });
-        setReload(value => value + 1);
+        reloadList();
       }
       await refresh();
     } finally {
@@ -138,7 +149,7 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
           </p> : !estimate && <p role="status">{t('app.counting_current_input')}</p>}
         </>}
         {readError ? <p role="alert">{formatMessage(readError)}{' '}
-          <button type="button" className="secondary" onClick={() => setReload(value => value + 1)}>{t('app.retry_loading')}</button>
+          <button type="button" className="secondary" onClick={reloadList}>{t('app.retry_loading')}</button>
         </p> : !list && <p role="status">{t('pins.loading')}</p>}
         {failure && <p role="alert">{formatMessage(failure.message)}{' '}
           {failure.change && <button type="button" className="secondary" disabled={locked || pending || !listCurrent}

@@ -9,6 +9,7 @@ import type { Connection } from '../shared/contracts';
 import type { Saved } from '../shared/library';
 import { Dropdown, NumberInput } from './Controls';
 import { EditorTabs } from './EditorTabs';
+import { EditorTokenEstimates, LiveEditorTokenCount } from './EditorTokenEstimate';
 import { t, useLocale } from './localization';
 
 const tabs = [['memory', 'libraries.memory_settings'], ['prompts', 'labels.library.prompts']] as const;
@@ -117,14 +118,15 @@ export function ContextPresetFields({ value, change, connections }: {
     </div>
     <div id={`${id}-prompts-panel`} role="tabpanel" aria-labelledby={`${id}-prompts-tab`} hidden={active !== 'prompts'}
       onInvalid={event => revealInvalidField(event, () => select('prompts'))}>
-      {prompts.map(([field, heading, label, help]) => <details key={field} className="editor-disclosure library-editor-disclosure" open={field === 'extractionPrompt'}>
+      <EditorTokenEstimates>{prompts.map(([field, heading, label, help]) => <details key={field} className="editor-disclosure library-editor-disclosure" open={field === 'extractionPrompt'}>
         <DisclosureSummary>{t(heading)}</DisclosureSummary>
         <div className="context-preset-prompt-body">
           <p id={`${id}-${field}-help`} className="small muted">{t(help)}</p>
-          <textarea required aria-label={t(label)} aria-describedby={`${id}-${field}-help`} value={value[field]}
+          <LiveEditorTokenCount id={`${id}-${field}-tokens`} value={value[field]} options={{ omitBlank: true, visibleOnly: true }} />
+          <textarea required aria-label={t(label)} aria-describedby={`${id}-${field}-help ${id}-${field}-tokens`} value={value[field]}
             maxLength={100_000} onChange={event => change({ ...value, [field]: event.target.value })} />
         </div>
-      </details>)}
+      </details>)}</EditorTokenEstimates>
       <p className="small muted context-preset-variables">{t('libraries.context_prompt_variables', {
         tokens: '{{target_tokens}}', level: '{{level}}', user: '{{user}}', character: '{{char}}',
       })}</p>

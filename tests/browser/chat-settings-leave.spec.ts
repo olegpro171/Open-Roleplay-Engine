@@ -66,6 +66,7 @@ test('protects changed Chat settings across header navigation and sign-out', asy
   await leave(page).click();
   await signOut.click();
   await expect(page.getByRole('alert').filter({ hasText: 'Synthetic sign-out failure' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expectCurrentWorkspace(page, 'Settings');
   await signOut.click();
   await expect(page.getByLabel('Owner password')).toBeVisible();

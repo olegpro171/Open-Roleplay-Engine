@@ -48,7 +48,7 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   await page.getByLabel('Your next turn').fill('A new unsent turn.');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('button', { name: 'Inspect request', exact: true })).toHaveText('Next request');
-  await expect(page.getByRole('status').filter({ hasText: 'Preview temporarily unavailable.' })).toBeVisible();
+  await expect(warning).toContainText('Preview temporarily unavailable.');
   await page.screenshot({ path: test.info().outputPath('preview-error.png') });
   await page.unroute('**/preview');
   let release = () => {};

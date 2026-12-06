@@ -144,6 +144,7 @@ test('both Send buttons submit the selected suggestion and clear guidance only o
   await expect(send).toBeEnabled();
   await send.press('Enter');
   await expect(page.getByRole('alert')).toContainText('Send confirmation unavailable.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(composer).toHaveValue(draft);
   await expect(panel).toBeVisible();
   expect(await f.calls()).toHaveLength(2);
@@ -302,9 +303,14 @@ test('dismisses a suggestion across open devices and fresh client sessions', asy
     const other = await device.newPage();
     await other.goto(page.url());
     const otherPanel = other.getByRole('region', { name: title });
-    await expect(otherPanel).toBeVisible();
+    await expect(otherPanel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+    await navigateWorkspace(other, 'Libraries');
+    const dismissal = other.waitForResponse(async response => response.ok() &&
+      new URL(response.url()).pathname === `/api/chats/${f.chatId}/story` && !(await response.json()).suggestion);
     await panel.getByRole('button', { name: 'Dismiss' }).click();
     await expect(panel).toHaveCount(0);
+    await dismissal;
+    await navigateWorkspace(other, 'Story');
     await expect(otherPanel).toHaveCount(0);
   } finally { await device.close(); }
 
@@ -355,9 +361,12 @@ test('edits the action instruction and displays the suggestion in every theme an
       expect(surface.x + surface.width).toBeCloseTo(suggestion.x + suggestion.width);
       if (width === 1440 || width === 390) {
         await expect(edit).toBeEnabled();
+        const modifier = await page.evaluate(() => navigator.platform.startsWith('Win') ? 'Alt' : 'Control');
+        await page.keyboard.down(modifier);
         await page.screenshot({ path: info.outputPath(`controls-${theme}-${width}.png`), clip: {
           x: suggestion.x, y: suggestion.y, width: suggestion.width, height: surface.y + surface.height - suggestion.y,
         } });
+        await page.keyboard.up(modifier);
       }
       await composer.clear();
       await more.click();
@@ -526,9 +535,7 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   expect(await positions()).toEqual(fixed);
   await send.focus();
   await page.keyboard.press('Tab');
-  await expect(edit).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(dismiss).toBeFocused();
+  await expect(composer).toBeFocused();
   await composer.fill('Give Mira a moment.');
   await expect(edit).toBeEnabled();
   expect(await positions()).toEqual(fixed);
@@ -596,6 +603,7 @@ test('keeps the suggestion open after a failed draft save and closes it after a 
   });
   await paste.click();
   await expect(page.getByRole('alert')).toContainText('Draft save unavailable.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(composer).toHaveValue('');
   await expect(panel).toBeVisible();
 

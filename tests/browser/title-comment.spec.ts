@@ -46,6 +46,7 @@ for (const width of [1440, 390]) {
       : route.continue());
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Synthetic save rejection.' }).first()).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(page.getByLabel('Title / comment', { exact: true })).toHaveValue('University version');
     await page.unroute('**/api/library');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -79,8 +80,10 @@ for (const width of [1440, 390]) {
     expect(changed.ok(), await changed.text()).toBe(true);
     const reconcile = page.getByRole('button', { name: 'Use current text and tags; keep my picture draft', exact: true });
     await expect(reconcile).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(page.getByLabel('Title / comment', { exact: true })).toHaveValue('Local draft');
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Current saved text and tags', exact: true }).click();
     await reconcile.click();
     await expect(page.getByLabel('Title / comment', { exact: true })).toHaveValue('Newer version');
     await page.getByLabel('Title / comment', { exact: true }).fill('University version');

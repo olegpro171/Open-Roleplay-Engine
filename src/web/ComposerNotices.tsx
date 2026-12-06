@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { datasetEpoch } from './api';
 import { Icon } from './Icon';
 import { t, useLocale } from './localization';
@@ -10,7 +10,7 @@ const recoverySources = ['turn-edit', 'unconfirmed-send', 'draft-review', 'conti
 type RecoverySource = typeof recoverySources[number];
 type CollapsedWarnings = Partial<Record<RecoverySource, string>>;
 type NoticeIdentity =
-  | { kind: 'outcome'; id: 'regeneration' | 'preparation' | 'guidance'; occurrence: string }
+  | { kind: 'outcome'; id: 'regeneration' | 'preparation' | 'guidance'; occurrence: string; dismissShared?: () => void }
   | { kind: 'warning'; id: RecoverySource; occurrence?: string }
   | { kind: 'progress'; id: 'author-note-delay' | 'awaiting-send' };
 
@@ -44,7 +44,9 @@ function saveWarning(scope: string | null, id: RecoverySource, occurrence: strin
 }
 
 type Outcome = Extract<ComposerNotice, { kind: 'outcome' }>;
-function outcomeKey(scope: string, notice: Outcome) {
+type OutcomeId = Pick<Outcome, 'id' | 'occurrence'>;
+export type OutcomeReceipts = ReturnType<typeof useAcknowledgedOutcomes>;
+function outcomeKey(scope: string, notice: OutcomeId) {
   return `${scope}${notice.id}:${notice.occurrence}`;
 }
 
@@ -65,7 +67,7 @@ function useAcknowledgedOutcomes(scope: string | null) {
     return () => window.removeEventListener('storage', sync);
   }, [acknowledged]);
 
-  function has(notice: Outcome) {
+  function has(notice: OutcomeId) {
     if (!scope) return false;
     const key = outcomeKey(scope, notice);
     if (!acknowledged.has(key)) {
@@ -74,7 +76,7 @@ function useAcknowledgedOutcomes(scope: string | null) {
     }
     return acknowledged.get(key) === true;
   }
-  function acknowledge(notice: Outcome) {
+  function acknowledge(notice: OutcomeId) {
     if (!scope) return;
     const key = outcomeKey(scope, notice);
     try { localStorage.setItem(key, '1'); } catch { /* Keep the acknowledgement in memory. */ }
@@ -87,6 +89,15 @@ function useAcknowledgedOutcomes(scope: string | null) {
 export function useComposerNotices(branchId: string | null, notices: ComposerNotice[], resolved: Record<RecoverySource, boolean>) {
   const scope = branchId && `ore-composer-notice:${datasetEpoch()}:${branchId}:`;
   const outcomes = useAcknowledgedOutcomes(scope);
+  // Older clients kept guidance update receipts here. Share the matching one
+  // when its branch opens or reconnects, including receipts from another tab.
+  const legacy = notices.find((notice): notice is Outcome =>
+    notice.kind === 'outcome' && Boolean(notice.dismissShared) && outcomes.has(notice));
+  const legacyOccurrence = legacy?.occurrence;
+  const syncLegacy = useEffectEvent(() => legacy?.dismissShared?.());
+  useEffect(() => {
+    if (scope && resolved.offline && legacyOccurrence) syncLegacy();
+  }, [scope, resolved.offline, legacyOccurrence]);
   const [dismissed, setDismissed] = useState(() => readWarnings(scope));
   if (dismissed.scope !== scope) setDismissed(readWarnings(scope));
   const progress = dismissed.progress.filter(id => notices.some(notice => notice.id === id));
@@ -128,12 +139,14 @@ export function useComposerNotices(branchId: string | null, notices: ComposerNot
   });
 
   return {
-    stack, trigger, hidden,
+    stack, trigger, hidden, outcomes,
     visible: notices.filter(notice => !isDismissed(notice)),
     dismiss(notice: ComposerNotice, keyboard: boolean) {
       if (keyboard) nextFocus.current = 'menu';
-      if (notice.kind === 'outcome') outcomes.acknowledge(notice);
-      else if (notice.kind === 'warning') {
+      if (notice.kind === 'outcome') {
+        if (notice.dismissShared) notice.dismissShared();
+        else outcomes.acknowledge(notice);
+      } else if (notice.kind === 'warning') {
         const occurrence = notice.occurrence ?? notice.id;
         saveWarning(scope, notice.id, occurrence);
         setDismissed({ ...dismissed, saved: { ...dismissed.saved, [notice.id]: occurrence } });

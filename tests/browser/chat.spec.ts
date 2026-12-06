@@ -307,8 +307,9 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await page.getByRole('button', { name: 'Restore standard presets', exact: true }).click();
   const restoreDialog = page.getByRole('dialog', { name: 'Restore standard presets?' });
   await expect(restoreDialog).toContainText('Edits to standard presets will be lost');
+  const restoredPresets = page.waitForResponse(response => response.url().endsWith('/api/library/builtin/restore') && response.ok());
   await restoreDialog.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(page.getByText('Standard presets restored.', { exact: true })).toBeVisible();
+  await restoredPresets;
   await navigateWorkspace(page, 'Libraries');
   await builtIn.getByRole('heading').getByRole('button').click();
   await page.getByRole('button', { name: 'Expand block 1', exact: true }).click();

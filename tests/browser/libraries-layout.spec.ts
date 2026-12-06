@@ -423,6 +423,7 @@ test('keeps vertical library navigation beside a scrolling list and preserves fa
     : route.continue());
   await page.getByRole('group', { name: 'Editor actions', exact: true }).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Synthetic library save conflict');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(content.getByLabel('Name', { exact: true })).toHaveValue('Library layout persona');
   await expect(content.getByLabel('Persona description')).toHaveValue('A patient observatory keeper.');
   expect((await library(page)).personas.some(persona => persona.name === 'Library layout persona')).toBe(false);
@@ -698,8 +699,9 @@ test('restores a customized standard memory preset from Settings and preserves a
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await library(page)).contexts.find(item => item.id === 'default-context')?.minTail).toBe(23);
   await restore.click();
+  const restoredPresets = page.waitForResponse(response => response.url().endsWith('/api/library/builtin/restore') && response.ok());
   await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(page.getByText('Standard presets restored.', { exact: true })).toBeVisible();
+  await restoredPresets;
   await navigateWorkspace(page, 'Libraries');
   await expect(panel.getByRole('heading', { name: defaultContextPreset.name, exact: true })).toBeVisible();
   const reset = (await library(page)).contexts.find(item => item.id === 'default-context');

@@ -1,4 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
+import { dismissWarning } from './warning-dialog';
 import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { test, expect, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -108,7 +109,9 @@ test('reviews every import mode before commit, cancels without writes and safely
       const importRoute = /\/api\/library\/import\?/;
       await page.route(importRoute, async route => { commands.push({ url: route.request().url(), bytes: route.request().postDataBuffer() }); await route.fetch(); await route.abort('failed'); });
       await page.getByRole('button', { name: 'Import', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Retry reviewed character import', exact: true })).toBeEnabled();
+      const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
+      await expect(warning.getByRole('button', { name: 'Retry reviewed character import', exact: true })).toBeEnabled();
+      await warning.getByRole('button', { name: 'Dismiss' }).click();
       await expect.poll(async () => (await library(page)).characters.filter(card => card.name === 'Tag import all').length).toBe(1);
       await page.unroute(importRoute);
       await page.getByRole('button', { name: 'New character', exact: true }).click();
@@ -120,14 +123,14 @@ test('reviews every import mode before commit, cancels without writes and safely
       await page.getByRole('button', { name: 'Retry reviewed character import', exact: true }).click(); await expect(row(page, 'Tag import all')).toBeVisible();
       expect(commands).toHaveLength(2); expect(commands[0]?.bytes).toEqual(file('Tag import all').buffer); expect(commands[1]).toEqual(commands[0]); await page.unroute(importRoute);
     } else { await page.getByRole('button', { name: 'Import', exact: true }).click(); await expect(row(page, `Tag import ${mode}`)).toBeVisible(); }
-    await expect(page.locator('.library-notice')).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
     const saved = await library(page), card = saved.characters.find(card => card.name === `Tag import ${mode}`);
     expect(saved.characterTags.filter(link => link.characterId === card?.id)).toHaveLength(mode === 'all' ? 2 : mode === 'existing' ? 1 : 0);
   }
   await openFilters(page); await filters(page).getByRole('checkbox', { name: /import-adventure/ }).check();
   await page.keyboard.press('Escape');
   await page.getByLabel('Import character', { exact: true }).setInputFiles(file('Tag hidden import')); await page.getByRole('radio', { name: 'Skip tags', exact: true }).check(); await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.locator('.library-notice')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   await expect(row(page, 'Tag hidden import')).toHaveCount(0);
   expect((await library(page)).characters.some(card => card.name === 'Tag hidden import')).toBe(true);
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
@@ -281,7 +284,9 @@ test('requires a fresh review after library changes and allows existing tags whe
   await page.getByRole('radio', { name: 'Existing tags only', exact: true }).check();
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
   await command(page, '/library/tags', { revision: (await library(page)).revision, name: 'review-concurrent' });
-  await expect(page.getByRole('status').filter({ hasText: 'Cancel and select the card again' })).toBeVisible();
+  const stale = page.getByRole('dialog', { name: 'Warning', exact: true });
+  await expect(stale).toContainText('Cancel and select the card again');
+  await stale.getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
   const changed = await library(page);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -312,8 +317,11 @@ test('refreshes another tab, prunes deleted filters, retains failed drafts and r
   await expect(filters(page)).toHaveCount(0);
   await row(page, 'Tag concurrent').getByRole('heading').getByRole('button').click(); await page.getByLabel('Character description').fill('Draft retained on conflict');
   await page.route(`**/api/library/${character.id}`, route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic tag save conflict' }) }));
-  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByRole('alert').filter({ hasText: 'Synthetic tag save conflict' }).first()).toBeVisible(); await expect(page.getByLabel('Character description')).toHaveValue('Draft retained on conflict'); await page.unroute(`**/api/library/${character.id}`);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await dismissWarning(page, 'Synthetic tag save conflict');
+  await expect(page.getByLabel('Character description')).toHaveValue('Draft retained on conflict'); await page.unroute(`**/api/library/${character.id}`);
   await command(other, '/library/tags', { revision: (await library(other)).revision, name: 'concurrent-change' });
+  await dismissWarning(page, 'The library changed. Your unsaved edits and picture draft remain here.');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await confirmLeaveEditor(page);
   await row(page, 'Tag concurrent').getByRole('heading').getByRole('button').click();
@@ -514,8 +522,14 @@ test('keeps tag tools optional, dismisses the picker, and retains visible remova
   await page.keyboard.press('Escape');
   await selectLibraryCategory(page, 'Personas');
   await selectLibraryCategory(page, 'Characters');
-  await expect(row(page, 'Quiet untagged card')).toBeVisible();
+  await navigateWorkspace(page, 'Settings');
+  await navigateWorkspace(page, 'Libraries');
+  await expect(row(page, 'Quiet tagged card')).toBeVisible();
+  await expect(row(page, 'Quiet untagged card')).toHaveCount(0);
   await expect(filters(page)).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Active tag filters' })).toContainText('quiet-ui-tag');
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(row(page, 'Quiet untagged card')).toBeVisible();
   await expect(page.getByRole('group', { name: 'Active tag filters' })).toHaveCount(0);
 });
 

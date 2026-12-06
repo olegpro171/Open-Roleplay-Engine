@@ -58,9 +58,15 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   const search = manager.getByRole('searchbox', { name: 'Search pinned turns' });
   const older = manager.getByRole('article').filter({ hasText: archivedPhrase });
   const pinsButton = page.getByRole('button', { name: 'Pinned turns', exact: true });
+  let listReads = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname === `/api/chats/${id}/pins`) listReads++; });
   await pinsButton.press('Enter');
   await expect(manager.getByRole('heading', { name: 'Pinned turns' })).toBeFocused();
   await expect(manager.getByRole('article')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await pinsButton.press('Enter');
+  await expect(manager.getByRole('article')).toHaveCount(2);
+  expect(listReads).toBe(1);
   const current = await story();
   const estimate = await command('POST', `/api/chats/${id}/preview`, {
     revision: current.revision, detail: 'estimate', inspection: true, continuationTurnId: current.latestTurn?.id,

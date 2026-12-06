@@ -1,8 +1,10 @@
+import { useBranchReads } from './retained-reads';
+import { useRetainedRead } from './useRetainedRead';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
-import { useTextState, errorText, t, message as msg, useLocale } from './localization';
+import { formatMessage, t, useLocale } from './localization';
 import { Icon } from './Icon';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './api';
 import { ScrollFollow } from './scroll-follow';
@@ -32,23 +34,17 @@ export function ReasoningDialog({ text: preview, live, chatId, generationId, len
   const stream = useRef<HTMLDivElement>(null);
   const follow = useRef(new ScrollFollow()).current;
   const [awayFromLatest, setAwayFromLatest] = useState(false);
-  const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useTextState('');
-  const [retry, setRetry] = useState(0);
+  const cache = useBranchReads().reasoning;
+  const key = JSON.stringify([generationId, live, length, preview]);
+  const read = useRetainedRead(cache, key, async signal =>
+    (await api<{ text: string }>(`/chats/${chatId}/generations/${generationId}/reasoning`, 'GET', undefined, signal)).text,
+    { retain: !live, fallback: 'reasoning.could_not_load_reasoning' });
+  const last = useRef<{ id: string; text: string } | null>(null);
+  useLayoutEffect(() => {
+    if (read.value !== undefined) last.current = { id: generationId, text: read.value };
+  }, [generationId, read.value]);
+  const text = read.value ?? (last.current?.id === generationId ? last.current.text : null);
   const titleId = useId();
-
-  useEffect(() => {
-    let current = true;
-    api<{ text: string }>(`/chats/${chatId}/generations/${generationId}/reasoning`).then(result => {
-      if (current) {
-        setText(result.text);
-        setError('');
-      }
-    }).catch(error => {
-      if (current) setError(errorText(error, msg("reasoning.could_not_load_reasoning")));
-    });
-    return () => { current = false; };
-  }, [chatId, generationId, preview, length, live, retry]);
 
   function latest() {
     if (stream.current) follow.scrollToEnd(stream.current);
@@ -65,7 +61,7 @@ export function ReasoningDialog({ text: preview, live, chatId, generationId, len
 
   return createPortal(<ModalDialog ref={dialog} className="reasoning-dialog" aria-labelledby={titleId} onDismiss={close}>
     <header className="reasoning-dialog-heading"><h2 id={titleId}>{t("reasoning.model_reasoning")}</h2><button type="button" className="secondary" onClick={close} title={t("reasoning.close")}><Icon name="Close" /><span className="sr-only">{t("reasoning.close")}</span></button></header>
-    {error && <p className="reasoning-error" role="alert">{error} <button type="button" className="quiet" onClick={() => setRetry(value => value + 1)}>{t("reasoning.retry")}</button></p>}
+    {read.error && <p className="reasoning-error" role="alert">{formatMessage(read.error)} <button type="button" className="quiet" onClick={read.retry}>{t("reasoning.retry")}</button></p>}
     <div className="reasoning-stream prose" ref={stream} tabIndex={0} aria-label={t("reasoning.model_reasoning_stream")} onScroll={event => {
       if (follow.readMovement(event.currentTarget)) setAwayFromLatest(!follow.following);
     }}>{text ?? t("reasoning.loading_reasoning")}</div>

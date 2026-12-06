@@ -1,10 +1,12 @@
 import { DisclosureSummary } from './DisclosureSummary';
-import { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
+import { parseLoreDirectives } from '../core/lorebook-directives';
 import { lorePlacements, type LoreEntry } from '../shared/lorebook';
 import { validationMessage } from '../shared/localization-validation';
 import { Dropdown, NumberDraftContext, NumberInput } from './Controls';
 import { EditorTextarea } from './EditorTextarea';
+import { EditorTokenEstimates, EditorTokenLabel } from './EditorTokenEstimate';
 import { placementLabel, stateLabel } from './localization-labels';
 import { formatMessage, t, useLocale } from './localization';
 
@@ -27,7 +29,11 @@ function parseEntryKeys(text: string, useRegex: boolean): string[] {
 
 export function LoreEntryFields({ entry, update, issues }: { entry: LoreEntry; update: (patch: Partial<LoreEntry>) => void; issues: z.core.$ZodIssue[] }) {
   useLocale();
+  const contentHelp = useId();
+  const contentEstimate = useId();
   const historyHelp = useId();
+  // The parser extracts prose independently of whether a particular chat can place the entry.
+  const loreProse = useCallback((text: string) => parseLoreDirectives(text, entry.id, () => true).text, [entry.id]);
   const numberDraft = useContext(NumberDraftContext);
   const [priority, setPriority] = useState(numberDraft?.values[entryNumberKey(entry.id, 'priority')] ?? String(entry.priority));
   const priorityInput = useRef<HTMLInputElement>(null);
@@ -39,7 +45,14 @@ export function LoreEntryFields({ entry, update, issues }: { entry: LoreEntry; u
     <div className="form-grid lore-entry-writing">
       <label className="full">{t("lorebook_editor.entry_name")}<input maxLength={200} value={entry.name} onChange={event => update({ name: event.target.value })} />{errors('name')}</label>
       <label className="checkbox"><input type="checkbox" checked={entry.enabled} onChange={event => update({ enabled: event.target.checked })} />{t("lorebook_editor.entry_enabled")}</label>
-      <label className="full">{t("lorebook_editor.lore_content")}<EditorTextarea aria-label={t("lorebook_editor.lore_content")} className="lore-content" maxLength={100_000} value={entry.content} onChange={event => update({ content: event.target.value })} /><small>{t("lorebook_editor.inserted_prose_supports_and_v3_decorator_lines", { value: '{{user}}', value2: '{{char}}' })}</small>{errors('content')}</label>
+      <EditorTokenEstimates><label className="full">
+        <EditorTokenLabel id={contentEstimate} label={t('lorebook_editor.lore_content')} value={entry.content}
+          options={{ omitBlank: true, visibleOnly: true, prepareText: loreProse }} />
+        <EditorTextarea aria-label={t('lorebook_editor.lore_content')} aria-describedby={`${contentHelp} ${contentEstimate}`}
+          className="lore-content" maxLength={100_000} value={entry.content} onChange={event => update({ content: event.target.value })} />
+        <small id={contentHelp}>{t('lorebook_editor.inserted_prose_supports_and_v3_decorator_lines', { value: '{{user}}', value2: '{{char}}' })}</small>
+        {errors('content')}
+      </label></EditorTokenEstimates>
     </div>
     <details className="editor-disclosure library-editor-disclosure" open>
       <DisclosureSummary>{t('lorebook_editor.activation')}</DisclosureSummary>

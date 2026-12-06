@@ -1,5 +1,5 @@
 import { DisclosureSummary } from './DisclosureSummary';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { backupLimits, backupTables, type BackupTable, type BackupReview, type BackupPage, type BackupLeaf } from '../shared/backups';
 import type { MessageKey } from '../shared/localization';
 import { BackupFileSummary, type BackupFileInfo } from './BackupFileSummary';
@@ -38,9 +38,9 @@ const unitKinds = {
   library: 'backup.library_items', tags: 'character_editor.tags',
 } as const;
 
-export function BackupInspection({ review, file, offset, loading, disabled, feedback, refresh, openLibraries, cancel, commit }: {
+export function BackupInspection({ review, file, offset, loading, disabled, refresh, openLibraries, cancel, commit }: {
   review: BackupReview; file: BackupFileInfo; offset: number; loading: boolean; disabled: boolean;
-  feedback: ReactNode; refresh: (offset?: number) => void; openLibraries: () => void; cancel: () => void; commit: () => void;
+  refresh: (offset?: number) => void; openLibraries: () => void; cancel: () => void; commit: () => void;
 }) {
   useLocale();
   const pages = Math.ceil(Math.max(review.totalUnits, review.totalEffects) / backupLimits.page);
@@ -59,7 +59,6 @@ export function BackupInspection({ review, file, offset, loading, disabled, feed
     </dl>
     {review.overlaps > 0 && <div className="backup-overwrite-note"><Icon name="ErrorOutline" /><p>{t('application_settings.overlapping_chats_are_replaced_completely_removing_their')}</p></div>}
     {review.blockers.map((blocker, index) => <p role="alert" key={index}>{formatMessage(index === 0 ? review.blockerMessage ?? blocker : blocker)}</p>)}
-    {feedback}
     <div className="backup-review-actions actions">
       <button disabled={disabled || review.blockers.length > 0} onClick={commit}>{t('application_settings.import_entire_backup')}</button>
       <button className="secondary" disabled={disabled} onClick={cancel}>{t('application_settings.cancel_inspection')}</button>

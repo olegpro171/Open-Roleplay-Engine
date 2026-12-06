@@ -53,8 +53,16 @@ export class GuidanceStore {
     })();
   }
   outcome(chat: string): GuidanceOutcome | undefined {
-    const row = this.db.prepare('SELECT id,status,result_version AS resultVersion FROM guidance_operations WHERE chat_id=? ORDER BY rowid DESC LIMIT 1').get(chat);
+    // Test dismissal after selecting the latest attempt so older notices never resurface.
+    const row = this.db.prepare(`SELECT id, status, result_version AS resultVersion FROM (
+      SELECT id, status, result_version, notice_dismissed FROM guidance_operations
+      WHERE chat_id=? ORDER BY rowid DESC LIMIT 1
+    ) WHERE notice_dismissed=0`).get(chat);
     return row === undefined ? undefined : guidanceOutcomeSchema.parse(row);
+  }
+  dismissUpdate(chat: string, id: string) {
+    return this.db.prepare(`UPDATE guidance_operations SET notice_dismissed=1
+      WHERE chat_id=? AND id=? AND status='updated' AND notice_dismissed=0`).run(chat, id).changes > 0;
   }
   running(chat?: string) {
     return Boolean(chat ? this.db.prepare("SELECT 1 FROM guidance_operations WHERE status='running' AND chat_id=?").get(chat)

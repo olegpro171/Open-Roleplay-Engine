@@ -42,23 +42,23 @@ for (const width of [1440, 390]) test(`settings save feedback stays quiet until 
     await expect.poll(() => writes).toBe(1);
     await page.clock.runFor(999);
     await expect(section.getByRole('status')).toHaveCount(0);
-    await expect(section.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
     expect(await checkbox.boundingBox()).toEqual(before);
     release();
     await expect.poll(async () => (await read()).settings.displayCharacterPicture).toBe(!initial.settings.displayCharacterPicture);
     await page.clock.runFor(1);
-    await expect(section.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
 
     hold();
     await checkbox.setChecked(initial.settings.displayCharacterPicture);
     await expect.poll(() => writes).toBe(2);
     await page.clock.runFor(999);
-    await expect(section.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
     await page.clock.runFor(1);
-    await expect(section.getByRole('alert')).toContainText('Saving settings is taking longer than expected');
+    await expect(page.getByRole('alert')).toContainText('Saving settings is taking longer than expected');
     await page.screenshot({ path: testInfo.outputPath('slow-settings-save.png') });
     release();
-    await expect(section.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
     expect((await read()).settings.displayCharacterPicture).toBe(initial.settings.displayCharacterPicture);
 
     hold();
@@ -66,19 +66,20 @@ for (const width of [1440, 390]) test(`settings save feedback stays quiet until 
     await checkbox.setChecked(!initial.settings.displayCharacterPicture);
     await expect.poll(() => writes).toBe(3);
     release();
-    await expect(section.getByRole('alert')).toContainText('Synthetic save failure');
+    await expect(page.getByRole('alert')).toContainText('Synthetic save failure');
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(checkbox).toBeChecked({ checked: !initial.settings.displayCharacterPicture });
     expect((await read()).settings.displayCharacterPicture).toBe(initial.settings.displayCharacterPicture);
     hold();
     fail = false;
-    await section.getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(() => writes).toBe(4);
     await page.clock.runFor(999);
-    await expect(section.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
     release();
     await expect.poll(async () => (await read()).settings.displayCharacterPicture).toBe(!initial.settings.displayCharacterPicture);
     await page.clock.runFor(1001);
-    await expect(section.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
   } finally {
     release();
     await page.unrouteAll({ behavior: 'wait' });

@@ -77,10 +77,13 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await expect(temperature).toHaveAccessibleDescription(/Range 0–2\./);
   await expect(topP).toHaveAccessibleDescription(/Range 0–1\./);
   await expect(custom).toBeHidden();
-  await expect(reasoning).toBeHidden();
+  await expect(reasoning).toBeVisible();
+  await expect(reasoning).toHaveText('none');
+  await reasoning.click();
+  await page.getByRole('option', { name: 'high', exact: true }).click();
   await sendTest.click();
   await expect(page.locator('.connection-success')).toBeVisible();
-  expect((await requests())[0].body).toMatchObject(legacyParameters);
+  expect((await requests())[0].body).toMatchObject({ ...legacyParameters, reasoning_effort: 'high' });
 
   await advancedToggle.focus();
   await advancedToggle.press('Enter');
@@ -91,7 +94,6 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   const firstStop = page.getByRole('textbox', { name: 'Stop sequence 1', exact: true });
   await expect(firstStop).toHaveValue('A\nB');
   expect(await firstStop.evaluate(field => field.clientHeight >= field.scrollHeight)).toBe(true);
-  await expect(reasoning).toHaveText('none');
   await expect(advanced.getByLabel('Custom request parameters')).toBeVisible();
   await expect.poll(editorText).toBe('{}');
 
@@ -222,8 +224,8 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await expect(temperature).toHaveValue('0.35');
   await expect(topP).toHaveValue('');
   await expect(custom).toBeHidden();
-  await advancedToggle.click();
   await expect(reasoning).toHaveText('Provider default');
+  await advancedToggle.click();
   await expect.poll(editorText).toBe(JSON.stringify(extras, null, 4));
 
   const contextWindow = page.getByLabel('Model context window', { exact: true });

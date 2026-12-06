@@ -382,6 +382,13 @@ export class Store {
         })();
         version = 23;
       }
+      if (version === 23) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0024_guidance_notice_dismissal.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 24');
+        })();
+        version = 24;
+      }
       this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());

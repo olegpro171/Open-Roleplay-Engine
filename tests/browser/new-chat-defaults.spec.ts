@@ -138,6 +138,7 @@ for (const width of [1440, 390]) {
         await page.route('**/api/application/chat-defaults', failSave);
         await set.click();
         await expect(page.getByRole('alert')).toContainText('Synthetic defaults save failure.');
+        await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
         await expect(set).toHaveAttribute('aria-pressed', 'false');
         await page.unroute('**/api/application/chat-defaults', failSave);
       }

@@ -333,6 +333,7 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
   await importing.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('button',{ name: 'Retry data command',exact: true })).toBeVisible();
   await expect(other.getByRole('alert').filter({ hasText: 'Application data was imported or wiped in another tab' })).toBeVisible();
+  await other.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(saveEdit).toBeDisabled();
   await expect(other.getByLabel('Edit assistant text')).toHaveValue('Recoverable stale editor text');
   await page.reload(); await navigateWorkspace(page, 'Settings');
@@ -479,7 +480,8 @@ test('an interrupted import can retry the same staged file after leaving Setting
   await page.getByRole('button', { name: 'Overwrite and import' }).click();
   await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Import review' }).getByRole('button', { name: 'Retry data command' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Retry data command' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
   await settings.click();
   const retried = page.waitForResponse(result => result.url().endsWith('/import') && result.request().method() === 'POST');

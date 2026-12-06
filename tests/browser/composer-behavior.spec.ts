@@ -71,6 +71,7 @@ test('editing a turn in the composer keeps the shared draft independent', async 
     ] } });
     expect(seeded.ok()).toBe(true);
     await composer.fill('My next move.');
+    await expect(composer).toHaveAccessibleDescription('');
     const more = form.getByRole('button', { name: 'Composer actions' });
     const impersonate = form.getByRole('menuitem', { name: 'Impersonate' });
     const before = await more.boundingBox();
@@ -81,6 +82,7 @@ test('editing a turn in the composer keeps the shared draft independent', async 
     await expect(field).toHaveValue(original);
     await expect(composer).toBeHidden();
     await field.fill('A private edit.');
+    await expect(field).toHaveAccessibleDescription('');
     await expect(more).toBeVisible();
     expect(await more.boundingBox()).toEqual(before);
     await more.press('ArrowDown');
@@ -103,6 +105,7 @@ test('editing a turn in the composer keeps the shared draft independent', async 
     await field.pressSequentially(' Secret edit addition.');
     await form.getByRole('button', { name: 'Cancel edit' }).click();
     await expect(composer).toHaveValue('A newer shared draft.');
+    await expect(composer).toHaveAccessibleDescription('');
     await expect(composer).toBeFocused();
     await composer.press('ControlOrMeta+z');
     await expect(composer).toHaveValue('A newer shared draft.');
@@ -287,11 +290,12 @@ for (const width of [1440, 390]) test(`saves keyboard modes, retains failed draf
     await page.route(`**${url}`, route => route.request().method() === 'PUT'
       ? route.fulfill({ status: 500, json: { message: 'Synthetic behavior save failure.' } }) : route.continue());
     await region.getByRole('radio', { name: /^Use Send button only/ }).check();
-    await expect(region.getByRole('alert')).toContainText('Your changes are retained. Synthetic behavior save failure.');
+    await expect(page.getByRole('alert')).toContainText('Your changes are retained. Synthetic behavior save failure.');
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(region.getByRole('radio', { name: /^Use Send button only/ })).toBeChecked();
     expect((await status(page)).settings.enterKeyBehavior).toBe('ctrl-enter');
     await page.unroute(`**${url}`);
-    await region.getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(async () => (await status(page)).settings.enterKeyBehavior).toBe('button-only');
     await page.screenshot({ path: testInfo.outputPath('chat-behavior.png') });
     expect(await region.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -346,6 +350,7 @@ for (const width of [1440, 390]) test(`saves keyboard modes, retains failed draf
     await expect(editor).toHaveValue(editedInput);
     await editor.press('Enter');
     await expect(page.getByRole('alert').filter({ hasText: 'Synthetic turn edit rejection.' })).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(editor).toHaveValue(editedInput);
     expect(attempts).toBe(1);
     await page.unroute(editRoute);
@@ -390,6 +395,7 @@ for (const width of [1440, 390]) test(`saves keyboard modes, retains failed draf
     await page.route(`**/api/chats/${id}/turns`, route => route.abort('connectionrefused'));
     await composer.press('Control+Enter');
     await expect(page.getByRole('alert')).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(send).toBeEnabled();
     await expect(composer).toHaveValue('Keep next message.');
     await page.unroute(`**/api/chats/${id}/turns`);

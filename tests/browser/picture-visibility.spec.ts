@@ -81,7 +81,8 @@ for (const width of [1280, 801, 800, 390]) test(`saves chat picture visibility w
       ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic appearance save failure.' }) }) : route.continue());
     await checkbox.focus();
     await checkbox.press('Space');
-    await expect(settings.getByRole('alert')).toContainText('Synthetic appearance save failure.');
+    await expect(page.getByRole('alert')).toContainText('Synthetic appearance save failure.');
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(checkbox).not.toBeChecked();
     expect((await appearance()).settings.displayCharacterPicture).toBe(true);
     await expect(observer.locator('.chat-character-portrait')).toBeVisible();
@@ -89,10 +90,11 @@ for (const width of [1280, 801, 800, 390]) test(`saves chat picture visibility w
     await page.unroute('**/api/application/appearance');
     await navigateWorkspace(page, 'Libraries');
     await navigateWorkspace(page, 'Settings');
+    await expect(page.getByRole('alert')).toContainText('Synthetic appearance save failure.');
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(checkbox).not.toBeChecked();
-    await expect(settings.getByRole('alert')).toContainText('Synthetic appearance save failure.');
-    await settings.getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(settings.getByRole('alert')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(observer.locator('.chat-character-portrait')).toHaveCount(0);
     await checkbox.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('picture-setting.png'), fullPage: true });

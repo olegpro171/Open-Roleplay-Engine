@@ -17,7 +17,6 @@ export function SummaryFiles({ branchId, revision, hasSelection, disabled, impor
 }) {
   useLocale();
   const [selection, setSelection] = useState<{ file: File; revision: number } | null>(null);
-  const [status, setStatus] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const path = `/chats/${encodeURIComponent(branchId)}/context/summaries`;
   const exportSummaries = (format: 'json' | 'text') => run(async () => {
@@ -28,10 +27,7 @@ export function SummaryFiles({ branchId, revision, hasSelection, disabled, impor
       inputLabel={t('summary_file.input')} disabled={disabled || importLocked} onChange={event => {
         const file = event.target.files?.[0];
         event.target.value = '';
-        if (file) {
-          setStatus(false);
-          setSelection({ file, revision });
-        }
+        if (file) setSelection({ file, revision });
       }} renderTrigger={chooseFile => <ActionMenu label={t('summary_file.actions')} disabled={disabled} revision={revision} triggerRef={trigger}>
         <button className="secondary" type="button" role="menuitem" tabIndex={-1} onClick={() => void exportSummaries('json')}>
           <Icon name="Upload" />{t('summary_file.export')}
@@ -43,12 +39,10 @@ export function SummaryFiles({ branchId, revision, hasSelection, disabled, impor
           <Icon name="Import" />{t('summary_file.import')}
         </button>
       </ActionMenu>} />
-    {status && <p role="status">{t('summary_file.replaced')}</p>}
     {selection && <SummaryImportReview file={selection.file} path={`${path}/import`} revision={selection.revision}
       current={selection.revision === revision} blocked={importLocked} close={() => setSelection(null)}
       returnFocus={trigger.current} run={run} replaced={() => {
         setSelection(null);
-        setStatus(true);
         replaced();
       }} />}
   </>;

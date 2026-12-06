@@ -6,6 +6,7 @@ import { datasetEpoch } from './api';
 import { useConfirmEditorLeave, warnBeforeUnload } from './EditorLeaveGuard';
 import { EditorTextarea } from './EditorTextarea';
 import { readLibraryDraft, writeLibraryDraft, type LibraryDraft, type LibraryEditorDraft } from './library-draft';
+import { ConditionWarning } from './WarningDialog';
 import { t, useLocale } from './localization';
 
 function libraryDraftSession(recovered: LibraryDraft | null) {
@@ -87,9 +88,9 @@ export function useLibraryEditorDraft(editor: LibraryEditorDraft, dirty: boolean
 export function LibraryDraftNotice({ recovered, storageError }: { recovered?: LibraryEditorDraft; storageError?: boolean }) {
   useLocale();
   return <>
-    {recovered?.kind === 'characters' && recovered.pictureOmitted && <p role="status">{t('library_draft.picture_omitted')}</p>}
-    {recovered?.kind === 'connections' && recovered.keyOmitted && <p role="status">{t('library_draft.key_omitted')}</p>}
-    {storageError && <p role="alert">{t('library_draft.storage_failed')}</p>}
+    {recovered?.kind === 'characters' && recovered.pictureOmitted && <ConditionWarning message={t('library_draft.picture_omitted')} />}
+    {recovered?.kind === 'connections' && recovered.keyOmitted && <ConditionWarning message={t('library_draft.key_omitted')} />}
+    {storageError && <ConditionWarning message={t('library_draft.storage_failed')} />}
   </>;
 }
 
@@ -129,9 +130,9 @@ export function StaleLibraryDraft({ draft, close }: { draft: LibraryDraft; close
   useLocale();
   const storageError = useLibraryEditorDraft(draft.editor, true, draft.epoch);
   return <section>
-    <p role="status">{t('library_draft.stale')}</p>
+    <ConditionWarning message={t('library_draft.stale')} />
     <LibraryDraftNotice storageError={storageError} />
     <CopyLibraryDraft editor={draft.editor} />
-    <div className="actions"><button type="button" className="secondary" onClick={close}>{t('library_draft.discard_draft')}</button></div>
+    <div className="actions"><button type="button" aria-keyshortcuts="Escape" data-shortcut-hint="Esc" className="secondary" onClick={close}>{t('library_draft.discard_draft')}</button></div>
   </section>;
 }

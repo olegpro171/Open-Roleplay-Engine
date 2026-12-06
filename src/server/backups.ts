@@ -31,6 +31,7 @@ export class BackupService {
   private readonly directory: string;
   private readonly template: Buffer;
   private readonly schema: ReturnType<typeof schemaEntries>;
+  private readonly schema23: ReturnType<typeof schemaEntries>;
   private readonly schema22: ReturnType<typeof schemaEntries>;
   private readonly schema21: ReturnType<typeof schemaEntries>;
   private readonly schema20: ReturnType<typeof schemaEntries>;
@@ -60,6 +61,8 @@ export class BackupService {
     try {
       this.template = factory.sqlite.serialize();
       this.schema = schemaEntries(factory.sqlite);
+      factory.sqlite.exec('ALTER TABLE guidance_operations DROP COLUMN notice_dismissed');
+      this.schema23 = schemaEntries(factory.sqlite);
       factory.sqlite.exec('DROP TABLE builtin_presets');
       this.schema22 = schemaEntries(factory.sqlite);
       factory.sqlite.exec('DROP TABLE guidance_operations; DROP TABLE guidance_versions');
@@ -113,7 +116,7 @@ export class BackupService {
   private validateSchema(db: Database.Database) {
     const version = db.pragma('user_version',{ simple: true });
     if (typeof version !== 'number' || version < 12 || version > databaseSchemaVersion) throw invalidBackup(`Unsupported database schema version ${String(version)}; supported versions are 12 through ${databaseSchemaVersion}.`);
-    const expected = (version === databaseSchemaVersion ? this.schema : version === 22 ? this.schema22 : version === 21 ? this.schema21 : version === 20 ? this.schema20 : version === 19 ? this.schema19 : version === 18 ? this.schema18 : version === 17 ? this.schema17 : version === 16 ? this.schema16 : version === 15 ? this.schema15 : version === 14 ? this.schema14 : this.legacySchema).filter(entry => version !== 12 || !['dataset_state','data_commands'].includes(entry.tbl_name));
+    const expected = (version === databaseSchemaVersion ? this.schema : version === 23 ? this.schema23 : version === 22 ? this.schema22 : version === 21 ? this.schema21 : version === 20 ? this.schema20 : version === 19 ? this.schema19 : version === 18 ? this.schema18 : version === 17 ? this.schema17 : version === 16 ? this.schema16 : version === 15 ? this.schema15 : version === 14 ? this.schema14 : this.legacySchema).filter(entry => version !== 12 || !['dataset_state','data_commands'].includes(entry.tbl_name));
     const maxObjects = expected.length + 1;
     const maxSqlLength = Math.max(metadataSql.length, ...expected.map(entry => entry.sql?.length ?? 0)) * 2 + 1;
     const actual = masterSchema.parse(db.prepare(`SELECT substr(type, 1, 50) AS type, substr(name, 1, 200) AS name,

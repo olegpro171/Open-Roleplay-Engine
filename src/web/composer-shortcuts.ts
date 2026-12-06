@@ -23,7 +23,8 @@ export function isComposerSendKey(event: Key, behavior: EnterKeyBehavior, mobile
   return false;
 }
 
-export function workspaceShortcut(event: Key & Pick<KeyboardEvent, 'defaultPrevented'>, code: 'KeyI' | 'KeyS'): boolean {
+export function workspaceShortcut(event: Key & Pick<KeyboardEvent, 'defaultPrevented'>, code: 'KeyI' | 'KeyS' | `Digit${number}`): boolean {
   return !event.defaultPrevented && !event.isComposing && event.keyCode !== 229
-    && !event.altKey && !event.shiftKey && event.ctrlKey !== event.metaKey && event.code === code;
+    && !event.altKey && !event.shiftKey && event.ctrlKey !== event.metaKey && event.code === code
+    && !document.querySelector('dialog[open], [role="menu"], [role="listbox"]');
 }

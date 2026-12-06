@@ -42,6 +42,7 @@ for (const width of [1280, 390]) {
     await page.keyboard.press('Escape');
     await leave.getByRole('button', { name: 'Leave editor', exact: true }).click();
     await expect(composer).toHaveValue(draft);
+    await expect(composer).not.toBeFocused();
     expect((await state()).settings.title).toBe(initial.settings.title);
 
     const memory = page.getByRole('region', { name: 'Memory', exact: true });
@@ -50,10 +51,13 @@ for (const width of [1280, 390]) {
       status: 503, json: { message: 'Synthetic chat tools load failure' },
     }), { times: 1 });
     await openChatTool(page, 'Inspect memory');
-    const loadError = page.getByRole('alert').filter({ hasText: 'Synthetic chat tools load failure' });
+    const loadError = page.getByRole('dialog', { name: 'Warning' }).filter({ hasText: 'Synthetic chat tools load failure' });
     await expect(loadError).toBeVisible();
     await loadError.getByRole('button', { name: 'Retry loading' }).press('Escape');
+    await expect(loadError).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(composer).toHaveValue(draft);
+    await expect(composer).not.toBeFocused();
 
     await openChatTool(page, 'Inspect memory');
     await expect(memory).toBeVisible();
@@ -67,6 +71,7 @@ for (const width of [1280, 390]) {
     }
     await page.keyboard.press('Escape');
     await expect(composer).toHaveValue(draft);
+    await expect(composer).not.toBeFocused();
 
     await openChatTool(page, 'Request inspector');
     const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
@@ -90,6 +95,7 @@ for (const width of [1280, 390]) {
     await expect(requests).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(composer).toHaveValue(draft);
+    await expect(composer).not.toBeFocused();
     expect(await page.evaluate(() => localStorage.getItem('roleplay-chat'))).toBe('main');
 
     await openChatTool(page, 'Chat settings');
@@ -109,6 +115,7 @@ for (const width of [1280, 390]) {
       resumeSave();
     }
     await expect(composer).toHaveValue(draft);
+    await expect(composer).not.toBeFocused();
     expect((await state()).settings.title).toBe('Saved during Escape');
   });
 }
