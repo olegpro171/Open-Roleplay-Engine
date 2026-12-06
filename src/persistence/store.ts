@@ -20,7 +20,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { upgradeSingleBranches } from './branch-upgrade.js';
-import { savePreUpgradeSnapshot } from './schema-backup.js';
+import { recordFailedUpgrade, retrySnapshot, savePreUpgradeSnapshot } from './schema-backup.js';
 import { databaseSchemaVersion } from '../shared/build-info.js';
 import { AppError } from '../core/errors.js';
 import { MessageError, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
@@ -150,6 +150,7 @@ export class Store {
     }
     this.ownerToken = databaseOwner.createOwnerToken(filename !== ':memory:');
     this.db = drizzle(this.sqlite, { schema });
+    let upgrade: ReturnType<typeof savePreUpgradeSnapshot> | undefined;
     try {
       // Query the OS outside the write transaction, then compare the recorded
       // claim again in case another opener won the race.
@@ -157,13 +158,16 @@ export class Store {
       const observed = ownerQuery.get();
       const occupied = () => Object.assign(new Error('Another server is already using this database. Stop it before starting another.'), { code: 'ORE_DATABASE_OWNED' });
       if (observed && databaseOwner.ownerIsAlive(observed)) throw occupied();
-      this.sqlite.transaction(() => {
+      const upgrading = !newDatabase && version < databaseSchemaVersion && filename !== ':memory:';
+      const retry = this.sqlite.transaction(() => {
         const owner = ownerQuery.get();
         if (owner && (owner.process_id !== observed?.process_id || owner.token !== observed.token)) throw occupied();
+        const pending = upgrading ? retrySnapshot(filename, owner?.token) : undefined;
         this.sqlite.prepare('INSERT INTO runtime_owner (id, process_id, token) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET process_id = excluded.process_id, token = excluded.token').run(process.pid, this.ownerToken);
+        return pending;
       }).immediate();
-      if (!newDatabase && version < databaseSchemaVersion && filename !== ':memory:') {
-        savePreUpgradeSnapshot(this.sqlite, filename, version);
+      if (upgrading) {
+        upgrade = savePreUpgradeSnapshot(this.sqlite, filename, version, this.ownerToken, retry);
       }
       const migrationSchema = { ...schema, ...legacyLibrarySchema };
       const migrationDb = drizzle(this.sqlite, { schema: migrationSchema });
@@ -397,8 +401,13 @@ export class Store {
       this.tags = new TagStore(this.sqlite, expected => this.checkLibrary(expected), () => this.bumpLibrary());
       if (newDatabase) this.db.update(schema.library).set({ createdAt: new Date().toISOString() }).run();
     } catch (error) {
-      this.sqlite.prepare('DELETE FROM runtime_owner WHERE token = ?').run(this.ownerToken);
-      this.sqlite.close(); throw error;
+      try {
+        const dataVersion = upgrade && this.sqlite.pragma('data_version', { simple: true });
+        this.sqlite.prepare('DELETE FROM runtime_owner WHERE token = ?').run(this.ownerToken);
+        if (upgrade) recordFailedUpgrade(this.sqlite, filename, upgrade, dataVersion);
+      } catch (cleanupError) { console.warn('Upgrade retry bookkeeping failed.', cleanupError); }
+      finally { this.sqlite.close(); }
+      throw error;
     }
   }
 

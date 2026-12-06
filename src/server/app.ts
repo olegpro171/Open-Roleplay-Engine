@@ -46,6 +46,7 @@ import { countNonblankText, countText, withRequestMessageTokens } from '../core/
 import type { SummaryTokenCount } from '../shared/context.js';
 import { continuationTarget } from '../core/continuation.js';
 import { isOpeningTurn } from '../core/opening.js';
+import { prunePreUpgradeSnapshots } from '../persistence/schema-backup.js';
 import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
@@ -1240,6 +1241,10 @@ export async function createApp(options: {
     throw error;
   }
   const { store, storyReader, auth, coordinator, backups } = services;
+  if (!options.listen?.signal.aborted) {
+    try { prunePreUpgradeSnapshots(options.database); }
+    catch (error) { console.warn('Pre-upgrade backup cleanup deferred.', error); }
+  }
   acceptingRequests = true;
   return { app, store, coordinator, lan };
 }

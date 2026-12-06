@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readSelection, writeSelection, runtimeExecutable } from './selection.mjs';
 import { resolveDatabase, selectDatabase, ownsWindowsPackageLease } from './database-location.mjs';
+import { unexpectedBuildFile } from './build-retention.mjs';
 import { verifyStartup } from './startup-smoke.mjs';
 
 const [homeArgument, action = '--list', ...args] = process.argv.slice(2);
@@ -29,11 +30,14 @@ function ownsPosixRecoveryLease() {
 async function recover() {
   if (action === '--list') {
     if (args.length) throw new Error('--list accepts no arguments.');
-    const current = readSelection(home), previous = readSelection(home, 'previous');
+    const current = readSelection(home), previous = readSelection(home, 'previous'), working = readSelection(home, 'working');
     for (const id of readdirSync(join(home, 'app')).sort()) {
       try {
         const app = application(id);
-        console.log(`${id}  schema ${app.info.schema}${id === current?.id ? '  current' : ''}${id === previous?.id ? '  previous working' : ''}`);
+        const extra = existsSync(join(home, 'cache/local-development')) && ![current?.id, working?.id, previous?.id].includes(id)
+          ? unexpectedBuildFile(app.path) : null;
+        const reason = extra ? '  retained-file ' + JSON.stringify(extra).replace(/\p{C}/gu, '?') : '';
+        console.log(`${id}  schema ${app.info.schema}${id === current?.id ? '  current' : ''}${id === previous?.id ? '  previous working' : ''}${reason}`);
       } catch (error) { console.log(`${id}  unreadable metadata: ${error.message}`); }
     }
     return;
@@ -67,7 +71,9 @@ async function recover() {
     }
     let id;
     if (action === '--previous' && args.length === 0) {
-      id = readSelection(home, 'previous')?.id;
+      const working = readSelection(home, 'working');
+      id = existsSync(join(home, 'cache/local-development')) && working && working.id !== readSelection(home)?.id
+        ? working.id : readSelection(home, 'previous')?.id;
       if (!id) throw new Error('No previous startup-verified selection is recorded. Use --list and --select APP_ID explicitly.');
     } else if (action === '--select' && args.length === 1) id = args[0];
     else throw new Error('Use --list, --previous, --select APP_ID, --database KIND [PATH], or --resume-updates.');

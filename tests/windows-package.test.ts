@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { inventory, omitDependencyDeclarations } from '../scripts/release/stage.mjs';
 import { activatePreparedWindowsPackage, installWindowsPackage, prepareWindowsPackage, verifyWindowsPackage } from '../scripts/release/windows-package-install.mjs';
 import { launcherVersion } from '../scripts/release/windows-launcher-version.mjs';
-import { pruneWindowsBuilds } from '../scripts/release/build-retention.mjs';
+import { pruneDevelopmentBuilds, pruneWindowsBuilds } from '../scripts/release/build-retention.mjs';
 
 const roots: string[] = [];
 const commit = 'a'.repeat(40), nextCommit = 'b'.repeat(40);
@@ -368,6 +368,31 @@ process.exitCode = ${status};
   expect(readFileSync(join(f.home, 'working'), 'utf8')).toBe(first.selection);
   expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(next.selection);
   expect(existsSync(join(f.home, 'app', first.id))).toBe(true);
+ });
+ it('keeps dependency generations needed by working source builds and prunes superseded ones', () => {
+  const { home } = fixture();
+  const build = (letter: string) => {
+    const suffix = '12345678-abcd-4123-8bcd-123456789abc';
+    const id = `dev-${letter.repeat(12)}-${suffix}`;
+    const generation = `${letter.repeat(64)}-${suffix}`;
+    const modules = join(home, 'cache/development-dependencies', generation, 'node_modules');
+    mkdirSync(modules, { recursive: true });
+    writeFileSync(join(modules, 'package.json'), '{}');
+    const app = join(home, 'app', id);
+    mkdirSync(app, { recursive: true });
+    writeFileSync(join(app, 'manifest.json'), JSON.stringify({ localDevelopmentDependencies: true, files: [{ path: 'node_modules/package.json' }] }));
+    symlinkSync(modules, join(app, 'node_modules'), 'junction');
+    return { id, runtime, modules, pointer: `${id}\n${runtime}\n` };
+  };
+  const old = build('a'), previous = build('b'), current = build('c'), personal = build('d');
+  writeFileSync(join(personal.modules, 'my story.sqlite'), 'synthetic saved content');
+  writeFileSync(join(home, 'previous'), previous.pointer);
+  writeFileSync(join(home, 'working'), current.pointer);
+  pruneDevelopmentBuilds(home, current);
+  expect(existsSync(old.modules)).toBe(false);
+  expect(readdirSync(join(home, 'app')).sort()).toEqual([previous.id, current.id, personal.id]);
+  for (const kept of [previous, current]) expect(readFileSync(join(home, 'app', kept.id, 'node_modules/package.json'), 'utf8')).toBe('{}');
+  expect(readFileSync(join(personal.modules, 'my story.sqlite'), 'utf8')).toBe('synthetic saved content');
  });
  it('prunes old builds after readiness and protects rollback, a prepared update and their runtimes', () => {
   const f = fixture();

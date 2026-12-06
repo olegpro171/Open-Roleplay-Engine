@@ -312,6 +312,10 @@ ore_manage_versions() {
           if [ "$id" = "$working" ]; then label="$label  ·  $ore_msg_menuLastWorking"; fi
           case "$rest" in *'previous working'*) label="$label  ·  $ore_msg_menuPreviousWorking";; esac
           case "$rest" in *'  current'*) label="$label  ·  $ore_msg_menuSelected";; esac
+          case "$rest" in *'  retained-file '*)
+            path=${rest#*'  retained-file '}
+            label="$label  ·  $(ore_say "Kept for file $path" "Сохранён файл $path")" ;;
+          esac
           ids+=("$id"); labels+=("$label")
         done <<< "$listing"
       else note=$(ore_say "Could not list builds. Log: $menu_log" "Не удалось получить список сборок. Журнал: $menu_log"); fi

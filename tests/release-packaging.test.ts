@@ -95,7 +95,7 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     const id = selected.split('\n')[0];
     const firstId = first.split('\n')[0];
     expect(readdirSync(join(f.home, 'app')).sort()).toEqual([firstId, id].sort());
-    expect(readdirSync(join(f.home, 'recovery')).sort()).toEqual(['current', id]);
+    expect(readdirSync(join(f.home, 'recovery')).sort()).toEqual(['current', firstId, id].sort());
     expect(readFileSync(join(f.home, 'previous'), 'utf8')).toBe(first);
     expect(readFileSync(join(f.home, 'working'), 'utf8')).toBe(first);
     expect(readFileSync(join(f.home, 'data/PRIVATE'), 'utf8')).toBe('synthetic installed private data');
@@ -107,9 +107,18 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(selected);
     expect(readdirSync(join(f.home, 'app')).sort()).toEqual([firstId, id].sort());
   });
+  it('removes an obsolete macOS build containing only extra Finder metadata', () => {
+    const f = fixture();
+    for (const dir of [f.application, join(f.application, 'node_modules')]) {
+      writeFileSync(join(dir, '.DS_Store'), Buffer.from('0000000142756431', 'hex'));
+    }
+    const next = f.install('d'.repeat(40), '--local-development');
+    expect(next.status, next.stderr).toBe(0);
+    expect(existsSync(f.application)).toBe(false);
+  });
   it('preserves databases created inside old application directories by earlier installed launchers', () => {
     const f = fixture();
-    const unexpected = join(f.application, 'external', 'my roleplay');
+    const unexpected = join(f.application, 'external', '.DS_Store');
     mkdirSync(join(f.application, 'external'));
     createHistoricalStory(unexpected, 'Chat stored inside legacy payload');
     const before = readFileSync(unexpected);
@@ -117,6 +126,8 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     expect(result.status, result.stderr).toBe(0);
     expect(existsSync(unexpected)).toBe(true);
     expect(readFileSync(unexpected).equals(before)).toBe(true);
+    const list = spawnSync(process.execPath, [resolve('scripts/release/recover.mjs'), f.home, '--list'], { encoding: 'utf8' });
+    expect(list.stdout).toContain('retained-file "external/.DS_Store"');
   });
   it('can explicitly return to the last working build after a staged replacement fails only on live startup', async () => {
     const f = fixture('home', true), saved = join(f.home, 'data/roleplay.sqlite');
@@ -151,6 +162,12 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     }
     env.ROLEPLAY_PORT = await startWorkingBuild();
     expect(readFileSync(join(f.home, 'working'), 'utf8')).toBe(first);
+    const good = f.install('b'.repeat(40), '--local-development');
+    expect(good.status, good.stderr).toBe(0);
+    const second = readFileSync(join(f.home, 'current'), 'utf8');
+    expect(await startWorkingBuild()).toBe(env.ROLEPLAY_PORT);
+    expect(readFileSync(join(f.home, 'working'), 'utf8')).toBe(second);
+    expect(readFileSync(join(f.home, 'previous'), 'utf8')).toBe(first);
     writeFileSync(join(f.work, 'dist/server/server/main.js'), `import { existsSync } from 'node:fs';\nif (existsSync(process.env.ROLEPLAY_DATABASE)) throw new Error('Failure against established story');\n${releaseServer}`);
     const update = f.install('c'.repeat(40), '--local-development');
     expect(update.status, update.stderr).toBe(0);
@@ -161,12 +178,16 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     const reports = readdirSync(join(f.home, 'logs')).map(name => readFileSync(join(f.home, 'logs', name), 'utf8')).join('\n');
     expect(reports).toContain('Failure against established story');
     expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(candidate);
-    expect(readFileSync(join(f.home, 'working'), 'utf8')).toBe(first);
+    expect(readFileSync(join(f.home, 'working'), 'utf8')).toBe(second);
+    expect(readFileSync(join(f.home, 'previous'), 'utf8')).toBe(first);
+    expect(readdirSync(join(f.home, 'app'))).toHaveLength(3);
     const recover = spawnSync(join(f.home, 'recover.command'), ['--previous'], { env, encoding: 'utf8', timeout: 10000 });
     expect(recover.status, recover.stdout + recover.stderr).toBe(0);
-    expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(first);
+    expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(second);
     expect(existsSync(join(f.home, 'updates-paused'))).toBe(true);
     expect(await startWorkingBuild()).toBe(env.ROLEPLAY_PORT);
+    expect(readdirSync(join(f.home, 'app')).sort()).toEqual([first, second].map(pointer => pointer.split('\n')[0]).sort());
+    expect(existsSync(join(f.home, 'recovery', candidate.split('\n')[0], 'recover.mjs'))).toBe(true);
     expect(readFileSync(saved).equals(before)).toBe(true);
   }, 20000);
   it('moves disposable dependencies into a verified replacement and retains the selected app on a later failure', () => {
