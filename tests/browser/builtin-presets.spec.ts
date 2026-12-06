@@ -120,6 +120,7 @@ test('updates only the selected preset after review, preserves a manual copy and
   expect(edit.ok(), await edit.text()).toBe(true);
   await dialog.getByRole('button', { name: 'Update', exact: true }).click();
   await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   expect((await library(page)).prompts.find(preset => preset.id === 'default')?.name).toBe(currentName);
   await update(currentName).click();
   await dialog.getByRole('button', { name: 'Update', exact: true }).click();
@@ -188,8 +189,9 @@ test('reviews linked branches, transfers a bookmarked preset and restores on req
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect((await library(page)).contexts.find(item => item.id === 'default-context-en')).toBeUndefined();
   await restore.click();
+  const restoredPresets = page.waitForResponse(response => response.url().endsWith('/api/library/builtin/restore') && response.ok());
   await dialog.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(page.getByText('Standard presets restored.', { exact: true })).toBeVisible();
+  await restoredPresets;
   await navigateWorkspace(page, 'Libraries');
   await expect(memory).toBeVisible();
   await expect(memory.getByText('Update available')).toHaveCount(0);

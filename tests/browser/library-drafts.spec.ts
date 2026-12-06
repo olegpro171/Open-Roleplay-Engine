@@ -124,13 +124,14 @@ test('uses a native warning on refresh, Back and tab close and restores a Connec
   await advanced.click();
   await parameters.fill('{"temperature":');
   await reloadWithWarning(page);
+  await expect(page.getByText('Enter the new API key again before saving.')).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(parameters).toBeHidden();
   await expect(apiKey).toHaveValue('');
   await parameterTab.click();
   await advanced.click();
   await expect.poll(() => parameters.innerText()).toBe('{"temperature":');
   await expect(temperature).toHaveValue('0.');
-  await expect(page.getByText('Enter the new API key again before saving.')).toBeVisible();
   expect(await page.evaluate(() => Object.values(sessionStorage))).not.toContainEqual(expect.stringContaining(secret));
   await parameters.click();
   await parameters.fill('{"top_p":');
@@ -181,6 +182,7 @@ test('recovers an unfinished Lorebook entry and Character prose with picture cha
   await reloadWithWarning(page);
   await expect(page.getByLabel('Character description', { exact: true })).toHaveValue('An unnamed watchkeeper.');
   await expect(page.getByText('Unsaved picture changes could not be restored.')).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByRole('button', { name: 'Adjust crop', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Choose picture', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
@@ -268,6 +270,7 @@ test('keeps two tab drafts independent and preserves a stale draft after another
     await expect(staleWarning).toHaveCount(0);
     await reloadWithWarning(page);
     await expect(page.getByText('The Library changed since this draft was opened.', { exact: false })).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(editorAction(page, 'Save')).toHaveCount(0);
     await page.getByText('Show draft fields to copy', { exact: true }).click();
     const draftFields = page.getByRole('textbox', { name: 'Draft fields', exact: true });
@@ -356,6 +359,7 @@ test('keeps the editor and warning usable when session storage rejects the draft
   await page.getByRole('button', { name: 'New persona', exact: true }).click();
   await description(page).fill('Available to save while storage is full');
   await expect(page.getByRole('alert')).toContainText('The latest draft could not be kept for reload.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await selectLibraryCategory(page, 'Characters');
   await leaveDialog(page).getByRole('button', { name: 'Go back', exact: true }).click();
   await expect(description(page)).toHaveValue('Available to save while storage is full');
@@ -388,6 +392,7 @@ test('preserves a copyable draft when a dataset wipe revokes the editing session
     await editor.getByRole('button', { name: 'Sign in', exact: true }).click();
     await editor.getByRole('button', { name: 'Reload current data', exact: true }).click();
     await expect(editor.getByText('The Library changed since this draft was opened.', { exact: false })).toBeVisible();
+    await editor.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(editorAction(editor, 'Save')).toHaveCount(0);
     await editor.getByText('Show draft fields to copy', { exact: true }).click();
     await expect(editor.getByRole('textbox', { name: 'Draft fields', exact: true })).toHaveValue(/Preserve these edits across the wipe/);
@@ -415,6 +420,7 @@ test('keeps drafts on failed save and cancelled navigation and preserves the sib
       ? route.fulfill({ status: 422, json: { message: 'Synthetic save rejected' } }) : route.continue());
     await editorAction(page, 'Save').click();
     await expect(page.getByRole('alert').filter({ hasText: 'Synthetic save rejected' })).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(editorAction(page, 'Save')).toBeEnabled();
     await reloadWithWarning(page);
     await expect(description(page)).toHaveValue('Keep on failure');
@@ -429,6 +435,7 @@ test('keeps drafts on failed save and cancelled navigation and preserves the sib
     await leave(page);
     await signOut.click();
     await expect(page.getByRole('alert').filter({ hasText: 'Synthetic sign-out failed' })).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expectCurrentWorkspace(page, 'Settings');
     await signOut.click();
     await expect(page.getByLabel('Owner password')).toBeVisible();

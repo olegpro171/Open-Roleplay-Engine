@@ -25,7 +25,7 @@ import { PersonaIcon } from './PersonaIcon';
 import type { ChatDefaultsStatus, ChatDefaultKind } from '../shared/chat-defaults';
 import { useConfirmation } from './Confirmation';
 import { LibraryDeletionDialog, readDeletionRetry, type LibraryDeletionTarget } from './LibraryDeletionDialog';
-import { WarningDialog } from './WarningDialog';
+import { ConditionWarning, FloatingWarningActions, WarningDialog } from './WarningDialog';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { CharacterAvatar, PictureSquare } from './Pictures';
 import { PresetUpdateDot } from './PresetUpdateDot';
@@ -329,7 +329,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
   }, [editing, section]);
   const [deletion, setDeletion] = useState<LibraryDeletionTarget | null>(() => readDeletionRetry()?.target ?? null);
   const [connectionFile, setConnectionFile] = useState<ConnectionFileAction | null>(null);
-  const [notice, setNotice] = useTextState(''), [diagnostics, setDiagnostics] = useState<LoreDiagnostic[]>([]);
+  const [diagnostics, setDiagnostics] = useState<LoreDiagnostic[]>([]);
   const browsing = useWorkspaceReads();
   const [searches, setSearches] = useState(browsing.searches);
   const search = searches[section] ?? '';
@@ -346,7 +346,6 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     leaveEditor(() => {
       setSection(kind);
       closeEditor();
-      setNotice('');
       setDiagnostics([]);
     }, { returnFocus });
   }
@@ -420,14 +419,13 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       return <CharacterEditor key={(initial.id ?? 'new-character') + ':' + editorVisit} initial={{ ...initial, data: initial.data, startTab: initial.view?.kind === 'characters' ? initial.view.tab : undefined }}
         recovered={recovered?.kind === 'characters' ? recovered : undefined} library={library} appearance={appearance} busy={hold} run={run}
         close={cancelEditor} openBook={openBook}
-        saved={(receipt, keepOpen, tab) => {
-          setNotice(msg("libraries.character_saved", { value: filters.length ? t("interface.it_may_be_hidden_by_your_tag_filters") : '' }));
+        saved={(receipt, keepOpen, tab, savedTags) => {
+          if (!keepOpen && !matchesCharacterTags(new Set(savedTags), filters)) setWarning({ message: msg('libraries.saved_character_hidden') });
           saveComplete(receipt, keepOpen, { kind: 'characters', id: receipt.id }, { kind: 'characters', tab });
         }}
         extracted={id => {
           closeEditor();
           setSection('lorebooks');
-          setNotice(msg("libraries.embedded_lorebook_extracted_review_its_shared_library"));
           setPendingBook(id);
         }} />;
     }
@@ -458,11 +456,9 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       } });
     }
     if (section === 'connections') {
-      setNotice('');
       setWarning({ message: msg("libraries.connection_copied_add_its_api_key_in") });
-    } else {
-      setNotice(section === 'characters' && 'lorebookId' in item && item.lorebookId ? msg("libraries.character_copied_its_default_lorebook_is_shared")
-        : section === 'lorebooks' ? msg("libraries.independent_lorebook_copy_saved") : msg("libraries.copy_saved"));
+    } else if (section === 'characters' && 'lorebookId' in item && item.lorebookId) {
+      setWarning({ message: msg("libraries.character_copied_its_default_lorebook_is_shared") });
     }
   }
   function updatePreset(item: Saved<LibraryRecord>, returnFocus: HTMLButtonElement) {
@@ -473,7 +469,6 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         await api(`/library/builtin/${encodeURIComponent(item.id)}/update`, 'POST', {
           revision: library.revision, catalog: library.builtinPresetCatalog, confirmModified: preset.modified,
         });
-        setNotice(msg('builtin_presets.updated', { name: item.name }));
       });
     };
     if (preset.modified) {
@@ -536,8 +531,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
           await run(async () => {
             if (file.size > 2_000_000) throw new LocalizedError(msg("libraries.card_imports_are_limited_to_2_mb"));
             const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
-            const result = await api<{ ids: string[]; books?: { id: string; name: string; entries: number }[]; diagnostics?: LoreDiagnostic[] }>('/library/import', 'POST', { revision: library.revision, requestId: newId(), kind: section, base64: btoa(binary) });
-            setNotice(msg("libraries.imported_persona_s", { length: result.ids.length, value: result.books?.map(book => t("interface.lorebook_entries", { name: String(book.name), entries: String(book.entries) })).join('') ?? '' })); setDiagnostics(result.diagnostics ?? []);
+            const result = await api<{ diagnostics?: LoreDiagnostic[] }>('/library/import', 'POST', { revision: library.revision, requestId: newId(), kind: section, base64: btoa(binary) });
+            setDiagnostics(result.diagnostics ?? []);
           });
         }} />}
         {(section === 'prompts' || section === 'contexts') && <LibraryImport libraryShortcut
@@ -547,7 +542,6 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             const file = event.target.files?.[0];
             event.target.value = '';
             if (!file) return;
-            setNotice('');
             const returnFocus = presetImportTrigger.current;
             let usedChatConnection = false;
             const saved = await run(async () => {
@@ -563,9 +557,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             if (saved && usedChatConnection) setWarning({ message: msg('library_import.context_connection_missing'), returnFocus });
           }} />}
       </div>}
-      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_lorebook")}</button>} revision={library.revision} busy={busy} run={run} imported={(_id, message) => setNotice(message)} />}
+      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_lorebook")}</button>} revision={library.revision} busy={busy} run={run} />}
       {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_character")}</button>} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
-        setNotice('');
         if (missing) setWarning({ message: msg("libraries.the_original_import_was_saved_but_its") });
         setDiagnostics(result.diagnostics);
       }} />}
@@ -575,7 +568,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       </Fragment>
     </LibraryHeader>
     <Fragment key={section}>
-    {notice && <p className="library-notice" role="status">{notice}</p>}<LoreDiagnostics diagnostics={diagnostics} />
+    <FloatingWarningActions><LoreDiagnostics diagnostics={diagnostics} /></FloatingWarningActions>
     {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}
     {section === 'chats' ? <>
       <div className="library-list chat-list">
@@ -657,10 +650,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     name={library[deletion.kind].find(item => item.id === deletion.id)?.name}
     dates={library.dates} busy={busy} run={run} cancel={() => setDeletion(null)} complete={() => {
       setDeletion(null);
-      setNotice('');
     }} />}{connectionFile && <ConnectionFileDialog action={connectionFile} cancel={() => setConnectionFile(null)} complete={kind => {
     setConnectionFile(null);
-    setNotice(kind === 'import' ? msg('connection_files.imported') : '');
     if (kind === 'import') void run(async () => {});
   }} />}</div></EditorActionsTarget.Provider>;
 }
@@ -737,7 +728,6 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   const dirty = dataChanged || !sameDraftValue(parameters, baselineParameters) || removeKey || key !== '' || numberDraft.dirty;
   const storageError = useLibraryEditorDraft(draft, dirty);
   const [fieldError, setFieldError] = useState<ConnectionFieldError>();
-  const [staleWarningDismissed, setStaleWarningDismissed] = useState(false);
   const stale = initial.revision !== currentRevision;
   const reviewMemoryCleanup = useMemoryCleanup(run, initial.id);
   const rememberModelWindow = useCallback((endpoint: string, model: DiscoveredModel) => {
@@ -832,8 +822,8 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
       <SpeechColorSelector speaker="persona" appearance={appearance} value={persona.speechColor}
         change={speechColor => setData({ ...persona, speechColor })} disabled={busy} />
     </EditorTokenEstimates>}</fieldset>
-    {stale && !staleWarningDismissed && <WarningDialog message={msg('libraries.the_library_changed_close_this_editor_and')} close={() => setStaleWarningDismissed(true)} />}
-    {stale && dirty && <CopyLibraryDraft editor={draft} />}
+    {stale && <ConditionWarning deferred={busy} message={msg('libraries.the_library_changed_close_this_editor_and')} />}
+    {stale && !busy && dirty && <CopyLibraryDraft editor={draft} />}
     <EditorActions formId={formId} disabled={busy || stale || outputConflict} cancelDisabled={busy} close={close} />
   </form></NumberDraftContext.Provider>;
 }

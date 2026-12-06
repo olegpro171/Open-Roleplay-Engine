@@ -149,6 +149,7 @@ test('keeps search close to the actions on narrow screens and opens reviewed lor
   await importButton.press('Enter');
   await (await chooser).setFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
   await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   expect((await library(page)).lorebooks).toHaveLength(before);
   const retry = page.waitForEvent('filechooser');
   await importButton.click();

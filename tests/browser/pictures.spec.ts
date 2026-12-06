@@ -184,12 +184,14 @@ test('keeps a cached crop draft available after another editor replaces its pict
   }, 'PUT');
   const reconcile = page.getByRole('button', { name: 'Use current text and tags; keep my picture draft', exact: true });
   await expect(reconcile).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Review embedded tags', exact: true })).toBeDisabled();
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Adjust crop', exact: true })).toBeEnabled();
   await page.getByLabel('Character description').fill('Local text while the editor is stale.');
+  await page.getByRole('button', { name: 'Current saved text and tags', exact: true }).click();
   await reconcile.click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(character).toContainText('Newer text');
@@ -333,7 +335,9 @@ test('reviews PNG artwork, preserves diagnostics, blocks failed art and retains 
   await page.getByRole('tab', { name: 'Profile', exact: true }).click();
   const saved = await library(page), card = saved.characters.find(card => card.name === source.data.name); if (!card) throw new Error('Missing imported character');
   await page.route(`**/api/library/${card.id}`, route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic picture conflict' }) }));
-  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByRole('alert').filter({ hasText: 'Synthetic picture conflict' }).first()).toBeVisible(); await expect(page.getByLabel('Character description')).toHaveValue('Local text remains after definite failure'); await page.unroute(`**/api/library/${card.id}`);
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByRole('alert').filter({ hasText: 'Synthetic picture conflict' }).first()).toBeVisible();
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.getByLabel('Character description')).toHaveValue('Local text remains after definite failure'); await page.unroute(`**/api/library/${card.id}`);
   await command(page, `/library/${card.id}`, { kind: 'characters', revision: (await library(page)).revision, data: { ...fields(card.name), description: 'Newer independent text' } }, 'PUT');
   await expect(page.getByRole('button', { name: 'Use current text and tags; keep my picture draft', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Use current text and tags; keep my picture draft', exact: true }).click(); await expect(page.getByLabel('Character description')).toHaveValue('Newer independent text');

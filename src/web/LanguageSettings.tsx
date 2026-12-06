@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import { LibraryImport } from './LibraryImport';
 import { Dropdown } from './Controls';
 import { useConfirmation } from './Confirmation';
-import { WarningDetails, WarningDialog } from './WarningDialog';
+import { ConditionWarning, WarningDetails, WarningDialog } from './WarningDialog';
 
 function TranslationReport({ language }: { language: LanguageStatus['languages'][number] }) {
   useLocale();
@@ -27,12 +27,12 @@ function TranslationReport({ language }: { language: LanguageStatus['languages']
   </WarningDetails>;
 }
 
-export function LanguageSettings() {
+export function LanguageSettings({ serverUnavailable }: { serverUnavailable: boolean }) {
   useLocale();
   const status = useLanguages();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useTextState('');
-  const [notice, setNotice] = useTextState('');
+  const [refreshError, setRefreshError] = useTextState('');
   const [importWarning, setImportWarning] = useState(false);
   const pending = useRef(false);
   const mounted = useRef(false);
@@ -41,11 +41,12 @@ export function LanguageSettings() {
   const selected = status?.languages.find(item => item.locale === locale());
   async function run(action: () => Promise<void>) {
     if (pending.current) return;
-    pending.current = true; setBusy(true); setError(''); setNotice('');
+    pending.current = true; setBusy(true); setError('');
     try { await action(); } catch (error) { if (mounted.current) setError(errorText(error, message('language.unavailable'))); }
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
   useEffect(() => {
+    if (serverUnavailable) { setRefreshError(''); return; }
     let active = true;
     let refreshing = false;
     async function refresh() {
@@ -53,14 +54,15 @@ export function LanguageSettings() {
       refreshing = true;
       try {
         await loadLanguages(true);
+        if (active) setRefreshError('');
       } catch (cause) {
-        if (active) setError(errorText(cause, message('language.reloadFailed')));
+        if (active) setRefreshError(errorText(cause, message('language.reloadFailed')));
       } finally { refreshing = false; }
     }
     void refresh();
     const timer = setInterval(() => void refresh(), 5000);
     return () => { active = false; clearInterval(timer); };
-  }, [setError]);
+  }, [setRefreshError, serverUnavailable]);
   function download(pack: LanguagePack, filename: string) {
     const url = URL.createObjectURL(new Blob([JSON.stringify(pack, null, 2) + '\n'], { type: 'application/json' }));
     const link = document.createElement('a'); link.href = url; link.download = filename; link.click();
@@ -83,7 +85,6 @@ export function LanguageSettings() {
         const savedLanguage = result.languages.find(item => item.locale === captured.locale);
         if (!mounted.current) return;
         if (savedLanguage?.translationIssues.length) setImportWarning(true);
-        else setNotice(message('language.imported'));
       };
       if (installed?.custom) confirm({ title: t('language.confirmTitle'), message: t('language.confirmBody', { language: pack.nativeName }), actionLabel: t('language.replace'), onConfirm: () => void run(savePack) });
       else await savePack();
@@ -106,7 +107,8 @@ export function LanguageSettings() {
         </ActionMenu>} />
     </div>
     {selected && <p className="field-help small muted">{t('language.coverage', { translated: selected.translated, total: selected.total })}</p>}
-    {busy && <p role="status">{t('language.loading')}</p>}{notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
+    {!serverUnavailable && refreshError && <ConditionWarning message={refreshError} />}
+    {error && <WarningDialog message={error} close={() => setError('')} />}
     {status?.languages.filter(language => language.translationIssues.length).map(language => <TranslationReport key={`${language.locale}:${language.revision}`} language={language} />)}
     {Boolean(status?.issues.length) && <WarningDetails>
       <ul className="warning-messages">{status?.issues.map(issue => <li key={issue.file}>{issue.file}: {formatMessage(issue.message)}</li>)}</ul>

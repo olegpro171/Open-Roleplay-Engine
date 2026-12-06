@@ -63,10 +63,10 @@ type AppearanceProps = { autosave: SettingsAutosave<Appearance, AppearanceStatus
 export function InterfaceAppearanceSettings({ autosave }: AppearanceProps) {
   useLocale();
   const theme = useTheme();
-  const { draft, status, saving, error, pendingChanges } = useSettingsState(autosave);
+  const { draft, status, saving, error } = useSettingsState(autosave);
   if (!draft) return null;
   return <>
-    {('theme' in pendingChanges || 'appIconTheme' in pendingChanges) && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
+    <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />
     <div className="settings-row">
       <label className="settings-field">{t('appearance.theme')}<Dropdown aria-label={t('appearance.theme')} value={draft.theme} onChange={value => autosave.update({ theme: themeSchema.parse(value) })}
         options={themeSchema.options.map(value => ({ value, label: t(themeLabels[value]) }))} /></label>
@@ -80,12 +80,11 @@ export function InterfaceAppearanceSettings({ autosave }: AppearanceProps) {
 
 export function ChatAppearanceSettings({ autosave }: AppearanceProps) {
   useLocale();
-  const { draft, saving, error, pendingChanges } = useSettingsState(autosave);
+  const { draft } = useSettingsState(autosave);
   if (!draft) return null;
 
   return <section className="settings-section" aria-labelledby="chat-appearance-heading">
     <h3 id="chat-appearance-heading">{t("application_settings.chat_appearance")}</h3>
-    {Object.keys(pendingChanges).some(key => key !== 'theme' && key !== 'appIconTheme') && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
     <div className="settings-rows">
       <div className="settings-row">
         <label htmlFor="chat-text-scale"><span>{t("chat_appearance_settings.chat_text_size")}<span aria-hidden="true"> · {draft.chatTextScale}%</span></span></label>

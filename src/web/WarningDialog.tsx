@@ -27,7 +27,7 @@ export function WarningDialog({ title, message, children, actions, close, return
     <span className="confirmation-symbol" aria-hidden="true">!</span>
     <h2 id={titleId}>{title ?? t('warning.title')}</h2>
     <div className="warning-dialog-body">
-      {message && <p id={messageId}>{formatMessage(message)}</p>}
+      {message && <p id={messageId} role="alert">{formatMessage(message)}</p>}
       {typeof children === 'function' ? children(close) : children}
     </div>
     <div className="actions">
@@ -35,6 +35,26 @@ export function WarningDialog({ title, message, children, actions, close, return
       <button type="button" className="secondary" onClick={close}>{t('app.dismiss')}</button>
     </div>
   </ModalDialog>, document.body);
+}
+
+export function FloatingWarningActions({ children }: { children: ReactNode }) {
+  const target = document.getElementById('warning-recovery');
+  return target ? createPortal(children, target) : null;
+}
+
+/** Mount for one occurrence. A dismissed, unresolved command keeps its recovery action available. */
+export function ConditionWarning({ recovery, deferred, reopenLabel, ...content }: WarningContent & {
+  deferred?: boolean;
+  reopenLabel?: string;
+  recovery?: { label: string; run: () => void };
+}) {
+  const [dismissed, setDismissed] = useState(false);
+  if (deferred) return null;
+  const action = recovery && <button type="button" className="secondary" onClick={recovery.run}>{recovery.label}</button>;
+  if (dismissed) return <FloatingWarningActions>{reopenLabel
+    ? <button type="button" className="secondary" aria-haspopup="dialog" onClick={() => setDismissed(false)}>{reopenLabel}</button>
+    : action}</FloatingWarningActions>;
+  return <WarningDialog {...content} actions={recovery ? () => action : content.actions} close={() => setDismissed(true)} />;
 }
 
 /** Keep warnings for ongoing conditions available while the user works. */

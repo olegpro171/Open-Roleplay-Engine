@@ -44,7 +44,9 @@ function saveWarning(scope: string | null, id: RecoverySource, occurrence: strin
 }
 
 type Outcome = Extract<ComposerNotice, { kind: 'outcome' }>;
-function outcomeKey(scope: string, notice: Outcome) {
+type OutcomeId = Pick<Outcome, 'id' | 'occurrence'>;
+export type OutcomeReceipts = ReturnType<typeof useAcknowledgedOutcomes>;
+function outcomeKey(scope: string, notice: OutcomeId) {
   return `${scope}${notice.id}:${notice.occurrence}`;
 }
 
@@ -65,7 +67,7 @@ function useAcknowledgedOutcomes(scope: string | null) {
     return () => window.removeEventListener('storage', sync);
   }, [acknowledged]);
 
-  function has(notice: Outcome) {
+  function has(notice: OutcomeId) {
     if (!scope) return false;
     const key = outcomeKey(scope, notice);
     if (!acknowledged.has(key)) {
@@ -74,7 +76,7 @@ function useAcknowledgedOutcomes(scope: string | null) {
     }
     return acknowledged.get(key) === true;
   }
-  function acknowledge(notice: Outcome) {
+  function acknowledge(notice: OutcomeId) {
     if (!scope) return;
     const key = outcomeKey(scope, notice);
     try { localStorage.setItem(key, '1'); } catch { /* Keep the acknowledgement in memory. */ }
@@ -137,7 +139,7 @@ export function useComposerNotices(branchId: string | null, notices: ComposerNot
   });
 
   return {
-    stack, trigger, hidden,
+    stack, trigger, hidden, outcomes,
     visible: notices.filter(notice => !isDismissed(notice)),
     dismiss(notice: ComposerNotice, keyboard: boolean) {
       if (keyboard) nextFocus.current = 'menu';

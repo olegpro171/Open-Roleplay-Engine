@@ -1,19 +1,20 @@
-import { formatMessage, t, useLocale } from './localization';
+import { errorText, t, useLocale } from './localization';
 import { useEffect } from 'react';
 import { lanSettingsSchema, type LanSettings as Settings, type LanStatus } from '../shared/lan';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 import { Dropdown, NumberInput } from './Controls';
 import type { SettingsAutosave } from './settings-autosave';
-import { WarningDetails } from './WarningDialog';
+import { ConditionWarning, WarningDetails } from './WarningDialog';
 
-export function LanSettings({ autosave }: { autosave: SettingsAutosave<Settings, LanStatus> }) {
+export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable: boolean; autosave: SettingsAutosave<Settings, LanStatus> }) {
   useLocale();
-  const { status, draft, saving, error } = useSettingsState(autosave);
+  const { status, draft, saving, pending, error } = useSettingsState(autosave);
   useEffect(() => {
+    if (serverUnavailable) return;
     void autosave.refresh();
     const timer = setInterval(() => void autosave.refresh(), 5000);
     return () => clearInterval(timer);
-  }, [autosave]);
+  }, [autosave, serverUnavailable]);
   const disabled = !status?.canConfigure;
   const options = [{ value: '', label: t("lan_settings.select_a_local_network") }, ...(status?.interfaces.map(item => ({ value: item.id, label: `${item.name} · ${item.address}/${item.prefix}` })) ?? [])];
   if (draft?.interfaceId && !options.some(option => option.value === draft.interfaceId)) options.push({ value: draft.interfaceId, label: `${draft.interfaceId} (unavailable)` });
@@ -21,11 +22,12 @@ export function LanSettings({ autosave }: { autosave: SettingsAutosave<Settings,
     <h3 id="lan-heading">{t("application_settings.phone_lan_access")}</h3>
     <p>{t("lan_settings.use_ore_on_a_phone_connected_to")}</p>
     {!status && !error && <p role="status">{t("lan_settings.loading_lan_settings")}</p>}
-    <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />
+    {pending && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
+    {!pending && !serverUnavailable && error != null && <ConditionWarning message={errorText(error)}
+      recovery={{ label: t('app.retry_loading'), run: autosave.retry }} />}
     {status && !status.canConfigure && <p>{t("lan_settings.change_lan_settings_from_ore_s_local")}</p>}
-    {status?.runtime.state === 'unavailable' && <div role="alert"><p>{formatMessage(status.runtime.localized ?? status.runtime.message)}</p>
-      {status.canConfigure && error == null && <button type="button" className="secondary" disabled={saving} onClick={() => { if (draft) autosave.update(draft, true); }}>{t('settings.retry')}</button>}
-    </div>}
+    {status?.runtime.state === 'unavailable' && error == null && !saving && <ConditionWarning message={status.runtime.localized ?? status.runtime.message}
+      recovery={status.canConfigure && draft ? { label: t('settings.retry'), run: () => autosave.update(draft, true) } : undefined} />}
     {draft && <div className="settings-rows">
       <div className="settings-row">
         <label className="checkbox"><input type="checkbox" checked={draft.enabled} disabled={disabled} onChange={event => autosave.update({ enabled: event.target.checked })} />{t("lan_settings.enable_http_access_from_the_local_network")}</label>

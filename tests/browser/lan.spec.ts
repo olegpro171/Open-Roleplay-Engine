@@ -62,7 +62,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     await expect(settings.getByRole('textbox', { name: 'Hostname address' })).toHaveValue('http://ore-browser.local:4174');
   } finally { releaseStatusRead(); }
   await expect.poll(() => statusReadReleased).toBe(true);
-  await expect(settings.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
   const status = lanStatusSchema.parse(await page.request.get('/api/application/lan').then(response => response.json()));
   if (status.runtime.state !== 'listening') throw new Error('LAN listener did not start.');
   const lanUrl = status.runtime.url;
@@ -305,7 +305,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await save(true, fallbackPort);
       await expect(settings.getByRole('textbox', { name: 'Адрес локального IPv4', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`, { timeout: 8000 });
       await expect(settings.getByRole('textbox', { name: 'Адрес по сетевому имени', exact: true })).toHaveCount(0);
-      await expect(settings.getByRole('alert')).toHaveCount(0);
+      await expect(page.getByRole('alert')).toHaveCount(0);
       await settings.getByRole('button', { name: 'Посмотреть предупреждения', exact: true }).click();
       const warning = page.getByRole('dialog', { name: 'Предупреждение', exact: true });
       await expect(warning).toContainText('Не удалось прочитать локальное имя компьютера');
@@ -328,7 +328,8 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await expect(settings).not.toContainText('Wherever a VPN is active');
       const off = await read();
       await page.route('**/api/application/lan', route => route.fulfill({ json: { ...off, settings: { ...off.settings, enabled: true }, runtime: { state: 'unavailable', message: 'Synthetic unavailable transport' } } }));
-      await expect(settings.getByRole('alert')).toContainText('Synthetic unavailable transport', { timeout: 8000 });
+      await expect(page.getByRole('alert')).toContainText('Synthetic unavailable transport', { timeout: 8000 });
+      await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
       await expect(settings.locator('input[readonly]')).toHaveCount(0);
       await expect(settings).toContainText('Wherever a VPN is active');
       await settings.screenshot({ path: testInfo.outputPath('transport-unavailable-en.png') });

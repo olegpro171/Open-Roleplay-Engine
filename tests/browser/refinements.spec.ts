@@ -131,7 +131,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByTestId('memory-status')).toContainText('Current input fits.');
-  await expect(page.locator('.memory-failure')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Memory', exact: true }).getByRole('meter', { name: 'Input budget' })).toHaveClass(/fits/);
   // The next plan request starts after Memory receives the updated chat revision.
   const updatedPlan = page.waitForResponse(response => response.ok() && response.url().endsWith(`/api/chats/${chatId}/context/plan`));

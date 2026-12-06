@@ -33,7 +33,7 @@ export function SaveInPlaceShortcut({ formId, enabled }: { formId: string; enabl
       const form = document.getElementById(formId);
       if (!(form instanceof HTMLFormElement)) return;
       event.preventDefault();
-      if (!enabled || event.repeat) return;
+      if (!enabled || event.repeat || document.querySelector('dialog[open]')) return;
       const submitter = document.createElement('button');
       submitter.type = 'submit';
       submitter.hidden = true;

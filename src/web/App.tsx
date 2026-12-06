@@ -45,7 +45,7 @@ import { Memory } from './Memory';
 import { PreparationStatus, TranscriptNotices } from './PreparationStatus';
 import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot, type StorySuggestion } from '../shared/transcript';
 import { BudgetBreakdown, InputMeter, PromptPeek } from './PromptPeek';
-import { WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
+import { ConditionWarning, FloatingWarningActions, WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
 import { useTranscriptScroll } from './useTranscriptScroll';
 import { TranscriptScrollBoundary } from './TranscriptScrollBoundary';
 import { useChatDraft } from './useChatDraft';
@@ -1119,8 +1119,12 @@ export function App() {
   const hasHiddenNotices = composerNotices.hidden.length > 0;
   const showComposerNotices = t('app.show_composer_notices');
   useEscapeAction(view === 'story' && edit && !busy && !composerNotices.hidden.includes('turn-edit') ? cancelEdit : undefined);
-  const datasetChangeNotice = dataChanged && <div className="error-banner" role="alert"><span>{t("app.application_data_was_imported_or_wiped_in")}</span><button onClick={() => window.location.reload()}>{t("app.reload_current_data")}</button></div>;
-  if (!session) return <main className="login"><p>{t("app.opening_ore")}</p>{error && <p role="alert">{error}</p>}{connectionDialog}</main>;
+  const datasetChangeNotice = dataChanged && <ConditionWarning message={msg('app.application_data_was_imported_or_wiped_in')}
+    recovery={{ label: t('app.reload_current_data'), run: () => window.location.reload() }} />;
+  const failureDialog = !dataChanged && !connectionWarning && error && (failure?.kind === 'loading'
+    ? <ConditionWarning message={error} recovery={{ label: t('app.retry_loading'), run: () => { setFailure(null); void refresh(); } }} />
+    : <WarningDialog message={error} close={() => setFailure(null)} />);
+  if (!session) return <main className="login"><p>{t("app.opening_ore")}</p>{failureDialog}{connectionDialog}</main>;
   if (!session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
   function selectChat(id: string | null, destination: 'story' | 'settings') {
     loadId.current++;
@@ -1178,8 +1182,7 @@ export function App() {
     setHomeSelections(current => ({ ...current, [key]: id }));
   }
   if (!library) return <main className="login">{dataChanged ? datasetChangeNotice : <p>{t("app.loading_your_story")}</p>}
-    {error && <p role="alert">{error}</p>}
-    {failure?.kind === 'loading' && <button onClick={() => { setFailure(null); void refresh(); }}>{t('app.retry_loading')}</button>}
+    {failureDialog}
     {connectionDialog}</main>;
   const selectedCharacter = library.characters.find(character => character.id === snapshot?.settings.characterId);
   const selectedCharacterPicture = library.characterPictures.find(picture => picture.characterId === snapshot?.settings.characterId);
@@ -1273,19 +1276,19 @@ export function App() {
         <Icon name="ErrorOutline" />{t('app.server_unreachable')}
       </div>}
     </header>
+    <FloatingWarningActions>
+      <WarningMessages label={t('warning.application')} messages={[
+        ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
+        ...(chatBehaviorError ? [msg('chat_behavior.shortcuts_unavailable', { error: chatBehaviorError })] : []),
+      ]} actions={() => <button type="button" className="secondary" onClick={() => void refresh()}>{t('app.retry_loading')}</button>} />
+    </FloatingWarningActions>
     {datasetChangeNotice}
-    {error && <div className="error-banner" role="alert"><span>{error}</span><div className="actions error-banner-actions">
-      {failure?.kind === 'loading' && <button className="quiet" disabled={busy} onClick={() => { setFailure(null); void refresh(); }}>{t("app.retry_loading")}</button>}
-      <button className="quiet" onClick={() => setFailure(null)}>{t("app.dismiss")}</button>
-    </div></div>}
-    <WarningMessages label={t('warning.application')} messages={[
-      ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
-      ...(chatBehaviorError ? [msg('chat_behavior.shortcuts_unavailable', { error: chatBehaviorError })] : []),
-    ]} actions={() => <button type="button" className="secondary" onClick={() => void refresh()}>{t('app.retry_loading')}</button>} />
-    {tab === 'data' && <ApplicationSettings serverConnection={serverConnection} signOut={signOut} signingOutDisabled={busy}
+    {failureDialog}
+    {tab === 'data' && <ApplicationSettings serverConnection={serverConnection} serverUnavailable={Boolean(connectionWarning)} signOut={signOut} signingOutDisabled={busy}
       presetRevision={library.revision} presetCatalog={library.builtinPresetCatalog} runCommand={command}
       chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
-    {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <div className="error-banner" role="alert">{toolError}<button onClick={memoryRead.retry}>{t("app.retry_loading")}</button></div>}
+    {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <ConditionWarning key={snapshot.id} message={toolError}
+      recovery={{ label: t('app.retry_loading'), run: memoryRead.retry }} />}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
     {view === 'story' && !snapshot && !failure && <main className="document-panel"><p role="status">{t('app.loading_your_story')}</p></main>}
     {view === 'new-chat' && <NewChatPage library={library} defaults={chatDefaults} busy={busy || dataChanged} pendingTurnEdit={Boolean(edit)}
@@ -1306,7 +1309,7 @@ export function App() {
         regenerationId={active?.kind === 'regeneration' && !snapshot.page.hasNewer ? active.id : null}
         transcript={transcript} keyboardViewportHeight={keyboardViewport?.height}
         captureScroll={captureScroll} restoreScroll={restoreScroll}>
-        {pageError && <div className="recovery" role="alert">{pageError}<button className="secondary" onClick={() => setPageError('')}>{t("app.dismiss")}</button></div>}
+        {pageError && <ConditionWarning message={pageError} />}
         <div className="transcript-frame" ref={transcriptFrame}><div className="transcript" ref={transcript}>
           {snapshot.page.hasOlder && <div className="history-page-control" data-history-direction="older"><button className="secondary" disabled={pageLoading || Boolean(edit)} onClick={() => void moveTranscript('older')}>{pageLoading ? t("app.loading_history") : t("app.load_older_turns")}</button></div>}
           {snapshot.totalTurns === 0 && <EmptyTranscript connected={Boolean(snapshot.connection)}
@@ -1371,7 +1374,7 @@ export function App() {
                     kind: 'regenerate', disabled: !snapshot.connection || working || busy || authorNote.pending || Boolean(edit),
                     run: () => void command(() => turn.complete ? regenerateResponse(snapshot.id, turn.id, snapshot.revision, false)
                       : api(`/chats/${snapshot.id}/retry`, 'POST', { revision: snapshot.revision, requestId: newId() })),
-                    options: turn.complete ? { ...swipePreference, error, missingMessages: !hasPromptMarker(snapshot.sources.prompt, 'messages'),
+                    options: turn.complete ? { ...swipePreference, missingMessages: !hasPromptMarker(snapshot.sources.prompt, 'messages'),
                       submit: guidance => command(() => regenerateResponse(snapshot.id, turn.id, snapshot.revision, swipePreference.includePreviousSwipes, guidance)),
                     } : undefined,
                   }
@@ -1519,9 +1522,9 @@ export function App() {
       sidebar={sidebar} returnToChat={() => leaveMemory(returnToChat)} actions={<button type="button" className="secondary"
         onClick={() => leaveMemory(returnToChat)} aria-label={t('app.return_to_chat')} title={t('app.return_to_chat')}>
         <Icon name="Close" /><span>{t('app.return_to_chat')}</span></button>}>
-      <Memory key={snapshot.id} snapshot={displayed.snapshot} library={library} behavior={behaviorEditor} leaveGuard={memoryLeave}
+      <Memory key={snapshot.id} snapshot={displayed.snapshot} library={library} behavior={behaviorEditor} outcomes={composerNotices.outcomes} hasConnection={Boolean(snapshot.connection)} leaveGuard={memoryLeave}
         refreshId={displayed.refreshId} busy={busy || !memoryRead.value} run={command} preparation={preparing}
-        openPins={() => leaveMemory(openPins)} inspectRequest={id => leaveMemory(() => {
+        openSettings={() => leaveMemory(() => setTab('settings'))} openPins={() => leaveMemory(openPins)} inspectRequest={id => leaveMemory(() => {
           setInspectorRequestId(id); setInspectorView('messages'); setTab('request');
         })} editPreset={id => leaveMemory(() => openLibrary({ kind: 'contexts', id }))} />
     </ChatWorkspace>}

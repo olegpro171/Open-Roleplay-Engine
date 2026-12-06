@@ -75,7 +75,7 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
         await api(`/context/jobs/${job.id}/repair`, 'POST', { ...body, requestId: retry.current!.requestId });
         retry.current = null;
         if (action === 'close') finishClose();
-      } catch (error) { setError(errorText(error, msg("repair_review.repair_could_not_continue"))); throw error; }
+      } catch (error) { setError(errorText(error, msg("repair_review.repair_could_not_continue"))); }
     });
     pending.current = false;
   }

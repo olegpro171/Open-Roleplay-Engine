@@ -118,6 +118,7 @@ for (const width of [1440, 390]) {
     }), { times: 1 });
     await start.click();
     await expect(page.getByRole('alert')).toContainText('Synthetic creation failure.');
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(setup.getByRole('heading', { name: characterName, exact: true })).toBeVisible();
     await expect(setup.getByRole('combobox', { name: 'Persona', exact: true })).toContainText(`Starter visitor ${width}`);
     await expect(connectionPicker).toHaveText(connectionName);

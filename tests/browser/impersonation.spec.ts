@@ -144,6 +144,7 @@ test('both Send buttons submit the selected suggestion and clear guidance only o
   await expect(send).toBeEnabled();
   await send.press('Enter');
   await expect(page.getByRole('alert')).toContainText('Send confirmation unavailable.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(composer).toHaveValue(draft);
   await expect(panel).toBeVisible();
   expect(await f.calls()).toHaveLength(2);
@@ -602,6 +603,7 @@ test('keeps the suggestion open after a failed draft save and closes it after a 
   });
   await paste.click();
   await expect(page.getByRole('alert')).toContainText('Draft save unavailable.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(composer).toHaveValue('');
   await expect(panel).toBeVisible();
 

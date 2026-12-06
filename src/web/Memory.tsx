@@ -31,6 +31,8 @@ import { inspectorKey } from '../shared/request-history';
 import { SummaryFiles } from './SummaryFiles';
 import { defaultChatBehavior, type ChatBehaviorStatus } from '../shared/chat-behavior';
 import type { SettingsAutosave } from './settings-autosave';
+import { ConditionWarning, FloatingWarningActions, WarningDialog, WarningDetails } from './WarningDialog';
+import type { OutcomeReceipts } from './ComposerNotices';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 const RepairReview = lazy(() => import('./RepairReview').then(module => ({ default: module.RepairReview })));
 
@@ -40,7 +42,7 @@ function legendText(value: string): string {
 }
 
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
-export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, editPreset, behavior, openPins, preparation, inspectRequest }: { leaveGuard: ReturnType<typeof useEditorLeaveGuard>; refreshId: number; snapshot: MemorySnapshot; library: LibrarySnapshot; busy: boolean; run: Run; editPreset: (id: string) => void; openPins: () => void; behavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>; preparation?: StoryPreparation; inspectRequest: (id: string) => void }) {
+export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, editPreset, behavior, outcomes, hasConnection, openSettings, openPins, preparation, inspectRequest }: { leaveGuard: ReturnType<typeof useEditorLeaveGuard>; refreshId: number; snapshot: MemorySnapshot; library: LibrarySnapshot; busy: boolean; run: Run; editPreset: (id: string) => void; openPins: () => void; outcomes: OutcomeReceipts; hasConnection: boolean; openSettings: () => void; behavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>; preparation?: StoryPreparation; inspectRequest: (id: string) => void }) {
   useLocale();
   const confirmAction = useConfirmation(snapshot.id);
   const reviewMemoryCleanup = useMemoryCleanup(run, snapshot.id);
@@ -52,11 +54,10 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const retrySettingsUnavailable = !retrySettings.draft || retrySettings.saving || Boolean(retrySettings.error);
   const retained = useBranchReads();
   const planKey = JSON.stringify([snapshot.revision, snapshot.context.revision, snapshot.generating, refreshId]);
-  const calculation = useRetainedRead(retained.plan, planKey, signal =>
+  const calculation = useRetainedRead(retained.plan, hasConnection ? planKey : null, signal =>
     api<ContextInspection>(`/chats/${snapshot.id}/context/plan`, 'GET', undefined, signal));
   const plan = calculation.value ?? calculation.previous;
   const planCurrent = Boolean(calculation.value && !calculation.error);
-  const calculationError = formatMessage(calculation.error) || (plan ? '' : t('app.counting_current_input'));
   const numberDraft = useNumberDraft();
   const [summaryDirty, setSummaryDirty] = useState(false);
   const leaveSummary = useConfirmEditorLeave(snapshot.id, () => summaryDirty);
@@ -177,6 +178,8 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const levels = Math.max(2, ...nodes.map(node => node.level), operation?.level ?? 0);
   const repairJob = snapshot.context.jobs.find(job => job.mode === 'repair' && (job.status === 'running' || job.status === 'awaiting_review' || job.id === repairSession && ['failed', 'interrupted'].includes(job.status)));
   const latestJob = snapshot.context.jobs[0];
+  const failedPreparation = latestJob?.error && latestJob.sourceRevision === snapshot.revision && planCurrent && !plan?.ready
+    ? { id: 'preparation' as const, occurrence: latestJob.id } : null;
   const start = (mode: Exclude<ContextJob['mode'], 'refresh'>) => run(async () => {
     if (mode !== 'repair' && (!retrySettings.draft || retrySettings.saving || retrySettings.error || autoRetry && !retryControls.current?.querySelector<HTMLInputElement>('input[required]')?.reportValidity())) return;
     const result = await api<{ jobId: string }>(`/chats/${snapshot.id}/context/prepare`, 'POST', { revision: snapshot.revision, requestId: newId(), mode, ...(autoRetry && mode !== 'repair' ? { retry: { maxRetries } } : {}) });
@@ -223,8 +226,10 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
       {plan.overflowEstimate && <BudgetBreakdown request={plan.overflowEstimate} />}
       {(plan.blockedMessage?.key === 'pins.required_budget' || Boolean(plan.overflowEstimate?.allocations.pinned)) && <button type="button" className="secondary" onClick={openPins}>{t('pins.title')}</button>}
     </div> : status && <p role="status" data-testid="memory-status">{status}</p>}
-    {calculationError && <p role="status">{calculationError}</p>}
-    {latestJob?.error && latestJob.sourceRevision === snapshot.revision && !plan?.ready && <p className="memory-failure" role="status">{latestJob.status === 'interrupted' ? formatMessage(latestJob.errorMessage ?? latestJob.error) : t("memory.last_preparation_stopped", { error: formatMessage(latestJob.errorMessage ?? latestJob.error) })}</p>}
+    {!hasConnection && <FloatingWarningActions><WarningDetails message={t('errors.select_a_roleplay_connection_to_measure_the_complete')}
+      actions={close => <button type="button" className="secondary" onClick={() => { close(); openSettings(); }}>{t('app.chat_settings')}</button>} /></FloatingWarningActions>}
+    {calculation.error && <ConditionWarning message={calculation.error} recovery={{ label: t('app.retry_loading'), run: calculation.retry }} />}
+    {failedPreparation && !outcomes.has(failedPreparation) && <WarningDialog key={latestJob.id} close={() => outcomes.acknowledge(failedPreparation)} message={latestJob.status === 'interrupted' ? formatMessage(latestJob.errorMessage ?? latestJob.error) : t("memory.last_preparation_stopped", { error: formatMessage(latestJob.errorMessage ?? latestJob.error) })} />}
     <div className="actions memory-actions">
       <button disabled={!summariesEnabled || locked || retrySettingsUnavailable || !planCurrent || !snapshot.context.preset || !plan || Boolean(plan.stale.length) || Boolean(awaiting) || unsavedSettings} onClick={() => void start('prepare')}>{t("memory.prepare_chat")}</button>
       <button className="secondary" disabled={!summariesEnabled || locked || retrySettingsUnavailable || !planCurrent || !plan?.next || Boolean(plan.blocked) || Boolean(awaiting) || unsavedSettings} onClick={() => void start('step')}>{t("memory.save_next_summary")}</button>
@@ -249,7 +254,7 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
         <label className="checkbox"><input type="checkbox" checked={zoom} onChange={e => setZoom(e.target.checked)} />{t("memory.zoom_timeline")}</label>
       </div>
       <label>{t("memory.saved_preparation")}<Dropdown aria-label={t("memory.saved_preparation")} disabled={Boolean(reviewToken)} value={historyId} onChange={id => leaveSummary(() => { setHistoryId(id); setSelectedStep(null); setInspected(null); })} options={[{ value: '', label: t("memory.current_committed_selection") }, ...snapshot.context.jobs.map(job => ({ value: job.id, label: `${new Date(job.createdAt).toLocaleString(locale())} · ${stateLabel(job.mode)} · ${stateLabel(job.status)}` }))]} /></label>
-      {frames.error && <p role="alert">{formatMessage(frames.error)} <button type="button" className="quiet" onClick={frames.retry}>{t('app.retry_loading')}</button></p>}
+      {frames.error && <ConditionWarning message={frames.error} recovery={{ label: t('app.retry_loading'), run: frames.retry }} />}
       {details && frameKey && <label className="snapshot-slider">{t("memory.saved_step", { frame: frame, frameCount: frameCount })}<RangeSlider aria-label={t("memory.saved_preparation_step")} min={0} max={frameCount} value={frame} onChange={e => { const next = Number(e.target.value); leaveSummary(() => { setSelectedStep({ key: frameKey, step: next }); setInspected(null); }); }} /><small>{t("memory.history_inspection_only_current_chat_memory_is")}</small></label>}
       <div className="memory-plot">
         <MemoryTimeline nodes={nodes} selected={selected} stale={stale} archived={archived} turnIds={viewTurnIds} operation={operation} reusable={reusable} levels={levels} zoom={zoom} inspectedId={inspected?.id ?? null} deleting={deletion?.deletedIds} restoring={restoring} inspect={inspectSummary} />

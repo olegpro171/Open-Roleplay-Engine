@@ -235,6 +235,7 @@ test('save shortcut in Chat settings updates the baseline without leaving the ed
   }), { times: 1 });
   await title.press('Meta+s');
   await expect(page.getByRole('alert')).toContainText('Save was rejected.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(title).toHaveValue('First saved title');
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   expect((await f.state()).settings.title).not.toBe('First saved title');
@@ -357,6 +358,7 @@ test('Enter in Chat settings keeps the new title as an unsaved draft', async ({ 
   }), { times: 1 });
   await title.press('Control+s');
   await expect(page.getByRole('alert')).toContainText('Save was rejected.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(title).toHaveValue('Draft chat title');
   await title.focus();
   await page.keyboard.down('Control');

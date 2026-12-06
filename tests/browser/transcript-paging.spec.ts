@@ -159,6 +159,7 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
   });
   await transcript.evaluate(node => { node.scrollTop = 0; });
   await expect(page.getByRole('alert')).toContainText('Synthetic history outage.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(transcript.locator('.turn')).toHaveCount(15);
   await expect(page.getByLabel('Your next turn')).toHaveValue('Keep this composer draft.');
   await page.unroute('**/api/chats/*/story?*');
@@ -208,6 +209,7 @@ test('rejects delayed stale pages, reconciles generation outside the window and 
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   release();
   await expect(page.getByRole('alert')).toContainText('chat changed');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(transcript.locator('.turn')).toHaveCount(15);
   await expect(transcript.locator('.turn').first()).toHaveAttribute('aria-label', 'Turn 186');
   await expect(page.getByRole('article', { name: 'Turn 200', exact: true })).toContainText('Changed on another device.');

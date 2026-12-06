@@ -51,9 +51,11 @@ for (const width of [1280, 390]) {
       status: 503, json: { message: 'Synthetic chat tools load failure' },
     }), { times: 1 });
     await openChatTool(page, 'Inspect memory');
-    const loadError = page.getByRole('alert').filter({ hasText: 'Synthetic chat tools load failure' });
+    const loadError = page.getByRole('dialog', { name: 'Warning' }).filter({ hasText: 'Synthetic chat tools load failure' });
     await expect(loadError).toBeVisible();
     await loadError.getByRole('button', { name: 'Retry loading' }).press('Escape');
+    await expect(loadError).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expect(composer).toHaveValue(draft);
     await expect(composer).not.toBeFocused();
 

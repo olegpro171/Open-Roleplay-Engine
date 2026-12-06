@@ -29,14 +29,7 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
     'language.template': 'Скачать {{unexpected}}',
     'counts.turns_one': '{{count}} ход', 'counts.turns_other': '{{count}} ходов',
   } };
-  const importPack = async (pack: unknown) => {
-    await page.getByLabel('Import language file', { exact: true }).setInputFiles({ name: 'ru.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(pack)) });
-    const replace = page.getByRole('button', { name: 'Replace language file', exact: true });
-    const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
-    await expect(replace.or(warning).or(page.getByRole('status').filter({ hasText: /Language file saved/ }))).toBeVisible();
-    if (await replace.isVisible()) await replace.click();
-  };
-  await importPack(source);
+  await importRussianPack(page, Buffer.from(JSON.stringify(source)));
   const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
   await expect(warning).toContainText('Language file saved with incompatible entries.');
   await warning.getByRole('button', { name: 'Dismiss', exact: true }).click();
@@ -71,13 +64,13 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
   await expect(review).toBeVisible();
   await page.getByLabel('Import language file', { exact: true }).setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{bad JSON') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   expect(await page.request.get('/api/localization/ru').then(response => response.json())).toEqual(source);
   const fixed = { ...source, messages: { ...source.messages,
     [key]: englishPack.messages[key], 'language.template': 'Скачать шаблон',
     'counts.turns_few': '{{count}} хода', 'counts.turns_many': '{{count}} ходов',
   } };
-  await importPack(fixed);
-  await expect(page.getByRole('status').filter({ hasText: 'Language file saved.' })).toBeVisible();
+  await importRussianPack(page, Buffer.from(JSON.stringify(fixed)));
   await expect(review).toHaveCount(0);
   await openLanguageActions(page);
   await expect(page.getByRole('menuitem', { name: 'Скачать шаблон', exact: true })).toBeVisible();
@@ -110,6 +103,16 @@ test('paginates large incompatibility reports without losing entries', async ({ 
   await expect(report.locator('li')).toHaveCount(20);
   expect(await page.request.get('/api/localization/ru').then(response => response.json())).toEqual(pack);
 });
+
+async function importRussianPack(page: Page, buffer: Buffer) {
+  const status = languageStatusSchema.parse(await page.request.get('/api/localization').then(response => response.json()));
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/localization/import') && response.request().method() === 'POST');
+  await page.getByLabel('Import language file', { exact: true }).setInputFiles({ name: 'ru.json', mimeType: 'application/json', buffer });
+  if (status.languages.some(language => language.locale === 'ru' && language.custom)) {
+    await page.getByRole('button', { name: 'Replace language file', exact: true }).click();
+  }
+  expect((await saved).ok()).toBe(true);
+}
 
 async function signIn(page: Page) {
   const session = await page.request.get('/api/session').then(response => response.json());
@@ -164,11 +167,7 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   await openLanguageActions(page);
   await expect(page.getByRole('menuitem', { name: 'Download extended translation', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
-  await page.getByLabel('Import language file', { exact: true }).setInputFiles({ name: 'ru.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(russian)) });
-  const replace = page.getByRole('button', { name: 'Replace language file', exact: true });
-  await expect(replace.or(page.getByRole('status').filter({ hasText: 'Language file saved.' }))).toBeVisible();
-  if (await replace.isVisible()) await replace.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Language file saved.' })).toBeVisible();
+  await importRussianPack(page, Buffer.from(JSON.stringify(russian)));
   await chooseLanguage(page, 'Interface language', 'Русский');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.getByRole('heading', { name: 'Язык', exact: true })).toBeVisible();
@@ -192,10 +191,7 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   expect(await page.request.get('/api/localization/ru').then(response => response.json())).toEqual(installedBefore);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`extended-translation-${width}.png`) });
-  await page.getByLabel('Import language file', { exact: true }).setInputFiles({ name: 'ru.json', mimeType: 'application/json', buffer: bytes });
-  await expect(replace).toBeVisible();
-  await replace.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Language file saved.' })).toBeVisible();
+  await importRussianPack(page, bytes);
   expect(await page.request.get('/api/localization/ru').then(response => response.json())).toEqual(extended);
   await navigateWorkspace(page, 'История');
   await expect(page.getByLabel('Your next turn')).toHaveValue('Keep this composer draft exactly.');
@@ -243,6 +239,7 @@ test('failed language requests preserve the previous selection and stored errors
   await page.route('**/api/localization/ru', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }), { times: 1 });
   await chooseLanguage(page, 'Interface language', 'Русский');
   await expect(page.getByRole('alert')).toContainText('Languages could not be loaded');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('combobox', { name: 'Interface language', exact: true })).toHaveText('English');
   const status = languageStatusSchema.parse(await page.request.get('/api/localization').then(response => response.json()));
@@ -253,9 +250,14 @@ test('failed language requests preserve the previous selection and stored errors
   await chooseLanguage(page, 'Interface language', 'Русский');
   await chooseLanguage(page, 'Язык интерфейса', 'English');
   await expect(page.getByRole('alert')).toHaveCount(0);
+  await chooseLanguage(page, 'Interface language', 'Русский');
   await page.route('**/api/logout', route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: 'This response is no longer active.', localized: { key: 'errors.this_response_is_no_longer_active', fallback: 'This response is no longer active.' } }) }), { times: 1 });
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('This response is no longer active.');
-  await chooseLanguage(page, 'Interface language', 'Русский');
   await expect(page.getByRole('alert')).toContainText('Этот ответ уже завершён.');
+  const active = languageStatusSchema.parse(await page.request.get('/api/localization').then(response => response.json())).languages.find(pack => pack.locale === 'ru')!;
+  const updated = await page.request.post('/api/localization/import', { headers: { Origin: new URL(page.url()).origin }, data: {
+    expectedRevision: active.revision, pack: { ...russian, messages: { ...russian.messages, 'errors.this_response_is_no_longer_active': 'Ответ завершён.' } },
+  } });
+  expect(updated.ok()).toBe(true);
+  await expect(page.getByRole('alert')).toHaveText('Ответ завершён.', { timeout: 10_000 });
 });

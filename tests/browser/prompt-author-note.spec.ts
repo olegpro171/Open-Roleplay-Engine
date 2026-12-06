@@ -681,6 +681,7 @@ test.describe('Automatic guidance', () => {
     await setAutomaticGuidance(page, id, true);
     await saveEdit.click();
     await expect(page.getByRole('alert').filter({ hasText: 'This message changed' })).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(input).toHaveValue('My unsaved wording.');
     expect((await state(page, id)).turns[0].assistant.text).toBe('Wording saved by another device.');
     expect(await requests()).toHaveLength(baseline+3);

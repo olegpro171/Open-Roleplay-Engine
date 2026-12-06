@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ConditionWarning } from './WarningDialog';
 import { api, NetworkError } from './api';
 import { SettingsAutosave, type SettingsStatus } from './settings-autosave';
 import { errorText, formatMessage, t, useLocale } from './localization';
@@ -34,9 +35,8 @@ export function SettingsSaveStatus({ saving, error, retry }: { saving: boolean; 
     const timer = window.setTimeout(() => setSlow(true), 1000);
     return () => window.clearTimeout(timer);
   }, [saving]);
-  return <>
-    {saving && slow && error == null && <div className="error-banner settings-save-status" role="alert">{t('settings.save_slow')}</div>}
-    {error != null && <div className="error-banner settings-save-status" role="alert"><p>{error instanceof NetworkError ? t('settings.save_offline') : t('settings.save_failed', { error: formatMessage(errorText(error)) })}</p>
-      <div className="actions error-banner-actions"><button type="button" className="quiet" disabled={saving} onClick={() => void retry()}>{t('settings.retry')}</button></div></div>}
-  </>;
+  if (error != null) return <ConditionWarning key="failed"
+    message={error instanceof NetworkError ? t('settings.save_offline') : t('settings.save_failed', { error: formatMessage(errorText(error)) })}
+    recovery={{ label: t('settings.retry'), run: () => void retry() }} />;
+  return saving && slow ? <ConditionWarning key="slow" message={t('settings.save_slow')} /> : null;
 }

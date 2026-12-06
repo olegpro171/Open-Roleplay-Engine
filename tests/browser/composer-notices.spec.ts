@@ -120,8 +120,9 @@ test('dismissing a guidance update reaches another client and survives reopening
       status: 503, json: { message: 'Temporary dismissal failure' },
     }), { times: 1 });
     await updateNotice(page).getByRole('button', { name: 'Dismiss' }).click();
-    const error = page.getByText('Temporary dismissal failure', { exact: true });
-    await expect(error).toBeVisible();
+    const error = page.getByRole('dialog', { name: 'Warning', exact: true });
+    await expect(error).toContainText('Temporary dismissal failure');
+    await error.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await expect(updateNotice(page)).toBeVisible();
     await expect(updateNotice(other)).toBeVisible();
     await updateNotice(page).getByRole('button', { name: 'Dismiss' }).click();

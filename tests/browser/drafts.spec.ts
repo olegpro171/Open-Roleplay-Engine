@@ -528,9 +528,9 @@ test('failed sends retain exact drafts and retry identity across reload until ac
   });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(page.locator('.error-banner').getByRole('button')).toHaveCount(1);
-  await page.locator('.error-banner').getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await expect(page.locator('.error-banner')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button')).toHaveCount(1);
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Your next turn')).toHaveValue(text);
   const unconfirmed = page.getByRole('status').filter({ hasText: 'Send unconfirmed.' });
   const more = page.getByRole('button', { name: 'Composer actions', exact: true });
@@ -547,6 +547,7 @@ test('failed sends retain exact drafts and retry identity across reload until ac
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => commands.length).toBe(2);
   expect(commands[1]).toEqual(commands[0]);
+  await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   await page.unroute(`**/api/chats/${chatId}/turns`);
   // The server saves the turn, but the acknowledgement is lost.
@@ -555,6 +556,7 @@ test('failed sends retain exact drafts and retry identity across reload until ac
     await route.abort('failed');
   });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByRole('article')).toHaveCount(1);
   await expect(page.getByLabel('Your next turn')).toBeEnabled();
   await expect(page.getByLabel('Your next turn')).toHaveValue(text);
@@ -757,9 +759,9 @@ test('a rejected command keeps its draft and permits a corrected explicit retry'
   });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Synthetic command rejection');
-  await expect(page.locator('.error-banner').getByRole('button')).toHaveCount(1);
-  await page.locator('.error-banner').getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await expect(page.locator('.error-banner')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button')).toHaveCount(1);
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Your next turn')).toHaveValue('Mira keeps her unsent response.');
   await page.reload();
   await expect(page.getByLabel('Your next turn')).toHaveValue('Mira keeps her unsent response.');

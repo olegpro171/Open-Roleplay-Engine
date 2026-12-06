@@ -263,7 +263,7 @@ test('reviews separate and embedded imports and retries a lost import acknowledg
   await expect(page.locator('.character-import-review')).toHaveCount(0);
   const keeper = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Imported harbor keeper', exact: true }) });
   await expect(keeper).toBeVisible();
-  await expect(page.locator('.library-notice')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   await keeper.getByRole('heading').getByRole('button').click();
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Default lorebook', exact: true })).toContainText("Imported harbor keeper's lorebook");
@@ -374,6 +374,7 @@ test('keeps unsaved entries on failures and revision conflicts, with bounded edi
   await page.route(`**/api/library/${created.id}`, route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic shared-edit conflict.' }) }));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Synthetic shared-edit conflict');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByLabel('Lore content', { exact: true })).toHaveValue('Unsaved detail survives the failed write.');
   await expect(page.getByLabel('Primary keys', { exact: true })).toHaveValue(' key-124, lighthouse\n bell ');
   await page.unroute(`**/api/library/${created.id}`);
@@ -381,7 +382,9 @@ test('keeps unsaved entries on failures and revision conflicts, with bounded edi
   if (!current) throw new Error('Missing large book.');
   const { id: _id, revision: _revision, ...data } = current;
   await command(page, `/api/library/${created.id}`, { kind: 'lorebooks', revision: (await library(page)).revision, data: { ...data, description: 'Changed from another tab.' } }, 'PUT');
-  await expect(page.getByRole('status').filter({ hasText: 'Your unsaved edits remain here' })).toBeVisible();
+  const conflict = page.getByRole('dialog', { name: 'Warning', exact: true });
+  await expect(conflict).toContainText('Your unsaved edits remain here');
+  await conflict.getByRole('button', { name: 'Dismiss' }).click();
   await page.getByLabel('Search entries', { exact: true }).fill('key-123');
   await page.getByRole('button', { name: /^Record 123/ }).click();
   await expect(page.getByLabel('Lore content', { exact: true })).toHaveValue('Saved detail 123.');

@@ -50,6 +50,7 @@ for (const width of [1440, 390]) {
     await page.route(`**/api/library/${imported.id}`, route => route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic greeting save failure.' }) }), { times: 1 });
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Synthetic greeting save failure.' }).first()).toBeVisible();
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(page.getByLabel('Alternate greeting 1', { exact: true })).toHaveValue('Edited greeting for {{user}} from {{char}}.');
     await page.getByRole('tab', { name: 'Profile', exact: true }).click();
     await expect(example).toHaveValue(updatedExample);

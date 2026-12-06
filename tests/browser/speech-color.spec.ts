@@ -6,10 +6,15 @@ import type { LibrarySnapshot } from '../../src/shared/library';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import type { AppearanceStatus } from '../../src/shared/appearance';
 
-async function chooseColor(page: Page, label: string, color: string) {
+async function chooseColor(page: Page, label: string, color: string, expectedFailure?: string) {
   await page.getByRole('button', { name: label, exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Choose color', exact: true });
   await picker.getByRole('textbox', { name: 'Hex color', exact: true }).fill(color);
+  if (expectedFailure) {
+    const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
+    await expect(warning).toContainText(expectedFailure);
+    await warning.getByRole('button', { name: 'Dismiss' }).click();
+  }
   await picker.getByRole('button', { name: label.startsWith('Default ') ? 'Close' : 'Apply color', exact: true }).click();
   await expect(picker).toHaveCount(0);
 }
@@ -77,6 +82,7 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
   await page.route(`**/api/library/${character.id}`, route => route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic save rejection.' }) }), { times: 1 });
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('alert').first()).toContainText('Synthetic save rejection.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByRole('button', { name: 'Speech color', exact: true })).toContainText('#CC99FF');
   expect((await library()).characters.find(item => item.id === character.id)?.speechColor).toBe('#eeaa88');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -174,19 +180,19 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
     await observer.screenshot({ path: testInfo.outputPath('scaled-composer.png'), fullPage: true });
     await page.route('**/api/application/appearance', route => route.request().method() === 'PUT'
       ? route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic appearance save failure.' }) }) : route.continue());
-    await chooseColor(page, 'Default character speech color', '#eeaa88');
+    const failure = 'Synthetic appearance save failure.';
+    await chooseColor(page, 'Default character speech color', '#eeaa88', failure);
     await expect(assistantSpeech).toHaveCSS('color', 'rgb(238, 170, 136)');
     await expect(userSpeech).toHaveCSS('color', 'rgb(168, 201, 240)');
-    await chooseColor(page, 'Default persona speech color', '#88cc99');
-    await expect(settings.getByRole('alert')).toContainText('Synthetic appearance save failure.');
+    await chooseColor(page, 'Default persona speech color', '#88cc99', failure);
     await expect(page.getByRole('button', { name: 'Default persona speech color', exact: true })).toContainText('#88CC99');
     expect((await appearance()).settings).toEqual({ ...baseline.settings, chatTextScale: 120 });
     await expect(slider).toHaveValue('120');
     await expect(userSpeech).toHaveCSS('color', 'rgb(136, 204, 153)');
     await expect(assistantSpeech).toHaveCSS('color', 'rgb(238, 170, 136)');
     await page.unroute('**/api/application/appearance');
-    await settings.getByRole('button', { name: 'Retry', exact: true }).click();
-    await expect(settings.getByRole('alert')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(observer.locator('.part.user .chat-markdown')).toHaveCSS('font-size', '18px');
     await expect(observer.locator('.part.assistant .chat-markdown')).toHaveCSS('font-size', '18px');
     await expect(observer.locator('.part.user .direct-speech')).toHaveCSS('color', 'rgb(136, 204, 153)');

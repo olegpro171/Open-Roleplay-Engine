@@ -12,7 +12,7 @@ import { entryNumberFields, entryNumberKey, LoreEntryFields } from './LoreEntryF
 import { newId } from './uuid';
 import { Icon } from './Icon';
 import { useConfirmation } from './Confirmation';
-import { WarningDetails } from './WarningDialog';
+import { ConditionWarning, WarningDialog, WarningDetails } from './WarningDialog';
 import { EditorActions } from './EditorActions';
 import { CopyLibraryDraft, LibraryDraftNotice, useLibraryEditorDraft } from './LibraryDraft';
 import { sameDraftValue, type DraftOf } from './library-draft';
@@ -49,7 +49,7 @@ export function LoreDiagnostics({ diagnostics }: { diagnostics: LoreDiagnostic[]
   </WarningDetails>;
 }
 
-export function LorebookImport({ leadingAction, revision, busy, run, imported }: { leadingAction: ReactNode; revision: number; busy: boolean; run: Run; imported: (id: string, notice: string) => void }) {
+export function LorebookImport({ leadingAction, revision, busy, run }: { leadingAction: ReactNode; revision: number; busy: boolean; run: Run }) {
   useLocale();
   const [review, setReview] = useState<{ preview: LoreImportPreview; value: unknown; revision: number; requestId: string; filename: string } | null>(null);
   const [error, setError] = useTextState(''), [reading, setReading] = useState(false), [attempted, setAttempted] = useState(false);
@@ -67,16 +67,16 @@ export function LorebookImport({ leadingAction, revision, busy, run, imported }:
       } catch (failure) { if (attempt.current === current) setError(errorText(failure, msg("lorebook_editor.could_not_read_this_lorebook"))); }
       finally { if (attempt.current === current) setReading(false); }
     }} /></div>
-    {reading && <p role="status">{t("lorebook_editor.reviewing_lorebook")}</p>}{error && <p role="alert">{error}</p>}
+    {error && <WarningDialog message={error} close={() => setError('')} />}
     {review && <div className="lore-import-review"><h3>{t("character_import.review", { name: review.preview.book.name })}</h3><p className="small">{t("lorebook_editor.format_entries_enabled", { filename: review.filename, format: review.preview.format, length: review.preview.book.entries.length, length2: review.preview.book.entries.filter(entry => entry.enabled).length })}</p><p className="small">{t("lorebook_editor.scan_depth_messages_lore_cap_tokens_recursion", { scanDepth: review.preview.book.scanDepth, value: review.preview.book.tokenBudget.toLocaleString(locale()), value2: review.preview.book.recursiveScanning ? t("interface.on") : t("interface.off") })}</p><LoreDiagnostics diagnostics={review.preview.diagnostics} />
       <p className="small muted">{t("lorebook_editor.import_creates_a_new_book_select_it")}</p>
-      {review.revision !== revision && !attempted && <p role="status">{t("lorebook_editor.the_library_changed_select_the_file_again")}</p>}
+      {review.revision !== revision && !attempted && <ConditionWarning message={msg("lorebook_editor.the_library_changed_select_the_file_again")} />}
       <div className="actions"><button disabled={busy || (!attempted && review.revision !== revision)} onClick={async () => {
         setAttempted(true);
         await run(async () => {
           try {
-            const result = await api<{ id: string; diagnostics: LoreDiagnostic[] }>('/library/lorebooks/import', 'POST', { revision: review.revision, requestId: review.requestId, value: review.value });
-            setReview(null); setAttempted(false); imported(result.id, t("lorebook_editor.imported_with_entries", { name: review.preview.book.name, length: review.preview.book.entries.length }));
+            await api('/library/lorebooks/import', 'POST', { revision: review.revision, requestId: review.requestId, value: review.value });
+            setReview(null); setAttempted(false);
           } catch (failure) {
             if (failure instanceof ApiError && failure.status < 500) setAttempted(false);
             throw failure;
@@ -289,8 +289,8 @@ export function LorebookEditor({ initial, recovered, currentRevision, busy, run,
       </div>
     </fieldset>
     {issues.length > 0 && <div role="alert"><p>{t("lorebook_editor.correct_these_fields_before_saving")}</p><ul>{issues.map((issue, index) => <li key={index}>{issue.path[0] === 'entries' && typeof issue.path[1] === 'number' && book.entries[issue.path[1]] ? <button type="button" className="quiet" onClick={() => revealEntry(book.entries[Number(issue.path[1])].id)}>{book.entries[Number(issue.path[1])].name}: </button> : null}{issue.path.join('.')}: {formatMessage(validationMessage(issue))}</li>)}</ul></div>}
-    {stale && <p role="status">{t("lorebook_editor.the_library_changed_your_unsaved_edits_remain")}</p>}
-    {stale && dirty && <CopyLibraryDraft editor={draft} />}
+    {stale && <ConditionWarning deferred={busy} message={msg("lorebook_editor.the_library_changed_your_unsaved_edits_remain")} />}
+    {stale && !busy && dirty && <CopyLibraryDraft editor={draft} />}
     <EditorActions formId={formId} disabled={busy || stale} cancelDisabled={busy} close={close} />
   </form></NumberDraftContext.Provider>;
 }

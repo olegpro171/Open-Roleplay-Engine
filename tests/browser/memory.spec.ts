@@ -89,7 +89,8 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await page.getByLabel('Maximum retries', { exact: true }).fill('1');
   await request.post('/__test/mode', { data: { mode: 'placeholder' } });
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(page.locator('.memory-failure')).toContainText('placeholder');
+  await expect(page.getByRole('dialog', { name: 'Warning' })).toContainText('placeholder');
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(page.getByText('Archived turns', { exact: true }).locator('..').getByRole('definition')).toHaveText('2');
   const failedState: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
   const failedSteps = await page.request.get(`/api/context/jobs/${failedState.context.jobs[0].id}`).then(response => response.json());
@@ -99,7 +100,8 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(page.getByLabel('Maximum retries', { exact: true })).toHaveCount(0);
   await request.post('/__test/mode', { data: { mode: 429 } });
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(page.locator('.memory-failure')).toContainText('429');
+  await expect(page.getByRole('dialog', { name: 'Warning' })).toContainText('429');
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   const beforeInspect = await request.get('/__test/requests').then(r => r.json());
   await page.getByRole('button', { name: 'Return to chat', exact: true }).first().click();
   await openChatTool(page, 'Request inspector');

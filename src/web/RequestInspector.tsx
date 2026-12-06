@@ -15,7 +15,7 @@ import { RequestMessages } from './RequestMessages';
 import { useRequestHistory } from './useRequestHistory';
 import type { InspectorAttempt, InspectorSavedUtility } from '../shared/request-history';
 import { RejectedSummary } from './RejectedSummary';
-import { WarningMessages } from './WarningDialog';
+import { ConditionWarning, WarningMessages } from './WarningDialog';
 
 const TextComparison = lazy(() => import('./TextComparison').then(module => ({ default: module.TextComparison })));
 const views = [['messages', 'marker_picker.messages'], ['context', 'app.context'], ['body', 'inspector.payload']] as const;
@@ -100,11 +100,12 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
   const canCompare = selected?.source === 'generation';
   const utility = historical && !canCompare;
   const active = !canCompare && view === 'compare' ? 'messages' : view;
-  const liveStatus = <div className="inspector-notice" role="status">
-    <p>{formatMessage(liveError) || t(hasConnection ? 'app.counting_current_input' : 'app.select_a_connection_to_inspect_input')}</p>
-    {!hasConnection && <button className="secondary" type="button" onClick={openSettings}>{t('app.chat_settings')}</button>}
-    {hasConnection && liveError && <button className="secondary" type="button" onClick={retryLive}>{t('app.retry_preview')}</button>}
-  </div>;
+  const liveStatus = hasConnection && liveError
+    ? <ConditionWarning message={liveError} recovery={{ label: t('app.retry_preview'), run: retryLive }} />
+    : <div className="inspector-notice" role="status">
+      <p>{t(hasConnection ? 'app.counting_current_input' : 'app.select_a_connection_to_inspect_input')}</p>
+      {!hasConnection && <button className="secondary" type="button" onClick={openSettings}>{t('app.chat_settings')}</button>}
+    </div>;
   let savedStatus: MessageText = t('inspector.loading_saved');
   if (history.missingSelected) savedStatus = t('errors.saved_response_request_not_found');
   else if (selected && !selected.requestAvailable || saved.result) savedStatus = t('inspector.no_body');
@@ -117,7 +118,7 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
       </button></label>
     {pickerOpen && <RequestHistoryPicker history={history} selectedId={selectedId} close={() => setPickerOpen(false)}
       select={id => { select(id); setPickerOpen(false); }} />}
-    {!pickerOpen && history.error && <div role="alert" className="inspector-notice">{formatMessage(history.error)} <button type="button" className="secondary" onClick={history.retry}>{t('app.retry_loading')}</button></div>}
+    {!pickerOpen && history.error && <ConditionWarning message={history.error} recovery={{ label: t('app.retry_loading'), run: history.retry }} />}
     {(selected?.errorMessage || selected?.error) && <p className="inspector-notice" role="status">{formatMessage(selected.errorMessage ?? selected.error)}</p>}
     {request && <div className="inspector-overview">
       <div className="inspector-identity"><span className="eyebrow">{t(historical ? 'inspector.saved' : 'inspector.preview')}</span>
@@ -131,7 +132,7 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
     <WarningMessages key={selectedId} messages={[...(historical ? [] : liveWarnings), ...requestWarnings(request)]} actions={historical ? undefined : warningActions} />
     {!historical && !live && liveStatus}
     {historical && !request && (saved.result?.error
-      ? <div role="alert" className="inspector-notice">{formatMessage(saved.result.error)} <button type="button" className="secondary" onClick={saved.retry}>{t('app.retry_loading')}</button></div>
+      ? <ConditionWarning key={selectedId} message={saved.result.error} recovery={{ label: t('app.retry_loading'), run: saved.retry }} />
       : (selected || !history.error) && <p className="inspector-notice" role="status">{savedStatus}</p>)}
     {request && <>
       <EditorTabs id="request-view" label={t('app.request_inspector')} tabs={canCompare ? savedViews : views} active={active} select={setView} className="tabs library-editor-tabs inspector-tabs" />

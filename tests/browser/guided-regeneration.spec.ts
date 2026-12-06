@@ -122,7 +122,8 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
     status: 409, json: { message: 'Synthetic revision conflict' },
   }), { times: 1 });
   await dialog.getByRole('button', { name: 'Regenerate', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('Synthetic revision conflict');
+  await expect(page.getByRole('dialog', { name: 'Warning' })).toContainText('Synthetic revision conflict');
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(field).toHaveValue('the bell, {{char}}.');
   expect(await calls()).toEqual([]);
   await dialog.getByRole('button', { name: 'Regenerate', exact: true }).click();

@@ -17,7 +17,7 @@ import { sameDraftValue } from './library-draft';
 import { sortLibraryRecords } from './library-sorting';
 import { errorText, formatMessage, message as msg, t, useLocale, type MessageText } from './localization';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
-import { WarningDetails } from './WarningDialog';
+import { ConditionWarning, WarningDetails } from './WarningDialog';
 import { actionShortcutProps } from './action-shortcuts';
 import { SaveInPlaceShortcut, savesInPlace, useSaveAndExitShortcut } from './SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from './editor-field-keys';
@@ -172,11 +172,11 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
       <h1 id={`${formId}-heading`}>{t('app.chat_settings')}</h1>
       <div className="chat-settings-meta small muted">
         <p>{t('chat_setup.scope', { title: snapshot.settings.title })}</p>
-        <p role="status">{dirty ? t('chat_setup.unsaved_changes') : ''}</p>
+        <p role="status"><span style={{ visibility: dirty ? 'visible' : 'hidden' }}>{t('chat_setup.unsaved_changes')}</span></p>
       </div>
       <SaveInPlaceShortcut formId={formId} enabled={!saveDisabled && dirty} />
       <form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={save}>
-        {revision !== snapshot.revision && <p role="status">{t('libraries.this_chat_changed_reopen_chat_settings_to')}</p>}
+        {snapshot.revision > revision && <ConditionWarning deferred={leavingDisabled} message={msg('libraries.this_chat_changed_reopen_chat_settings_to')} />}
         <section className="chat-settings-group" aria-labelledby={`${formId}-story`}>
           <h2 id={`${formId}-story`}>{t('app.story')}</h2>
           <div className="form-grid">

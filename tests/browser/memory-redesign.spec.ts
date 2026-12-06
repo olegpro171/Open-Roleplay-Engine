@@ -221,6 +221,7 @@ test('Story tracks and stops regeneration outside the transcript window and revi
     ? route.fulfill({ status: 503, json: { message: 'Synthetic history loading failure' } }) : route.continue());
   await transcript.evaluate(node => { node.scrollTop = 0; });
   await expect(page.getByRole('alert')).toContainText('Synthetic history loading failure');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   const loadOlder = transcript.getByRole('button', { name: 'Load older turns', exact: true });
   await loadOlder.click({ trial: true });
   await transcript.evaluate(node => { node.scrollTop = 300; });

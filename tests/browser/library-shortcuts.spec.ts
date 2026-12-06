@@ -149,6 +149,7 @@ for (const platform of ['MacIntel', 'Win32']) {
     await page.route('**/api/library/*', route => route.fulfill({ status: 409, json: { message: 'Save rejected by test.' } }), { times: 1 });
     await name.press(mod + '+KeyS');
     await expect(page.getByRole('alert')).toContainText('Save rejected by test.');
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(name).toHaveValue('Revised visitor');
     await name.press(mod + '+KeyS');
     const card = page.getByRole('button', { name: 'Revised visitor', exact: true });

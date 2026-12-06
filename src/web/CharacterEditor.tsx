@@ -8,7 +8,7 @@ import { SpeechColorSelector } from './SpeechColorSelector';
 import type { ChatPreviewAppearance } from './ChatTextPreview';
 import { newId } from './uuid';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions';
-import { WarningDetails, WarningMessages } from './WarningDialog';
+import { ConditionWarning, WarningDialog, WarningDetails, WarningMessages } from './WarningDialog';
 import type { CharacterSaveCommand } from '../shared/library';
 import { PictureEditor, PictureSquare, pictureMutation, savedPictureDraft } from './Pictures';
 import { useContext, useEffect, useId, useMemo, useRef, useState, type InvalidEvent, type MouseEventHandler } from 'react';
@@ -34,6 +34,7 @@ const characterTabs = [
 ] as const;
 export type CharacterTab = (typeof characterTabs)[number][0];
 
+type EditorSaveCommand = CharacterSaveCommand & { tagIds: string[] };
 type Initial = { startTab?: CharacterTab; id?: string; revision: number; data: LibraryCharacter; returnTo?: SetupReturn };
 function editableCharacter(data: LibraryCharacter): LibraryCharacter {
   const greetings = readCharacterAlternateGreetings(data);
@@ -46,14 +47,14 @@ function editableCharacter(data: LibraryCharacter): LibraryCharacter {
   if (note.success) editable.depth_prompt = note.data;
   return editable;
 }
-export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: LibrarySnapshot; appearance: ChatPreviewAppearance; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (receipt: LibrarySaveReceipt, keepOpen: boolean, tab: CharacterTab) => void }) {
+export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: LibrarySnapshot; appearance: ChatPreviewAppearance; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (receipt: LibrarySaveReceipt, keepOpen: boolean, tab: CharacterTab, savedTags: readonly string[]) => void }) {
   useLocale();
   const formId = useId();
   const [activeTab, setActiveTab] = useState<CharacterTab>(initial.startTab ?? 'profile');
   const [baselineData, setBaselineData] = useState(() => editableCharacter(initial.data));
   const [baselinePicture, setBaselinePicture] = useState(() => library.characterPictures.find(picture => picture.characterId === initial.id) ?? null);
   const [picture, setPicture] = useState(() => savedPictureDraft(baselinePicture));
-  const [processing, setProcessing] = useState(false), [uncertain, setUncertain] = useState<CharacterSaveCommand | null>(null);
+  const [processing, setProcessing] = useState(false), [uncertain, setUncertain] = useState<EditorSaveCommand | null>(null);
   const submitting = useRef(false);
   const [data, setData] = useState(() => recovered?.data ?? baselineData), [revision, setRevision] = useState(initial.revision);
   const [baseline, setBaseline] = useState(() => library.characterTags.filter(link => link.characterId === initial.id).map(link => link.tagId));
@@ -102,32 +103,30 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
         const links = snapshot.characterTags.filter(link => link.characterId === initial.id).map(link => link.tagId);
         setTagIds(ids => [...new Set([...ids, ...links.filter(id => !baseline.includes(id))])]);
         setBaseline(links); setRevision(result.revision); setEmbedded(null);
-      } catch (error) { setError(errorText(error, msg("character_editor.could_not_apply_embedded_tags"))); throw error; }
+      } catch (error) { setError(errorText(error, msg("character_editor.could_not_apply_embedded_tags"))); }
     });
     setPending(false);
   }
   const keepOpenOnRetry = useRef(false);
-  async function save(frozen?: CharacterSaveCommand, keepOpen = false) {
+  async function save(frozen?: EditorSaveCommand, keepOpen = false) {
     if (busy || submitting.current || processing || (!frozen && (stale || uncertain))) return;
     submitting.current = true; setPending(true); setError('');
     if (!frozen) keepOpenOnRetry.current = keepOpen;
-    const command: CharacterSaveCommand = frozen ?? { kind: 'characters', requestId: newId(), revision, data: structuredClone(data), tagIds: [...tagIds], expectedPicture: baselinePicture?.key ?? null, picture: pictureMutation(picture, baselinePicture) };
-    setUncertain(command);
+    const command: EditorSaveCommand = frozen ?? { kind: 'characters', requestId: newId(), revision, data: structuredClone(data), tagIds: [...tagIds], expectedPicture: baselinePicture?.key ?? null, picture: pictureMutation(picture, baselinePicture) };
     let receipt: LibrarySaveReceipt | undefined;
     const ok = await run(async () => {
       try { receipt = await api<LibrarySaveReceipt>(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST', command); }
       catch (error) {
         if (alive.current) {
-          if (error instanceof ApiError && error.status >= 400 && error.status < 500) { setUncertain(null); setError(errorText(error)); }
-          else setError(msg("character_editor.the_acknowledgement_is_uncertain_retry_the_same"));
+          setError(errorText(error));
+          setUncertain(error instanceof ApiError && error.status >= 400 && error.status < 500 ? null : command);
         }
-        throw error;
       }
     });
     submitting.current = false;
     if (!alive.current) return;
     setPending(false);
-    if (ok && receipt) { setUncertain(null); saved(receipt, keepOpenOnRetry.current, activeTab); }
+    if (ok && receipt) { setUncertain(null); saved(receipt, keepOpenOnRetry.current, activeTab, command.tagIds); }
   }
   function reconcile() {
     const current = library.characters.find(card => card.id === initial.id);
@@ -282,11 +281,13 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
           </div>
         </div>
       </fieldset>
-      {error && <p role="alert">{error}</p>}
-      {uncertain && <p role="status">{t('character_editor.acknowledgement_uncertain_the_save_may_have_reached')}</p>}
+      {error && !uncertain && <WarningDialog message={error} close={() => setError('')} />}
+      {uncertain && !pending && <ConditionWarning message={msg('character_editor.acknowledgement_uncertain_the_save_may_have_reached')}
+        recovery={{ label: t('character_editor.retry_same_save'), run: () => void save(uncertain) }}>
+        {error && <p>{error}</p>}
+      </ConditionWarning>}
       {stale && !uncertain && <CharacterReconciliation library={library} characterId={initial.id} disabled={busy || pending} reconcile={reconcile} />}
-      {stale && dirty && <CopyLibraryDraft editor={draft} />}
-      {uncertain && <button type="button" disabled={busy || pending} onClick={() => void save(uncertain)}>{t('character_editor.retry_same_save')}</button>}
+      {stale && !busy && !pending && !uncertain && dirty && <CopyLibraryDraft editor={draft} />}
       <EditorActions formId={formId} disabled={draftControlsDisabled || processing || stale} cancelDisabled={busy || pending} close={close} />
     </form>
     {manager && <TagManager library={library} busy={busy || pending} run={run} committed={committed} close={() => setManager(false)} />}
@@ -300,8 +301,8 @@ function CharacterReconciliation({ library, characterId, disabled, reconcile }: 
   const selectedTags = new Set(library.characterTags.filter(link => link.characterId === characterId).map(link => link.tagId));
   const greetings = character ? readCharacterAlternateGreetings(character) : null;
   const greetingTexts = greetings?.success ? greetings.data : null;
-  return <section className="character-reconcile">
-    <p role="status">{t("character_editor.the_library_changed_your_unsaved_edits_and")}</p>
+  return <ConditionWarning deferred={disabled} message={msg("character_editor.the_library_changed_your_unsaved_edits_and")}
+    reopenLabel={t("character_editor.current_saved_text_and_tags")}>
     {characterId && <>
       <p className="small">{t("character_editor.current_saved_character_tags_review_current_text", { value: character ? characterLabel(character) : t("interface.deleted"), size: selectedTags.size })}</p>
       <PictureSquare url={picture?.thumbnailUrl} />
@@ -319,7 +320,7 @@ function CharacterReconciliation({ library, characterId, disabled, reconcile }: 
     </>}
     <button type="button" className="secondary" disabled={disabled || Boolean(characterId && !character)} onClick={reconcile}>{t("character_editor.use_current_text_and_tags_keep_my")}</button>
     <p className="small muted">{t("character_editor.this_replaces_local_text_tag_edits_with")}</p>
-  </section>;
+  </ConditionWarning>;
 }
 
 function CardInstructions({ value, change }: { value: LibraryCharacter; change?: (value: LibraryCharacter) => void }) {

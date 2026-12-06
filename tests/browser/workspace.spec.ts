@@ -100,6 +100,7 @@ for (const width of [1280, 820, 801, 800, 390, 320]) {
     }), { times: 1 });
     await sidebar.getByRole('button', { name: 'Save and return', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Synthetic setup failure');
+    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(page.getByLabel('Chat title')).toHaveValue(`Saved workspace ${width}`);
     expect(await state()).toEqual(initial);
     await sidebar.getByRole('button', { name: 'Save and return', exact: true }).click();

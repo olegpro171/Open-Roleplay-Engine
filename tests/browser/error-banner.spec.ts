@@ -13,7 +13,7 @@ async function openPersonaDraft(page: Page, name: string) {
   await selectLibraryCategory(page, 'Personas');
   await page.getByRole('button', { name: 'New persona', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
-  const editor = page.getByRole('textbox', { name: 'Persona description', exact: true });
+  const editor = page.getByLabel('Persona description', { exact: true });
   await editor.fill('Keep this unsaved persona draft.');
   return editor;
 }
@@ -34,10 +34,10 @@ test('warns about a lost server while retaining a rejected action, then recovers
   const connectionWarning = page.getByRole('dialog', { name: 'Warning', exact: true });
   await expect(connectionWarning).toContainText(warning);
   await expect(connectionWarning.getByRole('button')).toHaveText(['Dismiss']);
-  await expect(page.locator('[role=alert]').filter({ hasText: rejection })).toBeVisible();
+  await expect(page.getByRole('dialog').filter({ hasText: rejection })).toHaveCount(0);
 
   await page.unroute(api);
-  await expect(connectionWarning).toHaveCount(0);
+  await expect(connectionWarning.filter({ hasText: warning })).toHaveCount(0);
   await expect(page.getByRole('banner').getByRole('status')).toHaveCount(0);
   await expect(page.getByRole('alert').filter({ hasText: rejection })).toBeVisible();
   await expect(editor).toHaveValue('Keep this unsaved persona draft.');
@@ -48,7 +48,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const editor = await openPersonaDraft(page, `Failure source ${width}`);
     const message = 'Cannot reach the server. Check that it is running.';
-    const banner = page.locator('.error-banner').filter({ hasText: message });
+    const banner = page.getByRole('dialog', { name: 'Warning', exact: true }).filter({ hasText: message });
     await page.route('**/api/library?*', route => route.fulfill({ status: 503, json: { message } }));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(banner.getByRole('button', { name: 'Retry loading', exact: true })).toBeVisible();
@@ -65,7 +65,7 @@ for (const width of [1280, 390]) {
     await page.route('**/api/library', route => route.request().method() === 'POST'
       ? route.fulfill({ status: 422, json: { message } }) : route.continue());
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await expect(page.getByRole('dialog', { name: 'Warning' })).toBeVisible();
     await expect(banner.getByRole('button')).toHaveCount(1);
     await expect(banner.getByRole('button', { name: 'Dismiss', exact: true })).toBeVisible();
     await expect(editor).toHaveValue('Keep this unsaved persona draft.');
@@ -88,9 +88,9 @@ for (const width of [1280, 390]) {
       ? route.fulfill({ status: 422, json: { message } }) : route.continue());
     await page.route('**/api/library?*', route => route.fulfill({ status: 503, json: { message: 'Synthetic background loading failure.' } }));
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
-    const banner = page.locator('.error-banner');
-    await expect(banner.locator('span')).toHaveText(message);
+    await expect(page.getByRole('dialog', { name: 'Warning' })).toBeVisible();
+    const banner = page.getByRole('dialog', { name: 'Warning', exact: true });
+    await expect(banner.getByRole('alert')).toHaveText(message);
     await expect(banner.getByRole('button')).toHaveCount(1);
     await expect(banner.getByRole('button', { name: 'Dismiss', exact: true })).toBeVisible();
     await expect(editor).toHaveValue('Keep this unsaved persona draft.');
@@ -99,7 +99,7 @@ for (const width of [1280, 390]) {
     const recovered = page.waitForResponse(response => response.url().includes('/api/library?') && response.ok());
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await recovered;
-    await expect(banner.locator('span')).toHaveText(message);
+    await expect(banner.getByRole('alert')).toHaveText(message);
     await banner.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await expect(banner).toHaveCount(0);
     await expect(editor).toHaveValue('Keep this unsaved persona draft.');
@@ -287,13 +287,13 @@ test('offers manual retry after the resume read and its retry both stall', async
   await expect.poll(() => reads).toBe(1);
   await expireWorkspaceRead(page);
   await expect.poll(() => reads).toBe(2);
-  const banner = page.getByRole('alert').filter({ hasText: 'Loading timed out.' });
+  const banner = page.getByRole('dialog', { name: 'Warning' }).filter({ hasText: 'Loading timed out.' });
   await expect(banner).toHaveCount(0);
   await expireWorkspaceRead(page);
-  const retry = banner.getByRole('button', { name: 'Retry loading', exact: true });
-  await expect(retry).toBeVisible();
-  await expect(banner.getByRole('button', { name: 'Dismiss', exact: true })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
+  await expect(banner.getByRole('button', { name: 'Retry loading', exact: true })).toBeVisible();
+  await banner.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(banner).toHaveCount(0);
+  const retry = page.getByRole('button', { name: 'Retry loading', exact: true });
   expect(reads).toBe(2);
   await page.unroute(libraryRead);
   const recovered = page.waitForResponse(response => response.url().includes('/api/library?') && response.ok());
@@ -311,7 +311,7 @@ test('clears a workspace timeout when the affected data later loads', async ({ p
   await notifyLibraryActivity(page);
   await stalled;
   await expireWorkspaceRead(page);
-  const banner = page.getByRole('alert').filter({ hasText: 'Loading timed out.' });
+  const banner = page.getByRole('dialog', { name: 'Warning' }).filter({ hasText: 'Loading timed out.' });
   await expect(banner).toBeVisible();
 
   const settingsRead = page.waitForResponse(response => response.url().endsWith('/api/application/appearance') && response.ok());

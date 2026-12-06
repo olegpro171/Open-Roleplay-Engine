@@ -1,3 +1,4 @@
+import { ConditionWarning, WarningDialog } from './WarningDialog';
 import { LibraryImport } from './LibraryImport';
 import { LocalizedError, useTextState, errorText, t, message as msg, useLocale } from './localization';
 import { newId } from './uuid';
@@ -30,7 +31,6 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
     if (!pending || submitting.current) return;
     const captured = pending, current = attempt.current;
     submitting.current = true; setWorking(true); setError('');
-    setPending({ ...captured, uncertain: true });
     await run(async () => {
       let acknowledged = false;
       try {
@@ -44,9 +44,8 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
         if (current === attempt.current) {
           const definite = !acknowledged && error instanceof ApiError && error.status >= 400 && error.status < 500;
           setPending({ ...captured, uncertain: !definite });
-          setError(definite ? errorText(error) : msg("character_import.the_acknowledgement_is_uncertain_the_import_may"));
+          setError(errorText(error));
         }
-        throw error;
       }
     });
     submitting.current = false;
@@ -65,8 +64,7 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
         await analyze(file);
       } catch (error) { if (current === attempt.current) { setError(errorText(error, msg("character_import.could_not_read_the_card"))); setWorking(false); } }
     }} /></div>
-    {working && <p role="status">{pending ? t("character_import.saving_or_reviewing_this_import") : t("character_import.analyzing_this_card")}</p>}
-    {pending && <div className="character-import-review"><h2>{t("character_import.review", { name: pending.review.name })}</h2>
+    {!hidden && pending && <div className="character-import-review"><h2>{t("character_import.review", { name: pending.review.name })}</h2>
       {pending.review.book && <p>{t("character_import.embedded_lorebook_entries_an_independent_linked_book", { name: pending.review.book.name, entries: pending.review.book.entries })}</p>}
       <div className="import-picture">
         <div className="picture-editor-square">{pending.review.picture?.status === 'ready' ? <CroppedPicture image={pending.review.picture.image} /> : <PictureSquare />}</div>
@@ -75,12 +73,16 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
       {pending.review.picture?.status === 'error' && <p role="alert">{t("character_import.cancel_and_select_a_card_with_valid", { message: pending.review.picture.message })}</p>}
       <LoreDiagnostics diagnostics={pending.review.diagnostics} />
       <TagImportOptions review={pending.review.tags} policy={pending.policy} change={policy => setPending({ ...pending, policy, requestId: newId() })} disabled={working || pending.uncertain} />
-      {pending.review.revision !== revision && !pending.uncertain && <p role="status">{t("character_import.the_library_changed_cancel_and_select_the")}</p>}
+      {pending.review.revision !== revision && !working && !pending.uncertain && <ConditionWarning message={t("character_import.the_library_changed_cancel_and_select_the")} />}
       {pending.uncertain && <p className="small">{t("character_import.a_command_has_been_sent_closing_this")}</p>}
       <TagImportActions effect={pending.review.tags.modes[pending.policy]}>
         <button type="button" disabled={busy || working || (!pending.uncertain && pending.review.revision !== revision) || Boolean(pending.review.tags.modes[pending.policy].blocked) || pending.review.picture?.status === 'error'} onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
         {!pending.uncertain && <button type="button" className="quiet" disabled={working || busy} onClick={() => { attempt.current++; analysisAbort.current?.abort(); setPending(null); setError(''); }}>{t("character_import.cancel")}</button>}
       </TagImportActions>
-    </div>}{error && <p role="alert">{error}</p>}
+    </div>}{!hidden && error && <WarningDialog message={pending?.uncertain ? msg('character_import.the_acknowledgement_is_uncertain_the_import_may') : error} close={() => setError('')}
+      actions={pending?.uncertain ? () => <button type="button" className="secondary" disabled={working || busy}
+        onClick={() => void commit()}>{t("character_import.retry_reviewed_character_import")}</button> : undefined}>
+      {pending?.uncertain && <p>{error}</p>}
+    </WarningDialog>}
   </section>;
 }

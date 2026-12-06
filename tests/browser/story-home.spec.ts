@@ -267,6 +267,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
     rejectCreation();
   }
   await expect(page.getByRole('alert')).toContainText('Synthetic chat creation failure.');
+  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(button(page, 'Start chat')).toBeEnabled();
   await expect(characterCard.getByRole('heading')).toHaveText('Keeper');
   await expect(personaCard.getByRole('heading')).toHaveText('Visitor · Tower traveller');

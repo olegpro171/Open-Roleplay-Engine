@@ -23,27 +23,25 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     });
     const check = page.getByRole('checkbox', { name: 'Display character picture in chat.', exact: true });
     await check.setChecked(!initial.settings.displayCharacterPicture);
-    const alert = page.locator('.settings-save-status[role=alert]');
+    const alert = page.getByRole('dialog');
     await expect(alert).toContainText('Couldn’t reach the server to save settings. Your changes are retained.');
     expect(writes).toBe(1);
     expect((await read()).settings.displayCharacterPicture).toBe(initial.settings.displayCharacterPicture);
+    await alert.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
-    await expect(alert).toContainText('Нет связи с сервером. Настройки не сохранены, изменения остались в редакторе.');
-    await expect(alert).not.toContainText('Load failed');
     await expect(page.getByRole('checkbox', { name: 'Разрешить доступ из локальной сети', exact: true })).toBeVisible();
     await expect(page.getByText('Удалить все чаты, память, библиотеки, API-ключи, теги и остальные данные. Учётная запись владельца сохранится.', { exact: true })).toHaveCount(1);
+    await navigateWorkspace(page, 'Библиотека');
+    await navigateWorkspace(page, 'Настройки');
+    await expect(alert).toContainText('Нет связи с сервером. Настройки не сохранены, изменения остались в редакторе.');
+    await expect(alert).not.toContainText('Load failed');
     for (const width of [1280, 801, 800, 390, 320]) {
       await page.setViewportSize({ width, height: 850 });
       await alert.scrollIntoViewIfNeeded();
       await expect(alert.getByRole('button', { name: 'Повторить', exact: true })).toBeInViewport({ ratio: 1 });
       expect(await alert.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-      const gap = await alert.evaluate(element => {
-        const next = element.nextElementSibling;
-        if (!next) throw new Error('Missing setting below the notice');
-        return next.getBoundingClientRect().top - element.getBoundingClientRect().bottom;
-      });
-      expect(gap).toBeGreaterThanOrEqual(12);
+      expect(await alert.evaluate(element => element.matches(':modal'))).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}-settings-error.png`) });
     }
     await page.unroute(`**${path}`);
