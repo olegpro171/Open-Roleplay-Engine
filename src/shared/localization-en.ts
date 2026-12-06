@@ -713,6 +713,7 @@ export const englishMessages = {
   "chat_workspace.current_chat": "Current chat",
   "chat_workspace.hide_sidebar": "Hide chat sidebar",
   "chat_workspace.show_sidebar": "Show chat sidebar",
+  "chat_workspace.input_breakdown": "Input breakdown",
   "chat_workspace.input": "Input",
   "chat_workspace.input_estimate_value": "≈ {{estimate}} / {{target}}",
   "chat_workspace.input_estimate_unavailable": "— / {{target}}",

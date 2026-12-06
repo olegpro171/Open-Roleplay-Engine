@@ -44,7 +44,7 @@ import { appendContinuation, trimBoundaryNewlines } from '../shared/text';
 import { Memory } from './Memory';
 import { PreparationStatus, TranscriptNotices } from './PreparationStatus';
 import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot, type StorySuggestion } from '../shared/transcript';
-import { BudgetBreakdown, InputMeter, PromptPeek } from './PromptPeek';
+import { BudgetBreakdown, InputMeter, limitLabel, PromptPeek } from './PromptPeek';
 import { ConditionWarning, FloatingWarningActions, WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
 import { useTranscriptScroll } from './useTranscriptScroll';
 import { TranscriptScrollBoundary } from './TranscriptScrollBoundary';
@@ -1264,6 +1264,10 @@ export function App() {
   const activeBranch = library.chats.find(branch => branch.id === snapshot?.id);
   const chatBranches = activeBranch ? library.chats.filter(branch => chatGroupId(branch) === chatGroupId(activeBranch)) : [];
   const displayPortrait = appearance.settings.displayCharacterPicture;
+  const contextCoverage = !summariesEnabled ? t('app.summaries_are_disabled')
+    : snapshot?.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history');
+  const maximumCompression = sidebarBudget?.memoryMode === 'maximum';
+  const coverageBesideTitle = maximumCompression || (summariesEnabled && Boolean(snapshot?.memory.selectedCount));
   const sidebar = snapshot && <>
     <p className="eyebrow">{t('app.current_chat')}</p>
     {displayPortrait && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
@@ -1274,7 +1278,7 @@ export function App() {
       <div><dt>{t('app.total_turns')}</dt><dd>{snapshot.totalTurns.toLocaleString(locale())}</dd></div>
       <div title={t('app.saved_turns_kept_verbatim_in_the_current')}><dt>{t('app.active_turns')}</dt>
         <dd>{(currentRequest?.history?.verbatimTurns ?? snapshot.totalTurns - snapshot.memory.archivedCount).toLocaleString(locale())}</dd></div>
-      <div><dt>{t('chat_workspace.input')}</dt>
+      <div><dt>{sidebarLimit ? limitLabel(sidebarLimit.kind) : t('chat_workspace.input')}</dt>
         <dd className={currentRequest && sidebarLimit && currentRequest.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : ''}>
           {currentRequest && sidebarLimit ? t('chat_workspace.input_estimate_value', {
             estimate: currentRequest.budget.inputTokens.toLocaleString(locale()),
@@ -1282,16 +1286,24 @@ export function App() {
           }) : sidebarLimit ? t('chat_workspace.input_estimate_unavailable', {
             target: sidebarLimit.limit.toLocaleString(locale()),
           }) : '—'}
+          {currentRequest && sidebarLimit && <InputMeter input={currentRequest.budget.inputTokens} {...sidebarLimit} />}
         </dd></div>
     </dl>
     <details className="context-dropdown" open={contextExpanded} onToggle={event => setContextExpanded(event.currentTarget.open)}>
-      <DisclosureSummary><span>{t('app.context')}<small>{!summariesEnabled ? t('app.summaries_are_disabled')
-        : snapshot.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history')}</small></span></DisclosureSummary>
-      {currentRequest && sidebarLimit ? <>
-        <InputMeter input={currentRequest.budget.inputTokens} {...sidebarLimit} />
-        <BudgetBreakdown request={currentRequest} />
-        <button type="button" className="secondary" disabled={!inspectionCurrent} onClick={() => setPeek(true)}>{t('app.prompt_peek')}</button>
-      </> : <p className="small muted">{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
+      <DisclosureSummary>
+        <span className="context-title">{t('app.context')}
+          {coverageBesideTitle && <small>{contextCoverage}</small>}
+        </span>
+        {maximumCompression ? <small className="context-subtitle">{t('memory.maximum')}</small>
+          : !coverageBesideTitle && <small className="context-subtitle">{contextCoverage}</small>}
+      </DisclosureSummary>
+      <div className="context-dropdown-body">
+        {currentRequest && sidebarLimit ? <>
+          <h3>{t('chat_workspace.input_breakdown')}</h3>
+          <BudgetBreakdown request={currentRequest} compact />
+          <button type="button" className="secondary" disabled={!inspectionCurrent} onClick={() => setPeek(true)}>{t('app.prompt_peek')}</button>
+        </> : <p className="small muted">{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
+      </div>
     </details>
   </>;
   function signOut() {

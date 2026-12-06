@@ -104,7 +104,7 @@ test('Library searches survive navigation and stay specific to their category', 
 
 test('Story and Memory reuse their own input estimates on return', async ({ page }) => {
   await setupScene(page, 'Mira waits.');
-  const estimate = page.locator('.story-meta dl div').filter({ has: page.getByText('Input', { exact: true }) }).locator('dd');
+  const estimate = page.locator('.story-meta dl div').filter({ has: page.getByText('Input target', { exact: true }) }).locator('dd');
   await expect(estimate).toHaveText(/^≈ [\d,]+ \/ 20,000$/);
   const continuation = await estimate.innerText();
   const reads: unknown[] = [];

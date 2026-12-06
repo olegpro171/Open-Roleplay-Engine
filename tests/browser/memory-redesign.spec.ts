@@ -82,7 +82,7 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
   const calls = () => read<unknown[]>('/__test/requests');
   const initial = await plan();
   await openChatTool(page, 'Inspect memory');
-  const sidebarEstimate = page.locator('.chat-details dl > div').filter({ has: page.getByText('Input', { exact: true }) }).locator('dd');
+  const sidebarEstimate = page.locator('.chat-details dl > div').filter({ has: page.getByText('Input target', { exact: true }) }).locator('dd');
   const memoryEstimate = page.getByText(/^Estimated input: [\d,]+ \/ 200$/);
   const format = (input: number) => input.toLocaleString('en');
   await expect(sidebarEstimate).toHaveText(`≈ ${format(initial.inputTokens)} / 200`);
@@ -714,11 +714,13 @@ test('saves maximum compression across both editors and gauges input against cap
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
   const sidebar = page.getByRole('complementary', { name: 'Current chat', exact: true });
-  const inputRow = sidebar.locator('dl > div').filter({ has: page.getByText('Input', { exact: true }) });
-  await expect(inputRow.locator('dt')).toHaveText('Input');
+  const inputRow = sidebar.locator('dl > div').filter({ has: page.getByText('Input capacity', { exact: true }) });
+  await expect(inputRow.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
   await expect(inputRow.locator('dd')).toHaveText(/^≈ [\d,]+ \/ 99,000$/);
-  await sidebar.locator('.context-dropdown summary').click();
-  await expect(sidebar.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
+  const dropdown = sidebar.locator('.context-dropdown');
+  await expect(dropdown.locator('summary')).toHaveAccessibleName('Context 2 summaries Maximum compression');
+  await dropdown.locator('summary').click();
+  await expect(dropdown.getByRole('heading', { name: 'Input breakdown' })).toBeVisible();
   await sidebar.getByRole('button', { name: 'Prompt peek' }).click();
   const peek = page.getByRole('dialog', { name: 'Prompt peek' });
   await expect(peek.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');

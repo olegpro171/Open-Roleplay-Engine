@@ -52,7 +52,8 @@ export function StorySkeleton({ sidebarVisible, showCharacterPicture, titleLines
         </dl>
         <div className="context-dropdown">
           <div className="disclosure-summary">
-            <span className="story-skeleton-context-label"><SkeletonText /><small><SkeletonText /></small></span>
+            <span className="story-skeleton-context-label"><SkeletonText /></span>
+            <small className="context-subtitle story-skeleton-context-label"><SkeletonText /></small>
             <span className="story-skeleton-line story-skeleton-icon" />
           </div>
         </div>

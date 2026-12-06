@@ -33,7 +33,7 @@ const categories = (): { kind: PromptEntry['kind'] | 'overhead'; label: string }
 
 type Gauge = { input: number; limit: number; kind: InputLimitKind };
 
-function limitLabel(kind: InputLimitKind) {
+export function limitLabel(kind: InputLimitKind) {
   return t(kind === 'capacity' ? 'memory.capacity' : 'app.input_target');
 }
 
@@ -49,19 +49,26 @@ export function RequestInputGauge({ budget }: Pick<RequestPreview, 'budget'>) {
 export function InputMeter({ input, limit, kind }: Gauge) {
   useLocale();
   const status = input > limit ? 'overflow' : input > limit * .9 ? 'near' : 'fits';
-  return <div className={`input-meter ${status}`} role="meter" aria-label={t("prompt_peek.input_budget")} aria-valuemin={0} aria-valuemax={Math.max(1, limit)} aria-valuenow={Math.min(input, Math.max(1, limit))} aria-valuetext={limitLabel(kind) + ' · ' + t("prompt_peek.of_estimated_tokens", { value: input.toLocaleString(locale()), value2: limit.toLocaleString(locale()), value3: input > limit ? t("interface.over_limit") : '' })}>
-    <div style={{ width: `${Math.min(100, input / Math.max(1, limit) * 100)}%` }} />
-  </div>;
+  return <span className={`input-meter ${status}`} role="meter" aria-label={t("prompt_peek.input_budget")} aria-valuemin={0} aria-valuemax={Math.max(1, limit)} aria-valuenow={Math.min(input, Math.max(1, limit))} aria-valuetext={limitLabel(kind) + ' · ' + t("prompt_peek.of_estimated_tokens", { value: input.toLocaleString(locale()), value2: limit.toLocaleString(locale()), value3: input > limit ? t("interface.over_limit") : '' })}>
+    <span style={{ width: `${Math.min(100, input / Math.max(1, limit) * 100)}%` }} />
+  </span>;
 }
 
-export function BudgetBreakdown({ request }: { request: RequestEstimate | RequestPreview }) {
+export function BudgetBreakdown({ request, compact = false }: { request: RequestEstimate | RequestPreview; compact?: boolean }) {
   useLocale();
   const { allocations } = 'allocations' in request ? request : requestEstimate(request);
   const content = Object.values(allocations).reduce((sum, tokens) => sum + tokens, 0);
   const buckets = categories().map(category => ({ ...category, tokens: category.kind === 'overhead' ? request.budget.inputTokens - content : allocations[category.kind] ?? 0 })).filter(bucket => bucket.tokens > 0);
+  const percent = new Intl.NumberFormat(locale(), { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return <div className="context-breakdown">
     <div className="allocation-bar" role="img" aria-label={buckets.map(bucket => t("prompt_peek.estimated_tokens", { label: bucket.label, value: bucket.tokens.toLocaleString(locale()) })).join(', ')}>{buckets.map(bucket => <span key={bucket.kind} className={`allocation ${bucket.kind}`} style={{ width: `${bucket.tokens / request.budget.inputTokens * 100}%` }} title={`${bucket.label}: ${bucket.tokens.toLocaleString(locale())}`} />)}</div>
-    <ul className="allocation-legend">{buckets.map(bucket => <li key={bucket.kind}><span><i className={`allocation ${bucket.kind}`} />{bucket.label}</span><span>{bucket.tokens.toLocaleString(locale())} <small>({(bucket.tokens / request.budget.inputTokens * 100).toFixed(1)}%)</small></span></li>)}</ul>
+    <ul className={compact ? 'allocation-legend compact' : 'allocation-legend'}>{buckets.map(bucket => {
+      const share = percent.format(bucket.tokens / request.budget.inputTokens);
+      return <li key={bucket.kind}>
+        <span><i className={`allocation ${bucket.kind}`} />{bucket.label}</span>
+        <span className="allocation-values"><span>{bucket.tokens.toLocaleString(locale())}</span>{' '}<small>{compact ? share : `(${share})`}</small></span>
+      </li>;
+    })}</ul>
   </div>;
 }
 
@@ -109,7 +116,7 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
       <p className="small muted">{t("prompt_peek.resolved_messages_in_model_order_including_unsent")}</p>
       <WarningMessages messages={[...(stale ? [message("prompt_peek.memory_is_out_of_date_repair_and")] : []), ...requestWarnings(request)]} />
       <RequestInputGauge budget={request.budget} />
-      <BudgetBreakdown request={request} />
+      <BudgetBreakdown request={request} compact />
       {request.lore && <details className="peek-lore" open={loreOpen}>
         <DisclosureSummary onClick={event => {
           event.preventDefault();

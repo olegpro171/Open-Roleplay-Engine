@@ -720,6 +720,7 @@ export const russianMessages = {
   "chat_workspace.current_chat": "Текущий чат",
   "chat_workspace.hide_sidebar": "Скрыть боковую панель чата",
   "chat_workspace.show_sidebar": "Показать боковую панель чата",
+  "chat_workspace.input_breakdown": "Состав входа",
   "chat_workspace.input": "Вход",
   "chat_workspace.input_estimate_value": "≈ {{estimate}} / {{target}}",
   "chat_workspace.input_estimate_unavailable": "— / {{target}}",
