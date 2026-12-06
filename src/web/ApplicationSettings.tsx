@@ -33,8 +33,8 @@ const commandKey = 'ore-data-management-command';
 const settingsCategories = [
   { id: 'interface-heading', label: 'application_settings.interface' },
   { id: 'chats_presets-heading', label: 'application_settings.chats_presets' },
-  { id: 'data-heading', label: 'application_settings.data' },
   { id: 'access-heading', label: 'application_settings.access' },
+  { id: 'data-heading', label: 'application_settings.data' },
 ] as const satisfies readonly { id: string; label: MessageKey }[];
 type SettingsCategory = (typeof settingsCategories)[number]['id'];
 
@@ -268,6 +268,14 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
         <p id="preset-restore-help" className="small muted">{t('builtin_presets.restore_help')}</p>
       </div>
     </section>
+    <section className="settings-group" aria-labelledby="access-heading">
+      <h2 id="access-heading" tabIndex={-1}>{t('application_settings.access')}</h2>
+      <LanSettings autosave={lan} serverUnavailable={serverUnavailable} />
+      <section className="settings-section settings-session" aria-labelledby="session-heading">
+        <h3 id="session-heading">{t('application_settings.session')}</h3>
+        <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>
+      </section>
+    </section>
     <section className="settings-group" aria-labelledby="data-heading">
       <h2 id="data-heading" tabIndex={-1}>{t('application_settings.data')}</h2>
       <section className="settings-section" aria-labelledby="data-backup-heading">
@@ -312,14 +320,6 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
           const preview = await api<{ token: string; digest: string }>('/data/wipe-preview');
           confirm({ title: t("application_settings.wipe_application_data_2"),message: t("application_settings.all_saved_story_content_libraries_api_keys"),actionLabel: t("application_settings.wipe_application_data"),onConfirm: () => void run(() => execute({ path: '/data/wipe',body: { ...preview,requestId: newId(),overwrite: true } })) });
         })}>{t("application_settings.wipe_application_data")}</button>
-      </section>
-    </section>
-    <section className="settings-group" aria-labelledby="access-heading">
-      <h2 id="access-heading" tabIndex={-1}>{t('application_settings.access')}</h2>
-      <LanSettings autosave={lan} serverUnavailable={serverUnavailable} />
-      <section className="settings-section settings-session" aria-labelledby="session-heading">
-        <h3 id="session-heading">{t('application_settings.session')}</h3>
-        <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>
       </section>
     </section>
     <About serverConnection={serverConnection} /></div></div>

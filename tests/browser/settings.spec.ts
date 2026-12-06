@@ -106,6 +106,7 @@ for (const width of [1440, 801, 800, 390, 320]) {
     await expect(page.getByRole('button', { name: /^(Save (chat|LAN)|Reload )/ })).toHaveCount(0);
     const categories = page.getByRole('navigation', { name: 'Settings categories' });
     const content = page.locator('.settings-panel');
+    const categoryOrder = ['Interface', 'Chats & presets', 'Access', 'Data'];
     const currentCategory = categories.locator('[aria-current="location"]');
     await expect(currentCategory).toHaveText('Interface');
     const sidebarBox = await page.locator('.library-sidebar').boundingBox();
@@ -144,7 +145,7 @@ for (const width of [1440, 801, 800, 390, 320]) {
           revision: current.revision, settings: { ...current.settings, theme },
         } })).ok()).toBe(true);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        for (const category of ['Interface', 'Chats & presets', 'Data', 'Access']) {
+        for (const category of categoryOrder) {
           await categories.getByRole('button', { name: category, exact: true }).click();
           if (category === 'Chats & presets') await expect(page.getByLabel('Default character speech color', { exact: true })).toBeVisible();
           const section = page.getByRole('region', { name: category, exact: true });
@@ -177,7 +178,8 @@ for (const width of [1440, 801, 800, 390, 320]) {
     }
 
     const pageNode = await content.elementHandle();
-    await expect(categories.getByRole('button')).toHaveText(['Interface', 'Chats & presets', 'Data', 'Access']);
+    await expect(categories.getByRole('button')).toHaveText(categoryOrder);
+    await expect(content.getByRole('heading', { level: 2 })).toHaveText([...categoryOrder, 'About ORE']);
     await categories.getByRole('button', { name: 'Data', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Data', exact: true })).toBeFocused();
     const dataGroup = page.getByRole('region', { name: 'Data', exact: true });
@@ -205,12 +207,12 @@ for (const width of [1440, 801, 800, 390, 320]) {
     await expect(currentCategory).toHaveText('Chats & presets');
     await expect(navigation).toBeInViewport();
     await content.evaluate(panel => { panel.scrollTop = panel.scrollHeight; });
-    await expect(currentCategory).toHaveText('Access');
+    await expect(currentCategory).toHaveText('Data');
     await expect(currentCategory).toBeInViewport({ ratio: 0.95 });
     if (width === 801) {
       await page.setViewportSize({ width, height: 430 });
       await content.evaluate(panel => { panel.scrollTop = panel.scrollHeight; });
-      await expect(currentCategory).toHaveText('Access');
+      await expect(currentCategory).toHaveText('Data');
       await expect(currentCategory).toBeInViewport({ ratio: 0.95 });
     }
   });
