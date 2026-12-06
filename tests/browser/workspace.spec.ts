@@ -80,6 +80,9 @@ for (const width of [1280, 820, 801, 800, 390, 320]) {
     await openBlankChatFixture(page);
     await openNewChatSettings(page);
     await expect(page.getByLabel('Chat title')).toHaveValue('A new story');
+    for (const name of ['Save and return', 'Return without saving']) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
     const chatId = await page.evaluate(() => localStorage.getItem('roleplay-chat'));
     const state = () => page.request.get(`/api/chats/${chatId}`).then(response => response.json() as Promise<ChatSnapshot>);
     const initial = await state();

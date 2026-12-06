@@ -1106,7 +1106,8 @@ button.danger{background:var(--danger-button);color:var(--on-danger-button);bord
 .chat-details>.eyebrow{color:var(--accent)}
 .chat-page-actions{display:flex;flex-direction:column;gap:10px}
 .chat-page-actions .chat-navigation-action{justify-content:flex-start}
-.chat-page-actions :is(button,.story-skeleton-action){width:100%;font-size:13px;min-height:44px;padding:10px 12px}
+.chat-page-actions button,
+.chat-page-actions .story-skeleton-action{width:100%;font-size:13px;min-height:44px;padding:10px 12px}
 .workspace-nav { display:flex; align-self:stretch; align-items:center; min-width:0; }
 .workspace-nav .tabs button { position:relative; }
 .workspace-shortcut-hint {
