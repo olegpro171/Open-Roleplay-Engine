@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startMockProvider } from './mock-provider.js';
 import { cardPng, quadrantPicture } from './pictures.js';
+import { compactPrompt } from './compact-prompt.js';
 import { defaultContextPreset } from '../../src/shared/context.js';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook.js';
 import type { LibrarySnapshot } from '../../src/shared/library.js';
@@ -18,12 +19,18 @@ import { cropFromControls } from '../../src/shared/pictures.js';
 const home = resolve(process.argv[2] ?? '');
 assert(home.includes('ORE'), 'Pass an isolated synthetic ORE installation, never user data.');
 const mock = await startMockProvider();
-const reservation = createServer();
-await new Promise<void>(resolve => reservation.listen(0, '127.0.0.1', resolve));
-const address = reservation.address();
-assert(address && typeof address !== 'string');
-const port = address.port;
-await new Promise<void>(resolve => reservation.close(() => resolve()));
+async function unusedLoopbackPort() {
+  const reservation = createServer();
+  await new Promise<void>((resolve, reject) => {
+    reservation.once('error', reject);
+    reservation.listen(0, '127.0.0.1', resolve);
+  });
+  const address = reservation.address();
+  assert(address && typeof address !== 'string');
+  await new Promise<void>((resolve, reject) => reservation.close(error => error ? reject(error) : resolve()));
+  return address.port;
+}
+const port = await unusedLoopbackPort();
 const origin = `http://127.0.0.1:${port}`;
 let cookie = '', epoch = 'initial', child: ChildProcess | undefined;
 const windows = process.platform === 'win32';
@@ -100,6 +107,7 @@ try {
   }
   const lorebook = await save('lorebooks', { ...newLorebook(), entries: [{ ...newLoreEntry(randomUUID()), keys: ['/lantern/i'], useRegex: true, content: 'PACKAGED REGEX LORE', placement: 'history' }] });
   const context = await save('contexts', { ...defaultContextPreset, connectionId: connection.id, batchSize: 2, minTail: 2, promotionGroup: 2, retainedPerLevel: 1 });
+  const prompt = await save('prompts', { ...compactPrompt, name: 'Portable compact prompt' });
   const title = 'Portable synthetic story';
   const characterId = imported.ids[0];
   const turns = Array.from({ length: 12 }, (_, i) => ({ user: `Turn ${i}. Mira offers a key. ${'The room is quiet. '.repeat(10)}`, assistant: `The lantern casts long shadows. ${'Leon protects the key. '.repeat(7)}`, complete: true }));
@@ -107,7 +115,7 @@ try {
   const base = `/api/chats/${chat.id}`;
   const state = () => request<ChatSnapshot>(base);
   await request(`${base}/selections`, 'PUT', { revision: (await state()).revision, settings: {
-    title, targetInputTokens: 700, connectionId: connection.id, promptId: 'default', characterId, personaId: null, lorebookId: lorebook.id, contextPresetId: context.id,
+    title, targetInputTokens: 700, connectionId: connection.id, promptId: prompt.id, characterId, personaId: null, lorebookId: lorebook.id, contextPresetId: context.id,
   } });
   await request(`${base}/context/prepare`, 'POST', { revision: (await state()).revision, requestId: randomUUID(), mode: 'prepare' });
   let saved = await eventually(state, snapshot => snapshot.context.jobs[0]?.status !== 'running');
@@ -146,7 +154,7 @@ try {
   const review: BackupReview = await staged.json(); assert(review.overlaps > 0); assert.equal(review.blockers.length, 0);
   await request(`/api/data/stages/${review.stageId}/import`, 'POST', { digest: review.digest, token: review.token, requestId: randomUUID(), overwrite: true });
   assert.deepEqual((await state()).turns, saved.turns);
-  await rejectedStart(/ORE is already running/);
+  await rejectedStart(/ORE is already running/, { ROLEPLAY_PORT: String(await unusedLoopbackPort()) });
   await rejectedStart(/ORE's port is already in use/, { ROLEPLAY_DATABASE: join(home, 'data/collision.sqlite') });
   assert.deepEqual(await request(`${base}/generations/${generation.id}/request`), historical);
   await stop();
