@@ -964,7 +964,7 @@ export const russianMessages = {
   "libraries.connection_diagnostics": "Проверка подключения",
   "connection_parameters.advanced": "Расширенные параметры",
   "connection_parameters.temperature": "Температура",
-  "connection_parameters.temperature_help": "Диапазон {{min}}–{{max}}. Чем ниже значение, тем предсказуемее ответы. Чем выше, тем разнообразнее.",
+  "connection_parameters.temperature_help": "Диапазон {{min}}–{{max}}. При низкой температуре модель чаще выбирает наиболее вероятное продолжение фразы. Чем выше температура, тем чаще встречаются неожиданные слова. При значении выше 1 текст может начать терять связность.",
   "connection_parameters.top_p": "Top P",
   "connection_parameters.top_p_help": "Диапазон {{min}}–{{max}}. Чем ниже значение, тем меньше набор наиболее вероятных токенов, из которых модель выбирает следующий.",
   "connection_parameters.presence_penalty": "Presence penalty",

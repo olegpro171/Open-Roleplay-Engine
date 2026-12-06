@@ -947,7 +947,7 @@ export const englishMessages = {
   "libraries.connection_diagnostics": "Connection diagnostics",
   "connection_parameters.advanced": "Advanced parameters",
   "connection_parameters.temperature": "Temperature",
-  "connection_parameters.temperature_help": "Range {{min}}–{{max}}. Lower values make replies more predictable. Higher values increase variety.",
+  "connection_parameters.temperature_help": "Range {{min}}–{{max}}. At low temperatures, the model is more likely to choose the most probable continuation of a phrase. At higher temperatures, unexpected words appear more often. Above 1, the text may start to lose coherence.",
   "connection_parameters.top_p": "Top P",
   "connection_parameters.top_p_help": "Range {{min}}–{{max}}. Lower values limit the model to a smaller set of the most likely next tokens.",
   "connection_parameters.presence_penalty": "Presence penalty",
