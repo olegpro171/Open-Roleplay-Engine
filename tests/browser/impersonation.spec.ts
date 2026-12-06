@@ -529,9 +529,7 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   expect(await positions()).toEqual(fixed);
   await send.focus();
   await page.keyboard.press('Tab');
-  await expect(edit).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(dismiss).toBeFocused();
+  await expect(composer).toBeFocused();
   await composer.fill('Give Mira a moment.');
   await expect(edit).toBeEnabled();
   expect(await positions()).toEqual(fixed);

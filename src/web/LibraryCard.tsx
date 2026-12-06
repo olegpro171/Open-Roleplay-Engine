@@ -1,9 +1,10 @@
+import { cardShortcutProps } from './library-shortcuts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FadingLabel } from './Controls';
 import { characterLabel } from '../shared/library';
 import { locale, t, useLocale } from './localization';
 
-export function LibraryCard({ title, description, picture, tools, details, titleAction, tokenEstimate, open, disabled, heading = 'h2' }: {
+export function LibraryCard({ title, description, picture, tools, details, titleAction, tokenEstimate, open, disabled, shortcutIndex, heading = 'h2' }: {
   title: { name: string; titleComment?: string };
   description: string;
   picture?: ReactNode;
@@ -13,6 +14,7 @@ export function LibraryCard({ title, description, picture, tools, details, title
   tokenEstimate?: number;
   open?: () => void;
   disabled?: boolean;
+  shortcutIndex?: number;
   heading?: 'h2' | 'h3';
 }) {
   useLocale();
@@ -22,7 +24,7 @@ export function LibraryCard({ title, description, picture, tools, details, title
   </span>;
   const label = titleAction ? <FadingLabel label={characterLabel(title)} className="preset-name" /> : titleText;
   const titleHeading = <Heading title={characterLabel(title)}>
-    {open ? <button type="button" className="library-card-open" disabled={disabled}
+    {open ? <button type="button" className="library-card-open" {...cardShortcutProps(shortcutIndex)} disabled={disabled}
       aria-description={titleAction ? t('builtin_presets.available') : undefined} onClick={open}>{label}</button> : label}
   </Heading>;
   return <article className="library-card">

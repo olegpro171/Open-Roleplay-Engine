@@ -250,7 +250,6 @@ export function App() {
   const [inspectorView, setInspectorView] = useState<InspectorView>('messages');
   useEffect(() => { if (tab !== 'request') setInspectorView('messages'); }, [tab]);
   const toolComposerPosition = useRef<{ chatId: string; position: ReturnType<typeof readComposerPosition> } | null>(null);
-  const focusOnReturn = useRef<string | null>(null);
   function openStoryTool(tool: 'settings' | 'memory' | 'request') {
     const field = composerForm.current?.elements.namedItem('turn-input');
     toolComposerPosition.current = chatId && field instanceof HTMLTextAreaElement
@@ -258,11 +257,10 @@ export function App() {
     setTab(tool);
   }
   const returnToChat = useCallback(() => {
-    focusOnReturn.current = isPhoneOrTablet(navigator) && popupInput() === 'pointer' ? null : chatId;
     setTab('story');
     setPeek(false);
     setInspectorRequestId('');
-  }, [chatId]);
+  }, []);
   const chatToolsLoading = tab === 'settings' && chatId !== null && !snapshot
     || tab === 'memory' && snapshot && toolSnapshot?.id !== snapshot.id;
   useEscapeAction(session?.authenticated && library && chatToolsLoading ? returnToChat : undefined);
@@ -297,7 +295,7 @@ export function App() {
     if (!form || !(field instanceof HTMLTextAreaElement)) return;
     draftPosition.current = null;
     if (isPhoneOrTablet(navigator)) field.blur();
-    else if (document.activeElement === document.body || form.contains(document.activeElement)) {
+    else if (!toolComposerPosition.current && (document.activeElement === document.body || form.contains(document.activeElement))) {
       // Returning to the draft would give native text-editing keys (e.g. Ctrl+E)
       // a different meaning after a shortcut invoked from outside the composer.
       if (saved.keyboardOpener) {
@@ -311,18 +309,12 @@ export function App() {
   }, [Boolean(edit), chatId, view, snapshot?.id]);
   useLayoutEffect(() => {
     if (view === 'settings' || view === 'memory' || view === 'request') return;
-    if (view === 'story' && chatId && focusOnReturn.current === chatId) {
+    const saved = toolComposerPosition.current;
+    if (view === 'story' && saved && saved.chatId === chatId) {
       const field = composerForm.current?.elements.namedItem('turn-input');
       if (!(field instanceof HTMLTextAreaElement)) return;
-      const saved = toolComposerPosition.current;
-      if (saved?.chatId === chatId && saved.position.value === field.value) {
-        field.focus({ preventScroll: true });
-        restoreComposerPosition(field, saved.position);
-      } else {
-        focusComposerAtEnd(field);
-      }
+      restoreComposerPosition(field, saved.position);
     }
-    focusOnReturn.current = null;
     toolComposerPosition.current = null;
   }, [view, chatId, snapshot?.id]);
   const reportServerError = useCallback(() => setConnectionWarning(current => current ?? 'visible'), []);
@@ -913,9 +905,23 @@ export function App() {
   useStoryCommands(storyShortcutActive, chatActions, 'details');
   useEffect(() => {
     if (!storyShortcutActive) return;
+    const focusOnTab = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Tab' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
+        || event.isComposing || event.keyCode === 229) return;
+      if (compactChatDetailsOpen() || document.querySelector('dialog[open], [role="menu"], [role="listbox"]')) return;
+      const field = composerForm.current?.elements.namedItem('turn-input');
+      if (!(field instanceof HTMLTextAreaElement)) return;
+      event.preventDefault();
+      field.focus({ preventScroll: true });
+    };
     const onKeyDown = (event: globalThis.KeyboardEvent) => handleImpersonateShortcut(event);
+    // Check for open popups before their own Tab handler can dismiss them.
+    window.addEventListener('keydown', focusOnTab, true);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', focusOnTab, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [storyShortcutActive]);
 
   function submitWithChatShortcut(event: KeyboardEvent<HTMLTextAreaElement>, allowed: boolean) {
@@ -1475,7 +1481,7 @@ export function App() {
               <ChatTextarea textIdentity={composerEdit ? `${composerEdit.turnId}:${composerEdit.part}` : snapshot.id} autoSize textScale={appearance.settings.chatTextScale}
                 speechColor={composerEdit?.part === 'assistant' ? characterSpeechColor : personaSpeechColor}
                 sharedScroll={isIOS} keyboardHeight={keyboardViewport?.height}
-                rows={1} tabIndex={1} id="turn-input" enterKeyHint="enter"
+                rows={1} id="turn-input" enterKeyHint="enter"
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
                 onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}
                 placeholder={composerEdit ? undefined : t("app.what_happens_next")} value={composerEdit?.text ?? draft}

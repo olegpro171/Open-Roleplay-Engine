@@ -214,13 +214,11 @@ test('a focused closed dropdown lets Save through and still accepts typed letter
   await openChatTool(page, 'Chat settings');
   const title = page.getByLabel('Chat title', { exact: true });
   const picker = page.getByRole('combobox', { name: 'Character', exact: true });
-  for (const modifier of ['Control', 'Meta']) {
-    const changed = 'Saved with ' + modifier;
-    await title.fill(changed);
-    await picker.press(modifier + '+s');
-    await expect(picker).toHaveAttribute('aria-expanded', 'false');
-    await expect.poll(async () => (await f.state()).settings.title).toBe(changed);
-  }
+  await title.fill('Saved from picker');
+  await picker.press('Meta+s');
+  await expect(picker).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(async () => (await f.state()).settings.title).toBe('Saved from picker');
+  await expect(picker).toBeEnabled();
   await picker.press('s');
   await expect(picker).toHaveAttribute('aria-expanded', 'true');
   await picker.press('Enter');
@@ -265,7 +263,7 @@ test('saving a new Library editor in place can update the same record again', as
   const name = page.getByRole('textbox', { name: 'Name', exact: true });
   const read = async (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   await name.fill('Saved persona');
-  await name.press('Control+s');
+  await name.press('Meta+s');
   await expect.poll(async () => (await read()).personas.find(persona => persona.name === 'Saved persona')?.id).toBeTruthy();
   const id = (await read()).personas.find(persona => persona.name === 'Saved persona')!.id;
   await expect(name).toBeVisible();
@@ -273,7 +271,7 @@ test('saving a new Library editor in place can update the same record again', as
   const revision = (await read()).revision;
   await name.fill(' Saved persona ');
   const noOp = page.waitForResponse(response => response.url().endsWith('/api/library/' + id) && response.request().method() === 'PUT');
-  await name.press('Control+s');
+  await name.press('Meta+s');
   expect((await noOp).ok()).toBe(true);
   await expect(name).toHaveValue('Saved persona');
   expect((await read()).revision).toBe(revision);
@@ -298,7 +296,7 @@ test('keeps the active Lorebook entry across a save in place', async ({ page }) 
     await entry.fill(marker);
     await page.getByLabel('Lore content', { exact: true }).fill(marker + ' content.');
   }
-  await entry.press('Control+s');
+  await entry.press('Meta+s');
   const read = async (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   await expect.poll(async () => (await read()).lorebooks.find(book => book.name === 'Shortcut atlas')?.entries.length).toBe(2);
   await expect(entry).toHaveValue('Second marker');
@@ -308,7 +306,7 @@ test('keeps the active Lorebook entry across a save in place', async ({ page }) 
   await expect(entry).toHaveValue('Updated second marker');
   expect((await read()).lorebooks.find(book => book.name === 'Shortcut atlas')?.entries.map(item => item.name))
     .toEqual(['First marker', 'Second marker']);
-  await entry.press('Control+s');
+  await entry.press('Meta+s');
   await expect.poll(async () => (await read()).lorebooks.find(book => book.name === 'Shortcut atlas')?.entries.map(item => item.name))
     .toEqual(['First marker', 'Updated second marker']);
   await expect(entry).toHaveValue('Updated second marker');
@@ -343,6 +341,7 @@ test('Enter in a Library field ends editing without saving the draft', async ({ 
 });
 
 test('Enter in Chat settings keeps the new title as an unsaved draft', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
   const f = await setupScene(page, 'Mira waits.');
   const savedTitle = (await f.state()).settings.title;
   await openChatTool(page, 'Chat settings');
@@ -353,9 +352,22 @@ test('Enter in Chat settings keeps the new title as an unsaved draft', async ({ 
   await expect(title).not.toBeFocused();
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   expect((await f.state()).settings.title).toBe(savedTitle);
+  await page.route('**/api/chats/' + f.chatId + '/selections', route => route.fulfill({
+    status: 409, json: { message: 'Save was rejected.' },
+  }), { times: 1 });
   await title.press('Control+s');
+  await expect(page.getByRole('alert')).toContainText('Save was rejected.');
+  await expect(title).toHaveValue('Draft chat title');
+  await title.focus();
+  await page.keyboard.down('Control');
+  for (const [label, key] of [['Save and return', 'S'], ['Return without saving', 'Esc']]) {
+    const button = page.getByRole('button', { name: label, exact: true });
+    expect(await button.evaluate(b => getComputedStyle(b, '::after').content)).toContain(key);
+  }
+  await page.keyboard.press('KeyS');
+  await page.keyboard.up('Control');
   await expect.poll(async () => (await f.state()).settings.title).toBe('Draft chat title');
-  await expect(title).toBeVisible();
+  await expect(page.getByLabel('Your next turn')).toBeVisible();
 });
 
 for (const device of [

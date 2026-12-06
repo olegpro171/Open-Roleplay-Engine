@@ -18,7 +18,8 @@ import { sortLibraryRecords } from './library-sorting';
 import { errorText, formatMessage, message as msg, t, useLocale, type MessageText } from './localization';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { WarningDetails } from './WarningDialog';
-import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
+import { actionShortcutProps } from './action-shortcuts';
+import { SaveInPlaceShortcut, savesInPlace, useSaveAndExitShortcut } from './SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from './editor-field-keys';
 
 type Selection = ReturnType<typeof editSelectionsSchema.parse>;
@@ -96,6 +97,7 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const leavingDisabled = busy || saving;
   const fieldsDisabled = leavingDisabled || working;
+  const saveButton = useSaveAndExitShortcut();
   const saveDisabled = fieldsDisabled || revision !== snapshot.revision;
   const leaveForStory = (returnFocus?: HTMLElement) => leaveGuard.leave(returnToChat, { returnFocus });
   const connectionId = roleplayConnectionId(value.connectionId);
@@ -163,8 +165,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
       )}</WarningDetails>;
 
   return <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={leavingDisabled ? undefined : () => leaveForStory()} actions={<>
-    <button type="submit" form={formId} disabled={saveDisabled} aria-label={t('libraries.save_and_return')} title={t('libraries.save_and_return')}><Icon name="SaveOutline" /><span>{t('libraries.save_and_return')}</span></button>
-    <button type="button" className="secondary" disabled={leavingDisabled} onClick={event => leaveForStory(event.currentTarget)} aria-label={t('libraries.return_without_saving')} title={t('libraries.return_without_saving')}><Icon name="Close" /><span>{t('libraries.return_without_saving')}</span></button>
+    <button ref={saveButton} {...actionShortcutProps('S')} type="submit" form={formId} disabled={saveDisabled} aria-label={t('libraries.save_and_return')} title={t('libraries.save_and_return')}><Icon name="SaveOutline" /><span>{t('libraries.save_and_return')}</span></button>
+    <button type="button" aria-keyshortcuts="Escape" data-shortcut-hint="Esc" className="secondary" disabled={leavingDisabled} onClick={event => leaveForStory(event.currentTarget)} aria-label={t('libraries.return_without_saving')} title={t('libraries.return_without_saving')}><Icon name="Close" /><span>{t('libraries.return_without_saving')}</span></button>
   </>}>
     <section className="document-panel chat-panel chat-settings-panel" aria-labelledby={`${formId}-heading`}>
       <h1 id={`${formId}-heading`}>{t('app.chat_settings')}</h1>

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
-import { useShortcutHints } from './story-shortcuts';
+import { useShortcutHints } from './action-shortcuts';
 import { ActionMenu } from './ActionMenu';
 import { PresetUpdateDot } from './PresetUpdateDot';
 import { Icon } from './Icon';

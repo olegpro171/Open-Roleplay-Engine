@@ -1067,19 +1067,49 @@ button.danger{background:var(--danger-button);color:var(--on-danger-button);bord
   position:absolute; inset-inline-start:calc(100% + 3px); inset-block-start:calc(50% - 1em);
   color:var(--muted); font:inherit; font-size:11px; line-height:1; pointer-events:none;
 }
-button[data-story-hint] { position:relative; }
-html[data-story-hints] button[data-story-hint]:enabled::after {
-  content:attr(data-story-hint) / "";
+button[data-shortcut-hint] { position:relative; }
+html[data-editor-action-hints] .editor-actions button[data-shortcut-hint]:enabled::after,
+html[data-shortcut-hints] button[data-shortcut-hint]:enabled::after {
+  content:attr(data-shortcut-hint) / "";
+}
+button[data-shortcut-hint]::after {
   position:absolute; inset-inline-end:3px; inset-block-start:1px;
   color:var(--muted); font:inherit; font-size:11px; line-height:1; pointer-events:none;
 }
-html[data-story-hints] .chat-navigation-action[data-story-hint]::after,
-html[data-story-hints] .turn-action-delete[data-story-hint]::after { inset-inline-end:8px; inset-block-start:4px; }
-html[data-story-hints="composer"] [data-text-editing-key]::after,
-body:has(dialog[open], [role="listbox"]) [data-story-hint]::after,
-body:has([role="menu"]) [data-story-hint]:not([role="menuitem"])::after,
-body:has(.chat-details.expanded) .turn-controls [data-story-hint]::after { visibility:hidden; }
+:is(.chat-navigation-action, .turn-action-delete, .library-tabs button)[data-shortcut-hint] {
+  padding-inline-end:calc(12px + 2em);
+}
+:is(.chat-navigation-action, .turn-action-delete, .library-tabs button)[data-shortcut-hint]::after {
+  inset-inline-end:12px; inset-block-start:50%; transform:translateY(-50%); font-size:inherit;
+}
+.editor-actions button[type="submit"][data-shortcut-hint]::after,
+.library-toolbar button[data-shortcut-hint]::after { color:inherit; }
+.library-toolbar button[data-shortcut-hint]::after {
+  inset-inline-end:var(--library-hint-inset); inset-block-start:50%; transform:translateY(-50%);
+  font-size:14px; font-weight:500;
+}
+@media(min-width:801px) {
+  .editor-actions>button[data-shortcut-hint] { font-size:14px; padding-inline:36px; }
+  .editor-actions button[data-shortcut-hint]::after {
+    inset-inline-end:12px; inset-block-start:50%; transform:translateY(-50%); font-size:inherit; font-weight:500;
+  }
+}
+html[data-shortcut-hints="composer"] [data-text-editing-key]::after,
+body:has(dialog[open], [role="listbox"]) [data-shortcut-hint]::after,
+body:has([role="menu"]) [data-shortcut-hint]:not([role="menuitem"])::after,
+body:has(.chat-details.expanded) .turn-controls [data-shortcut-hint]::after { visibility:hidden; }
 body:has(dialog[open], [role="menu"], [role="listbox"]) .workspace-shortcut-hint { visibility:hidden; }
+/* Card opener hit areas already span their article. Put hints in its outer gutter. */
+html:is([data-shortcut-hints], [data-shift-hints]) button[data-card-hint]:enabled::before {
+  content:attr(data-card-hint) / ""; position:absolute; inset-inline-end:calc(100% + 4px);
+  inset-block-start:50%; transform:translateY(-50%); pointer-events:none; white-space:nowrap;
+  font-size:12px; font-weight:500; line-height:1; color:var(--muted);
+}
+@media(max-width:800px) {
+  .library-workspace .library-list:has([data-card-hint]) { padding-inline-start:6px; }
+}
+body:has(dialog[open], [role="listbox"], [role="menu"], .tag-filter-panel, .character-import-review, .lore-import-review) [data-card-hint]::before,
+body:has(.tag-filter-panel, .character-import:not([hidden]) .character-import-review, .lore-import-review) .library-workspace [data-shortcut-hint]::after { visibility:hidden; }
 .preset-update-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-inline-start:5px; background:var(--accent); vertical-align:super; }
 .label-with-indicator { display:inline-flex; align-items:flex-start; max-width:100%; min-width:0; }
 .select-trigger .label-with-indicator { color:inherit; flex-shrink:1; }
@@ -1450,8 +1480,8 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .library-list-header h1{margin:0 0 18px}
 .library-list-header.is-editing,.library-list-header:has(.character-import-review,.lore-import-review){position:static}
 /* WebKit can retain outdated grid row heights when button labels rewrap on resize. */
-.library-toolbar{--library-action-gap:10px;display:flex;flex-wrap:nowrap;gap:var(--library-action-gap);align-items:stretch;margin:0}
-.library-toolbar>button{flex:0 0 calc((100% - var(--library-action-gap)) / 2);min-width:0;min-height:44px;justify-content:center;padding:10px 12px;font-size:14px;font-weight:600;line-height:1.4;text-align:center;overflow-wrap:anywhere}
+.library-toolbar{--library-action-gap:10px;--library-hint-inset:12px;display:flex;flex-wrap:nowrap;gap:var(--library-action-gap);align-items:stretch;margin:0}
+.library-toolbar>button{flex:0 0 calc((100% - var(--library-action-gap)) / 2);min-width:0;min-height:44px;justify-content:center;padding:10px 12px;padding-inline-end:calc(var(--library-hint-inset) + 1em);font-size:14px;font-weight:600;line-height:1.4;text-align:center;overflow-wrap:anywhere}
 .story-meta h1,.story-home h1{font-family:Georgia,serif}
 .story-home{min-height:0;overflow-wrap:anywhere;container:library / inline-size}
 .story-home-heading{display:flex;align-items:center;gap:8px;margin-block-end:20px}
@@ -1554,7 +1584,8 @@ button.text-link>.ui-icon{width:14px;height:14px}
   .library-card-body{gap:12px;padding:14px}
   .library-card-heading :is(h2,h3){font-size:16px}
   :is(.participant-card-list,.story-home-participants) .library-card-body{--library-card-preview-size:100px}
-  .library-toolbar>button{font-size:13px;padding:2px 8px;gap:6px}
+  .library-toolbar{--library-hint-inset:3px}
+  .library-toolbar>button{font-size:13px;padding:2px 4px;padding-inline-end:calc(var(--library-hint-inset) + 12px);gap:3px}
 }
 @container library (max-width:350px){
   .story-home-heading{gap:4px}

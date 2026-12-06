@@ -132,6 +132,6 @@ export function StaleLibraryDraft({ draft, close }: { draft: LibraryDraft; close
     <p role="status">{t('library_draft.stale')}</p>
     <LibraryDraftNotice storageError={storageError} />
     <CopyLibraryDraft editor={draft.editor} />
-    <div className="actions"><button type="button" className="secondary" onClick={close}>{t('library_draft.discard_draft')}</button></div>
+    <div className="actions"><button type="button" aria-keyshortcuts="Escape" data-shortcut-hint="Esc" className="secondary" onClick={close}>{t('library_draft.discard_draft')}</button></div>
   </section>;
 }

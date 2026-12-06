@@ -1,3 +1,5 @@
+import { actionShortcutProps } from './action-shortcuts';
+import { cardShortcutProps, sectionKeys, useLibraryShortcuts } from './library-shortcuts';
 import type { LibrarySaveReceipt } from './LibraryDraft';
 import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from './editor-field-keys';
@@ -291,6 +293,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
   }
   const cancelEditor: MouseEventHandler<HTMLButtonElement> = event => leaveEditor(() => finishEditor(), { returnFocus: event.currentTarget });
   const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null);
+  const layout = useRef<HTMLElement>(null);
+  useLibraryShortcuts(layout, editorOpen);
   const panel = useRef<HTMLElement>(null);
   const categoryTrigger = useRef<HTMLButtonElement>(null);
   const previousEditor = useRef(editing);
@@ -482,19 +486,20 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       description: hasUpdate ? t('builtin_presets.available') : undefined, trailing: hasUpdate ? <PresetUpdateDot /> : undefined };
   });
   const currentCategory = categoryOptions.find(option => option.value === section);
-  return <EditorActionsTarget.Provider value={actionsTarget}><div className="library-workspace"><main className="library-layout">
+  return <EditorActionsTarget.Provider value={actionsTarget}><div className="library-workspace"><main ref={layout} className="library-layout">
     <aside className="library-sidebar">
       <div className="library-navigation">
       <p className="eyebrow">{t("libraries.your_libraries")}</p>
       <nav className="library-tabs" aria-label={t("libraries.library_categories")}>
         {categoryOptions.map(({ value: kind, label, leading, description, trailing }) => <button
           type="button"
+          {...actionShortcutProps(sectionKeys[kind])}
           aria-pressed={section === kind}
           aria-description={description}
           title={description}
           key={kind}
           disabled={busy && editorOpen}
-          onClick={event => changeSection(kind, event.currentTarget)}
+          onClick={event => changeSection(kind, event.currentTarget.getClientRects().length ? event.currentTarget : categoryTrigger.current ?? undefined)}
         >{leading}<span>{label}{trailing}</span></button>)}
       </nav>
       </div>
@@ -514,15 +519,15 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
           }} />
       </h1>
       <Fragment key={section}>
-      {section === 'chats' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button disabled={busy} onClick={openNewChat}><Icon name="AddToList" />{t("libraries.new_chat")}</button>
-        <TranscriptImport destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')} />
+      {section === 'chats' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button {...actionShortcutProps('N')} disabled={busy} onClick={openNewChat}><Icon name="AddToList" />{t("libraries.new_chat")}</button>
+        <TranscriptImport libraryShortcut destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')} />
       </div>}
-      {!editorOpen && section !== 'chats' && section !== 'characters' && section !== 'lorebooks' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button disabled={busy} onClick={create}><Icon name="AddToList" />{newLibraryLabel(section)}</button>
-        {section === 'connections' && <LibraryImport label={t('connection_files.import_button')} description={t('library_import.connection_description')} accept=".oreconnection,application/octet-stream" disabled={busy} onChange={event => {
+      {!editorOpen && section !== 'chats' && section !== 'characters' && section !== 'lorebooks' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{newLibraryLabel(section)}</button>
+        {section === 'connections' && <LibraryImport libraryShortcut label={t('connection_files.import_button')} description={t('library_import.connection_description')} accept=".oreconnection,application/octet-stream" disabled={busy} onChange={event => {
           const file = event.target.files?.[0]; event.target.value = '';
           if (file) setConnectionFile({ kind: 'import', file, revision: library.revision });
         }} />}
-        {(section === 'personas') && <LibraryImport label={t("libraries.import_personas")} description={t('library_import.persona_description')} accept=".json" disabled={busy} onChange={async e => {
+        {(section === 'personas') && <LibraryImport libraryShortcut label={t("libraries.import_personas")} description={t('library_import.persona_description')} accept=".json" disabled={busy} onChange={async e => {
           const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
           await run(async () => {
             if (file.size > 2_000_000) throw new LocalizedError(msg("libraries.card_imports_are_limited_to_2_mb"));
@@ -531,7 +536,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             setNotice(msg("libraries.imported_persona_s", { length: result.ids.length, value: result.books?.map(book => t("interface.lorebook_entries", { name: String(book.name), entries: String(book.entries) })).join('') ?? '' })); setDiagnostics(result.diagnostics ?? []);
           });
         }} />}
-        {(section === 'prompts' || section === 'contexts') && <LibraryImport
+        {(section === 'prompts' || section === 'contexts') && <LibraryImport libraryShortcut
           label={t("libraries.import", { value: section === 'contexts' ? t("interface.context_preset") : t("interface.prompt_preset") })}
           description={t(section === 'contexts' ? 'library_import.context_description' : 'library_import.prompt_description')}
           accept=".json" disabled={busy} triggerRef={presetImportTrigger} onChange={async event => {
@@ -554,8 +559,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             if (saved && usedChatConnection) setWarning({ message: msg('library_import.context_connection_missing'), returnFocus });
           }} />}
       </div>}
-      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<button disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_lorebook")}</button>} revision={library.revision} busy={busy} run={run} imported={(_id, message) => setNotice(message)} />}
-      {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<button disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_character")}</button>} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
+      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_lorebook")}</button>} revision={library.revision} busy={busy} run={run} imported={(_id, message) => setNotice(message)} />}
+      {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_character")}</button>} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
         setNotice('');
         if (missing) setWarning({ message: msg("libraries.the_original_import_was_saved_but_its") });
         setDiagnostics(result.diagnostics);
@@ -570,13 +575,13 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}
     {section === 'chats' ? <>
       <div className="library-list chat-list">
-        {visibleChats.map(({ id, branch, branches, lastMessageAt, running }) => {
+        {visibleChats.map(({ id, branch, branches, lastMessageAt, running }, index) => {
           const isCurrent = currentBranchId === branch.id;
           const messageTime = lastMessageAt ? Date.parse(lastMessageAt) : NaN;
           return <article key={id} className="chat-card">
             <CharacterAvatar url={branch.characterId ? pictureIndex.get(branch.characterId)?.thumbnailUrl : undefined} />
             <div className="chat-card-text">
-              <h2><button type="button" className="chat-card-open" aria-current={isCurrent || undefined}
+              <h2><button type="button" className="chat-card-open" {...cardShortcutProps(index)} aria-current={isCurrent || undefined}
                 onClick={() => openChat(branch.id)}>{branch.title}</button></h2>
               <div className="chat-card-meta">
                 <span>{t('counts.turns', { count: branch.turnCount })}</span>
@@ -615,7 +620,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         <span className="small muted" role="status">{t("libraries.of_characters", { length: visibleRecords.length, length2: library.characters.length })}</span>
       </div>}
       <div className={`library-list ${section === 'characters' || section === 'personas' ? 'participant-card-list' : 'soft-card-list'}`}>
-        {visibleRecords.map(item => <LibraryCard key={item.id} title={item}
+        {visibleRecords.map((item, index) => <LibraryCard shortcutIndex={index} key={item.id} title={item}
           picture={section === 'characters' ? <PictureSquare url={pictureIndex.get(item.id)?.thumbnailUrl} /> : undefined}
           disabled={busy} open={() => editRecord(item.id)}
           description={'model' in item ? item.model : 'description' in item ? item.description : ''}

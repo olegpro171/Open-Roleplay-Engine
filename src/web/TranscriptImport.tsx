@@ -39,8 +39,9 @@ function importTitle(destination: Destination) {
   return t(destination.kind === 'chat' ? 'transcript_import.chat' : 'transcript_import.branch');
 }
 
-export function TranscriptImport({ destination, disabled, created, renderTrigger }: {
+export function TranscriptImport({ destination, disabled, created, renderTrigger, libraryShortcut }: {
   destination: Destination; disabled: boolean; created: (id: string) => void;
+  libraryShortcut?: boolean;
   renderTrigger?: (open: () => void, ref: Ref<HTMLButtonElement>) => ReactNode;
 }) {
   useLocale();
@@ -48,7 +49,7 @@ export function TranscriptImport({ destination, disabled, created, renderTrigger
   const trigger = useRef<HTMLButtonElement>(null);
   const title = importTitle(destination);
   return <>
-    <LibraryImport label={destination.kind === 'branch' ? t('branches.import') : title} dialogTitle={title} description={t('library_import.transcript_description')}
+    <LibraryImport libraryShortcut={libraryShortcut} label={destination.kind === 'branch' ? t('branches.import') : title} dialogTitle={title} description={t('library_import.transcript_description')}
       inputLabel={t('transcript_import.file')} accept=".jsonl" disabled={disabled} triggerRef={trigger}
       renderTrigger={renderTrigger && (open => renderTrigger(open, trigger))} onChange={event => {
         const file = event.target.files?.[0];

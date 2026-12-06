@@ -120,8 +120,8 @@ for (const windows of [false, true]) {
     await press('S');
     await expect(page.getByLabel('Chat title', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Return without saving' }).click();
-    await expect(input).toBeFocused();
-    if (!windows) await unfocus(); // In the Mac composer Control+M is a text-editing key.
+    await expect(input).toBeVisible();
+    await expect(input).not.toBeFocused();
     await press('M');
     await expect(page.getByRole('region', { name: 'Memory', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -228,28 +228,41 @@ test('Ctrl+X stays available for Cut in the Linux composer during generation', a
   await expect(page.getByRole('region', { name: 'Suggested turn' })).toBeHidden();
 });
 
-test('Tab enters Story at the composer and a chat tool returns to the draft selection', async ({ page }) => {
+test('plain Tab focuses the Story composer after clicks and keeps the current selection', async ({ page }) => {
   await setupScene(page, 'Mira waits.');
   const draft = page.getByLabel('Your next turn');
-  await expect(draft).toBeVisible();
-  await expect(draft).not.toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(draft).toBeFocused();
-  await page.keyboard.press('Tab');
-  const story = page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Story' });
-  // Browsers differ on which controls participate in their native Tab order.
-  await expect(draft).not.toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  await expect(draft).toBeFocused();
-
   await draft.fill('Meet at the old bridge.');
   await draft.evaluate(field => (field as HTMLTextAreaElement).setSelectionRange(12, 15));
-  await page.getByRole('button', { name: 'Request inspector', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Request inspector', exact: true })).toBeVisible();
-  await story.click();
+  await page.getByText('Mira waits.', { exact: true }).click();
+  await page.keyboard.press('Tab');
+  await expect(draft).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(draft).toBeFocused();
   await page.keyboard.type('new');
   await expect(draft).toHaveValue('Meet at the new bridge.');
+  await page.keyboard.press('Shift+Tab');
+  await expect(draft).not.toBeFocused();
+  const nav = page.getByRole('navigation', { name: 'Workspace' });
+  await nav.getByRole('button', { name: 'Story' }).click();
+  await page.keyboard.press('Tab');
+  await expect(draft).toBeFocused();
+});
+
+test('returning from each chat tool keeps the composer unfocused until Tab', async ({ page }) => {
+  await setupScene(page, 'Mira waits.');
+  const draft = page.getByLabel('Your next turn');
+  await draft.fill('Meet at the old bridge.');
+  for (const name of ['Chat settings', 'Inspect memory', 'Request inspector']) {
+    await draft.evaluate(field => (field as HTMLTextAreaElement).setSelectionRange(12, 15));
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(draft).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(draft).toBeVisible();
+    await expect(draft).not.toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(draft).toBeFocused();
+    expect(await draft.evaluate((field: HTMLTextAreaElement) => field.value.slice(field.selectionStart, field.selectionEnd))).toBe('old');
+  }
 });
 
 test.describe('with a touch keyboard', () => {
