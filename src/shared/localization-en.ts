@@ -986,6 +986,7 @@ export const englishMessages = {
   "libraries.custom_parameters_must_be_valid_json": "Custom parameters must be valid JSON.",
   "libraries.create": "Create",
   "libraries.an_optional_label_useful_for_distinguishing_between": "An optional label, useful for distinguishing between versions. It stays out of model requests.",
+  "libraries.no_description": "No description",
   "libraries.persona_description": "Persona description",
   "libraries.persona_name_help": "This name labels your messages and replaces {{user}} in card text.",
   "libraries.persona_description_help": "Describe who you play and what the model should know about them.",

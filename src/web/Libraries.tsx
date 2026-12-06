@@ -81,6 +81,12 @@ function newPrompt(): PromptPreset {
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
 type LibraryRecord = LibraryCharacter | LibraryPersona | PromptPreset | ConnectionRecord | ContextPreset | Lorebook;
 
+function libraryCardDescription(section: LibraryKind, item: LibraryRecord): string {
+  if ('model' in item) return item.model;
+  const description = 'description' in item ? item.description : '';
+  return section === 'personas' && !description.trim() ? t('libraries.no_description') : description;
+}
+
 function libraryCardDetails(item: LibraryRecord, promptTextTokens: number | undefined): string | undefined {
   if ('entries' in item) {
     const total = item.entries.length;
@@ -620,7 +626,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         {visibleRecords.map((item, index) => <LibraryCard shortcutIndex={index} key={item.id} title={item}
           picture={section === 'characters' ? <PictureSquare url={pictureIndex.get(item.id)?.thumbnailUrl} /> : undefined}
           disabled={busy} open={() => editRecord(item.id)}
-          description={'model' in item ? item.model : 'description' in item ? item.description : ''}
+          description={libraryCardDescription(section, item)}
           details={libraryCardDetails(item, library.promptTextTokens?.[item.id])}
           titleAction={library.builtinPresets?.[item.id]?.updateAvailable &&
             <button type="button" className="quiet" disabled={busy}

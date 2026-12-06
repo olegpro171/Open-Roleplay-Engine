@@ -1003,6 +1003,7 @@ export const russianMessages = {
   "libraries.custom_parameters_must_be_valid_json": "Дополнительные параметры должны быть корректным JSON.",
   "libraries.create": "Создать",
   "libraries.an_optional_label_useful_for_distinguishing_between": "Необязательная пометка для различения версий. Не отправляется модели.",
+  "libraries.no_description": "Нет описания",
   "libraries.persona_description": "Описание персоны",
   "libraries.persona_name_help": "Это имя отображается у ваших сообщений и подставляется вместо {{user}} в тексте карточки.",
   "libraries.persona_description_help": "Опишите, кого вы играете и что модели нужно знать о вашей персоне.",
