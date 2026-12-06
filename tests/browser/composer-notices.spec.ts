@@ -90,3 +90,59 @@ test('a collapsed Continue warning follows its cause through typing, reload and 
   await page.reload();
   await expect(warning).toBeVisible();
 });
+
+test('dismissing a guidance update reaches another client and survives reopening the branch', async ({ page, browser, browserApp }) => {
+  const { store, url } = browserApp;
+  const note = store.authorNote('main');
+  store.saveAuthorNote('main', { ...note, settings: { ...note.settings, automaticGuidanceEnabled: true } });
+  seedTranscript(store, store.snapshot().revision, 'main', [{ user: 'I wait.', assistant: 'The rain stops.', complete: true }]);
+  const turn = store.readTurns('main')[0].id;
+  function update(text: string, guide: string) {
+    const id = randomUUID();
+    store.guidance.editTurn('main', turn, 'assistant', { revision: store.snapshot().revision, requestId: id, text });
+    store.guidance.finish('main', id, 'succeeded', guide);
+    return id;
+  }
+  update('Rain stops.', 'Prefer short sentences.');
+  const observer = await browser.newContext({ baseURL: url, viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto('/');
+    await page.getByLabel('Owner password').fill('browser-synthetic-password');
+    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
+    const other = await observer.newPage();
+    await other.goto('/');
+    await other.getByLabel('Owner password').fill('browser-synthetic-password');
+    await other.getByRole('button', { name: 'Sign in', exact: true }).click();
+
+    const updateNotice = (client: typeof page) => client.getByRole('status').filter({ hasText: 'Automatic guidance updated' });
+    await expect(updateNotice(other)).toBeVisible();
+    await page.route('**/guidance/*/dismiss', route => route.fulfill({
+      status: 503, json: { message: 'Temporary dismissal failure' },
+    }), { times: 1 });
+    await updateNotice(page).getByRole('button', { name: 'Dismiss' }).click();
+    const error = page.getByText('Temporary dismissal failure', { exact: true });
+    await expect(error).toBeVisible();
+    await expect(updateNotice(page)).toBeVisible();
+    await expect(updateNotice(other)).toBeVisible();
+    await updateNotice(page).getByRole('button', { name: 'Dismiss' }).click();
+    await expect(updateNotice(page)).toHaveCount(0);
+    await expect(updateNotice(other)).toHaveCount(0);
+    await expect(error).toHaveCount(0);
+    await other.reload();
+    await expect(other.getByText('Rain stops.', { exact: true })).toBeVisible();
+    await expect(updateNotice(other)).toHaveCount(0);
+
+    const next = update('Rain taps the glass.', 'Use concrete details.');
+    await page.request.post('/__test/change', { data: { kind: 'chat', chatId: 'main', detail: 'state' } });
+    await expect(updateNotice(page)).toBeVisible();
+    await expect(updateNotice(other)).toBeVisible();
+
+    // An older installation saved the dismissal only in this browser.
+    const epoch = (await page.request.get('/api/session')).headers()['x-ore-epoch'];
+    await page.evaluate(key => localStorage.setItem(key, '1'), `ore-composer-notice:${epoch}:main:guidance:${next}`);
+    await page.reload();
+    await expect(updateNotice(other)).toHaveCount(0);
+    expect(store.guidance.text('main')).toBe('Use concrete details.');
+    expect(await page.request.get('/__test/requests').then(r => r.json())).toEqual([]);
+  } finally { await observer.close(); }
+});

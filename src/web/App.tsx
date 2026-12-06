@@ -71,7 +71,7 @@ type PageRequest = { controller: AbortController; latest: boolean };
 type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number; partRevision: number; skipGuidance: boolean };
 type AppFailure =
   | { kind: 'loading'; message: MessageText; timedOut?: string[] }
-  | { kind: 'action'; message: MessageText };
+  | { kind: 'action'; message: MessageText; guidanceDismissal?: string };
 const serverUnavailable = msg("app.cannot_reach_the_server_check_that_it");
 // iPadOS can advertise a Mac when requesting desktop sites.
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
@@ -964,9 +964,24 @@ export function App() {
   const connectionDialog = connectionWarning === 'visible' && <WarningDialog message={serverUnavailable}
     close={() => setConnectionWarning(current => current === 'visible' ? 'dismissed' : current)} />;
   const noteSaveNotice = useAuthorNoteSaveNotice(!authorNoteOpen && authorNote.saving, authorNote.error);
+  async function dismissGuidanceUpdate(branch: string, operation: string) {
+    if (selectedChat.current !== branch || datasetChanged()) return;
+    try {
+      await api(`/chats/${branch}/guidance/${operation}/dismiss`, 'POST', {}, AbortSignal.timeout(8_000));
+      if (selectedChat.current === branch && !datasetChanged()) {
+        setFailure(current => current?.kind === 'action' && current.guidanceDismissal === operation ? null : current);
+        await refresh({ story: true });
+      }
+    } catch (error) {
+      if (selectedChat.current === branch && snapshotRef.current?.guidance?.id === operation && !datasetChanged()) {
+        setFailure({ kind: 'action', guidanceDismissal: operation, message: errorText(error) });
+      }
+    }
+  }
   const notices: ComposerNotice[] = [];
   if (guidance && snapshot && !learning && guidance.status !== 'cancelled' && guidance.status !== 'unchanged') notices.push({
     id: 'guidance', kind: 'outcome', occurrence: guidance.id, role: 'status',
+    dismissShared: guidance.status === 'updated' ? () => void dismissGuidanceUpdate(snapshot.id, guidance.id) : undefined,
     message: t(`guidance.${guidance.status}`),
     tone: guidance.status === 'failed' || guidance.status === 'stale' || guidance.status === 'interrupted' ? 'warning' : undefined,
     action: automaticGuidanceEnabled && authorNote.draft?.automaticGuidanceEnabled !== false && guidance.resultVersion !== null && <span className="guidance-notice-action"><span aria-hidden="true">·</span> <button type="button" className="quiet" onClick={() => {
