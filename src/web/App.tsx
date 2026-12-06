@@ -17,7 +17,8 @@ import { stateLabel } from './localization-labels';
 import type { MessageText } from './localization';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from './localization';
 import { chatBehaviorStatusSchema, type ChatBehaviorStatus } from '../shared/chat-behavior';
-import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet, workspaceShortcut } from './composer-shortcuts';
+import { shortcutFocusScope } from './action-shortcuts';
+import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet, shortcutPopupOpen, workspaceShortcut } from './composer-shortcuts';
 import { appearanceStatusSchema, defaultAppearance, type AppearanceStatus } from '../shared/appearance';
 import { roleplayConnectionId, chatDefaultsStatusSchema, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults';
 import { newId } from './uuid';
@@ -880,6 +881,7 @@ export function App() {
   const enterKeyBehavior = chatBehaviorError ? 'button-only' : chatBehavior?.settings.enterKeyBehavior ?? 'button-only';
   const mobileKeyboard = isPhoneOrTablet(navigator);
   const macKeyboard = isMacKeyboard(navigator);
+  const storySendShortcut = enterKeyBehavior === 'ctrl-enter' && !composerEdit && !continuationTarget;
   const sendTitle = connectionWarning ? t('composer_draft.offline') : authorNote.pending ? t('author_note.pending') : busy ? t('app.saving_changes')
     : continuationTarget
       ? formatMessage(continuationBlocked) || (enterKeyBehavior === 'ctrl-enter' ? t(macKeyboard ? 'continue.shortcut_mac' : 'continue.shortcut_ctrl')
@@ -903,6 +905,13 @@ export function App() {
     if (!event.repeat && !compactChatDetailsOpen()) requestImpersonation();
   });
   const storyShortcutActive = view === 'story' && session?.authenticated === true && Boolean(snapshot && library);
+  const handleStorySendShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.defaultPrevented || !storyShortcutActive || !storySendShortcut
+      || !isComposerSendKey(event, 'ctrl-enter', mobileKeyboard, macKeyboard)) return;
+    if (!shortcutFocusScope(event.target) || shortcutPopupOpen() || compactChatDetailsOpen()) return;
+    event.preventDefault();
+    if (!event.repeat && canSubmit) void send();
+  });
   const cancelGenerationAvailable = Boolean(active && snapshot?.id === chatId && !busy && !dataChanged);
   function cancelGeneration() {
     if (active && cancelGenerationAvailable) void command(() => api(`/generations/${active.id}/cancel`, 'POST', {}));
@@ -923,13 +932,16 @@ export function App() {
     const focusOnTab = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Tab' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
         || event.isComposing || event.keyCode === 229) return;
-      if (compactChatDetailsOpen() || document.querySelector('dialog[open], [role="menu"], [role="listbox"]')) return;
+      if (compactChatDetailsOpen() || shortcutPopupOpen()) return;
       const field = composerForm.current?.elements.namedItem('turn-input');
       if (!(field instanceof HTMLTextAreaElement)) return;
       event.preventDefault();
       field.focus({ preventScroll: true });
     };
-    const onKeyDown = (event: globalThis.KeyboardEvent) => handleImpersonateShortcut(event);
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      handleStorySendShortcut(event);
+      handleImpersonateShortcut(event);
+    };
     // Check for open popups before their own Tab handler can dismiss them.
     window.addEventListener('keydown', focusOnTab, true);
     window.addEventListener('keydown', onKeyDown);
@@ -940,6 +952,8 @@ export function App() {
   }, [storyShortcutActive]);
 
   function submitWithChatShortcut(event: KeyboardEvent<HTMLTextAreaElement>, allowed: boolean) {
+    // The Story handler owns modified Enter for sending. Continue and Save edit are composer actions.
+    if (storySendShortcut) return;
     if (!isComposerSendKey(event.nativeEvent, enterKeyBehavior, mobileKeyboard, macKeyboard)) return;
     event.preventDefault();
     if (!event.repeat && allowed) event.currentTarget.form?.requestSubmit();
