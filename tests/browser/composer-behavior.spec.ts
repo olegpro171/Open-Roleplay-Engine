@@ -82,7 +82,7 @@ test('editing a turn in the composer keeps the shared draft independent', async 
     await expect(field).toHaveValue(original);
     await expect(composer).toBeHidden();
     await field.fill('A private edit.');
-    await expect(field).toHaveAccessibleDescription('≈ 4 tok.');
+    await expect(field).toHaveAccessibleDescription('');
     await expect(more).toBeVisible();
     expect(await more.boundingBox()).toEqual(before);
     await more.press('ArrowDown');

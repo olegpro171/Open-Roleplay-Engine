@@ -39,7 +39,7 @@ Prompt cards in Libraries show the total number of blocks and an approximate tok
 
 Each Main prompt text block shows a live estimate beside its name when collapsed and beside **Block text** when expanded, including when the block is disabled. The count measures the draft with the same reference tokenizer and omits display-only Markdown images.
 
-Editable model text shows a live field estimate, including instructions, lore, guidance, saved turn edits and summary drafts. The new-turn composer uses the existing full-input preview. Field estimates measure draft prose before macro substitution and message framing, excluding display-only Markdown images and lore directives.
+Instructions, lore, guidance and summary drafts show live field estimates. The new-turn composer uses the full-input preview in Chat details. Field estimates measure draft prose before macro substitution and message framing, excluding display-only Markdown images and lore directives.
 
 **Impersonate → Included prompt blocks** lists every Main prompt block in preset order. Each checkbox controls inclusion for Impersonate. Blocks disabled in Main prompt start unchecked. Enabled Summary, Messages, Character, individual character fields, Persona and Pinned messages start checked. Text blocks and card instruction markers are opt-in. Selecting an alternative for a single-instance marker switches its placement for Impersonate. Selected blocks keep their roles and field selections, and Messages preserves the original conversation roles. When Messages is included in Impersonate, it also carries the chat’s [Author’s note](docs/COMPATIBILITY.md#chat-authors-notes) at its configured role and depth. Character depth notes apply only to ordinary roleplay requests.
 

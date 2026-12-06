@@ -405,7 +405,7 @@ test.describe('Automatic guidance', () => {
     await input.fill(draft);
     await expect(header).toHaveCount(0);
     await editResponse.click();
-    await expect(header).toHaveText(/^Editing message\s*≈ 4 tok\.\s*The door opens\.$/);
+    await expect(header).toHaveText(/^Editing message\s*The door opens\.$/);
     await expect(skip.or(update)).toHaveCount(0);
     await header.screenshot({ path: testInfo.outputPath('guidance-off.png') });
     await cancel.click();
@@ -645,7 +645,7 @@ test.describe('Automatic guidance', () => {
     await edit.click(); await input.fill('Saved with guidance paused.');
     await setAutomaticGuidance(page, id, false);
     const pausedHeader = page.locator('.composer-edit-header');
-    await expect(pausedHeader).toHaveText(/^Editing message\s*≈ 5 tok\.\s*Short answer\.$/);
+    await expect(pausedHeader).toHaveText(/^Editing message\s*Short answer\.$/);
     await pausedHeader.screenshot({ path: testInfo.outputPath('guidance-off-phone.png') });
     await expect(input).toHaveValue('Saved with guidance paused.');
     await saveEdit.click();

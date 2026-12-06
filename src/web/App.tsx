@@ -54,7 +54,6 @@ import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { ChatMessage } from './ChatMessage';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ChatTextarea, focusComposerAtEnd, readComposerPosition, restoreComposerPosition } from './ChatTextarea';
-import { EditorTokenEstimates, LiveEditorTokenCount } from './EditorTokenEstimate';
 import { ChatDetailsTarget, ChatWorkspace, useEscapeAction } from './ChatWorkspace';
 import { ChatCharacterPortrait } from './Pictures';
 import { useComposerKeyboard } from './useComposerKeyboard';
@@ -94,7 +93,6 @@ function rememberChat(id: string | null) {
 }
 
 export function App() {
-  const turnEditEstimateId = useId();
   useLocale();
   const [dataChanged, setDataChanged] = useState(false);
   useEffect(() => { const changed = () => setDataChanged(true); window.addEventListener('ore-dataset-changed', changed); return () => window.removeEventListener('ore-dataset-changed', changed); }, []);
@@ -1389,9 +1387,6 @@ export function App() {
                         {t(composerEdit.skipGuidance ? 'app.edit_guidance_update' : 'app.edit_guidance_skip')}
                       </button>
                     </div>}
-                    <EditorTokenEstimates>
-                      <LiveEditorTokenCount id={turnEditEstimateId} value={composerEdit.text} options={{ omitBlank: true }} />
-                    </EditorTokenEstimates>
                   </div>
                   <span>{composerEdit.original.trim() || t('app.blank')}</span>
                 </div>
@@ -1403,7 +1398,6 @@ export function App() {
                 sharedScroll={isIOS} keyboardHeight={keyboardViewport?.height}
                 rows={1} id="turn-input" enterKeyHint="enter"
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
-                aria-describedby={composerEdit ? turnEditEstimateId : undefined}
                 onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}
                 placeholder={composerEdit ? undefined : t("app.what_happens_next")} value={composerEdit?.text ?? draft}
                 readOnly={composerEdit ? busy : awaitingSend?.chatId === snapshot.id && Boolean(drafts.unconfirmedRequestId)}
