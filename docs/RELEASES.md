@@ -1,6 +1,6 @@
 # ORE — Startup, packaging and recovery
 
-Current operational reference for agents and portable installations. Release identity is a full commit on `main`; existing published tags/archives remain immutable. These commands build/package locally and do not publish or change repository visibility.
+This guide also ships as the README in portable installations. Use it to start or recover an installation, qualify a Windows release, or build an archive from an exact released commit.
 
 ## Normal Windows package startup
 
@@ -168,7 +168,7 @@ These local development snapshots retain build tools and cannot be packaged for 
 
 ## Exact release and archive procedure
 
-1. Complete review and required checks (`npm run check`) on the intended final sources. Commit the intended changes on `main` through the user's normal workflow; startup never commits or publishes them. Release mode requires clean exact checked-out HEAD reachable on local main, including no untracked source inputs. Use a separate clean checkout if necessary rather than discarding work.
+1. Start from the commit already promoted to `main` through the [Windows qualification and promotion procedure](#automated-windows-releases). For a separate local release build, check out that exact commit in a clean tree free of untracked source inputs. Use a separate checkout if needed to preserve local work.
 2. Obtain `git rev-parse HEAD`, then build an explicit installation:
 
    ```sh

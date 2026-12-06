@@ -1,6 +1,6 @@
 # ORE · Open Roleplay Engine
 
-ORE is a local roleplay application built with TypeScript, React, Fastify, and SQLite. This README covers working with the source code and contributing to the project.
+ORE is a local LLM frontend focused on story writing. It uses TypeScript, React, Fastify, and SQLite. For accepted product behavior, see the [product contract](CONCEPTS.md).
 
 ## Develop locally
 
@@ -30,7 +30,7 @@ Tests use temporary data and mock model providers. For focused commands and loca
 
 ## Contribute
 
-Read the [repository working agreement](AGENTS.md), [product contract](CONCEPTS.md), and [module map](IMPLEMENTATION.md#module-map) before changing behavior.
+Start with the [repository working agreement](AGENTS.md) and [module map](IMPLEMENTATION.md#module-map).
 
 - **Report a bug.** Search for an existing report first. Include reproduction steps, expected and actual behavior, the ORE version, browser, and operating system. Keep API keys and backups private. [GitHub Issues](https://github.com/olegpro171/Open-Roleplay-Engine/issues)
 - **Propose a change.** Small fixes with clear expected behavior can go straight to a pull request. Discuss new features and changes to prompts, memory, or saved data in [GitHub Issues](https://github.com/olegpro171/Open-Roleplay-Engine/issues) first.

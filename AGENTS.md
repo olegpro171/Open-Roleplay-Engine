@@ -2,7 +2,7 @@
 
 ## Purpose and working agreement
 
-**ORE** (repository: Roleplay Engine) is a personal roleplay application for model Connections, prompt composition, persistent chats, and dependable context management. Predictable behavior, inspectable model input, and control over summaries take priority over feature breadth.
+**ORE** is a personal LLM frontend focused on story writing. It supports model Connections, prompt composition, persistent chats, and dependable context management. Predictable behavior, inspectable model input, and control over summaries take priority over feature breadth. The GitHub repository is `olegpro171/Open-Roleplay-Engine`.
 
 The user directs product decisions and manually tests features; they do not routinely review the code. **The implementing agent owns code quality, regression prevention, data safety, and technical verification.** Manual acceptance testing complements those responsibilities; it does not replace them. Deliver maintainable, complete changes and report verification honestly.
 
@@ -99,6 +99,12 @@ Choose checks by the behavior at risk and the reach of the change, not by line c
 
 Before declaring completion, read the final diff as a reviewer. Review the chosen behavior as well as its implementation: could all added tests pass while another ordinary instance of the reported failure class remains unresolved? Trace the changed behavior through affected callers and error paths, not just new lines. Check for violated product invariants, data loss, stale writes, credential exposure, missing migration/compatibility handling, duplicated policy, dead code, and tests that would pass even if the feature were broken. Fix findings within scope and rerun affected checks. Do not treat passing tests or a review tool's approval as proof that no defects remain.
 
-Maintain only current product decisions, non-obvious implementation/safety/compatibility contracts, and installation/update/recovery instructions. Put product rules in CONCEPTS.md, architecture/development in IMPLEMENTATION.md, contributor setup in README.md, and detailed rules in the existing owning document under `docs/`. Link instead of duplicating policy. Do not create per-feature documents, preserve completed implementation briefs, append test-result diaries, or add community-process files for the current small testing group. Record verification in the task/release handoff; Git history preserves superseded material. Keep this file focused on durable working rules. This guidance does not authorize unrelated cleanup or weakening verification.
-
 The final report should state the outcome, relevant checks actually run and their results, and any remaining limitations or unresolved risks. When using focused verification, state its scope and that the full suite was not run; this is a valid handoff under the policy above. Provide a short manual acceptance path when it helps the user assess the feature. Clearly distinguish implemented, automatically tested, manually observed, and unverified behavior. Do not claim real-provider quality from mock responses, actual phone support from emulation, or a clean test run when required checks were blocked.
+
+## What belongs in documentation
+
+Document a fact when a future maintainer needs it to make a product decision, preserve a user-visible or safety guarantee, or perform an installation, release or recovery procedure. Record the rationale when the implementation alone leaves it unclear. For example, “restart requires explicit retry before another paid model call” should survive a different implementation. The coordinator and its tests can answer how interruption is detected. A feature change can be complete with code and tests alone when the documented contract still holds.
+
+Give each rule one home. Use CONCEPTS.md for accepted behavior and open decisions, IMPLEMENTATION.md for module ownership and cross-module workflows, README.md for contributor setup, and the existing focused contract for detailed policy. If one module, schema or test answers the question, inspect it directly. Link to it when it would be hard to find. Keep current defaults, preset names, field inventories and screen layouts in their owning sources. Include an exact value or UI step when someone needs it for compatibility or to carry out a procedure.
+
+Update the owning passage when a decision changes. Use links for other audiences. Keep test results in the handoff and superseded decisions in Git history. Preserve third-party notices and keep feature briefs, task diaries and community-process files out of the maintained docs.
