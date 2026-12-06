@@ -1062,6 +1062,24 @@ button.danger{background:var(--danger-button);color:var(--on-danger-button);bord
 .chat-page-actions .chat-navigation-action{justify-content:flex-start}
 .chat-page-actions button{width:100%;font-size:13px;min-height:44px;padding:10px 12px}
 .workspace-nav { display:flex; align-self:stretch; align-items:center; min-width:0; }
+.workspace-nav .tabs button { position:relative; }
+.workspace-shortcut-hint {
+  position:absolute; inset-inline-start:calc(100% + 3px); inset-block-start:calc(50% - 1em);
+  color:var(--muted); font:inherit; font-size:11px; line-height:1; pointer-events:none;
+}
+button[data-story-hint] { position:relative; }
+html[data-story-hints] button[data-story-hint]:enabled::after {
+  content:attr(data-story-hint) / "";
+  position:absolute; inset-inline-end:3px; inset-block-start:1px;
+  color:var(--muted); font:inherit; font-size:11px; line-height:1; pointer-events:none;
+}
+html[data-story-hints] .chat-navigation-action[data-story-hint]::after,
+html[data-story-hints] .turn-action-delete[data-story-hint]::after { inset-inline-end:8px; inset-block-start:4px; }
+html[data-story-hints="composer"] [data-text-editing-key]::after,
+body:has(dialog[open], [role="listbox"]) [data-story-hint]::after,
+body:has([role="menu"]) [data-story-hint]:not([role="menuitem"])::after,
+body:has(.chat-details.expanded) .turn-controls [data-story-hint]::after { visibility:hidden; }
+body:has(dialog[open], [role="menu"], [role="listbox"]) .workspace-shortcut-hint { visibility:hidden; }
 .preset-update-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-inline-start:5px; background:var(--accent); vertical-align:super; }
 .label-with-indicator { display:inline-flex; align-items:flex-start; max-width:100%; min-width:0; }
 .select-trigger .label-with-indicator { color:inherit; flex-shrink:1; }
@@ -1124,7 +1142,7 @@ button.danger{background:var(--danger-button);color:var(--on-danger-button);bord
 @media (min-width:600px) and (max-width:800px) {
   .topbar { gap:20px; padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right)); }
   .workspace-nav { max-width:60%; }
-  .workspace-nav .tabs { display:flex; overflow-x:auto; }
+  .workspace-nav .tabs { display:flex; overflow-x:auto; padding-inline-end:12px; }
   .workspace-nav .tabs button { min-width:44px; padding-block:0; font-size:14px; }
   .workspace-nav .tabs button:focus-visible { outline-offset:-3px; }
   .compact-navigation,.workspace-title { display:none; }

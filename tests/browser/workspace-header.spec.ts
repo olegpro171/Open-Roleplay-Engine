@@ -69,6 +69,9 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
         await expect(details).toHaveAttribute('aria-expanded', 'false');
         await expect(choices.getByRole('menuitem')).toHaveText(['Story', 'Libraries', 'Settings']);
         await expect(choices.getByRole('menuitem', { name: 'Story' })).toHaveAttribute('aria-current', 'page');
+        await page.keyboard.down('Control');
+        await expect(header.locator('kbd:visible')).toHaveCount(0);
+        await page.keyboard.up('Control');
         if (width === 390) await page.screenshot({ path: testInfo.outputPath(theme + '-menu.png') });
         await page.keyboard.press('Escape');
         await expect(menu).toBeFocused();
@@ -111,6 +114,28 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
           await expect(sidebarTitle).toBeVisible();
           expect(await composer.boundingBox()).toEqual(composerBefore);
         }
+      }
+      if ([600, 800, 801, 1280].includes(width)) {
+        const nav = header.getByRole('navigation');
+        const tabs = nav.getByRole('button');
+        const positions = () => tabs.evaluateAll(buttons => buttons.map(button => {
+          const label = document.createRange();
+          label.selectNodeContents(button.firstChild!);
+          return [button.getBoundingClientRect().toJSON(), label.getBoundingClientRect().toJSON()];
+        }));
+        const before = await positions();
+        await page.keyboard.down('Control');
+        const hints = nav.locator('kbd:visible');
+        await expect(hints).toHaveText(['1', '2', '3']);
+        await expect(tabs.last()).toHaveAccessibleName('Settings');
+        expect(await positions()).toEqual(before);
+        for (const hint of await hints.all()) await expect(hint).toBeInViewport({ ratio: 1 });
+        if (width === 600 || width === 1280) {
+          await header.screenshot({ path: testInfo.outputPath(`${theme}-hints-${width}.png`) });
+        }
+        await page.keyboard.up('Control');
+        await expect(hints).toHaveCount(0);
+        expect(await positions()).toEqual(before);
       }
       if ([390, 780, 1280].includes(width)) {
         await page.screenshot({ path: testInfo.outputPath(theme + '-story-' + width + '.png') });

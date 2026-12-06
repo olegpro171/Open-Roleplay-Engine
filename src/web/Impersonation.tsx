@@ -7,6 +7,7 @@ import { api } from './api';
 import { errorText, formatMessage, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
+import { storyShortcutProps, useStoryCommands } from './story-shortcuts';
 import { VariantSelector } from './ResponseVariants';
 import { TurnActionButton } from './TurnActionButton';
 import { ScrollFollow } from './scroll-follow';
@@ -27,7 +28,7 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
   speechColor: string; textScale: ChatTextScale;
   draft: string; canGenerate: boolean; canReplace: boolean; replace: (text: string) => void;
   canSend: boolean; send: () => void; onSendable: (suggestion: SendableSuggestion | null) => void;
-  retry: () => void; stop: () => void; dismiss: () => void; preparing: boolean; actionsBlocked: boolean;
+  retry: () => void; stop?: () => void; dismiss: () => void; preparing: boolean; actionsBlocked: boolean;
 }) {
   useLocale();
   const session = attempt.sessionId;
@@ -91,8 +92,10 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
     return () => onSendable(null);
   }, [actionableText, chatId, attempt.id, onSendable]);
   const canApply = actionableChoice && canReplace && actionableChoice.text !== draft;
+  const regenerate = ready && canGenerate && !running && !actionsBlocked ? retry : undefined;
+  useStoryCommands(true, { regenerate }, 'turn');
   const nextAction = error ? { label: t('app.retry_loading'), run: () => reload(v => v + 1) }
-    : ready && canGenerate && activeNumber === total ? { label: t('impersonate.generate'), run: retry } : undefined;
+    : regenerate && activeNumber === total ? { label: t('impersonate.generate'), run: regenerate, shortcut: 'regenerate' as const } : undefined;
 
   return <section className="suggestion-panel" aria-label={t('impersonate.title')}>
     <strong>{t('impersonate.title')}</strong>
@@ -111,8 +114,8 @@ export function SuggestionPanel({ chatId, attempt, generation, showReasoning, dr
         locked={running || (!ready && !error)} nextAction={nextAction}
         choose={number => select({ attempt: attempt.id, number })} />
       <div className="turn-actions">
-        <TurnActionButton action="cancel" label={t('character_import.cancel')} aria-hidden={!running || undefined}
-          disabled={!running || actionsBlocked} onClick={stop} />
+        <TurnActionButton {...storyShortcutProps(running ? 'cancel' : undefined)} action="cancel" label={t('character_import.cancel')} aria-hidden={!running || undefined}
+          disabled={!running || !stop} onClick={stop} />
         <TurnActionButton action="send" label={t('app.send')} disabled={!canSend || !actionableChoice}
           onClick={send} />
         <TurnActionButton action="edit" label={t('impersonate.edit')} disabled={!canApply}

@@ -1,3 +1,4 @@
+import { storyShortcutProps } from './story-shortcuts';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 
@@ -5,7 +6,7 @@ type NumberSelectorProps = {
   number: number; total: number; locked: boolean; selectionIdentity: string;
   labels: { group: string; previous: string; next: string; number: string; total: string; jump: string };
   choose: (number: number) => Promise<unknown> | void;
-  nextAction?: { label: string; run: () => void };
+  nextAction?: { label: string; run: () => void; shortcut?: 'regenerate' };
 };
 
 export function NumberSelector({ number, total, locked, selectionIdentity, choose, nextAction, labels }: NumberSelectorProps) {
@@ -45,7 +46,7 @@ export function NumberSelector({ number, total, locked, selectionIdentity, choos
       }}
       onBlur={commitDraft} />
     <span className="variant-total" aria-label={labels.total}>/ {total}</span>
-    <button type="button" className="quiet variant-arrow" aria-label={labels.next} aria-description={nextAction?.label} title={nextAction?.label ?? labels.next}
+    <button {...storyShortcutProps(nextAction?.shortcut)} type="button" className="quiet variant-arrow" aria-label={labels.next} aria-description={nextAction?.label} title={nextAction?.label ?? labels.next}
       disabled={locked || (!nextAction && (number === 0 || number === total))} onPointerDown={event => event.preventDefault()} onClick={() => {
         if (locked || selecting.current) return;
         if (nextAction) { setDraft(null); nextAction.run(); }

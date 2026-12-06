@@ -131,7 +131,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
         }
       } else if (expanded && (event.key === 'Enter' || (!editable && event.key === ' '))) { event.preventDefault(); choose(visible[activeIndex]); }
       else if (expanded && !editable && (event.key === 'Home' || event.key === 'End')) { event.preventDefault(); setActive(event.key === 'Home' ? 0 : visible.length - 1); }
-      else if (!editable && event.key.length === 1) {
+      else if (!editable && event.key.length === 1 && !event.metaKey && (!event.ctrlKey || event.getModifierState('AltGraph'))) {
         const index = visible.findIndex(option => !option.disabled && option.label.toLowerCase().startsWith(event.key.toLowerCase()));
         if (index >= 0) {
           if (!expanded) openedWith.current = 'keyboard';

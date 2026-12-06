@@ -355,9 +355,12 @@ test('edits the action instruction and displays the suggestion in every theme an
       expect(surface.x + surface.width).toBeCloseTo(suggestion.x + suggestion.width);
       if (width === 1440 || width === 390) {
         await expect(edit).toBeEnabled();
+        const modifier = await page.evaluate(() => navigator.platform.startsWith('Win') ? 'Alt' : 'Control');
+        await page.keyboard.down(modifier);
         await page.screenshot({ path: info.outputPath(`controls-${theme}-${width}.png`), clip: {
           x: suggestion.x, y: suggestion.y, width: suggestion.width, height: surface.y + surface.height - suggestion.y,
         } });
+        await page.keyboard.up(modifier);
       }
       await composer.clear();
       await more.click();

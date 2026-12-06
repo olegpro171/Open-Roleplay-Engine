@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
+import { useShortcutHints } from './story-shortcuts';
 import { ActionMenu } from './ActionMenu';
 import { PresetUpdateDot } from './PresetUpdateDot';
 import { Icon } from './Icon';
 import { t } from './localization';
-import { workspaceShortcut } from './composer-shortcuts';
+import { isPhoneOrTablet, workspaceShortcut } from './composer-shortcuts';
 
 const destinations = ['story', 'library', 'data'] as const;
 export type WorkspaceDestination = (typeof destinations)[number];
@@ -16,6 +17,10 @@ export function WorkspaceNavigation({ current, labels, presetUpdates, busyLeavin
   navigate: (destination: WorkspaceDestination, returnFocus?: HTMLButtonElement) => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const safariDock = navigator.vendor === 'Apple Computer, Inc.' && navigator.platform.startsWith('Mac')
+    && !isPhoneOrTablet(navigator) && window.matchMedia('(display-mode: standalone)').matches;
+
+  const showHints = useShortcutHints(safariDock);
 
   function disabled(key: WorkspaceDestination) {
     return busyLeavingEditor && !(key === 'library' && current === 'library');
@@ -36,11 +41,12 @@ export function WorkspaceNavigation({ current, labels, presetUpdates, busyLeavin
   function links(compact: boolean) {
     return destinations.map((key, index) => <button key={key} type="button" role={compact ? 'menuitem' : undefined}
       tabIndex={compact ? -1 : undefined} aria-current={key === current ? 'page' : undefined}
-      aria-keyshortcuts={`Meta+${index + 1} Control+${index + 1}`}
+      aria-keyshortcuts={safariDock ? `Control+${index + 1}` : `Meta+${index + 1} Control+${index + 1}`}
       aria-description={key === 'library' && presetUpdates ? t('builtin_presets.available') : undefined}
       disabled={disabled(key)}
       onClick={event => navigate(key, (compact && trigger.current) || event.currentTarget)}>
       {labels[key]}{key === 'library' && presetUpdates && <PresetUpdateDot />}
+      {!compact && showHints && !disabled(key) && <kbd className="workspace-shortcut-hint" aria-hidden="true">{index + 1}</kbd>}
       {compact && key === current && <Icon name="Check" />}
     </button>);
   }

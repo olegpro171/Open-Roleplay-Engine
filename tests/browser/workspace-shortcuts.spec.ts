@@ -6,6 +6,73 @@ import { openChatTool } from './chat-tools';
 import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 
+test('workspace hints follow the held modifier and clear on blur', async ({ page }) => {
+  await setupScene(page);
+  const nav = page.getByRole('navigation', { name: 'Workspace' });
+  const hints = nav.locator('kbd:visible');
+  await expect(nav).toBeVisible();
+  for (const modifier of ['Control', 'Meta']) {
+    await page.keyboard.down(modifier);
+    await expect(hints).toHaveText(['1', '2', '3']);
+    await page.keyboard.down('Shift');
+    await expect(hints).toHaveCount(0);
+    await page.keyboard.up('Shift');
+    await expect(hints).toHaveCount(3);
+    await page.keyboard.up(modifier);
+    await expect(hints).toHaveCount(0);
+  }
+  await page.keyboard.down('Control');
+  await expect(hints).toHaveCount(3);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect(hints).toHaveCount(0);
+  await page.keyboard.up('Control');
+});
+
+test('dragging a link clears workspace hints when the modifier is released during the drag', async ({ page }) => {
+  await setupScene(page, 'Visit [the dock](#dock).');
+  const link = page.getByRole('link', { name: 'the dock' });
+  await expect(link).toBeVisible();
+  const hints = page.getByRole('navigation', { name: 'Workspace' }).locator('kbd:visible');
+  await page.keyboard.down('Meta');
+  await expect(hints).toHaveCount(3);
+  const point = await link.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  });
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 55, point.y + 12, { steps: 10 });
+  try {
+    await expect(hints).toHaveCount(0);
+  } finally {
+    await page.keyboard.up('Meta');
+    await page.mouse.up();
+  }
+  await expect(hints).toHaveCount(0);
+  await page.keyboard.down('Meta');
+  await expect(hints).toHaveCount(3);
+  await page.keyboard.up('Meta');
+});
+
+test('installed Mac app hints account for Safari reserving Command', async ({ page, browserName }) => {
+  await page.addInitScript(() => {
+    const match = window.matchMedia.bind(window);
+    window.matchMedia = query => match(query === '(display-mode: standalone)' ? 'all' : query);
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
+  });
+  await setupScene(page);
+  const nav = page.getByRole('navigation', { name: 'Workspace' });
+  const hints = nav.locator('kbd:visible');
+  await expect(nav).toBeVisible();
+  await page.keyboard.down('Meta');
+  await expect(hints).toHaveCount(browserName === 'webkit' ? 0 : 3);
+  await page.keyboard.up('Meta');
+  await page.keyboard.down('Control');
+  await expect(hints).toHaveText(['1', '2', '3']);
+  await page.keyboard.up('Control');
+  await expect(hints).toHaveCount(0);
+});
+
 test('number shortcuts switch workspaces and protect drafts and open dialogs', async ({ page }) => {
   await setupScene(page, 'Mira waits.');
   const composer = page.getByLabel('Your next turn');
@@ -64,7 +131,8 @@ test('Impersonate shortcut acts on the Story draft without submitting it or repe
   await f.setMode('hold');
   await input.fill('Let Mira go first.');
   await input.dispatchEvent('keydown', { key: 'i', code: 'KeyI', ctrlKey: true, isComposing: true });
-  await input.press('Control+Shift+i');
+  // Control+Shift+I opens Request inspector on Mac. Command+Shift+I is unbound.
+  await input.press('Meta+Shift+i');
   await expect(panel).toBeHidden();
   await input.press('Control+i');
   await expect(panel).toBeVisible();
@@ -113,6 +181,50 @@ test('Impersonate shortcut works off the composer only on the active Story page'
   expect(await f.calls()).toHaveLength(1);
   expect((await f.state()).turns).toHaveLength(1);
   await expect(input).toHaveValue('Let Mira go first.');
+});
+
+test('compact Chat details blocks the Impersonate shortcut until dismissed', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 900 });
+  const f = await setupScene(page, 'Mira waits.');
+  const input = page.getByLabel('Your next turn');
+  const toggle = page.getByRole('button', { name: /Chat details$/ });
+  await input.fill('Stay at the dock.');
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Control+i');
+  await page.keyboard.press('Meta+i');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await input.fill('Look for the ferry.');
+  await input.press('Control+i');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+  const calls = await f.calls();
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body.messages.at(-1)?.content).toContain('Look for the ferry.');
+});
+
+test('a focused closed dropdown lets Save through and still accepts typed letters', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
+  await f.write('/api/library', { revision: library.revision, kind: 'characters', data: {
+    name: 'Scout', description: 'A scout.', personality: '', scenario: '', mes_example: '', first_mes: '',
+  } });
+  await openChatTool(page, 'Chat settings');
+  const title = page.getByLabel('Chat title', { exact: true });
+  const picker = page.getByRole('combobox', { name: 'Character', exact: true });
+  for (const modifier of ['Control', 'Meta']) {
+    const changed = 'Saved with ' + modifier;
+    await title.fill(changed);
+    await picker.press(modifier + '+s');
+    await expect(picker).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(async () => (await f.state()).settings.title).toBe(changed);
+  }
+  await picker.press('s');
+  await expect(picker).toHaveAttribute('aria-expanded', 'true');
+  await picker.press('Enter');
+  await expect(picker).toContainText('Scout');
 });
 
 test('save shortcut in Chat settings updates the baseline without leaving the editor', async ({ page }) => {
