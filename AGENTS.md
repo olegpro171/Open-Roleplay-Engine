@@ -31,6 +31,11 @@ Use the sections relevant to the task:
 3. State the risk and how you will check it. For nontrivial changes, include the user-visible outcome, affected modules and how saved or asynchronous work recovers.
 4. For a bug, establish the failing scenario and explain the broken invariant before editing. Reproduce it with a regression test when feasible. Distinguish confirmed evidence from hypotheses when reproduction is blocked.
 
+### Git branches and releases
+
+- Check the current Git branch before editing and again before committing. Do development work on `develop` or a task branch based on `develop`. If the checkout is on `main` or `staging`, move to an appropriate development checkout before editing. Preserve existing edits and unpublished commits. Use a separate checkout if switching would disturb them, and surface any unpublished `main` commits that the task needs before proceeding.
+- Reserve `staging` for release candidates and `main` for stable releases. Never create development commits on either branch. Before pushing, verify the destination ref and the exact commit being sent. Update `main` only through the [release promotion workflow](docs/RELEASES.md#automated-windows-releases), by fast-forwarding to the exact staging commit that passed qualification.
+
 ## Implementation and data safety
 
 - Before recreating behavior the platform or an existing project control provides, try the built-in behavior against the reported case. Add custom logic only for a specific requirement the built-in approach cannot meet. If a fix needs another workaround, revisit that choice first.
