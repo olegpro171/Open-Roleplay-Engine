@@ -15,9 +15,9 @@ async function hint(locator: Locator, pseudo = '::after') {
   }, pseudo);
 }
 
-for (const platform of ['MacIntel', 'Win32']) {
+for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
   test(`library controls follow their shortcuts on ${platform}`, async ({ page }) => {
-    const mod = platform === 'Win32' ? 'Alt' : 'Control';
+    const mod = platform === 'MacIntel' ? 'Control' : 'Alt';
     await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { value }), platform);
     await setupScene(page);
     await navigateWorkspace(page, 'Libraries');
@@ -111,10 +111,10 @@ test('shift-digits open the filtered, sorted results and respect text, overlays 
   await expect(name).toHaveValue('Visitor 10');
 });
 
-for (const platform of ['MacIntel', 'Win32']) {
+for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
   test(`library editor shortcuts save, cancel and switch sections on ${platform}`, async ({ page }) => {
-    const mod = platform === 'Win32' ? 'Alt' : 'Control';
-    const inPlace = platform === 'Win32' ? 'Control' : 'Meta';
+    const mod = platform === 'MacIntel' ? 'Control' : 'Alt';
+    const inPlace = platform === 'MacIntel' ? 'Meta' : 'Control';
     await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { value }), platform);
     await setupScene(page);
     await navigateWorkspace(page, 'Libraries');

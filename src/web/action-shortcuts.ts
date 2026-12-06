@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 
 export function usesAlt() {
-  return navigator.platform.startsWith('Win');
+  const { platform, userAgent } = navigator;
+  return platform.startsWith('Win') || (platform.startsWith('Linux') && !/Android|CrOS/.test(userAgent));
 }
 
 export function actionShortcut(keys: string) {
