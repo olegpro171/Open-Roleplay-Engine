@@ -47,7 +47,14 @@ export function StorySkeleton({ sidebarVisible, showCharacterPicture, titleLines
         <p><SkeletonText lines={connectionLines} /></p>
         <dl className="sidebar-stats story-skeleton-stats">
           <div className="sidebar-stat-row"><dt><SkeletonText /></dt><dd><SkeletonText /></dd></div>
-          <div className="sidebar-request"><dt><SkeletonText /></dt><dd><strong><SkeletonText /></strong></dd></div>
+          <div className="sidebar-request">
+            <dt><SkeletonText /></dt>
+            <dd>
+              <strong><span className="story-skeleton-line" /></strong>{' '}
+              <span className="story-skeleton-line story-skeleton-unit" />
+              <span className="input-meter story-skeleton-line" />
+            </dd>
+          </div>
           <div className="sidebar-stat-row sidebar-limit"><dt><SkeletonText /></dt><dd><SkeletonText /></dd></div>
         </dl>
         <div className="context-dropdown">

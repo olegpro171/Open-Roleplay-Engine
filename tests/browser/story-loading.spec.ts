@@ -18,9 +18,16 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
   } });
   expect(character.ok(), await character.text()).toBe(true);
   const characterId = (await library()).characters[0].id;
+  const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
+  const connection = await page.request.post('/api/library', { headers, data: {
+    kind: 'connections', revision: (await library()).revision,
+    data: { name: 'Forest guide model', model: 'mock', endpoint, contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {} },
+  } });
+  expect(connection.ok(), await connection.text()).toBe(true);
+  const { id: connectionId } = await connection.json();
   const title = 'The lantern trail through the northern forest';
   const created = await page.request.post('/api/chats', { headers, data: {
-    title, characterId, personaId: null, promptId: 'default', connectionId: null, targetInputTokens: 32_000,
+    title, characterId, personaId: null, promptId: 'default', connectionId, targetInputTokens: 32_000,
   } });
   expect(created.ok(), await created.text()).toBe(true);
   const chat = (await library()).chats.find(item => item.title === title)!;
@@ -107,6 +114,10 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
     const theme = await page.locator('html').getAttribute('data-theme');
     const sidebar = page.getByRole('complementary', { name: 'Current chat' });
     const sections = ['.eyebrow', 'h1', 'h1 + p', 'dl', '.context-dropdown', '.chat-page-actions'];
+    if (sidebarVisible) {
+      await expect(sidebar.getByRole('meter')).toBeVisible();
+      sections.push('.sidebar-request .input-meter', '.sidebar-limit');
+    }
     if (pictured) sections.push('.chat-character-portrait');
     const loadedSections = sidebarVisible ? await Promise.all(sections.map(selector => sidebar.locator(selector).boundingBox())) : [];
     if (sidebarVisible) expect(loadedSections[1]?.height).toBeGreaterThan(34);
@@ -124,6 +135,10 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
         if (!expected || !actual) throw new Error(`Missing sidebar section ${selector}`);
         expect(Math.abs(actual.y - expected.y), selector).toBeLessThan(2);
         expect(Math.abs(actual.height - expected.height), selector).toBeLessThan(2);
+        if (selector === '.sidebar-request .input-meter') {
+          expect(actual.x).toBeCloseTo(expected.x);
+          expect(actual.width).toBeCloseTo(expected.width);
+        }
       }
     };
     let releaseSession = () => {};

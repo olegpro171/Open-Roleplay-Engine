@@ -1256,9 +1256,15 @@ body:has(.tag-filter-panel, .character-import:not([hidden]) .character-import-re
 .story-skeleton h1 + p > :last-child:not(:only-child) .story-skeleton-line { inline-size:56%; }
 .story-skeleton .chat-character-portrait:not([hidden]) + h1 .story-skeleton-text,
 .story-skeleton .chat-character-portrait:not([hidden]) + h1 + p .story-skeleton-text { justify-content:center; }
-.story-skeleton-stats dt { inline-size:34%; }
-.story-skeleton-stats dd { inline-size:54%; }
-.story-skeleton-stats .sidebar-limit dd { inline-size:25%; }
+.story-skeleton-stats .sidebar-stat-row dt { inline-size:5ch; }
+.story-skeleton-stats .sidebar-stat-row dd { inline-size:16ch; }
+.story-skeleton-stats .sidebar-request dt { inline-size:12ch; }
+.story-skeleton-stats .sidebar-request strong .story-skeleton-line,
+.story-skeleton-unit { display:inline-block; block-size:.72em; }
+.story-skeleton-stats .sidebar-request strong .story-skeleton-line { inline-size:6ch; }
+.story-skeleton-unit { inline-size:5ch; }
+.story-skeleton-stats .sidebar-limit dt { inline-size:12ch; }
+.story-skeleton-stats .sidebar-limit dd { inline-size:7ch; }
 .story-skeleton .disclosure-summary { cursor:inherit; }
 .story-skeleton-context-label { inline-size:46%; }
 .story-skeleton-context-label > .story-skeleton-text > .story-skeleton-line { inline-size:72%; }
