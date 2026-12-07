@@ -534,8 +534,8 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   /* End inside the transcript's side padding to clear overlay scrollbars. */
   inset-inline: 0 var(--story-scrollbar-clearance);
   inset-block-end: calc(-1 * var(--composer-stack-height));
-  block-size: calc(min(30px, 100%) + var(--composer-stack-height));
-  background: linear-gradient(transparent, var(--page) min(100%, calc(30px + var(--composer-fade-overlap))));
+  block-size: calc(min(var(--transcript-end-padding), 100%) + var(--composer-stack-height));
+  background: linear-gradient(transparent, var(--page) min(100%, calc(var(--transcript-end-padding) + var(--composer-fade-overlap))));
   pointer-events: none;
 }
 .transcript:has(.empty-transcript){display:flex;flex-direction:column}
@@ -549,7 +549,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .conversation {
   --story-side-gutter: max(0px, calc((100vw - var(--workspace-max-width)) / 2));
   --story-scrollbar-clearance: max(0px, calc(20px - var(--story-side-gutter)));
-  --transcript-end-padding: 30px;
+  --transcript-end-padding: 20px;
   --composer-start-inset: 30px;
   --composer-end-inset: 30px;
   --composer-control-height: 44px;
@@ -790,7 +790,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .timeline-tooltip{position:fixed;z-index:200;pointer-events:none;transform:translateX(-50%);width:max-content;max-width:270px;padding:8px 10px;border:1px solid var(--border-strong);border-radius:6px;background:var(--tooltip-bg);color:var(--text);font-size:12px;box-shadow:0 4px 14px var(--shadow)}
 @media(max-width:800px){
   .conversation,.chat-column-preview { --transcript-side-padding:20px; }
-  .conversation{--composer-start-inset:16px;--composer-end-inset:16px;--transcript-end-padding:25px}
+  .conversation{--composer-start-inset:16px;--composer-end-inset:16px;--transcript-end-padding:17px}
   .transcript{padding-block-start:14px}
   .conversation:has(> .composer-ios){--composer-start-inset:max(26px,env(safe-area-inset-left));--composer-end-inset:max(26px,env(safe-area-inset-right))}
   .composer{padding-block-end:max(14px,env(safe-area-inset-bottom))}
@@ -1042,7 +1042,7 @@ fieldset.tag-chooser .tag-pagination{margin-top:auto;padding-top:9px}
 }
 .turn { container-type: inline-size; }
 .turn:last-child { border-bottom: 0; padding-bottom: 0; }
-.turn-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 18px; min-width: 0; }
+.turn-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 10px; min-width: 0; }
 .turn-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: 1 0 max-content; max-width: 100%; padding: 4px; }
 button.turn-action, .turn-actions > .action-menu-trigger { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 44px; padding: 8px; white-space: nowrap; -webkit-tap-highlight-color: transparent; }
 .turn-action svg, .turn-actions > .action-menu-trigger svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
