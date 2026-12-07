@@ -1218,10 +1218,13 @@ export function App() {
   const storySkeleton = storyLoading && <StorySkeleton sidebarVisible={storySidebarVisible} ios={isIOS}
     titleLines={sidebarLayout?.titleLines} connectionLines={sidebarLayout?.connectionLines} showCharacterPicture={showCharacterPicture}
     contextHasSubtitle={sidebarLayout?.contextHasSubtitle} loadingLabel={t('app.loading_your_story')} />;
-  const appStyle = keyboardViewport ? {
-    position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
-    '--composer-viewport-height': `${keyboardViewport.height}px`,
-  } as CSSProperties : undefined;
+  const appStyle = {
+    '--chat-column-width': `${appearance.settings.chatColumnWidth}px`,
+    ...(keyboardViewport && {
+      position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
+      '--composer-viewport-height': `${keyboardViewport.height}px`,
+    }),
+  } as CSSProperties;
   const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
   const header = <header className="topbar">
     <div className="brand"><BrandMark /><span className="brand-name">{t('app.ore')}</span></div>
@@ -1325,7 +1328,7 @@ export function App() {
     });
   }
 
-  return <WorkspaceReadsContext.Provider value={workspaceReads}><BranchReadsContext.Provider value={branchReads}><ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app" style={appStyle}>
+  return <WorkspaceReadsContext.Provider value={workspaceReads}><BranchReadsContext.Provider value={branchReads}><ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app" style={appStyle} data-story-sidebar-hidden={!storySidebarVisible || undefined}>
     {header}
     <FloatingWarningActions>
       <WarningMessages label={t('warning.application')} messages={[

@@ -1,7 +1,7 @@
 import { RangeSlider, RangeTicks } from './RangeSlider';
-import { useId, useRef } from 'react';
+import { useId, useRef, type CSSProperties } from 'react';
 import { t, useLocale } from './localization';
-import { chatTextScales, chatTextScaleSchema, defaultAppearance, themeSchema, type Appearance, type AppearanceStatus, type Theme } from '../shared/appearance';
+import { chatColumnWidth, chatTextScales, chatTextScaleSchema, defaultAppearance, themeSchema, type Appearance, type AppearanceStatus, type Theme } from '../shared/appearance';
 import type { MessageKey } from '../shared/localization';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 import { ChatTextPreview, type ChatPreviewAppearance } from './ChatTextPreview';
@@ -101,7 +101,23 @@ export function ChatAppearanceSettings({ autosave }: AppearanceProps) {
             label: t('controls.range_default_percent', { value: defaultAppearance.chatTextScale }),
           }} />
         </div>
-        <ChatTextPreview {...draft} />
+      </div>
+      <div className="settings-row">
+        <label htmlFor="chat-column-width"><span>{t('chat_appearance_settings.column_width')}<span aria-hidden="true"> · {t('chat_appearance_settings.width_px', { value: draft.chatColumnWidth })}</span></span></label>
+        <p className="small muted" id="chat-column-width-help">{t('chat_appearance_settings.column_width_help')}</p>
+        <div className="range-field">
+          <RangeSlider id="chat-column-width" {...chatColumnWidth} value={draft.chatColumnWidth}
+            aria-describedby="chat-column-width-help chat-column-width-default"
+            aria-valuetext={t('chat_appearance_settings.width_px', { value: draft.chatColumnWidth })}
+            onChange={event => autosave.update({ chatColumnWidth: event.target.valueAsNumber })} />
+          <RangeTicks stops={[chatColumnWidth.min, (chatColumnWidth.min + chatColumnWidth.max) / 2, chatColumnWidth.max]}
+            label={value => value === chatColumnWidth.min ? t('chat_appearance_settings.width_px', { value }) : undefined}
+            defaultStop={{ id: 'chat-column-width-default', value: defaultAppearance.chatColumnWidth,
+              label: t('chat_appearance_settings.width_default', { value: defaultAppearance.chatColumnWidth }) }} />
+        </div>
+        <div className="chat-column-preview" style={{ '--preview-column-width': `${draft.chatColumnWidth}px` } as CSSProperties}>
+          <ChatTextPreview {...draft} readingSample />
+        </div>
       </div>
       <div className="settings-row">
         <label className="checkbox"><input type="checkbox" checked={draft.displayCharacterPicture} onChange={event => {
