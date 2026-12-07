@@ -1,4 +1,5 @@
 import { DisclosureSummary } from './DisclosureSummary';
+import { LibrarySearchField } from './LibrarySearchField';
 import { TagManager } from './TagManager';
 import { TagPagination } from './TagPagination';
 import { formatMessage, t, useLocale } from './localization';
@@ -35,17 +36,16 @@ export function TagChooser({ tags, selected, change, label, disabled = false, sh
   }, [shown]);
   const controls = <>
     {showSelected && <TagChips tags={tags} selected={selected} remove={id => change(selected.filter(value => value !== id))} />}
-    <label>{variant === 'assignment' && t("tags.search_tags")}<span className="search-field"><Icon name="Search" /><input type="search" disabled={disabled} aria-label={t("tags.search_tags")} placeholder={variant === 'filter' ? t("tags.search_tags") : undefined} value={search} onChange={event => {
-      const next = event.target.value;
-      // Rows, empty notices and pagination share one reserved area during search,
-      // so filtering cannot shrink the page and clamp its scroll position.
-      if (variant === 'assignment') {
-        if (next) setResultsMinHeight(results.current?.getBoundingClientRect().height);
-        else setResultsMinHeight(undefined);
-      }
-      onSearchChange?.(next);
-      setSearch(next); setPage(0);
-    }} /></span></label>
+    <div className="tag-chooser-search">
+      <LibrarySearchField label={t('tags.search_tags')} value={search} disabled={disabled} showLabel={variant === 'assignment'}
+        change={next => {
+          // Rows, empty notices and pagination share one reserved area during search,
+          // so filtering cannot shrink the page and clamp its scroll position.
+          if (variant === 'assignment') setResultsMinHeight(next ? results.current?.getBoundingClientRect().height : undefined);
+          onSearchChange?.(next);
+          setSearch(next); setPage(0);
+        }} />
+    </div>
     <div className="tag-chooser-results" ref={results} style={{ minHeight: resultsMinHeight }}>
       <div className="tag-options" key={variant === 'filter' ? shown : undefined}>{matches.slice(shown * tagLimits.page, (shown + 1) * tagLimits.page).map(tag => <label className="checkbox" key={tag.id}><input type="checkbox" disabled={disabled} checked={chosen.has(tag.id)} onChange={event => change(event.target.checked ? [...selected, tag.id] : selected.filter(id => id !== tag.id))} /><span className="tag-option-name">{tag.name}</span></label>)}</div>
       {!matches.length && <p className="small muted">{tags.length ? t("tags.no_tags_match_your_search") : t("tags.no_tags_yet_create_one_in_manage")}</p>}

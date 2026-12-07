@@ -57,7 +57,9 @@ test('searches every library, preserves the query through editing, and combines 
     await selectLibraryCategory(page, category);
     const content = page.getByRole('region', { name: category, exact: true });
     const search = content.getByRole('searchbox', { name: `Search ${category.toLowerCase()}`, exact: true });
+    const clear = content.getByRole('button', { name: 'Clear search', exact: true });
     await expect(search).toHaveValue('');
+    await expect(clear).toHaveCount(0);
     await search.fill('CAFE\u0301');
     await expect(content.getByRole('article')).toHaveCount(1);
     await expect(content.getByRole('article').getByRole('heading')).toContainText('Café');
@@ -70,7 +72,13 @@ test('searches every library, preserves the query through editing, and combines 
     await search.fill('no-such-library-item-778');
     await expect(content.getByRole('article')).toHaveCount(0);
     await expect(content.getByRole('status')).toContainText('match your search');
-    await search.fill('');
+    await content.getByRole('combobox', { name: `Sort ${category.toLowerCase()}` }).focus();
+    await expect(search).not.toBeFocused();
+    await expect(clear).toBeVisible({ timeout: 1500 });
+    await clear.click();
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(clear).toHaveCount(0);
     await expect(content.getByRole('article').filter({ hasText: 'Garden' })).toHaveCount(1);
     if (['Personas', 'Characters', 'Lorebooks', 'Connections'].includes(category)) {
       await search.fill('SEARCH-FIXTURE-OBSERVATORY');
@@ -84,6 +92,16 @@ test('searches every library, preserves the query through editing, and combines 
   await selectLibraryCategory(page, 'Characters');
   const characters = page.getByRole('region', { name: 'Characters', exact: true });
   await characters.getByRole('button', { name: 'Tags', exact: true }).click();
+  const filters = page.getByRole('group', { name: 'Filter characters by tags', exact: true });
+  const tagSearch = filters.getByRole('searchbox');
+  await tagSearch.fill('nonexistent tag');
+  await expect(filters.getByText('No tags match your search.')).toBeVisible();
+  await tagSearch.press('Tab');
+  const clearTags = filters.getByRole('button', { name: 'Clear search', exact: true });
+  await expect(clearTags).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(tagSearch).toBeFocused();
+  await expect(tagSearch).toHaveValue('');
   await page.getByRole('checkbox', { name: /Library search tag/ }).check();
   await page.getByRole('checkbox', { name: /Library search tag/ }).press('Escape');
   await expect(page.getByRole('group', { name: 'Filter characters by tags', exact: true })).toHaveCount(0);

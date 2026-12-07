@@ -1845,6 +1845,7 @@ export const englishMessages = {
   "errors.the_summarizer_returned_no_usable_text": "The summarizer returned no usable text.",
   "errors.the_summary_stream_ended_before_completion_its_source": "The summary stream ended before completion. Its source context must remain selected.",
   "errors.the_summary_request_failed_or_timed_out_its": "The summary request failed or timed out. Its source context must remain selected.",
+  "interface.clear_search": "Clear search",
   "interface.is_invalid_edit_the_character_to_clear_or": "{{value}} is invalid. Edit the character to clear or replace it.",
   "interface.this_character_s_will_not_be_sent_enable": "This character’s {{value}} will not be sent. Enable {{value2}} in the selected preset.",
   "interface.this_character_s_depth_note_has_invalid_settings": "This character’s depth note has invalid settings. Edit the character to clear or replace it.",
