@@ -416,6 +416,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 }
 .context-dropdown > .disclosure-summary:focus-visible { outline-offset:-2px; }
 .context-dropdown-body { padding:0 var(--context-inset) var(--context-inset); }
+.context-dropdown-loading { margin:0; padding-block-start:var(--context-inset); text-align:center; }
 .context-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px; }
 .context-dropdown > .disclosure-summary small { color:var(--muted); font-size:11px; font-weight:400; }
 .context-subtitle { grid-row:2; grid-column:1 / -1; }

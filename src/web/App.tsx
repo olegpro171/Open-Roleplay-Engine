@@ -777,7 +777,9 @@ export function App() {
       : continuationPreview ? { kind: 'continuation', turnId: continuationPreview } : undefined);
   const currentRequest = snapshot?.connection && (tab !== 'settings' || preview.estimateCurrent) ? preview.estimate : null;
   const inspectionCurrent = preview.current;
-  const inspectionError = formatMessage(preview.error) || (!currentRequest && snapshot?.connection ? t('app.counting_current_input') : '');
+  const previewError = formatMessage(preview.error);
+  const countingInput = !previewError && !currentRequest && Boolean(snapshot?.connection);
+  const inspectionError = previewError || (countingInput ? t('app.counting_current_input') : '');
   const savedConnection = library?.connections.find(item => item.id === roleplayConnectionId(snapshot?.settings.connectionId));
   const sidebarBudget = currentRequest?.budget ?? (snapshot && savedConnection ? {
     memoryMode: usesMaximumCompression(snapshot.settings.memoryMode, summariesEnabled, Boolean(snapshot.settings.contextPresetId)) ? 'maximum' as const : undefined,
@@ -1299,7 +1301,7 @@ export function App() {
           <h3>{t('chat_workspace.input_breakdown')}</h3>
           <BudgetBreakdown request={currentRequest} compact />
           <button type="button" className="secondary" disabled={!inspectionCurrent} onClick={() => setPeek(true)}>{t('app.prompt_peek')}</button>
-        </> : <p className="small muted">{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
+        </> : <p className={countingInput ? 'small muted context-dropdown-loading' : 'small muted'}>{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
       </div>
     </details>
   </>;
