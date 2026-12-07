@@ -94,9 +94,8 @@ details:not([open])>.disclosure-summary>.ui-icon{transform:rotate(-90deg)}
 .library-search{position:relative;flex:1;min-width:0}
 .library-browse-controls>.library-search{flex-basis:10rem}
 .library-sort{width:max-content;max-width:100%;min-width:0}
-/* Match the search field's line height while the sort label uses smaller text. */
-.library-sort .select-trigger{font-size:13px;line-height:1rlh;padding:10px 12px;white-space:nowrap;min-height:44px}
-@container library (max-width:350px){.library-sort .select-trigger{font-size:12px;line-height:inherit;padding:10px 8px}.library-search input{font-size:13px}}
+.library-sort .select-trigger{white-space:nowrap;min-height:44px}
+@container library (max-width:350px){.library-sort .select-trigger{padding-inline:8px}.library-search input{font-size:13px}}
 .library-search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:1.75;stroke-linecap:round;pointer-events:none}
 .library-search input{padding-left:42px;min-height:44px}
 
@@ -943,7 +942,7 @@ fieldset.tag-chooser .tag-pagination{margin-top:auto;padding-top:9px}
   .tag-catalog-row.checkbox,.tag-manager-page .checkbox,.tag-manager button { min-height:44px; }
 }
 @media(max-width:600px){
-  .tag-filter-trigger{font-size:12px;padding:9px 10px;min-height:44px}
+  .tag-filter-trigger{padding:9px 10px}
   .tag-filter-trigger{gap:5px}
   .character-active-filters>span[role=status]{flex-basis:100%;margin-left:0}
   .catalog-dialog{width:calc(100vw - 20px);max-height:calc(100dvh - 24px);border-radius:10px}
@@ -1193,7 +1192,7 @@ button[data-shortcut-hint]::after {
 .library-toolbar button[data-shortcut-hint]::after { color:inherit; }
 .library-toolbar button[data-shortcut-hint]::after {
   inset-inline-end:var(--library-hint-inset); inset-block-start:50%; transform:translateY(-50%);
-  font-size:14px; font-weight:500;
+  font-size:inherit; font-weight:500;
 }
 @media(min-width:801px) {
   .editor-actions>button[data-shortcut-hint] { font-size:14px; padding-inline:36px; }
@@ -1663,11 +1662,21 @@ button.text-link>.ui-icon{width:14px;height:14px}
 
 /* Library browsing: stable creation slots and a separate, shared card footer. */
 .library-list-header{position:sticky;top:0;z-index:6;padding:16px 0;background:var(--page);border-bottom:1px solid var(--line)}
+.library-list-header :is(.library-toolbar > button,.library-browse-controls > .library-search input,.library-sort .select-trigger,.tag-filter-trigger){
+  font-size:var(--library-control-font-size,14px)
+}
+@container library (max-width:520px){
+  .library-list-header{--library-control-font-size:13px}
+}
+/* Keep the search field at the app's touch-input size to avoid focus zoom on iOS. */
+@media (max-width:800px) and (pointer:coarse){
+  .library-list-header{--library-control-font-size:16px}
+}
 .library-list-header h1{margin:0 0 18px}
 .library-list-header.is-editing,.library-list-header:has(.character-import-review,.lore-import-review){position:static}
 /* WebKit can retain outdated grid row heights when button labels rewrap on resize. */
 .library-toolbar{--library-action-gap:10px;--library-hint-inset:12px;display:flex;flex-wrap:nowrap;gap:var(--library-action-gap);align-items:stretch;margin:0}
-.library-toolbar>button{flex:0 0 calc((100% - var(--library-action-gap)) / 2);min-width:0;min-height:44px;justify-content:center;padding:10px 12px;padding-inline-end:calc(var(--library-hint-inset) + 1em);font-size:14px;font-weight:600;line-height:1.4;text-align:center;overflow-wrap:anywhere}
+.library-toolbar>button{flex:0 0 calc((100% - var(--library-action-gap)) / 2);min-width:0;min-height:44px;justify-content:center;padding:10px 12px;padding-inline-end:calc(var(--library-hint-inset) + 1em);font-weight:600;line-height:1.4;text-align:center;overflow-wrap:anywhere}
 .story-meta h1,.story-home h1{font-family:Georgia,serif}
 .story-home{min-height:0;overflow-wrap:anywhere;container:library / inline-size}
 .story-home-heading{display:flex;align-items:center;gap:8px;margin-block-end:20px}
@@ -1791,7 +1800,7 @@ button.text-link>.ui-icon{width:14px;height:14px}
   .library-card-heading :is(h2,h3){font-size:16px}
   :is(.participant-card-list,.story-home-participants) .library-card-body{--library-card-preview-size:100px}
   .library-toolbar{--library-hint-inset:3px}
-  .library-toolbar>button{font-size:13px;padding:2px 4px;padding-inline-end:calc(var(--library-hint-inset) + 12px);gap:3px}
+  .library-toolbar>button{padding:2px 4px;padding-inline-end:calc(var(--library-hint-inset) + 12px);gap:3px}
 }
 @container library (max-width:350px){
   .story-home-heading{gap:4px}
