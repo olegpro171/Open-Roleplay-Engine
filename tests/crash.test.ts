@@ -67,7 +67,10 @@ it.each(['hold', 'reasoning'] as const)('recovers a real server crash during %s 
   }
 }, 15_000);
 
-it('keeps committed summaries after a real process crash and resumes only on an explicit command', async () => {
+it.each([
+  { memoryMode: 'target', workingLimit: 2_200 },
+  { memoryMode: 'maximum', workingLimit: 99_000 },
+] as const)('keeps committed summaries after a real process crash in $memoryMode mode and resumes only on an explicit command', async ({ memoryMode, workingLimit }) => {
   const directory = mkdtempSync(join(tmpdir(), 'roleplay-context-crash-'));
   const mock = await startMockProvider();
   let child: ChildProcess | undefined, address = '', cookie = '';
@@ -104,7 +107,7 @@ it('keeps committed summaries after a real process crash and resumes only on an 
     const configured = await fetch(`${address}/api/chats/${chatId}/selections`, {
       method: 'PUT', headers: { cookie, Origin: address, 'Content-Type': 'application/json' },
       body: JSON.stringify({ revision: (await state()).revision,
-        settings: { title, targetInputTokens: 2_200, connectionId: connection.id, promptId: prompt.id, characterId: null, personaId: null, contextPresetId: context.id } }),
+        settings: { title, memoryMode, targetInputTokens: 2_200, connectionId: connection.id, promptId: prompt.id, characterId: null, personaId: null, contextPresetId: context.id } }),
     });
     expect(configured.ok).toBe(true);
     await post(`/api/chats/${chatId}/context/prepare`, { revision: (await state()).revision, requestId: randomUUID(), mode: 'step' });
@@ -115,11 +118,12 @@ it('keeps committed summaries after a real process crash and resumes only on an 
     await expect.poll(() => mock.requests.length).toBe(2);
     await stop(); await start();
     const recovered = await state();
+    expect(recovered.settings).toMatchObject({ memoryMode, targetInputTokens: 2_200 });
     expect(recovered.context.jobs[0].status).toBe('interrupted');
     expect(recovered.context.selected).toEqual(committed); expect(mock.requests).toHaveLength(2);
     const story = await fetch(`${address}/api/chats/${chatId}/story`, { headers: { cookie } }).then(response => response.json() as Promise<StorySnapshot>);
     expect(story).toMatchObject({ preparing: false, preparation: {
-      id: recovered.context.jobs[0].id, status: 'interrupted', working: { targetInputTokens: 2_200 },
+      id: recovered.context.jobs[0].id, status: 'interrupted', working: { targetInputTokens: workingLimit },
     } });
     expect(mock.requests).toHaveLength(2);
     mock.setMode('normal');

@@ -165,8 +165,8 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await expect(page.getByRole('heading', { name: 'Язык', exact: true })).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Размер текста чата', exact: true })).toHaveAttribute('aria-valuetext', '100%');
   const appearancePreview = page.getByRole('region', { name: 'Предпросмотр текста чата', exact: true });
-  await expect(appearancePreview.locator('.part.user .direct-speech')).toHaveText('— Куда дальше?');
-  await expect(appearancePreview.locator('.part.assistant .direct-speech')).toHaveText('— Наверх. Смотри под ноги.');
+  await expect(appearancePreview.locator('.part.user .direct-speech')).toHaveText('— Вы знаете девочку у вагона?');
+  await expect(appearancePreview.locator('.part.assistant .direct-speech')).toHaveText('— Моя сестра. Взяла с меня слово, что я выброшу этот снимок.');
   await page.screenshot({ path: testInfo.outputPath(`russian-settings-${width}.png`) });
   await appearancePreview.screenshot({ path: testInfo.outputPath(`russian-chat-preview-${width}.png`) });
   await page.getByRole('button', { name: 'Цвет речи персонажа по умолчанию', exact: true }).click();

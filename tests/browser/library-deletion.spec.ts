@@ -216,11 +216,17 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   await expect(dialog.getByText('No matching items.')).toBeVisible();
   await query.fill('Linked story 299');
   await expect(dialog.getByRole('listitem')).toHaveCount(1);
-  await query.focus();
+  const clearSearch = dialog.getByRole('button', { name: 'Clear search', exact: true });
+  await query.press('Tab');
+  await expect(clearSearch).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('radio', { name: 'Clear selections' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
+  await expect(clearSearch).toBeFocused();
+  await clearSearch.press('Enter');
   await expect(query).toBeFocused();
+  await expect(query).toHaveValue('');
+  await expect(dialog.getByRole('listitem')).toHaveCount(31);
   await dialog.getByRole('radio', { name: 'Replace with another item' }).check();
   const select = dialog.getByRole('combobox', { name: 'Replacement', exact: true });
   await expect(select).toHaveText('Select a replacement');

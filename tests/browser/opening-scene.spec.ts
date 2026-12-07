@@ -81,7 +81,8 @@ test('previews an opening, retries provider failures through the response select
   // The provider transport rejects redirects and Story shows its generic request failure.
   await setMode(302);
   await next.click();
-  await expect(status).toHaveText('The model request failed or timed out. Check the Connection and retry.');
+  await expect(status.getByText('Response stopped', { exact: true })).toBeVisible();
+  await expect(status.getByText('The model request failed or timed out. Check the Connection and retry.', { exact: true })).toBeVisible();
   await expect(version).toHaveValue('0');
   await expect(next).toBeEnabled();
   await setMode('hold-first-token');

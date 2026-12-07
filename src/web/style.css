@@ -483,9 +483,9 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .prompt-copy-label>[aria-hidden="true"]{visibility:hidden}
 :root:is([data-theme="light"],[data-theme="porcelain"]) .peek-lore>summary{color:var(--info-text)}
 .prompt-peek-dialog { height:100dvh; }
-.peek-counting { min-height:100%; display:grid; grid-template-rows:auto 1fr; }
-.peek-counting > [role="status"] { align-self:center; text-align:center; }
-.peek-counting > [role="status"] p { margin:0; }
+.peek-counting { min-height:100%; display:grid; grid-template-rows:auto 1fr; padding-bottom:0; }
+.peek-counting > .peek-heading { margin-bottom:0; }
+.peek-counting > [role="status"] { align-self:center; margin:0; text-align:center; }
 .peek-content{padding-top:0}.peek-heading{position:sticky;top:0;background:var(--surface-low);z-index:1;padding:22px 0 10px;border-bottom:1px solid var(--line);margin-bottom:18px}.peek-heading h2{margin-bottom:8px}
 .author-note-dialog{max-width:700px}
 .author-note-dialog:has(.guidance-section details[open]) { height:100dvh; }

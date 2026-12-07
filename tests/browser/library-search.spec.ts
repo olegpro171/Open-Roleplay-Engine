@@ -177,13 +177,14 @@ test('keeps search close to the actions on narrow screens and opens reviewed lor
   const chooser = page.waitForEvent('filechooser');
   await importButton.press('Enter');
   await (await chooser).setFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
-  await expect(page.getByRole('alert')).toBeVisible();
-  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+  const importFailure = page.getByRole('alert').filter({ hasText: 'Lorebook entries must be an array or a World Info object map.' });
+  await expect(importFailure).toBeVisible();
   expect((await library(page)).lorebooks).toHaveLength(before);
   const retry = page.waitForEvent('filechooser');
   await importButton.click();
   await (await retry).setFiles({ name: 'review.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ name: 'Toolbar import book', entries: [] })) });
   await expect(page.getByRole('heading', { name: 'Review Toolbar import book', exact: true })).toBeVisible();
+  await expect(importFailure).toHaveCount(0);
   expect((await library(page)).lorebooks).toHaveLength(before);
   await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Review Toolbar import book', exact: true })).toHaveCount(0);

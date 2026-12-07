@@ -1,6 +1,8 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { devices, expect, test, type Page } from '@playwright/test';
+import { devices, expect, type Page } from '@playwright/test';
+import { test } from './appearance-test';
 import { openChatTool, openSidebarPromptPeek } from './chat-tools';
+import { themeSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
@@ -34,8 +36,9 @@ async function setup(page: Page, targetInputTokens = 20_000) {
   return snapshot;
 }
 
-test('Prompt Peek stays in place while the current input is counted', async ({ page }) => {
+for (const theme of themeSchema.options) test(`Prompt Peek stays in place while the current input is counted in ${theme}`, async ({ page, setAppearance }, testInfo) => {
   await setup(page);
+  await setAppearance({ theme });
   let release = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/preview', async route => {
@@ -46,13 +49,14 @@ test('Prompt Peek stays in place while the current input is counted', async ({ p
   await openSidebarPromptPeek(page);
   const peek = page.getByRole('dialog', { name: 'Prompt peek' });
   const counting = peek.getByText('Counting current input…', { exact: true });
+  const close = peek.getByRole('button', { name: 'Close peek', exact: true });
   const widths = [1440, 801, 800, 390];
   const loadingBounds = [];
   try {
     await expect(counting).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({ width, height: 844 });
-      loadingBounds.push(await peek.boundingBox());
+      loadingBounds.push({ dialog: await peek.boundingBox(), close: await close.boundingBox() });
       const centerOffset = await counting.evaluate(label => {
         const dialog = label.closest('dialog')!;
         const header = dialog.querySelector('.peek-heading')!.getBoundingClientRect();
@@ -67,12 +71,13 @@ test('Prompt Peek stays in place while the current input is counted', async ({ p
       });
       expect(Math.abs(centerOffset.x)).toBeLessThan(2);
       expect(Math.abs(centerOffset.y)).toBeLessThan(8);
+      if (width === 1440 || width === 390) await peek.screenshot({ path: testInfo.outputPath(`loading-${width}.png`) });
     }
   } finally { release(); }
   await expect(peek.getByRole('heading', { name: 'Assembled prompt' })).toBeVisible();
   for (const [index, width] of widths.entries()) {
     await page.setViewportSize({ width, height: 844 });
-    expect(await peek.boundingBox()).toEqual(loadingBounds[index]);
+    expect({ dialog: await peek.boundingBox(), close: await close.boundingBox() }).toEqual(loadingBounds[index]);
   }
 });
 
@@ -80,17 +85,16 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   await page.setViewportSize({ width, height: 844 });
   await setup(page, 300);
   await openChatTool(page, 'Request inspector');
-  const reviewWarnings = page.getByRole('button', { name: 'Review warnings', exact: true });
-  const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
-  await reviewWarnings.click();
-  await expect(warning).toContainText('The estimated input exceeds your target.');
-  await page.keyboard.press('Escape');
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  const budgetWarning = inspector.getByRole('status').filter({ hasText: 'The estimated input exceeds your target.' });
+  await expect(budgetWarning).toBeVisible();
   await page.route('**/preview', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Preview temporarily unavailable.' }) }));
   await navigateWorkspace(page, 'Story');
   await page.getByLabel('Your next turn').fill('A new unsent turn.');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('button', { name: 'Inspect request', exact: true })).toHaveText('Next request');
-  await expect(warning).toContainText('Preview temporarily unavailable.');
+  const previewFailure = inspector.getByRole('alert').filter({ hasText: 'Preview temporarily unavailable.' });
+  await expect(previewFailure).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('preview-error.png') });
   await page.unroute('**/preview');
   let release = () => {};
@@ -102,7 +106,7 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   });
   const refreshed = page.waitForResponse(response => response.url().endsWith('/preview') && response.ok());
   try {
-    await page.getByRole('button', { name: 'Retry preview', exact: true }).click();
+    await previewFailure.getByRole('button', { name: 'Retry preview', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Retry preview', exact: true })).toHaveCount(0);
     await expect(page.getByRole('status').filter({ hasText: 'Counting current input…' })).toBeVisible();
   } finally { release(); }
@@ -113,8 +117,7 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   await expect(page.getByText('Preview temporarily unavailable.', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('next-request.png') });
-  await reviewWarnings.click();
-  await warning.getByRole('button', { name: 'Inspect memory', exact: true }).click();
+  await budgetWarning.getByRole('button', { name: 'Inspect memory', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeVisible();
 });
 

@@ -62,12 +62,12 @@ test('pins the offered app icon across live theme changes and reloads, and resum
   await theme.press('Tab');
   await expect(follow).toBeFocused();
   await follow.press('Space');
-  await expect(page.getByRole('alert')).toContainText('Synthetic icon preference save failure');
-  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+  const saveFailure = page.getByRole('alert').filter({ hasText: 'Synthetic icon preference save failure' });
+  await expect(saveFailure).toBeVisible();
   await expect(follow).not.toBeChecked();
   expect((await read()).settings.appIconTheme).toBeNull();
   fail = false;
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await saveFailure.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect.poll(async () => (await read()).settings.appIconTheme).toBe('light');
   await expect(page.getByRole('alert')).toHaveCount(0);
 
@@ -166,15 +166,15 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
     ? route.fulfill({ status: 503, json: { message: 'Synthetic theme save failure' } }) : route.continue());
   await theme.click();
   await page.getByRole('option', { name: choice.label, exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Synthetic theme save failure');
-  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+  const saveFailure = page.getByRole('alert').filter({ hasText: 'Synthetic theme save failure' });
+  await expect(saveFailure).toBeVisible();
   await expect(theme).toHaveText(choice.label);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(observer.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect((await read()).settings.theme).toBe('dark');
   await expectThemeIconLinks(page, 'dark');
   fail = false;
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await saveFailure.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-theme', choice.theme);
   await expect(observer.locator('html')).toHaveAttribute('data-theme', choice.theme);

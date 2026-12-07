@@ -10,13 +10,9 @@ async function chooseColor(page: Page, label: string, color: string, expectedFai
   await page.getByRole('button', { name: label, exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Choose color', exact: true });
   await picker.getByRole('textbox', { name: 'Hex color', exact: true }).fill(color);
-  if (expectedFailure) {
-    const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
-    await expect(warning).toContainText(expectedFailure);
-    await warning.getByRole('button', { name: 'Dismiss' }).click();
-  }
   await picker.getByRole('button', { name: label.startsWith('Default ') ? 'Close' : 'Apply color', exact: true }).click();
   await expect(picker).toHaveCount(0);
+  if (expectedFailure) await expect(page.getByRole('alert').filter({ hasText: expectedFailure })).toBeVisible();
 }
 
 for (const width of [1440, 390]) test(`saves speech colors from both editors and updates existing chat presentation at ${width}px`, async ({ page, setAppearance }, testInfo) => {

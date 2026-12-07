@@ -203,7 +203,7 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   await navigateWorkspace(page, 'Библиотеки');
   await selectLibraryCategory(page, 'Connections');
   const sorting = page.getByRole('combobox', { name: 'Sort connections', exact: true });
-  await expect(sorting).toHaveText('Добавлены: сначала самые новые записи');
+  await expect(sorting.locator('.select-label')).toHaveText('Добавлены: сначала самые новые записи');
   expect(await sorting.evaluate(button => {
     const arrow = button.querySelector('svg');
     return arrow !== null && arrow.getBoundingClientRect().right <= button.getBoundingClientRect().right;
