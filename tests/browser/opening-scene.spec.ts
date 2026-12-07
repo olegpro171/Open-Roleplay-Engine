@@ -11,6 +11,38 @@ import { selectLibraryCategory } from './library-card-helpers';
 const reply = 'The lantern flickers. 🕯';
 const original = 'Mira waits by the dock.';
 
+test.describe(() => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('keeps the opening action on the text baseline with a larger touch target', async ({ page }) => {
+    const { calls, setMode } = await setup(page);
+    const opening = (name: string) => page.getByRole('button', { name, exact: true });
+    const checkLineHeight = async (name: string) => {
+      await expect(opening(name)).toBeEnabled();
+      const { height, lineHeight } = await opening(name).evaluate(button => {
+        const paragraph = button.closest('p');
+        if (!paragraph) throw new Error('Missing opening paragraph');
+        return { height: button.getBoundingClientRect().height, lineHeight: Number.parseFloat(getComputedStyle(paragraph).lineHeight) };
+      });
+      expect(height).toBeLessThanOrEqual(lineHeight + 1);
+    };
+    await checkLineHeight('generate an opening');
+
+    await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+    await page.reload();
+    const russian = 'сгенерируйте начальную сцену';
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await checkLineHeight(russian);
+    }
+    await setMode('hold-first-token');
+    const button = await opening(russian).boundingBox();
+    if (!button) throw new Error('Missing opening action');
+    await page.touchscreen.tap(button.x + button.width / 2, button.y + button.height / 2 + 19);
+    await expect.poll(async () => (await calls()).length).toBe(1);
+  });
+});
+
 test('previews an opening, retries provider failures through the response selector and preserves the next draft', async ({ page }) => {
   const { state, calls, setMode, write } = await setup(page);
 

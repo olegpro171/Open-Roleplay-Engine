@@ -32,6 +32,7 @@ export function ReasoningDialog({ text: preview, live, chatId, generationId, len
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const stream = useRef<HTMLDivElement>(null);
+  const latestButton = useRef<HTMLButtonElement>(null);
   const follow = useRef(new ScrollFollow()).current;
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const cache = useBranchReads().reasoning;
@@ -46,9 +47,15 @@ export function ReasoningDialog({ text: preview, live, chatId, generationId, len
   const text = read.value ?? (last.current?.id === generationId ? last.current.text : null);
   const titleId = useId();
 
+  function updateLatestAction(node: HTMLDivElement) {
+    if (follow.following && latestButton.current === document.activeElement) node.focus({ preventScroll: true });
+    setAwayFromLatest(!follow.following);
+  }
   function latest() {
-    if (stream.current) follow.scrollToEnd(stream.current);
-    setAwayFromLatest(false);
+    const node = stream.current;
+    if (!node) return;
+    follow.scrollToEnd(node);
+    updateLatestAction(node);
   }
   useLayoutEffect(() => openModal(dialog.current), []);
   useLayoutEffect(() => {
@@ -56,15 +63,20 @@ export function ReasoningDialog({ text: preview, live, chatId, generationId, len
     if (!node) return;
     follow.readMovement(node);
     if (follow.following) follow.scrollToEnd(node);
-    setAwayFromLatest(!follow.following);
+    updateLatestAction(node);
   }, [follow, text]);
 
   return createPortal(<ModalDialog ref={dialog} className="reasoning-dialog" aria-labelledby={titleId} onDismiss={close}>
     <header className="reasoning-dialog-heading"><h2 id={titleId}>{t("reasoning.model_reasoning")}</h2><button type="button" className="secondary" onClick={close} title={t("reasoning.close")}><Icon name="Close" /><span className="sr-only">{t("reasoning.close")}</span></button></header>
     {read.error && <p className="reasoning-error" role="alert">{formatMessage(read.error)} <button type="button" className="quiet" onClick={read.retry}>{t("reasoning.retry")}</button></p>}
     <div className="reasoning-stream prose" ref={stream} tabIndex={0} aria-label={t("reasoning.model_reasoning_stream")} onScroll={event => {
-      if (follow.readMovement(event.currentTarget)) setAwayFromLatest(!follow.following);
+      if (follow.readMovement(event.currentTarget)) updateLatestAction(event.currentTarget);
     }}>{text ?? t("reasoning.loading_reasoning")}</div>
-    <footer className="reasoning-dialog-footer"><span>{live ? t("reasoning.live_reasoning") : t("reasoning.saved_reasoning")}</span>{awayFromLatest && <button type="button" className="quiet" onClick={latest}>{t("reasoning.latest_reasoning")}<Icon name="ArrowLongBottom" /></button>}</footer>
+    <footer className="reasoning-dialog-footer">
+      <span>{live ? t("reasoning.live_reasoning") : t("reasoning.saved_reasoning")}</span>
+      <button ref={latestButton} type="button" className="quiet" inert={!awayFromLatest} onClick={latest}>
+        {t("reasoning.latest_reasoning")}<Icon name="ArrowLongBottom" />
+      </button>
+    </footer>
   </ModalDialog>, document.body);
 }

@@ -559,6 +559,30 @@ test('reviews a cross-page tag batch once, counts each character once, and prese
     await usage.click(); await catalog.getByRole('option', { name: label, exact: true }).click();
   };
   await catalog.getByRole('searchbox').fill('Bulk tag');
+  const listBounds = () => catalog.locator('.tag-catalog').evaluate(node => {
+    const { top, bottom } = node.getBoundingClientRect();
+    return { top, bottom };
+  });
+  for (const width of [1440, 761, 760, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const bounds = await listBounds();
+    await catalog.getByRole('checkbox', { name: 'Bulk tag 00', exact: true }).check();
+    await expect(catalog.getByRole('button', { name: 'Rename', exact: true })).toBeEnabled();
+    expect(await listBounds()).toEqual(bounds);
+    await selectPage.check();
+    const selectAll = catalog.getByRole('button', { name: 'Select all 55 matches' });
+    await expect(selectAll).toBeEnabled();
+    expect(await listBounds()).toEqual(bounds);
+    await selectAll.click();
+    await catalog.getByRole('button', { name: 'Next tags', exact: true }).click();
+    await expect(catalog.getByRole('status')).toHaveText('55 selected · 50 off this page');
+    expect(await listBounds()).toEqual(bounds);
+    await catalog.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(catalog.getByRole('status')).toHaveText('0 selected');
+    expect(await listBounds()).toEqual(bounds);
+    await catalog.getByRole('button', { name: 'Previous tags', exact: true }).click();
+  }
+  await page.setViewportSize({ width: 1280, height: 844 });
   await selectPage.check();
   await expect(catalog.getByRole('status')).toHaveText('50 selected');
   await catalog.getByRole('button', { name: 'Select all 55 matches' }).click();

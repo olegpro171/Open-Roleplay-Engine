@@ -130,6 +130,7 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   const stream = popup.getByLabel('Model reasoning stream', { exact: true });
   await expect(stream).toHaveText(syntheticReasoningStart);
   await expect.poll(() => stream.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(2);
+  const followingHeight = await stream.evaluate(node => node.getBoundingClientRect().height);
   // One short wheel movement must hold the reading position through the next chunk.
   const readingTop = await stream.evaluate(node => node.scrollTop - 16);
   await stream.hover();
@@ -140,9 +141,13 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   expect(await stream.evaluate(node => node.scrollTop)).toBeCloseTo(readingTop, 0);
   const latestReasoning = popup.getByRole('button', { name: 'Latest reasoning', exact: true });
   await expect(latestReasoning).toBeInViewport();
+  expect(await stream.evaluate(node => node.getBoundingClientRect().height)).toBe(followingHeight);
   await page.screenshot({ path: `test-results/reasoning-popup-${theme}-${width}.png`, fullPage: true });
-  await latestReasoning.click();
+  await latestReasoning.press('Enter');
   await expect.poll(() => stream.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(2);
+  await expect(latestReasoning).toHaveCount(0);
+  await expect(stream).toBeFocused();
+  expect(await stream.evaluate(node => node.getBoundingClientRect().height)).toBe(followingHeight);
   await popup.press('Escape');
   await expect(popup).toHaveCount(0);
   await expect(more).toBeFocused();
