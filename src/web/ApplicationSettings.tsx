@@ -18,8 +18,9 @@ import { ChatBehaviorSettings } from './ChatBehaviorSettings';
 import { NewChatDefaultsSettings } from './NewChatDefaultsSettings';
 import type { ChatDefaultsStatus } from '../shared/chat-defaults';
 import type { ChatBehaviorStatus } from '../shared/chat-behavior';
-import type { Appearance, AppearanceStatus } from '../shared/appearance';
+import { appearanceSchema, type Appearance, type AppearanceStatus } from '../shared/appearance';
 import type { SettingsAutosave } from './settings-autosave';
+import { useSettingsState } from './useSettingsAutosave';
 import type { LanSettings as LanConfiguration, LanStatus } from '../shared/lan';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { backupReviewSchema, dataCommandSchema, type BackupReview, type DataOutcome } from '../shared/backups';
@@ -31,6 +32,7 @@ import { useConfirmation } from './Confirmation';
 const commandSchema = z.object({ path: z.string().regex(/^\/data\/(wipe|stages\/[0-9a-f-]+\/import)$/), body: dataCommandSchema });
 type Command = z.infer<typeof commandSchema>;
 const commandKey = 'ore-data-management-command';
+const appearanceFields = appearanceSchema.keyof().options;
 const settingsCategories = [
   { id: 'interface-heading', label: 'application_settings.interface' },
   { id: 'chats_presets-heading', label: 'application_settings.chats_presets' },
@@ -78,9 +80,13 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
   const settingsContent = useRef<HTMLDivElement>(null);
   const categoryNav = useRef<HTMLElement>(null);
   const jumpPosition = useRef<number | null>(null);
-  const [appearanceField, setAppearanceField] = useState<keyof Appearance>('theme');
+  const [editedAppearanceField, setEditedAppearanceField] = useState<keyof Appearance>();
+  const { pendingChanges: pendingAppearance } = useSettingsState(appearance);
+  const appearanceField = editedAppearanceField
+    ?? appearanceFields.find(field => field in pendingAppearance)
+    ?? 'theme';
   function updateAppearance<K extends keyof Appearance>(field: K, value: Appearance[K]) {
-    setAppearanceField(field);
+    setEditedAppearanceField(field);
     appearance.update({ [field]: value });
   }
   const [currentCategory, setCurrentCategory] = useState<SettingsCategory>(settingsCategories[0].id);

@@ -710,6 +710,7 @@ export const englishMessages = {
   "character_import.cancel": "Cancel",
   "chat_appearance_settings.show_reasoning_during_generation": "Show reasoning during generation",
   "chat_appearance_settings.show_reasoning_help": "You can also open available reasoning from the turn actions menu.",
+  "chat_appearance_settings.show_turn_token_usage": "Show token usage next to turn numbers",
   "chat_appearance_settings.column_width": "Maximum chat width",
   "chat_appearance_settings.column_width_help": "Set the width of the conversation and writing area. Smaller screens use the space available.",
   "chat_appearance_settings.reading_sample": "The clerk reaches for his glasses. In the photograph, a girl in a wool coat is standing on a suitcase to reach the carriage window. He opens the drawer beneath the till and lays a second print beside mine. In this one the girl has turned to grin at the camera, and the suitcase is tipping over.\n\n“My sister. She made me promise to throw that one away.”",

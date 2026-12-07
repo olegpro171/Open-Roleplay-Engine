@@ -139,6 +139,12 @@ export function ChatAppearanceSettings({ autosave, update, feedbackField }: Appe
         <p className="field-help small muted" id="show-reasoning-help">{t("chat_appearance_settings.show_reasoning_help")}</p>
         {feedbackField === 'showReasoningDuringGeneration' && feedback}
       </div>
+      <div className="settings-row">
+        <label className="checkbox"><input type="checkbox" checked={draft.showTurnTokenUsage} onChange={event => {
+          update('showTurnTokenUsage', event.target.checked);
+        }} />{t('chat_appearance_settings.show_turn_token_usage')}</label>
+        {feedbackField === 'showTurnTokenUsage' && feedback}
+      </div>
       <fieldset className="settings-row" aria-labelledby="default-speech-colors-heading">
         <h4 id="default-speech-colors-heading">{t("chat_appearance_settings.default_speech_colors")}</h4>
         <div className="speech-color-defaults">

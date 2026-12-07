@@ -717,6 +717,7 @@ export const russianMessages = {
   "character_import.cancel": "Отмена",
   "chat_appearance_settings.show_reasoning_during_generation": "Показывать рассуждения во время генерации",
   "chat_appearance_settings.show_reasoning_help": "Доступные рассуждения также можно открыть через меню действий с ходом.",
+  "chat_appearance_settings.show_turn_token_usage": "Показывать расход токенов рядом с номером хода",
   "chat_appearance_settings.column_width": "Максимальная ширина чата",
   "chat_appearance_settings.column_width_help": "Задайте ширину переписки и поля ввода. На узком экране чат займёт доступное место.",
   "chat_appearance_settings.reading_sample": "Кассир тянется за очками. На снимке девочка в шерстяном пальто встала на чемодан, чтобы дотянуться до вагонного окна. Кассир выдвигает ящик и кладёт рядом с моей фотографией ещё одну. На ней девочка обернулась и улыбается прямо в объектив, а чемодан под её ногами уже заваливается набок.\n\n— Моя сестра. Взяла с меня слово, что я выброшу этот снимок.",
