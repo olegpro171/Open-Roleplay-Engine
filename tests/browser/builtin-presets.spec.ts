@@ -250,7 +250,7 @@ test('keeps Russian update, confirmation and restore controls usable in every th
       await expect(update).toBeFocused();
       await navigateWorkspace(page, 'Настройки');
       const categories = page.getByRole('navigation', { name: 'Разделы настроек' });
-      await expect(categories.getByRole('button')).toHaveText(['Интерфейс', 'Чаты и пресеты', 'Данные', 'Доступ']);
+      await expect(categories.getByRole('button')).toHaveText(['Интерфейс', 'Чаты и пресеты', 'Доступ', 'Данные']);
       await categories.getByRole('button', { name: 'Чаты и пресеты' }).click();
       const group = page.getByRole('region', { name: 'Чаты и пресеты', exact: true });
       const restore = group.getByRole('button', { name: 'Восстановить стандартные пресеты', exact: true });
