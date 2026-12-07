@@ -8,12 +8,13 @@ type Option = { value: string; label: string; disabled?: boolean; description?: 
 type DropdownProps = {
   value: string; onChange: (value: string) => void; options: Option[];
   'aria-label'?: string; 'aria-describedby'?: string; disabled?: boolean; editable?: boolean; required?: boolean; minMenuWidth?: number;
-  presentation?: 'heading'; triggerRef?: RefObject<HTMLButtonElement | null>;
+  presentation?: 'heading'; triggerRef?: RefObject<HTMLButtonElement | null>; fitOptionLabels?: boolean;
 };
 
-export function Dropdown({ value, onChange, options, disabled, editable, required, minMenuWidth, presentation, triggerRef, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
+export function Dropdown({ value, onChange, options, disabled, editable, required, minMenuWidth, presentation, triggerRef, fitOptionLabels, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
   useLocale();
   const heading = presentation === 'heading';
+  const fitMenu = fitOptionLabels && !heading;
   const Anchor = heading ? 'span' : 'div';
   const id = useId(), anchor = useRef<HTMLElement>(null), popup = useRef<HTMLDivElement>(null);
   const openedWith = useRef<PopupInput>('keyboard');
@@ -56,12 +57,20 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
       }
       const width = Math.max(rect.width, Math.min(minMenuWidth ?? 0, innerWidth - 24));
       const left = width > rect.width ? Math.min(rect.left, innerWidth - width - 12) : rect.left;
+      const right = Math.max(12, innerWidth - rect.right);
+      const availableWidth = Math.max(0, innerWidth - right - 12);
+      const horizontal = fitMenu
+        ? { right, minWidth: Math.min(width, availableWidth), maxWidth: availableWidth }
+        : { left, width };
       const below = innerHeight - rect.bottom - 12, above = rect.top - 12;
       const upwards = below < Math.min(240, visible.length * 42 + 12) && above > below;
       const maxHeight = Math.min(280, upwards ? above : below);
-      setPosition({ left, width, top: upwards ? rect.top - Math.min(maxHeight, visible.length * 42 + 12) - 5 : rect.bottom + 5, maxHeight });
+      setPosition({ ...horizontal,
+        top: upwards ? rect.top - Math.min(maxHeight, visible.length * 42 + 12) - 5 : rect.bottom + 5, maxHeight });
     };
     place();
+    const sizeObserver = fitMenu ? new ResizeObserver(place) : undefined;
+    if (anchor.current) sizeObserver?.observe(anchor.current);
     const scrollChanged = capturePopupScroll(anchor.current);
     const dismissOutside = (event: Event) => {
       if (event.target instanceof Node && !anchor.current?.contains(event.target) && !popup.current?.contains(event.target)) setOpen(false);
@@ -84,6 +93,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
     window.addEventListener('wheel', dismissOnScroll, { capture: true, passive: true });
     window.addEventListener(touchScrollEvent, dismissOnScroll, { capture: true, passive: true });
     return () => {
+      sizeObserver?.disconnect();
       if (!heading) document.removeEventListener('pointerdown', dismissOutside);
       document.removeEventListener('focusin', dismissOutside);
       window.removeEventListener('resize', place);
@@ -93,7 +103,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
       window.removeEventListener('wheel', dismissOnScroll, true);
       window.removeEventListener(touchScrollEvent, dismissOnScroll, true);
     };
-  }, [expanded, visible.length, minMenuWidth, heading]);
+  }, [expanded, visible.length, minMenuWidth, heading, fitMenu]);
   useEffect(() => {
     const menu = popup.current;
     const option = menu?.querySelector<HTMLElement>('[data-active=true]');
@@ -141,6 +151,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
       }
     },
   };
+  const triggerLabel = <OptionLabel label={selectedLabel} leading={heading ? undefined : selected?.leading} trailing={selected?.trailing} inTrigger />;
   return <Anchor className={heading ? 'dropdown heading-dropdown' : 'dropdown'} ref={element => { anchor.current = element; }}>
     {editable ? <input {...props} required={required} autoComplete="off" value={value} onFocus={show} onClick={show} onChange={event => { onChange(event.target.value); setActive(0); setOpen(true); }} />
       : <button {...props} aria-description={selected?.trailing && typeof selected.description === 'string' ? selected.description : undefined} ref={triggerRef} type="button" className="select-trigger" onClick={event => {
@@ -152,7 +163,10 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
           show();
         }
       }}>
-        <OptionLabel label={selectedLabel} leading={heading ? undefined : selected?.leading} trailing={selected?.trailing} inTrigger />
+        {fitOptionLabels ? <span className="select-trigger-labels">
+          {options.map(option => <span key={option.value} aria-hidden="true">{option.label}</span>)}
+          {triggerLabel}
+        </span> : triggerLabel}
         <Icon name="ArrowShortBottom" />
       </button>}
     {expanded && heading && createPortal(<div className="heading-select-backdrop" aria-hidden="true"
@@ -160,7 +174,9 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
         setOpen(false);
         anchor.current?.querySelector('button')?.focus({ preventScroll: true });
       }} />, portalTarget)}
-    {expanded && createPortal(<div ref={popup} id={id} role="listbox" aria-label={label} className={heading ? 'select-menu heading-select-menu' : 'select-menu'} style={position}
+    {expanded && createPortal(<div ref={popup} id={id} role="listbox" aria-label={label}
+      className={`select-menu${heading ? ' heading-select-menu' : ''}${fitMenu ? ' select-menu-fit' : ''}`}
+      style={fitMenu ? { ...position, width: 'max-content' } : position}
       onMouseDown={event => event.preventDefault()}>
       {visible.map((option, index) => <div role="option" id={`${id}-${index}`} key={option.value} aria-selected={option.value === value}
         aria-label={option.description ? option.label : undefined} aria-describedby={option.description ? `${id}-detail-${index}` : undefined}
@@ -170,7 +186,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
           if (event.pointerType !== 'touch') setActive(index);
         }} onClick={() => choose(option)}>
         {option.description ? <span className="select-option-detail"><OptionLabel {...option} />
-          <small id={`${id}-detail-${index}`}>{option.description}</small></span> : <OptionLabel {...option} />}{option.value === value && <Icon name="Check" />}
+          <small id={`${id}-detail-${index}`}>{option.description}</small></span> : <OptionLabel {...option} />}{(fitMenu || option.value === value) && <Icon name="Check" />}
       </div>)}
     </div>, portalTarget)}
   </Anchor>;

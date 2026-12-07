@@ -608,7 +608,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       {!editorOpen && (!emptyGuide || section === 'characters') && <div className="library-browse-controls">
         {!emptyGuide && <LibrarySearchField label={searchLibraryLabel(section)} value={search} change={setSearch} />}
         {section === 'characters' && <TagFilterMenu library={library} busy={busy} run={run} selected={filters} change={setFilters} />}
-        {!emptyGuide && <div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} /></div>}
+        {!emptyGuide && <div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} fitOptionLabels /></div>}
       </div>}
       </Fragment>
     </LibraryHeader>

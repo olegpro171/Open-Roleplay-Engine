@@ -35,6 +35,71 @@ test('complete built-in languages omit the English fallback warning', async ({ p
   await expect(page.getByRole('region', { name: 'Язык', exact: true })).not.toContainText('Переведено');
 });
 
+test('chat sorting fits every localized option and its checkmark without resizing on selection', async ({ page }) => {
+  const session = await page.request.get('/api/session').then(response => response.json());
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+
+  async function checkLayout(language: typeof englishMessages | typeof russianMessages) {
+    const sortName = language['libraryActions.sort.chats'];
+    const sort = page.getByRole('combobox', { name: sortName, exact: true });
+    const menu = page.getByRole('listbox', { name: sortName, exact: true });
+    const search = page.getByRole('searchbox', { name: language['libraryActions.search.chats'], exact: true });
+    const selectedLabel = sort.locator('.select-label');
+    let desktopWidth = 0;
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await sort.press('ArrowDown');
+      const options = menu.getByRole('option');
+      await expect(options).toHaveCount(8);
+      const labels = await options.allTextContents();
+      const initial = (await sort.boundingBox())!;
+      const searchBox = (await search.boundingBox())!;
+      const menuWidth = (await menu.boundingBox())!.width;
+      expect(initial.height).toBe(searchBox.height);
+      expect(initial.x + initial.width).toBeLessThanOrEqual(width);
+      if (width === 1440) desktopWidth = initial.width;
+      for (const label of labels) {
+        await menu.getByRole('option', { name: label, exact: true }).click();
+        await expect(selectedLabel).toHaveText(label);
+        const dimensions = await selectedLabel.evaluate(node => ({ available: node.clientWidth, text: node.scrollWidth }));
+        expect(dimensions.available, `${label} at ${width}px`).toBeGreaterThanOrEqual(dimensions.text);
+        expect((await sort.boundingBox())!.width).toBe(initial.width);
+        await sort.press('ArrowDown');
+        const checked = menu.getByRole('option', { name: label, exact: true, selected: true });
+        await expect(checked.locator('svg')).toBeVisible();
+        const lines = await checked.locator('.select-option-text').evaluate(node => {
+          const text = document.createRange();
+          text.selectNodeContents(node);
+          return text.getClientRects().length;
+        });
+        expect(lines, `Checked option “${label}” at ${width}px`).toBe(1);
+        const menuBox = (await menu.boundingBox())!;
+        expect(menuBox.width).toBe(menuWidth);
+        expect(menuBox.x).toBeGreaterThanOrEqual(0);
+        expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(width);
+        expect(menuBox.x + menuBox.width, `Menu right edge at ${width}px`).toBeCloseTo(initial.x + initial.width, 1);
+      }
+      await sort.press('Escape');
+    }
+    return desktopWidth;
+  }
+
+  await navigateWorkspace(page, 'Libraries');
+  await selectLibraryCategory(page, 'Chats');
+  const englishWidth = await checkLayout(englishMessages);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
+  await page.getByRole('option', { name: 'Русский', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+  await navigateWorkspace(page, 'Библиотека');
+  expect(await checkLayout(russianMessages)).toBeGreaterThan(englishWidth);
+});
+
 for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and preserves chat input at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
   const session = await page.request.get('/api/session').then(response => response.json());
