@@ -190,4 +190,6 @@ export const impersonateSchema = retrySchema.extend({ draft: z.string().max(100_
 export const savedImpersonateCommandSchema = impersonateSchema.pick({ draft: true, sessionId: true }).extend({ kind: z.literal('impersonate') });
 export type SuggestionChoice = { id: string; text: string; number: number; previous: string | null; next: string | null };
 export const editSchema = z.object({ revision: revisionSchema, text: z.string().max(100_000) }).strict();
-export const passwordSchema = z.object({ password: z.string().min(12).max(256) }).strict();
+export const ownerPasswordMinLength = 8;
+export const ownerPasswordMaxLength = 256;
+export const passwordSchema = z.object({ password: z.string().min(ownerPasswordMinLength).max(ownerPasswordMaxLength) }).strict();

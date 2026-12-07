@@ -11,7 +11,7 @@ import { impersonate, SuggestionPanel, type SendableSuggestion } from './Imperso
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
 import { ChatBranches } from './ChatBranches';
 import { chatGroupId, readBranchSelections, storeBranchSelection } from './chat-selection';
-import { applyInstallIcon, applyTheme, brandMarkUrl, useTheme } from './theme';
+import { applyInstallIcon, applyTheme, useTheme } from './theme';
 import { faviconLinks } from '../shared/favicon';
 import { stateLabel } from './localization-labels';
 import type { MessageText } from './localization';
@@ -26,7 +26,7 @@ import { Icon } from './Icon';
 import { ApplicationSettings } from './ApplicationSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
-import type { MemorySnapshot } from '../shared/contracts';
+import { ownerPasswordMinLength, ownerPasswordMaxLength, type MemorySnapshot } from '../shared/contracts';
 import { api, ApiError, datasetChanged } from './api';
 import { changeSchema } from '../shared/changes';
 import { observeServerEvents } from './server-events';
@@ -1626,11 +1626,10 @@ function EmptyTranscript({ connected, canGenerate, generate, openSettings }: {
   </div>;
 }
 
-function BrandMark({ framed = false }: { framed?: boolean }) {
+function BrandMark() {
   const theme = useTheme();
-  const size = framed ? 40 : 60;
-  return <img className="brand-mark" src={framed ? brandMarkUrl[theme] : faviconLinks(theme).svg}
-    alt="" width={size} height={size} />;
+  return <img className="brand-mark" src={faviconLinks(theme).svg}
+    alt="" width={60} height={60} />;
 }
 
 function Login({ session, onLogin }: { session: Session; onLogin: () => Promise<void> }) {
@@ -1638,12 +1637,29 @@ function Login({ session, onLogin }: { session: Session; onLogin: () => Promise<
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const passwordId = useId();
+  const hintId = useId();
   useEffect(() => { setPasswordVisible(false); }, [session.setupRequired]);
   const [error, setError] = useTextState('');
   const [busy, setBusy] = useState(false);
-  return <main className="login"><div className="login-card"><BrandMark framed /><h1>{session.setupRequired ? t("app.your_stories_start_here") : t("app.welcome_back")}</h1>{session.setupRequired && <p>{t("app.create_the_owner_password_on_the_server")}</p>}<form onSubmit={async (event) => {
+  return <main className="login"><div className="login-card"><BrandMark /><h1>{session.setupRequired ? t("app.your_stories_start_here") : t("app.welcome_back")}</h1>{session.setupRequired && <p>{t("app.create_the_owner_password_on_the_server")}</p>}<form onSubmit={async (event) => {
     event.preventDefault(); setBusy(true); setError('');
     try { await api(session.setupRequired ? '/setup' : '/login', 'POST', { password }); setPassword(''); setPasswordVisible(false); await onLogin(); }
     catch (error) { setError(errorText(error, msg("app.could_not_sign_in"))); } finally { setBusy(false); }
-  }}><label htmlFor={passwordId}>{t("app.owner_password")}</label><div className="password-input-row"><input id={passwordId} type={passwordVisible ? 'text' : 'password'} required minLength={12} maxLength={256} autoComplete={session.setupRequired ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="secondary" aria-label={t(passwordVisible ? "app.hide_password" : "app.show_password")} title={t(passwordVisible ? "app.hide_password" : "app.show_password")} onClick={() => setPasswordVisible(value => !value)}><Icon name={passwordVisible ? "EyeOffOutline" : "EyeOutline"} /></button></div>{error && <p role="alert">{error}</p>}<button disabled={busy}>{busy ? t("app.opening") : session.setupRequired ? t("app.create_owner_account") : t("app.sign_in")}</button></form></div></main>;
+  }}>
+    <div className="owner-password-label">
+      <label htmlFor={passwordId}>{t("app.owner_password")}</label>
+      {session.setupRequired && <small id={hintId} className="muted">{t("app.owner_password_minimum", { minimum: ownerPasswordMinLength })}</small>}
+    </div>
+    <div className="password-input-row">
+      <input id={passwordId} type={passwordVisible ? 'text' : 'password'} required
+        aria-describedby={session.setupRequired ? hintId : undefined} minLength={ownerPasswordMinLength} maxLength={ownerPasswordMaxLength}
+        autoComplete={session.setupRequired ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} />
+      <button type="button" className="secondary" aria-label={t(passwordVisible ? "app.hide_password" : "app.show_password")}
+        title={t(passwordVisible ? "app.hide_password" : "app.show_password")} onClick={() => setPasswordVisible(value => !value)}>
+        <Icon name={passwordVisible ? "EyeOffOutline" : "EyeOutline"} />
+      </button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <button disabled={busy}>{busy ? t("app.opening") : session.setupRequired ? t("app.create_owner_account") : t("app.sign_in")}</button>
+  </form></div></main>;
 }

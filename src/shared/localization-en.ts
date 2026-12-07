@@ -464,6 +464,7 @@ export const englishMessages = {
   "story_home.discard_turn_edit": "Close this chat and discard the unsaved turn edit? Your composer draft will be kept.",
   "app.create_the_owner_password_on_the_server": "Create a password. Use it to access your saved chats from your devices.",
   "app.could_not_sign_in": "Could not sign in.",
+  "app.owner_password_minimum": "At least {{minimum}} characters",
   "app.owner_password": "Owner password",
   "app.opening": "Opening…",
   "app.create_owner_account": "Create owner account",

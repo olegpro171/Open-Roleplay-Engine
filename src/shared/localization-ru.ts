@@ -471,6 +471,7 @@ export const russianMessages = {
   "story_home.discard_turn_edit": "Закрыть чат и отменить несохранённые правки хода? Черновик сообщения сохранится.",
   "app.create_the_owner_password_on_the_server": "Придумайте пароль. Он нужен для доступа к сохранённым чатам с ваших устройств.",
   "app.could_not_sign_in": "Не удалось войти.",
+  "app.owner_password_minimum": "Не менее {{minimum}} символов",
   "app.owner_password": "Пароль владельца",
   "app.opening": "Открытие…",
   "app.create_owner_account": "Создать учётную запись владельца",
