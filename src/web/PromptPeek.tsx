@@ -131,8 +131,8 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => openModal(dialog.current), []);
   const entries = new Map(request?.layout?.map(part => [part.messageIndex, part]));
-  return <ModalDialog ref={dialog} className="prompt-peek" aria-labelledby="prompt-peek-title" onDismiss={close}>
-    <div className="peek-content"><div className="peek-heading"><div><p className="eyebrow">{t("prompt_peek.current_input")}</p><h2 id="prompt-peek-title">{t("app.prompt_peek")}</h2></div><button className="secondary" onClick={close} title={t("prompt_peek.close_peek")}><Icon name="Close" /><span className="sr-only">{t("prompt_peek.close_peek")}</span></button></div>
+  return <ModalDialog ref={dialog} className="prompt-peek prompt-peek-dialog" aria-labelledby="prompt-peek-title" onDismiss={close}>
+    <div className={request || error ? "peek-content" : "peek-content peek-counting"}><div className="peek-heading"><div><p className="eyebrow">{t("prompt_peek.current_input")}</p><h2 id="prompt-peek-title">{t("app.prompt_peek")}</h2></div><button className="secondary" onClick={close} title={t("prompt_peek.close_peek")}><Icon name="Close" /><span className="sr-only">{t("prompt_peek.close_peek")}</span></button></div>
       {request ? <>
       <p className="small muted">{t("prompt_peek.resolved_messages_in_model_order_including_unsent")}</p>
       <WarningMessages messages={[...(stale ? [message("prompt_peek.memory_is_out_of_date_repair_and")] : []), ...requestWarnings(request)]} />

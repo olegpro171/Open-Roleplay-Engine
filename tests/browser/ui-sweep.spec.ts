@@ -1,6 +1,6 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect, test, type Page } from '@playwright/test';
-import { openChatTool } from './chat-tools';
+import { openChatTool, openSidebarPromptPeek } from './chat-tools';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
@@ -33,6 +33,48 @@ async function setup(page: Page, targetInputTokens = 20_000) {
   await expect(page.getByLabel('Your next turn')).toBeVisible();
   return snapshot;
 }
+
+test('Prompt Peek stays in place while the current input is counted', async ({ page }) => {
+  await setup(page);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/preview', async route => {
+    if (route.request().postDataJSON().detail === 'full') await gate;
+    await route.continue();
+  });
+  await page.getByLabel('Your next turn').fill('I listen at the door.');
+  await openSidebarPromptPeek(page);
+  const peek = page.getByRole('dialog', { name: 'Prompt peek' });
+  const counting = peek.getByText('Counting current input…', { exact: true });
+  const widths = [1440, 801, 800, 390];
+  const loadingBounds = [];
+  try {
+    await expect(counting).toBeVisible();
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 844 });
+      loadingBounds.push(await peek.boundingBox());
+      const centerOffset = await counting.evaluate(label => {
+        const dialog = label.closest('dialog')!;
+        const header = dialog.querySelector('.peek-heading')!.getBoundingClientRect();
+        const bounds = dialog.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const text = range.getBoundingClientRect();
+        return {
+          x: (text.left + text.right - bounds.left - bounds.right) / 2,
+          y: (text.top + text.bottom - header.bottom - bounds.bottom) / 2,
+        };
+      });
+      expect(Math.abs(centerOffset.x)).toBeLessThan(2);
+      expect(Math.abs(centerOffset.y)).toBeLessThan(8);
+    }
+  } finally { release(); }
+  await expect(peek.getByRole('heading', { name: 'Assembled prompt' })).toBeVisible();
+  for (const [index, width] of widths.entries()) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await peek.boundingBox()).toEqual(loadingBounds[index]);
+  }
+});
 
 for (const width of [1440, 390]) test(`next request updates automatically and retries failed previews at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });

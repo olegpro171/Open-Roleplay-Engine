@@ -1598,7 +1598,7 @@ export function App() {
       estimateError={liveError} retryEstimate={retryLive} locked={working || busy || dataChanged || snapshot.memory.awaitingReview}
       close={() => setPinnedChat(null)} refresh={refresh}
       jump={(turnId, revision) => moveTranscript({ chatId: snapshot.id, turnId, revision })} />}
-    {peek && <PromptPeek stale={memoryStale} request={inspectionCurrent ? preview.request : null} error={inspectionError} retry={retryLive} close={() => setPeek(false)} />}
+    {peek && <PromptPeek stale={memoryStale} request={inspectionCurrent ? preview.request : null} error={previewError} retry={retryLive} close={() => setPeek(false)} />}
     {authorNoteOpen && tab === 'story' && snapshot && authorNote.draft && <AuthorNoteDialog key={snapshot.id} note={authorNote.draft} editor={authorNote.editor}
       chat={snapshot.id} revision={snapshot.revision} viewVersion={viewGuideVersion} pending={authorNote.pending} learning={learning}
       restore={version => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/guidance/versions/${version}/restore`, 'POST', { revision: snapshot.revision }))}
