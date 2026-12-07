@@ -221,7 +221,7 @@ export function useNumberDraft(initial?: Record<string, string>) {
   return { values, set, dirty: Object.keys(values).length > 0 };
 }
 
-export function NumberInput({ value, onChange, onEdit, min = 1, max = 10_000_000, draftField, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'max' | 'type'> & { value: number; onChange: (value: number) => void; onEdit?: () => void; min?: number; max?: number; draftField?: string }) {
+export function NumberInput({ value, onChange, onEdit, min = 1, max = 10_000_000, draftField, autosaveLabel, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'max' | 'type'> & { value: number; onChange: (value: number) => void; onEdit?: () => void; min?: number; max?: number; draftField?: string; autosaveLabel?: string }) {
   useLocale();
   const numberLocale = locale();
   const [text, setText] = useState(String(value));
@@ -230,18 +230,39 @@ export function NumberInput({ value, onChange, onEdit, min = 1, max = 10_000_000
   const input = useRef<HTMLInputElement>(null);
   const published = useRef(value);
   useEffect(() => { if (value !== published.current) { setText(String(value)); published.current = value; } }, [value]);
-  useEffect(() => { input.current?.setCustomValidity(visibleText !== '' && (!/^\d+$/.test(visibleText) || Number(visibleText) < min || Number(visibleText) > max) ? t("controls.enter_a_whole_number_from_to", { value: min.toLocaleString(numberLocale), value2: max.toLocaleString(numberLocale) }) : ''); }, [visibleText, min, max, numberLocale]);
-  return <input {...props} ref={input} type="text" inputMode="numeric" pattern="[0-9]+" value={visibleText} onChange={event => {
-    const next = event.target.value;
-    onEdit?.();
-    const numeric = /^\d+$/.test(next);
-    const parsed = Number(next);
-    if (draftField && draft) {
+  const errorId = useId();
+  const [blurredInvalid, setBlurredInvalid] = useState(false);
+  const invalid = visibleText === ''
+    ? !!autosaveLabel && props.required
+    : !/^\d+$/.test(visibleText) || Number(visibleText) < min || Number(visibleText) > max;
+  const message = invalid ? t('controls.enter_a_whole_number_from_to', { value: min.toLocaleString(numberLocale), value2: max.toLocaleString(numberLocale) }) : '';
+  useEffect(() => { input.current?.setCustomValidity(message); }, [message]);
+  const showError = !!autosaveLabel && blurredInvalid && !!message && !props.disabled;
+  const field = <input {...props} ref={input} type="text" inputMode="numeric" pattern="[0-9]+" value={visibleText}
+    aria-label={autosaveLabel ?? props['aria-label']} aria-invalid={showError || props['aria-invalid']}
+    aria-describedby={[props['aria-describedby'], showError && errorId].filter(Boolean).join(' ') || undefined}
+    onBlur={event => {
+      if (autosaveLabel) setBlurredInvalid(!!message);
+      props.onBlur?.(event);
+    }} onChange={event => {
+      const next = event.target.value;
+      onEdit?.();
+      const numeric = /^\d+$/.test(next);
+      const parsed = Number(next);
       const valid = numeric && parsed >= min && parsed <= max;
-      draft.set(draftField, valid ? undefined : next);
-      if (!valid) return;
-    }
-    setText(next);
-    if (numeric) { published.current = parsed; onChange(parsed); }
-  }} />;
+      if (draftField && draft) {
+        draft.set(draftField, valid ? undefined : next);
+        if (!valid) return;
+      }
+      setText(next);
+      if (autosaveLabel) {
+        if (!valid) return;
+        setBlurredInvalid(false);
+      }
+      if (numeric) { published.current = parsed; onChange(parsed); }
+    }} />;
+  if (!autosaveLabel) return field;
+  return <label>{autosaveLabel}{field}
+    {showError && <small id={errorId} role="alert" className="settings-number-error">{message}</small>}
+  </label>;
 }

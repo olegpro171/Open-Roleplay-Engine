@@ -29,9 +29,17 @@ for (const width of [1440, 390]) {
     const mode = defaults.getByRole('combobox', { name: 'Memory mode', exact: true });
     await expect(target).toHaveValue('32000');
     await expect(mode).toHaveText('Maximum compression');
-    await target.fill('0');
-    expect((await readDefaults(page)).settings.targetInputTokens).toBe(defaultChatPolicy.targetInputTokens);
+    for (const invalid of ['0', '1.5', '']) {
+      await target.fill(invalid);
+      await target.press('Tab');
+      await expect(mode).toBeFocused();
+      await expect(defaults.getByRole('alert')).toContainText('Enter a whole number');
+      await expect(target).toHaveAccessibleDescription(/Enter a whole number/);
+      await expect(target).toHaveValue(invalid);
+      expect((await readDefaults(page)).settings.targetInputTokens).toBe(defaultChatPolicy.targetInputTokens);
+    }
     await target.fill('24000');
+    await expect(defaults.getByRole('alert')).toHaveCount(0);
     await mode.click();
     await page.getByRole('option', { name: 'Fit input target', exact: true }).click();
     await expect.poll(async () => (await readDefaults(page)).settings).toMatchObject({ targetInputTokens: 24000, memoryMode: 'target' });
@@ -81,6 +89,10 @@ for (const width of [1440, 390]) {
       await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
       const defaults = page.getByRole('region', { name: 'New chat defaults', exact: true });
       await expect(defaults.getByRole('combobox', { name: 'Memory mode', exact: true })).toHaveText('Maximum compression');
+      const target = defaults.getByRole('textbox', { name: 'Target input tokens', exact: true });
+      await target.fill('0');
+      await target.press('Tab');
+      await expect(defaults.getByRole('alert')).toBeVisible();
       await defaults.screenshot({ path: testInfo.outputPath(`${theme}-maximum-compression-${width}.png`), animations: 'disabled' });
       await navigateWorkspace(page, 'Libraries');
       for (const { category, preset } of builtIns) {

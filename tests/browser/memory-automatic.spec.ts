@@ -42,7 +42,12 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       await expect(region.getByRole('checkbox', { name: 'Allow input size to overshoot target' })).toBeChecked();
       const threshold = region.getByLabel('Overshoot threshold (tokens)', { exact: true });
       await expect(threshold).toHaveValue('100');
+      await threshold.fill('-1');
+      await threshold.press('Tab');
+      await expect(region.getByRole('alert')).toBeVisible();
+      expect((await preferences(page)).settings.maximumOvershootTokens).toBe(100);
       await threshold.fill('200');
+      await expect(region.getByRole('alert')).toHaveCount(0);
       await expect.poll(async () => (await preferences(page)).settings.maximumOvershootTokens).toBe(200);
       await region.getByRole('checkbox', { name: 'Allow input size to overshoot target' }).uncheck();
       await expect(threshold).toBeDisabled();

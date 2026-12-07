@@ -36,7 +36,7 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
         <label className="checkbox"><input type="checkbox" checked={draft.automatic} disabled={disabled} onChange={event => autosave.update({ automatic: event.target.checked, port: event.target.checked ? 3000 : draft.port, interfaceId: event.target.checked ? null : draft.interfaceId ?? status?.interfaces[0]?.id ?? null })} />{t("lan_settings.select_network_automatically")}</label>
         {!draft.automatic && <div className="form-grid lan-network-fields">
           <label>{t("lan_settings.local_network")}<Dropdown aria-label={t("lan_settings.local_network")} value={draft.interfaceId ?? ''} disabled={disabled} options={options} onChange={value => autosave.update({ interfaceId: value || null })} /></label>
-          <label>{t("lan_settings.lan_port")}<NumberInput className="settings-number" min={1024} max={65535} required value={draft.port} disabled={disabled} onChange={port => { if (lanSettingsSchema.shape.port.safeParse(port).success) autosave.update({ port }); }} /></label>
+          <NumberInput autosaveLabel={t('lan_settings.lan_port')} className="settings-number" min={1024} max={65535} required value={draft.port} disabled={disabled} onChange={port => { if (lanSettingsSchema.shape.port.safeParse(port).success) autosave.update({ port }); }} />
         </div>}
       </div>
     </div>}

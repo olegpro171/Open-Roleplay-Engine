@@ -1396,6 +1396,7 @@ label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-
 .settings-row > .checkbox { min-block-size:44px; inline-size:fit-content; max-inline-size:100%; }
 .settings-row > .checkbox + .field-help { margin-block-start:0; }
 .settings-field { max-inline-size:24rem; }
+.settings-number-error { color:var(--danger-text); }
 .settings-number { max-inline-size:12rem; }
 .settings-panel .actions > button { min-height:44px; }
 .speech-color-defaults { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap:16px 24px; }

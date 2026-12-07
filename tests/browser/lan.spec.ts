@@ -37,6 +37,8 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     if (request.url().endsWith('/api/application/lan') && request.method() === 'PUT') portWrites.push(request.postDataJSON().port);
   });
   await port.fill('80');
+  await port.press('Tab');
+  await expect(port).toHaveAccessibleDescription(/Enter a whole number/);
   await expect(port).toHaveValue('80');
   expect(await port.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(false);
   await port.fill('');
