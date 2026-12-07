@@ -57,6 +57,7 @@ Use the sections relevant to the task:
 
 ### Design conventions for new or revised UI
 
+- **Dialogs that load or refresh content.** Keep the dialog’s size and position stable as it switches between loading and ready states. Center a standalone loading label in the content area and keep footer actions in place as results arrive or text wraps. Verify with a delayed read at desktop and phone widths, comparing the dialog and button positions before and after the content appears.
 - **Expandable sections.** Use native `<details>` with the shared `DisclosureSummary` heading and its trailing chevron. Never use the browser-default disclosure triangle or a text triangle as its replacement.
 - **Dropdowns.** Keep the selected label on one line and fade its trailing edge only when the text overflows. Keep portraits and arrows visible. Show the full label in the open menu.
 - **Underlined navigation tabs.** Use the underline to identify the selected tab. Omit the pointer-press outline and preserve a visible keyboard focus indicator.

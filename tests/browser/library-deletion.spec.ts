@@ -121,10 +121,12 @@ test('keeps a Character’s Lorebook by default and supports deleting both', asy
   try {
     await open('Second Keeper');
     await expect.poll(() => reviews).toBe(1);
+    const loadingBounds = await dialog.boundingBox();
     await page.clock.runFor(999);
     await expect(progress).toHaveCount(0);
     release();
     await expect(confirm).toBeEnabled();
+    expect(await dialog.boundingBox()).toEqual(loadingBounds);
     await page.clock.runFor(1);
     await expect(progress).toHaveCount(0);
 

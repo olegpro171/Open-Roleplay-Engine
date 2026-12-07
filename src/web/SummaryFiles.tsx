@@ -113,20 +113,22 @@ function SummaryImportReview({ file, path, revision, current, blocked, close, re
     aria-labelledby={heading} aria-describedby={review ? description : undefined} onDismiss={() => { if (!submitting.current) close(); }}>
     <h2 id={heading}>{t('summary_file.review')}</h2>
     <p dir="auto">{file.name}</p>
-    {!review && !failure && current && <p role="status">{t('summary_file.checking')}</p>}
-    {review && <>
-      <p id={description}>{t('summary_file.replace_description')}</p>
-      <div className="budget">
-        <span>{t('summary_file.version_counts', { existing: review.preview.existingVersions, incoming: review.preview.importedVersions })}</span>
-        <span>{t('summary_file.archived_count', { count: review.preview.archivedTurns })}</span>
-      </div>
-    </>}
-    {failure && <p className="error-banner" role="alert">{formatMessage(failure.message)}</p>}
-    {!current && !saving && !failure && <p className="error-banner" role="alert">{t('summary_file.review_changed')}</p>}
-    {saving && <p role="status">{t('summary_file.replacing')}</p>}
+    <div className="import-review-body">
+      {!review && !failure && current && <p className="import-review-loading" role="status">{t('summary_file.checking')}</p>}
+      {review && <>
+        <p id={description}>{t('summary_file.replace_description')}</p>
+        <div className="budget">
+          <span>{t('summary_file.version_counts', { existing: review.preview.existingVersions, incoming: review.preview.importedVersions })}</span>
+          <span>{t('summary_file.archived_count', { count: review.preview.archivedTurns })}</span>
+        </div>
+      </>}
+      {failure && <p className="error-banner" role="alert">{formatMessage(failure.message)}</p>}
+      {!current && !saving && !failure && <p className="error-banner" role="alert">{t('summary_file.review_changed')}</p>}
+      {saving && <p role="status">{t('summary_file.replacing')}</p>}
+    </div>
     <div className="actions">
       <button type="button" className="secondary" disabled={saving} onClick={close}>{t('character_import.cancel')}</button>
-      {review && <button type="button" className="danger" disabled={saving || !current || blocked || failure?.uncertain} onClick={() => void replace()}>
+      {(review || !failure && current) && <button type="button" className="danger" disabled={!review || saving || !current || blocked || failure?.uncertain} onClick={() => void replace()}>
         {t('summary_file.replace')}
       </button>}
     </div>
