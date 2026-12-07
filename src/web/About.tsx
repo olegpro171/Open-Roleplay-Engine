@@ -1,6 +1,7 @@
+import { ReadFailure } from './InlineNotice';
 import { useWorkspaceReads } from './retained-reads';
 import { useRetainedRead } from './useRetainedRead';
-import { formatMessage, t, useLocale } from './localization';
+import { t, useLocale } from './localization';
 import { buildInfoSchema } from '../shared/build-info';
 import { api } from './api';
 
@@ -12,7 +13,7 @@ export function About({ serverConnection }: { serverConnection: number }) {
   const info = read.value;
   return <section className="settings-section settings-about" aria-labelledby="about-heading">
     <h2 id="about-heading" tabIndex={-1}>{t("about.about_ore")}</h2>
-    {read.error ? <p role="alert">{formatMessage(read.error)} <button onClick={read.retry}>{t("about.retry_build_information")}</button></p>
+    {read.error ? <ReadFailure message={read.error} retry={read.retry} label={t('about.retry_build_information')} />
       : !info ? <p role="status">{t("about.loading_build_information")}</p> : <dl className="about-version">
         <dt>{t("about.commit")}</dt><dd><code>{info.commit ?? t("about.unavailable_source_without_git_metadata")}</code></dd>
         <dt>{t("about.database_schema")}</dt><dd>{info.schema}</dd>

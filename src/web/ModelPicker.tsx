@@ -1,3 +1,4 @@
+import { ReadFailure } from './InlineNotice';
 import { RecentReads, useWorkspaceReads } from './retained-reads';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,7 +9,7 @@ import { FadingLabel } from './Controls';
 import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
 import { EditorFieldError } from './LibraryEditorFields';
-import { errorText, formatMessage, LocalizedError, message, t, useLocale, type MessageText } from './localization';
+import { errorText, LocalizedError, message, t, useLocale, type MessageText } from './localization';
 
 type ModelSource = { endpoint: string; connectionId?: string; apiKey?: string };
 type Discovery = { kind: 'loading' } | { kind: 'ready'; models: DiscoveredModel[] } | { kind: 'failed'; error: MessageText };
@@ -154,10 +155,8 @@ function ModelPicker({ cache, value, endpoint, connectionId, apiKey, cancel, sel
       </div>
       <div ref={list} className="model-picker-list" role="region" aria-label={t('model_picker.models')} aria-busy={discovery.kind === 'loading'}>
         {discovery.kind === 'loading' && <p className="small" role="status">{t('model_picker.loading')}</p>}
-        {discovery.kind === 'failed' && <div className="model-picker-notice">
-          <p className="small connection-error" role="alert">{formatMessage(discovery.error)}</p>
-          <button type="button" className="secondary" onClick={() => setAttempt(current => current + 1)}>{t('model_picker.retry')}</button>
-        </div>}
+        {discovery.kind === 'failed' && <ReadFailure message={discovery.error} label={t('model_picker.retry')}
+          retry={() => setAttempt(current => current + 1)} />}
         {discovery.kind === 'ready' && (matches.length ? <>
           {matches.slice(0, limit).map(model => <button key={model.id} type="button" className="quiet model-picker-option" data-model
             aria-pressed={model.id === value} onKeyDown={navigate} onClick={() => select(model)}>

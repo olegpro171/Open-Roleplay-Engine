@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { summaryFileBytes, summaryImportPreviewSchema, type SummaryImportPreview } from '../shared/summary-file';
@@ -7,7 +8,7 @@ import { openModal } from './dialog-focus';
 import { startDownload } from './downloads';
 import { Icon } from './Icon';
 import { LibraryImport } from './LibraryImport';
-import { errorText, formatMessage, LocalizedError, message, t, useLocale, type MessageText } from './localization';
+import { errorText, LocalizedError, message, t, useLocale, type MessageText } from './localization';
 import { ModalDialog } from './ModalDialog';
 
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
@@ -122,8 +123,8 @@ function SummaryImportReview({ file, path, revision, current, blocked, close, re
           <span>{t('summary_file.archived_count', { count: review.preview.archivedTurns })}</span>
         </div>
       </>}
-      {failure && <p className="error-banner" role="alert">{formatMessage(failure.message)}</p>}
-      {!current && !saving && !failure && <p className="error-banner" role="alert">{t('summary_file.review_changed')}</p>}
+      {failure && <InlineNotice message={failure.message} />}
+      {!current && !saving && !failure && <InlineNotice message={t('summary_file.review_changed')} />}
       {saving && <p role="status">{t('summary_file.replacing')}</p>}
     </div>
     <div className="actions">

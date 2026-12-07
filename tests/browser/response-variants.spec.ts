@@ -236,7 +236,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   try {
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
     await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
-    const offline = page.getByRole('status').filter({ hasText: 'Server unreachable.' });
+    const offline = page.getByRole('status').filter({ hasText: 'You can keep editing your draft while sending is unavailable.' });
     await offline.getByRole('button', { name: 'Dismiss', exact: true }).click();
     await expect(composerActions).toHaveAccessibleDescription('Show composer notices');
     await composerActions.click();

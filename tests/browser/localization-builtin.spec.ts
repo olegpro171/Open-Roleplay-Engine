@@ -167,9 +167,8 @@ for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]
       await page.getByLabel(input, { exact: true }).setInputFiles({
         name: 'sample.json', mimeType: 'application/json', buffer: Buffer.from(source),
       });
-      const warning = page.getByRole('dialog', { name: labels['warning.title'] });
-      await expect(warning.getByRole('alert')).toHaveText(explanation);
-      await warning.getByRole('button', { name: labels['app.dismiss'] }).click();
+      await expect(page.getByRole('alert')).toHaveText(explanation);
+      await expect(page.getByRole('dialog', { name: labels['warning.title'] })).toHaveCount(0);
     }
     for (const [category, input, source, explanation] of [
       ['labels.library.prompts', prompt, '{"name":"Sample"}', labels['library_import.invalid_prompt_field'].replace('{{field}}', 'blocks')],

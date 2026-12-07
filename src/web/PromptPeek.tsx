@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { CopyText, promptText } from './CopyText';
 import { FadingLabel } from './Controls';
 import { DisclosureSummary } from './DisclosureSummary';
@@ -152,7 +153,9 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
       </div>
       <section className="prompt-message-list" aria-label={t("prompt_peek.assembled_prompt")}><PromptMessages request={request} entries={entries} /></section>
       <details><DisclosureSummary>{t("prompt_peek.effective_request_parameters")}</DisclosureSummary><pre>{JSON.stringify({ ...request.body, messages: undefined }, null, 2)}</pre></details>
-      </> : <div role="status"><p>{error || t("app.counting_current_input")}</p>{error && retry && <button type="button" className="secondary" onClick={retry}>{t("app.retry_preview")}</button>}</div>}
+      </> : error ? <InlineNotice message={error}>
+        {retry && <button type="button" className="secondary" onClick={retry}>{t('app.retry_preview')}</button>}
+      </InlineNotice> : <p role="status">{t('app.counting_current_input')}</p>}
     </div>
   </ModalDialog>;
 }

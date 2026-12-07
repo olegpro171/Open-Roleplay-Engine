@@ -185,11 +185,11 @@ test('a stalled save becomes retryable and cannot leave Send permanently locked'
   const dialog = await openNote(page);
   await dialog.getByLabel('Author’s note').fill('Stalled note.');
   await page.clock.runFor(1100);
-  await expect(dialog.getByRole('alert')).toContainText('taking longer');
+  await expect(dialog.getByRole('status').filter({ hasText: 'taking longer' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Close Guidance' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.runFor(1100);
-  const slow = page.getByRole('alert').filter({ hasText: 'taking longer' });
+  const slow = page.getByRole('status').filter({ hasText: 'taking longer' });
   await slow.screenshot({ path: testInfo.outputPath('slow-note-save.png') });
   await slow.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(slow).toHaveCount(0);
@@ -791,7 +791,7 @@ test.describe('Automatic guidance', () => {
     await expect(page.locator('.composer-notices')).toBeEmpty();
     await page.request.post('/__test/mode',{data:{mode:'broken'}});
     await edit.click(); await page.locator('#turn-input').fill('It drifts.'); await learn.click();
-    await expect(page.getByText('Message edit saved. Automatic guidance could not be updated.')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Message edit saved' })).toContainText('Automatic guidance could not be updated.');
     expect((await state(page,id)).turns[0].assistant.text).toBe('It drifts.');
     expect((await note(page,id)).settings.guidance).toBe('Keep the river quiet.');
     expect(await calls()).toBe(baseline+2);

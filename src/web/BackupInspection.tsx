@@ -1,3 +1,4 @@
+import { ReadFailure } from './InlineNotice';
 import { DisclosureSummary } from './DisclosureSummary';
 import { useEffect, useState } from 'react';
 import { backupLimits, backupTables, type BackupTable, type BackupReview, type BackupPage, type BackupLeaf } from '../shared/backups';
@@ -111,7 +112,7 @@ function BackupBranch({ stageId,table,chat }: { stageId: string; table: BackupTa
     return () => controller.abort();
   },[open,offset,attempt,stageId,table,chat]);
   return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}><DisclosureSummary>{t(labels[table])}</DisclosureSummary>{open && <>
-    {error ? <p role="alert">{error} <button onClick={() => setAttempt(value => value+1)}>{t("application_settings.retry_branch")}</button></p> : !page ? <p role="status">{t("application_settings.loading_records")}</p> : <>
+    {error ? <ReadFailure message={error} retry={() => setAttempt(value => value + 1)} label={t('application_settings.retry_branch')} /> : !page ? <p role="status">{t("application_settings.loading_records")}</p> : <>
       {page.total === 0 && <p>{t("application_settings.no_saved_records")}</p>}{page.items.map(item => <BackupRecord key={item.key} stageId={stageId} table={table} item={item} />)}
       {page.total > backupLimits.page && <div className="actions"><button className="secondary" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0,value-backupLimits.page))}>{t("application_settings.previous_records")}</button><span>{t("application_settings.records_page", { total: page.total, value: Math.floor(offset/backupLimits.page)+1 })}</span><button className="secondary" disabled={offset+backupLimits.page >= page.total} onClick={() => setOffset(value => value+backupLimits.page)}>{t("application_settings.next_records")}</button></div>}
     </>}
@@ -128,7 +129,7 @@ function BackupRecord({ stageId,table,item }: { stageId: string; table: BackupTa
     return () => controller.abort();
   },[open,offset,attempt,stageId,table,item.key,field]);
   return <details className="backup-record" open={open} onToggle={event => setOpen(event.currentTarget.open)}><DisclosureSummary>{item.label}</DisclosureSummary>{open && <>
-    {error ? <p role="alert">{error} <button onClick={() => setAttempt(value => value+1)}>{t("application_settings.retry_record")}</button></p> : !leaf ? <p role="status">{t("application_settings.loading_record")}</p> : <>
+    {error ? <ReadFailure message={error} retry={() => setAttempt(value => value + 1)} label={t('application_settings.retry_record')} /> : !leaf ? <p role="status">{t("application_settings.loading_record")}</p> : <>
       {item.chatId && <div className="backup-chat-children">{(['turns','response_variants','generations','guidance_versions','guidance_operations','context_states','summaries','context_jobs','context_steps','lore_epochs','lore_states','lore_operations'] as const).map(child => <BackupBranch key={child} stageId={stageId} table={child} chat={item.chatId} />)}</div>}
       {leaf.imageUrl && <img src={leaf.imageUrl} alt={t("application_settings.saved_picture")} loading="lazy" />}
       <dl>{leaf.fields.map(field => <div key={field.name}><dt>{field.name}</dt><dd>{field.value}</dd></div>)}</dl>

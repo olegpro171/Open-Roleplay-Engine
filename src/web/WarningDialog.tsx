@@ -24,8 +24,7 @@ export function WarningDialog({ title, message, children, actions, close, return
   useLayoutEffect(() => openModal(dialog.current, returnFocus), []);
   return createPortal(<ModalDialog ref={dialog} className="confirmation-dialog warning-dialog" aria-labelledby={titleId}
     aria-describedby={message ? messageId : undefined} onDismiss={close}>
-    <span className="confirmation-symbol" aria-hidden="true">!</span>
-    <h2 id={titleId}>{title ?? t('warning.title')}</h2>
+    <h2 id={titleId} className="dialog-notice-title"><Icon name="ErrorOutline" />{title ?? t('warning.title')}</h2>
     <div className="warning-dialog-body">
       {message && <p id={messageId} role="alert">{formatMessage(message)}</p>}
       {typeof children === 'function' ? children(close) : children}

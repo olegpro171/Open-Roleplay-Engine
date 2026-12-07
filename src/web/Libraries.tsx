@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { ZodError } from 'zod';
 import { useWorkspaceReads } from './retained-reads';
 import { actionShortcutProps } from './action-shortcuts';
@@ -352,6 +353,25 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     setSearches(browsing.searches);
   }
   const [warning, setWarning] = useState<{ message: MessageText; returnFocus?: HTMLElement | null } | null>(null);
+  const [importFailure, setImportFailure] = useState<{ section: LibraryCategory; message: MessageText } | null>(null);
+  async function importFile<T>(read: () => Promise<T>, commit: (value: T) => Promise<void>) {
+    setImportFailure(null);
+    let committed = false;
+    const refreshed = await run(async () => {
+      let value: T;
+      try { value = await read(); }
+      catch (error) { setImportFailure({ section, message: errorText(error) }); return; }
+      try {
+        await commit(value);
+        committed = true;
+      }
+      catch (error) {
+        if (!(error instanceof ApiError) || (error.status !== 400 && error.status !== 422)) throw error;
+        setImportFailure({ section, message: errorText(error) });
+      }
+    });
+    return committed && refreshed;
+  }
   const presetImportTrigger = useRef<HTMLButtonElement>(null);
   const [pendingBook, setPendingBook] = useState<string | null>(null);
   const [filters, setFilters] = useState(browsing.characterFilters);
@@ -359,6 +379,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
   function changeSection(kind: LibraryCategory, returnFocus?: HTMLElement) {
     leaveEditor(() => {
       setSection(kind);
+      setImportFailure(null);
       closeEditor();
       setDiagnostics([]);
     }, { returnFocus });
@@ -546,10 +567,12 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         }} />}
         {(section === 'personas') && <LibraryImport libraryShortcut label={t("libraries.import_personas")} description={t('library_import.persona_description')} accept=".json" disabled={busy} onChange={async e => {
           const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
-          await run(async () => {
+          await importFile(async () => {
             if (file.size > 2_000_000) throw new LocalizedError(msg("libraries.card_imports_are_limited_to_2_mb"));
             const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
-            const result = await api<{ diagnostics?: LoreDiagnostic[] }>('/library/import', 'POST', { revision: library.revision, requestId: newId(), kind: section, base64: btoa(binary) });
+            return btoa(binary);
+          }, async base64 => {
+            const result = await api<{ diagnostics?: LoreDiagnostic[] }>('/library/import', 'POST', { revision: library.revision, requestId: newId(), kind: section, base64 });
             setDiagnostics(result.diagnostics ?? []);
           });
         }} />}
@@ -562,11 +585,13 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             if (!file) return;
             const returnFocus = presetImportTrigger.current;
             let usedChatConnection = false;
-            const saved = await run(async () => {
+            const saved = await importFile(async () => {
               if (file.size > 1_000_000) throw new LocalizedError(msg("libraries.preset_file_is_too_large"));
               const value = parseLibraryJson(await file.text());
+              return section === 'prompts' ? readImportedPrompt(value) : value;
+            }, async value => {
               if (section === 'prompts') {
-                await api('/library', 'POST', { kind: section, revision: library.revision, data: readImportedPrompt(value) });
+                await api('/library', 'POST', { kind: section, revision: library.revision, data: value });
               } else {
                 const result = await api<{ usedChatConnection: boolean }>('/library/contexts/import', 'POST', { revision: library.revision, data: value });
                 usedChatConnection = result.usedChatConnection;
@@ -589,6 +614,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     </LibraryHeader>
     <Fragment key={section}>
     <FloatingWarningActions><LoreDiagnostics diagnostics={diagnostics} /></FloatingWarningActions>
+    {!editorOpen && importFailure?.section === section && <InlineNotice message={importFailure.message} />}
     {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}
     {section === 'chats' ? <>
       <div className="library-list chat-list">
@@ -886,7 +912,7 @@ function ConnectionTools({ connection, parameters, connectionId, apiKey, disable
     <div className="actions"><button type="button" className="secondary" disabled={disabled || testing} onClick={event => void diagnose('check', event.currentTarget.form)}>{t("libraries.check_connection")}</button><button type="button" className="secondary" disabled={disabled || testing} onClick={event => void diagnose('test', event.currentTarget.form)}>{t("libraries.send_test_message")}</button></div>
     <p className="small muted connection-help">{t("libraries.enter_your_provider_s_api_key_above")}</p>
     {testing && <p className="small" role="status">{t("libraries.testing_connection")}</p>}
-    {error && <p className="small connection-error" role="alert">{error}</p>}
+    {error && <InlineNotice message={error} />}
     {result && <div className="connection-test-result" role="status"><p className="small connection-success">{formatMessage(result.localized ?? result.message)}</p>{result.request && <><p className="small">{result.usage ? t("libraries.token_usage_input_output", { value: result.usage.inputTokens.toLocaleString(locale()), value2: result.usage.outputTokens.toLocaleString(locale()) }) : t("libraries.token_usage_unavailable")}</p><details><DisclosureSummary>{t("libraries.test_request_and_response")}</DisclosureSummary><pre>{JSON.stringify({ request: result.request, response: result.response, usage: result.usage }, null, 2)}</pre></details></>}</div>}
   </section>;
 }

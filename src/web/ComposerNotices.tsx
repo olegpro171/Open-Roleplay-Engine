@@ -1,7 +1,6 @@
+import { InlineNotice, NoticeDismiss } from './InlineNotice';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { datasetEpoch } from './api';
-import { Icon } from './Icon';
-import { t, useLocale } from './localization';
 
 // Outcomes belong to saved attempts. A collapsed recovery warning belongs to
 // the tab observing it (another tab may be online or have different edits).
@@ -15,9 +14,10 @@ type NoticeIdentity =
   | { kind: 'progress'; id: 'author-note-delay' | 'awaiting-send' };
 
 export type ComposerNotice = NoticeIdentity & {
+  title?: string;
   message: string;
   role: 'alert' | 'status';
-  tone?: 'error' | 'warning';
+  tone?: 'error' | 'warning' | 'neutral';
   action?: ReactNode;
   detail?: (messageId: string) => ReactNode;
 };
@@ -169,17 +169,12 @@ export function useComposerNotices(branchId: string | null, notices: ComposerNot
 export function ComposerNoticePanel({ notice, dismiss }: {
   notice: ComposerNotice; dismiss: (notice: ComposerNotice, keyboard: boolean) => void;
 }) {
-  useLocale();
   const messageId = useId();
-  const label = t('app.dismiss');
-  const surface = notice.tone === 'warning' ? 'error-banner author-note-save-delay' : notice.tone === 'error' ? 'error-banner' : 'recovery';
-  return <div className={`composer-notice ${surface}`} role={notice.role}>
-    <div className="composer-notice-body"><p id={messageId}>{notice.message}</p>{notice.action}</div>
-    <button type="button" className="quiet composer-notice-dismiss" aria-label={label} aria-describedby={messageId} title={label}
-      data-notice-id={notice.id}
-      onMouseDown={event => {
-        if (event.button === 0 && document.activeElement?.id === 'turn-input') event.preventDefault();
-      }} onClick={event => dismiss(notice, event.detail === 0)}><Icon name="Close" /></button>
-    {notice.detail && <div className="composer-notice-detail">{notice.detail(messageId)}</div>}
-  </div>;
+  return <InlineNotice title={notice.title} message={notice.message} messageId={messageId} role={notice.role}
+    tone={notice.tone} detail={notice.detail?.(messageId)} dismissButton={
+      <NoticeDismiss aria-describedby={messageId} data-notice-id={notice.id}
+        onMouseDown={event => {
+          if (event.button === 0 && document.activeElement?.id === 'turn-input') event.preventDefault();
+        }} onClick={event => dismiss(notice, event.detail === 0)} />
+    }>{notice.action}</InlineNotice>;
 }

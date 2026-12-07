@@ -1,3 +1,4 @@
+import { ReadFailure } from './InlineNotice';
 import { MemoryModeField } from './MemoryModeField';
 import { hasPromptMarker } from '../shared/library';
 import { roleplayConnectionId } from '../shared/chat-defaults';
@@ -151,10 +152,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   const diagnosticsLabel = t('libraries.prompt_configuration_warnings');
   const promptWarnings = diagnostics?.key !== diagnosticsKey || diagnostics.error
     ? <section className="chat-settings-diagnostics" aria-label={diagnosticsLabel}>
-        {diagnostics?.key !== diagnosticsKey ? <p className="muted" role="status">{t('libraries.checking_prompt_configuration')}</p> : <>
-          <p role="alert">{formatMessage(diagnostics.error)}</p>
-          <button type="button" className="secondary" onClick={() => setDiagnosticsRetry(value => value + 1)}>{t('libraries.check_again')}</button>
-        </>}
+        {diagnostics?.key !== diagnosticsKey ? <p className="muted" role="status">{t('libraries.checking_prompt_configuration')}</p> : <ReadFailure message={diagnostics.error ?? ''} label={t('libraries.check_again')}
+          retry={() => setDiagnosticsRetry(value => value + 1)} />}
       </section>
     : diagnostics.warnings.length > 0 && <WarningDetails key={diagnosticsKey} quiet triggerRef={warningTrigger}
         label={t('counts.warnings', { count: diagnostics.warnings.length })} title={diagnosticsLabel}>{close => (

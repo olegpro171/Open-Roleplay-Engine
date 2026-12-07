@@ -1,9 +1,10 @@
+import { ReadFailure } from './InlineNotice';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { InspectorAttempt } from '../shared/request-history';
 import { dismissModalFromAction, openModal } from './dialog-focus';
 import { Icon } from './Icon';
-import { formatMessage, locale, t, useLocale } from './localization';
+import { locale, t, useLocale } from './localization';
 import { stateLabel } from './localization-labels';
 import { ModalDialog } from './ModalDialog';
 import { PageSelector } from './PageSelector';
@@ -51,7 +52,7 @@ export function RequestHistoryPicker({ history, selectedId, select, close }: {
       <span>{t('app.current_request')}</span>{!selectedId && <Icon name="Check" />}
     </button>
     <h3 className="request-picker-subheading">{t('inspector.history')}</h3>
-    {history.error && <div role="alert" className="inspector-notice">{formatMessage(history.error)} <button type="button" className="secondary" onClick={history.retry}>{t('app.retry_loading')}</button></div>}
+    {history.error && <ReadFailure message={history.error} retry={history.retry} />}
     <div ref={list} className="request-picker-list" aria-busy={history.loading}>
       {history.items.map(item => <button key={item.id} className="quiet request-picker-row" type="button"
         aria-current={item.id === selectedId || undefined} disabled={history.loading} onClick={() => choose(item.id)}>

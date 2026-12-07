@@ -1,8 +1,9 @@
+import { ReadFailure } from './InlineNotice';
 import { useBranchReads } from './retained-reads';
 import { useRetainedRead } from './useRetainedRead';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
-import { formatMessage, t, useLocale } from './localization';
+import { t, useLocale } from './localization';
 import { Icon } from './Icon';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -68,7 +69,7 @@ export function ReasoningDialog({ text: preview, live, chatId, generationId, len
 
   return createPortal(<ModalDialog ref={dialog} className="reasoning-dialog" aria-labelledby={titleId} onDismiss={close}>
     <header className="reasoning-dialog-heading"><h2 id={titleId}>{t("reasoning.model_reasoning")}</h2><button type="button" className="secondary" onClick={close} title={t("reasoning.close")}><Icon name="Close" /><span className="sr-only">{t("reasoning.close")}</span></button></header>
-    {read.error && <p className="reasoning-error" role="alert">{formatMessage(read.error)} <button type="button" className="quiet" onClick={read.retry}>{t("reasoning.retry")}</button></p>}
+    {read.error && <ReadFailure message={read.error} retry={read.retry} label={t('reasoning.retry')} />}
     <div className="reasoning-stream prose" ref={stream} tabIndex={0} aria-label={t("reasoning.model_reasoning_stream")} onScroll={event => {
       if (follow.readMovement(event.currentTarget)) updateLatestAction(event.currentTarget);
     }}>{text ?? t("reasoning.loading_reasoning")}</div>

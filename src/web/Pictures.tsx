@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { RangeSlider } from './RangeSlider';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
@@ -54,7 +55,7 @@ function OriginalPictureViewer({ picture, close }: { picture: CharacterPicture; 
   return createPortal(<ModalDialog ref={dialog} className="original-picture-viewer" aria-label={t("pictures.original_picture")} onDismiss={close} dismissOnEmptySpace>
     <button type="button" className="quiet" aria-label={t("reasoning.close")} title={t("reasoning.close")} onClick={close}><Icon name="Close" /></button>
     {status === 'loading' && <p role="status">{t("pictures.loading_original")}</p>}
-    {status === 'failed' ? <p role="alert">{t("pictures.original_unavailable")}</p> : <img src={picture.originalUrl} alt={t("pictures.original_picture")} style={{ width: `min(100%, calc((100dvh - 32px) * ${picture.width / picture.height}))` }} onLoad={() => setStatus('loaded')} onError={() => setStatus('failed')} />}
+    {status === 'failed' ? <InlineNotice message={t("pictures.original_unavailable")} /> : <img src={picture.originalUrl} alt={t("pictures.original_picture")} style={{ width: `min(100%, calc((100dvh - 32px) * ${picture.width / picture.height}))` }} onLoad={() => setStatus('loaded')} onError={() => setStatus('failed')} />}
   </ModalDialog>, document.body);
 }
 function Picture({ url, label, shape }: { url?: string; label: string; shape: 'square' | 'round' }) {
@@ -133,7 +134,7 @@ export function PictureEditor({ value, change, original, disabled, processing }:
     {value && Math.min(value.width, value.height) < pictureLimits.thumbEdge &&
       <p className="small muted">{t('pictures.small_original_enlarging_it_cannot_add_detail')}</p>}
     {working && <p role="status">{t('pictures.validating_and_preparing_picture')}</p>}
-    {error && <p role="alert">{t('pictures.your_previous_picture_draft_is_retained', { error })}</p>}
+    {error && <InlineNotice message={t('pictures.your_previous_picture_draft_is_retained', { error })} />}
     {cropOpen && value && <CropDialog focusTarget={cropTrigger.current} image={value} close={() => setCropOpen(false)}
       apply={crop => { change({ ...value, crop }); setCropOpen(false); }} />}
   </section>;

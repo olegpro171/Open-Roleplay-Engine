@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { ConditionWarning, WarningDialog } from './WarningDialog';
 import { LibraryImport } from './LibraryImport';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale } from './localization';
@@ -79,10 +80,11 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
         <button type="button" disabled={busy || working || (!pending.uncertain && pending.review.revision !== revision) || Boolean(pending.review.tags.modes[pending.policy].blocked) || pending.review.picture?.status === 'error'} onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
         {!pending.uncertain && <button type="button" className="quiet" disabled={working || busy} onClick={() => { attempt.current++; analysisAbort.current?.abort(); setPending(null); setError(''); }}>{t("character_import.cancel")}</button>}
       </TagImportActions>
-    </div>}{!hidden && error && <WarningDialog message={pending?.uncertain ? msg('character_import.the_acknowledgement_is_uncertain_the_import_may') : error} close={() => setError('')}
-      actions={pending?.uncertain ? () => <button type="button" className="secondary" disabled={working || busy}
-        onClick={() => void commit()}>{t("character_import.retry_reviewed_character_import")}</button> : undefined}>
-      {pending?.uncertain && <p>{error}</p>}
+    </div>}{!hidden && error && !pending?.uncertain && <InlineNotice message={error} />}
+    {!hidden && error && pending?.uncertain && <WarningDialog message={msg('character_import.the_acknowledgement_is_uncertain_the_import_may')} close={() => setError('')}
+      actions={() => <button type="button" className="secondary" disabled={working || busy}
+        onClick={() => void commit()}>{t("character_import.retry_reviewed_character_import")}</button>}>
+      <p>{error}</p>
     </WarningDialog>}
   </section>;
 }

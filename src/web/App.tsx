@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { BranchReads, BranchReadsContext, SuggestionReads, WorkspaceReads, WorkspaceReadsContext } from './retained-reads';
 import { useRetainedRead } from './useRetainedRead';
 import { popupInput } from './popup-input';
@@ -1063,13 +1064,14 @@ export function App() {
     id: 'guidance', kind: 'outcome', occurrence: guidance.id, role: 'status',
     dismissShared: guidance.status === 'updated' ? () => void dismissGuidanceUpdate(snapshot.id, guidance.id) : undefined,
     message: t(`guidance.${guidance.status}`),
-    tone: guidance.status === 'failed' || guidance.status === 'stale' || guidance.status === 'interrupted' ? 'warning' : undefined,
-    action: automaticGuidanceEnabled && authorNote.draft?.automaticGuidanceEnabled !== false && guidance.resultVersion !== null && <span className="guidance-notice-action"><span aria-hidden="true">·</span> <button type="button" className="quiet" onClick={() => {
+    title: guidance.status !== 'updated' ? t('notice.edit_saved') : undefined,
+    tone: guidance.status === 'failed' || guidance.status === 'stale' || guidance.status === 'interrupted' ? 'warning' : 'neutral',
+    action: automaticGuidanceEnabled && authorNote.draft?.automaticGuidanceEnabled !== false && guidance.resultVersion !== null && <button type="button" className="text-link" onClick={() => {
       setViewGuideVersion(guidance.resultVersion); setAuthorNoteOpen(true);
-    }}>{t('guidance.view')}</button></span>,
+    }}>{t('guidance.view')}<Icon name="ArrowShortForward" /></button>,
   });
   if (recoveredEdit) notices.push({
-    id: 'turn-edit', occurrence: `${recoveredEdit.turnId}:${recoveredEdit.part}`, role: 'alert', kind: 'warning', message: t('app.the_edited_turn_was_removed_or_replaced'),
+    tone: 'neutral', title: t('app.unsaved_turn_edit'), id: 'turn-edit', occurrence: `${recoveredEdit.turnId}:${recoveredEdit.part}`, role: 'alert', kind: 'warning', message: t('app.the_edited_turn_was_removed_or_replaced'),
     detail: messageId => <>
       <ChatTextarea textScale={appearance.settings.chatTextScale}
         aria-label={t('app.unsaved_turn_edit')} aria-describedby={messageId}
@@ -1079,31 +1081,32 @@ export function App() {
   });
   if (!working && preparation?.generationId === null && preparation.error && ['failed', 'interrupted'].includes(preparation.status)) notices.push({
     id: 'preparation', occurrence: preparation.id, role: 'status', kind: 'outcome',
+    title: t('app.memory_preparation_stopped'),
     message: formatMessage(preparation.errorMessage ?? preparation.error),
-    action: <button type="button" className="secondary" onClick={() => openStoryTool('memory')}>{t('app.inspect_memory')}</button>,
+    action: <button type="button" className="text-link" onClick={() => openStoryTool('memory')}>{t('app.inspect_memory')}<Icon name="ArrowShortForward" /></button>,
   });
   if (!active && latest?.kind === 'regeneration' && (latest.status === 'failed' || latest.status === 'interrupted')) notices.push({
-    id: 'regeneration', occurrence: latest.id, role: 'status', kind: 'outcome',
+    title: t('notice.regeneration'), id: 'regeneration', occurrence: latest.id, role: 'status', kind: 'outcome',
     message: formatMessage(latestError ?? msg('app.regeneration_did_not_finish_try_again')),
   });
   if (drafts.recovery) notices.push({
-    id: 'draft-review', occurrence: drafts.recovery.occurrence, role: 'alert', kind: 'warning',
+    tone: 'neutral', title: t('notice.draft_recovery'), id: 'draft-review', occurrence: drafts.recovery.occurrence, role: 'alert', kind: 'warning',
     message: t(drafts.recovery.reason === 'send' ? 'composer_draft.edited_after_send' : 'app.this_browser_draft_predates_a_backup_import'),
     action: <button type="button" onClick={drafts.review}>{t('app.use_recovered_draft')}</button>,
   });
-  if (drafts.storage === 'failed') notices.push({ id: 'draft-storage', role: 'alert', kind: 'warning', message: t('app.draft_could_not_be_saved_in_this') });
+  if (drafts.storage === 'failed') notices.push({ title: t('notice.draft_storage'), id: 'draft-storage', role: 'alert', kind: 'warning', message: t('app.draft_could_not_be_saved_in_this') });
   if (awaitingSend && awaitingSend.chatId === snapshot?.id) {
     if (awaitingSend.showNotice) notices.push({ id: 'awaiting-send', role: 'status', kind: 'progress', message: t('composer_draft.waiting') });
   } else {
-    if (connectionWarning) notices.push({ id: 'offline', role: 'status', kind: 'warning', message: t('composer_draft.offline') });
+    if (connectionWarning) notices.push({ id: 'offline', role: 'status', kind: 'warning', message: t('notice.offline_draft') });
     if (drafts.unconfirmedRequestId && !drafts.recovery) notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
   }
   if (drafts.syncError && !connectionWarning) notices.push({
-    id: 'draft-sync', role: 'alert', kind: 'warning', message: t('composer_draft.sync_failed'),
+    id: 'draft-sync', role: 'alert', kind: 'warning', title: t('composer_draft.sync_failed'), message: t('notice.draft_sync_detail'),
     action: <button type="button" onClick={drafts.retry}>{t('composer_draft.retry_sync')}</button>,
   });
   if (!authorNoteOpen && noteSaveNotice) notices.push({
-    ...noteSaveNotice, role: 'alert',
+    ...noteSaveNotice, role: noteSaveNotice.tone === 'error' ? 'alert' : 'status',
     ...(noteSaveNotice.tone === 'error'
       ? { kind: 'warning', id: 'author-note-save' } as const
       : { kind: 'progress', id: 'author-note-delay' } as const),
@@ -1111,7 +1114,7 @@ export function App() {
       onClick={() => void authorNote.editor.retry()}>{t('settings.retry')}</button>,
   });
   if (!authorNoteOpen && authorNote.storageError && authorNote.pending) notices.push({
-    id: 'author-note-storage', tone: 'error', role: 'alert', kind: 'warning', message: t('author_note.storage_failed'),
+    title: t('notice.guidance_storage'), id: 'author-note-storage', tone: 'error', role: 'alert', kind: 'warning', message: t('author_note.storage_failed'),
   });
   if (!composerEdit && continuationBlocked) notices.push({
     id: 'continuation', occurrence: `${continuationTarget.id}:${continuationBlocked.key}`, role: 'status', kind: 'warning', message: formatMessage(continuationBlocked),
@@ -1372,6 +1375,7 @@ export function App() {
             const generating = active?.turnId === turn.id;
             const continuing = generating && active.kind === 'continuation';
             const pendingAttempt = !turn.complete && latest?.turnId === turn.id ? latest : undefined;
+            const pendingFailure = pendingAttempt?.status === 'failed' || pendingAttempt?.status === 'interrupted';
             const pendingStatus = !turn.complete && !generating && (pendingAttempt?.status === 'cancelled'
               ? t('app.generation_cancelled')
               : formatMessage(pendingAttempt && latestError) || t('app.awaiting_response'));
@@ -1408,11 +1412,12 @@ export function App() {
                       {progress}
                     </div>}</>
                   : part === 'assistant' && (!turn.complete || generating)
-                    ? <>{visibleResponse ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor} /> : pendingStatus && <span className="muted" role="status">{pendingStatus}</span>}{progress}</>
+                    ? <>{visibleResponse ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor} /> : !pendingFailure && pendingStatus && <span className="muted" role="status">{pendingStatus}</span>}{progress}</>
                     : turn[part].text ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={turn[part].text} speechColor={part === 'user' ? personaSpeechColor : characterSpeechColor} /> : <span className="muted blank">{t("app.blank")}</span>}
               </div>
-              {part === 'assistant' && visibleResponse && pendingStatus && <div className="muted small" role="status">{pendingStatus}</div>}
-              {part === 'assistant' && !edit && continuationError && <div className="continuation-progress muted small" role="status">{continuationError}</div>}
+              {part === 'assistant' && pendingFailure && !generating && <InlineNotice role="status" title={t('notice.reply')} message={latestError} />}
+              {part === 'assistant' && !pendingFailure && visibleResponse && pendingStatus && <div className="muted small" role="status">{pendingStatus}</div>}
+              {part === 'assistant' && !edit && continuationError && <InlineNotice role="status" title={t('notice.continuation')} message={continuationError} />}
             </ChatMessage>)}
             <TurnControls latest={turn.id === snapshot.latestTurn?.id} turn={turn} revision={snapshot.revision} transcriptFrame={transcriptFrame} locked={working || busy} editing={Boolean(edit)} inputVisible={inputVisible} reasoning={reasoning}
               regenerateShortcut={hasSuggestionPanel ? undefined : 'regenerate'} continuing={continuing}
@@ -1491,7 +1496,7 @@ export function App() {
             dismiss={() => void command(() => api(`/chats/${snapshot.id}/suggestions/${suggestion.id}/dismiss`, 'POST', {}, AbortSignal.timeout(8000)))}
             stop={cancelGenerationAvailable && active?.id === suggestion.id ? cancelGeneration : undefined}
             retry={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, suggestion.sessionId, suggestion.requestId))} />}
-          {learning && <div className="recovery composer-notice guidance-progress" role="status">
+          {learning && <div className="guidance-progress" role="status">
             <p>{t('guidance.running')}</p>
             <button type="button" className="secondary" disabled={busy || dataChanged} onClick={() => void command(() =>
               api(`/chats/${snapshot.id}/guidance/${guidance.id}/cancel`, 'POST', {}))}>
@@ -1587,11 +1592,11 @@ export function App() {
         selectedId={inspectorRequestId} select={id => { setInspectorRequestId(id); if ((!id || !id.startsWith('generation:')) && inspectorView === 'compare') setInspectorView('messages'); }}
         view={inspectorView} setView={setInspectorView} live={snapshot.connection && inspectionCurrent ? preview.request : null}
         liveError={liveError} hasConnection={Boolean(snapshot.connection)} retryLive={retryLive} openSettings={() => setTab('settings')}
-        liveWarnings={[...(memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []), ...(inspectionBudgetWarning ? [msg(inspectionBudgetWarning)] : [])]}
-        warningActions={close => inspectionBudgetWarning && <>
-          {pinsIncluded && <button type="button" className="secondary" onClick={() => { close(); openPins(); }}>{t('pins.title')}</button>}
+        liveWarnings={memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []}
+        budgetNotice={inspectionBudgetWarning && <InlineNotice role="status" message={msg(inspectionBudgetWarning)}>
+          {pinsIncluded && <button type="button" className="secondary" onClick={openPins}>{t('pins.title')}</button>}
           {summariesEnabled && <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>}
-        </>} />
+        </InlineNotice>} />
     </ChatWorkspace>}
     {branchDialog && activeBranch?.id === chatId && tab === 'story' && <ChatBranches key={activeBranch.id} current={{ ...activeBranch, revision: snapshot?.revision ?? activeBranch.revision }}
       branches={chatBranches} fork={branchDialog.through} locked={authorNote.pending} close={() => setBranchDialog(null)}

@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { actionShortcutProps } from './action-shortcuts';
 import { useId, useLayoutEffect, useRef, useState, type ChangeEventHandler, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
@@ -81,6 +82,6 @@ function ImportPopup({ title, description, formats, disabled, close, browse, dro
         setMultiple(event.dataTransfer.files.length > 1);
         drop(event.dataTransfer.files);
       }}><Icon name="Import" /><span id={dropLabel}>{t('library_import.drop_here')}</span><span id={formatsId} className="small muted">{formats}</span></button>
-    {multiple && <p role="alert">{t('library_import.one_file')}</p>}
+    {multiple && <InlineNotice message={t('library_import.one_file')} />}
   </ModalDialog>, document.body);
 }

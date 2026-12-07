@@ -43,7 +43,9 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) test(`
   try {
     expect((await save(initial.revision, { ...initial.settings, theme })).ok()).toBe(true);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
+    const warning = section.getByRole('alert');
+    const progress = section.getByRole('status');
+    await checkbox.scrollIntoViewIfNeeded();
     const before = await checkbox.boundingBox();
     await checkbox.setChecked(!initial.settings.displayCharacterPicture);
     await expect.poll(() => writes).toBe(1);
@@ -62,8 +64,8 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) test(`
     await page.clock.runFor(999);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await page.clock.runFor(1);
-    await expect(warning.getByRole('alert')).toHaveText('Applying changes...');
-    await expect(warning).toBeInViewport({ ratio: 1 });
+    await expect(progress).toHaveText('Applying changes...');
+    await expect(progress).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: testInfo.outputPath('slow-settings-save.png') });
     release();
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -74,16 +76,17 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) test(`
     await checkbox.setChecked(!initial.settings.displayCharacterPicture);
     await expect.poll(() => writes).toBe(3);
     release();
-    await expect(warning.getByRole('alert')).toHaveText('Couldn’t apply settings');
+    await expect(warning).toContainText('Couldn’t apply settings');
+    if (failure === 'http') await expect(warning).toContainText('Synthetic save failure');
     await expect(warning.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
     await expect(warning).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: testInfo.outputPath('failed-settings-save.png') });
-    await warning.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(checkbox).toBeChecked({ checked: !initial.settings.displayCharacterPicture });
     expect((await read()).settings.displayCharacterPicture).toBe(initial.settings.displayCharacterPicture);
     hold();
     failure = null;
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await warning.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(() => writes).toBe(4);
     await page.clock.runFor(999);
     await expect(page.getByRole('alert')).toHaveCount(0);

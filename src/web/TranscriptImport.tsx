@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { importChat, matchTranscriptParticipant } from '../core/chat-import';
@@ -8,7 +9,7 @@ import { ChatParticipants, type ChatParticipantsValue } from './ChatParticipants
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { LibraryImport } from './LibraryImport';
-import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from './localization';
+import { errorText, locale, message, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
 
 type Destination = { kind: 'chat'; library: LibrarySnapshot } | { kind: 'branch'; groupId: string; title: string };
@@ -156,7 +157,7 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
           {preview.extraTurns > 0 && <span>{t('transcript_import.splits', { count: preview.extraTurns })}</span>}
           <span>{t(preview.turns.at(-1)?.complete ? 'interface.all_turns_are_complete' : 'interface.the_final_user_turn_will_await_a_response')}</span>
         </div>}
-        {error && <div className="error-banner" role="alert">{formatMessage(error)}</div>}
+        {error && <InlineNotice message={error} />}
         {preview && <>
           <label>{t(destination.kind === 'chat' ? 'libraries.chat_title' : 'branches.name')}
             <input required maxLength={100} disabled={locked} value={confirmedName} onChange={event => {

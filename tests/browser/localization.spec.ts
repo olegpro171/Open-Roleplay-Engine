@@ -64,7 +64,7 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
   await expect(review).toBeVisible();
   await page.getByLabel('Import language file', { exact: true }).setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{bad JSON') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
-  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   expect(await page.request.get('/api/localization/ru').then(response => response.json())).toEqual(source);
   const fixed = { ...source, messages: { ...source.messages,
     [key]: englishPack.messages[key], 'language.template': 'Скачать шаблон',

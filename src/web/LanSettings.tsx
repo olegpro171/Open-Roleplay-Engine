@@ -1,3 +1,4 @@
+import { ReadFailure } from './InlineNotice';
 import { errorText, t, useLocale } from './localization';
 import { useEffect } from 'react';
 import { lanSettingsSchema, type LanSettings as Settings, type LanStatus } from '../shared/lan';
@@ -23,8 +24,7 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
     <p>{t("lan_settings.use_ore_on_a_phone_connected_to")}</p>
     {!status && !error && <p role="status">{t("lan_settings.loading_lan_settings")}</p>}
     {pending && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
-    {!pending && !serverUnavailable && error != null && <ConditionWarning message={errorText(error)}
-      recovery={{ label: t('app.retry_loading'), run: autosave.retry }} />}
+    {!pending && !serverUnavailable && error != null && <ReadFailure message={errorText(error)} retry={autosave.retry} />}
     {status && !status.canConfigure && <p>{t("lan_settings.change_lan_settings_from_ore_s_local")}</p>}
     {status?.runtime.state === 'unavailable' && error == null && !saving && <ConditionWarning message={status.runtime.localized ?? status.runtime.message}
       recovery={status.canConfigure && draft ? { label: t('settings.retry'), run: () => autosave.update(draft, true) } : undefined} />}

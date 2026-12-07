@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { z } from 'zod';
@@ -287,8 +288,7 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
       }
     }}>
     <header>
-      <span className="confirmation-symbol" aria-hidden="true">!</span>
-      <h2 id={title}>{t('libraries.delete_library_item')}</h2>
+      <h2 id={title} className="dialog-notice-title"><Icon name="ErrorOutline" />{t('libraries.delete_library_item')}</h2>
       <p id={description}>{nameForReview && (linked ? t('library_delete.linked', { name: nameForReview })
         : review ? t('libraries.delete_from_the_library', { value: nameForReview }) : nameForReview)}</p>
     </header>

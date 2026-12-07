@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { impersonateSchema, type SuggestionChoice } from '../shared/contracts';
 import type { StoryGeneration, StorySuggestion } from '../shared/transcript';
@@ -5,7 +6,7 @@ import type { ChatTextScale } from '../shared/appearance';
 import { ChatMarkdown } from './ChatMarkdown';
 import type { SuggestionReads } from './retained-reads';
 import { api, datasetChanged } from './api';
-import { errorText, formatMessage, t, useLocale, type MessageText } from './localization';
+import { errorText, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { storyShortcutProps, useStoryCommands } from './story-shortcuts';
@@ -109,12 +110,12 @@ export function SuggestionPanel({ retained, chatId, attempt, generation, showRea
     <div className="suggestion-content" ref={content} tabIndex={0}
       onLoadCapture={event => { if (follow.following) follow.scrollToEnd(event.currentTarget); }} onScroll={event => follow.readMovement(event.currentTarget)}>
       {preview && <ReasoningPreview text={preview} />}
-      {failed && <p className="muted" role="status">{formatMessage(attempt.errorMessage ?? attempt.error)}</p>}
+      {failed && <InlineNotice role="status" title={t('notice.suggestion')} message={attempt.errorMessage ?? attempt.error} />}
       <div className="suggestion-prose">
         {text ? <ChatMarkdown text={text} speechColor={speechColor} textScale={textScale}>{progress}</ChatMarkdown> : progress}
         {loadingText && <span className="muted" role="status">{t('impersonate.loading')}</span>}
       </div>
-      {error && <p role="alert">{formatMessage(error)}</p>}
+      {error && <InlineNotice message={error} />}
     </div>
     <div className="turn-controls suggestion-controls">
       <VariantSelector kind="suggestion" number={activeNumber} total={total} selectionIdentity={request}

@@ -1,5 +1,4 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { dismissWarning } from './warning-dialog';
 import { openChatTool, openSidebarPromptPeek } from './chat-tools';
 import { expect, devices } from '@playwright/test';
 import { test } from './appearance-test';
@@ -97,9 +96,20 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   const targetWarning = 'Memory can’t make this chat fit. Raise the input target to continue.';
   const storyWarning = page.getByRole('status').filter({ hasText: targetWarning });
   await storyWarning.getByRole('button', { name: 'Inspect memory', exact: true }).click();
-  await dismissWarning(page, `Last preparation stopped: ${targetWarning}`);
+  const stopped = page.getByRole('status').filter({ hasText: 'Memory preparation stopped' });
+  await expect(stopped).toContainText(targetWarning);
+  await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
+  await stopped.getByRole('button', { name: 'Dismiss' }).press('Enter');
+  await expect(stopped).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeFocused();
   const memoryStatus = page.getByTestId('memory-status');
   await expect(memoryStatus).toHaveText(targetWarning);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Your next turn' })).toBeVisible();
+  await expect(storyWarning).toHaveCount(0);
+  await openChatTool(page, 'Inspect memory');
+  await expect(memoryStatus).toHaveText(targetWarning);
+  await expect(stopped).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
 
   await page.getByLabel('Input target', { exact: true }).fill('9999999');

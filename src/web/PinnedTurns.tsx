@@ -1,3 +1,4 @@
+import { InlineNotice, ReadFailure } from './InlineNotice';
 import { useBranchReads } from './retained-reads';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,7 +9,7 @@ import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
 import { LibrarySearchField } from './LibrarySearchField';
-import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from './localization';
+import { errorText, locale, message, t, useLocale, type MessageText } from './localization';
 import { BudgetBreakdown, RequestInputGauge } from './PromptPeek';
 import { TurnActionButton } from './TurnActionButton';
 
@@ -149,17 +150,13 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
             <RequestInputGauge budget={estimate.budget} />
             <BudgetBreakdown request={estimate} />
           </div>}
-          {estimateError ? <p role="status">{formatMessage(estimateError)}{' '}
-            <button type="button" className="secondary" onClick={retryEstimate}>{t('app.retry_preview')}</button>
-          </p> : !estimate && <p role="status">{t('app.counting_current_input')}</p>}
+          {estimateError ? <ReadFailure message={estimateError} retry={retryEstimate} label={t('app.retry_preview')} /> : !estimate && <p role="status">{t('app.counting_current_input')}</p>}
         </>}
-        {readError ? <p role="alert">{formatMessage(readError)}{' '}
-          <button type="button" className="secondary" onClick={reloadList}>{t('app.retry_loading')}</button>
-        </p> : !list && <p role="status">{t('pins.loading')}</p>}
-        {failure && <p role="alert">{formatMessage(failure.message)}{' '}
+        {readError ? <ReadFailure message={readError} retry={reloadList} /> : !list && <p role="status">{t('pins.loading')}</p>}
+        {failure && <InlineNotice message={failure.message}>
           {failure.change && retryRow && <button type="button" className="secondary" disabled={locked || pending || !listCurrent}
             onClick={() => { if (failure.change) changePin({ row: retryRow.turn, pinned: failure.change.pinned }); }}>{t('settings.retry')}</button>}
-        </p>}
+        </InlineNotice>}
         {list && matches.length === 0 && <p className={query ? undefined : 'pins-empty'} role="status">
           {t(query ? 'pins.no_matches' : 'pins.empty')}
         </p>}

@@ -78,6 +78,11 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
   const settingsContent = useRef<HTMLDivElement>(null);
   const categoryNav = useRef<HTMLElement>(null);
   const jumpPosition = useRef<number | null>(null);
+  const [appearanceField, setAppearanceField] = useState<keyof Appearance>('theme');
+  function updateAppearance<K extends keyof Appearance>(field: K, value: Appearance[K]) {
+    setAppearanceField(field);
+    appearance.update({ [field]: value });
+  }
   const [currentCategory, setCurrentCategory] = useState<SettingsCategory>(settingsCategories[0].id);
 
   const syncCurrentCategory = useCallback(() => {
@@ -248,11 +253,11 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
     <section className="settings-group" aria-labelledby="interface-heading">
       <h2 id="interface-heading" tabIndex={-1}>{t('application_settings.interface')}</h2>
       <LanguageSettings serverUnavailable={serverUnavailable} />
-      <InterfaceAppearanceSettings autosave={appearance} />
+      <InterfaceAppearanceSettings autosave={appearance} feedbackField={appearanceField} update={updateAppearance} />
     </section>
     <section className="settings-group" aria-labelledby="chats_presets-heading">
       <h2 id="chats_presets-heading" tabIndex={-1}>{t('application_settings.chats_presets')}</h2>
-      <ChatAppearanceSettings autosave={appearance} />
+      <ChatAppearanceSettings autosave={appearance} feedbackField={appearanceField} update={updateAppearance} />
       <ChatBehaviorSettings autosave={chatBehavior} />
       <NewChatDefaultsSettings autosave={chatDefaults} />
       <div className="settings-row preset-restore">

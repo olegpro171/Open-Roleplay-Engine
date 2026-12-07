@@ -1,7 +1,8 @@
+import { ReadFailure } from './InlineNotice';
 import { useBranchReads } from './retained-reads';
 import { useRetainedRead } from './useRetainedRead';
 import { DisclosureSummary } from './DisclosureSummary';
-import { errorText, formatMessage, message, t, useLocale, locale, type MessageText } from './localization';
+import { errorText, message, t, useLocale, locale, type MessageText } from './localization';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../shared/contracts';
 import { refKey, type SummaryNode, type SummaryTokenCount } from '../shared/context';
@@ -34,8 +35,7 @@ function SummarySource({ chatId, revision, turnId, ordinal }: {
     {open && (ordinal === undefined ? <div className="prose">{t('summary_inspection.this_source_turn_has_been_deleted')}</div>
       : !current ? <p role="status">{t('app.loading_history')}</p>
       : 'text' in current ? <div className="prose">{current.text}</div>
-      : <p role="alert">{formatMessage(current.error)}{' '}<button type="button" className="quiet"
-        onClick={() => setResult(undefined)}>{t('app.retry_loading')}</button></p>)}
+      : <ReadFailure message={current.error} retry={() => setResult(undefined)} />)}
   </details>;
 }
 
@@ -77,9 +77,7 @@ export function SummaryInspection({ reportDirty, snapshot, node, historical, sel
       if (version) inspect(version);
     }} options={versions.map(version => ({ value: refKey(version), label: t("summary_inspection.revision", { revision: version.revision, value: version.revision === versions[0]?.revision ? t("interface.current_approved") : t("interface.historical"), value2: version.manual ? t("interface.manually_corrected") : '' }) }))} /></label>
     {count.value === undefined && !count.error ? <p className="small muted">{t('summary_inspection.counting_text_tokens')}</p>
-      : count.error ? <p className="small muted"><span role="alert">{formatMessage(count.error)}</span>{' '}
-        <button type="button" className="quiet" onClick={count.retry}>{t('app.retry_loading')}</button>
-      </p>
+      : count.error ? <ReadFailure message={count.error} retry={count.retry} />
       : <p className="small muted">{t("summary_inspection.source_turns_and_tokens", {
         count: node.turns.length,
         tokens: count.value!.toLocaleString(locale()),
