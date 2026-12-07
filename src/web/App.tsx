@@ -1258,8 +1258,7 @@ export function App() {
   const displayPortrait = appearance.settings.displayCharacterPicture;
   const contextCoverage = !summariesEnabled ? t('app.summaries_are_disabled')
     : snapshot?.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history');
-  const maximumCompression = sidebarBudget?.memoryMode === 'maximum';
-  const coverageBesideTitle = maximumCompression || (summariesEnabled && Boolean(snapshot?.memory.selectedCount));
+  const coverageBesideTitle = sidebarBudget?.memoryMode === 'maximum' || (summariesEnabled && Boolean(snapshot?.memory.selectedCount));
   const activeTurns = currentRequest?.history?.verbatimTurns ?? (snapshot ? snapshot.totalTurns - snapshot.memory.archivedCount : 0);
   const sidebar = snapshot && <>
     <p className="eyebrow">{t('app.current_chat')}</p>
@@ -1292,8 +1291,7 @@ export function App() {
         <span className="context-title">{t('app.context')}
           {coverageBesideTitle && <small>{contextCoverage}</small>}
         </span>
-        {maximumCompression ? <small className="context-subtitle">{t('memory.maximum')}</small>
-          : !coverageBesideTitle && <small className="context-subtitle">{contextCoverage}</small>}
+        {!coverageBesideTitle && <small className="context-subtitle">{contextCoverage}</small>}
       </DisclosureSummary>
       <div className="context-dropdown-body">
         {currentRequest && sidebarLimit ? <>

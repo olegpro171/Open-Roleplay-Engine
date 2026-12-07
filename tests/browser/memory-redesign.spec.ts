@@ -720,7 +720,7 @@ test('saves maximum compression across both editors and gauges input against cap
   await expect(inputRow.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
   await expect(inputRow.locator('dd')).toHaveText(/^≈ [\d,]+ tokens$/);
   const dropdown = sidebar.locator('.context-dropdown');
-  await expect(dropdown.locator('summary')).toHaveAccessibleName('Context 2 summaries Maximum compression');
+  await expect(dropdown.locator('summary')).toHaveAccessibleName('Context 2 summaries');
   await dropdown.locator('summary').click();
   await expect(dropdown.getByRole('heading', { name: 'Input breakdown' })).toBeVisible();
   await sidebar.getByRole('button', { name: 'Prompt peek' }).click();
