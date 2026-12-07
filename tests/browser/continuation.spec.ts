@@ -149,27 +149,41 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
   });
 });
 
-test('Escape discards both turn edit drafts without changing the saved turn', async ({ page }) => {
+test('Alt+Escape discards either turn edit while plain Escape preserves composer text', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
   const { state } = await setup(page, 'dark');
   const before = (await state()).turns[0];
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
+  const draft = page.getByRole('textbox', { name: 'Your next turn' });
+  await draft.fill('I look at the window.');
+  await draft.press('Escape');
+  await expect(draft).not.toBeFocused();
+  await expect(draft).toHaveValue('I look at the window.');
   await turn.getByRole('button', { name: 'Edit response', exact: true }).click();
+  const cancel = page.getByRole('button', { name: 'Cancel edit', exact: true });
+  await expect(cancel).toHaveAttribute('aria-keyshortcuts', 'Alt+Escape');
   const response = page.getByLabel('Edit assistant text');
   await response.fill('Unsaved replacement.');
   await response.dispatchEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true });
-  await expect(response).toHaveValue('Unsaved replacement.');
+  await response.dispatchEvent('keydown', { key: 'Escape', bubbles: true, altKey: true, isComposing: true });
+  await expect(response).toBeFocused();
+  await response.press('Control+Escape');
+  await expect(response).toBeFocused();
   await response.press('Escape');
+  await expect(response).not.toBeFocused();
+  await expect(response).toHaveValue('Unsaved replacement.');
+  await response.press('Alt+Escape');
   await expect(response).toHaveCount(0);
   await expect(turn.getByText(original, { exact: true })).toBeVisible();
+  await expect(draft).toHaveValue('I look at the window.');
   // A greeting has no visible input yet. First save an ordinary turn to exercise both controls.
-  await page.getByRole('textbox', { name: 'Your next turn' }).fill('I look at the window.');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const next = page.getByRole('article', { name: 'Turn 2', exact: true });
   await expect(next.getByText(reply, { exact: true })).toBeVisible();
   await next.getByRole('button', { name: 'Edit input', exact: true }).click();
   await page.getByLabel('Edit user text').fill('Unsaved input.');
   await page.getByRole('button', { name: 'Save edit', exact: true }).focus();
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Alt+Escape');
   await expect(page.getByLabel('Edit user text')).toHaveCount(0);
   await expect(next.getByText('I look at the window.', { exact: true })).toBeVisible();
   const after = (await state()).turns;
@@ -178,6 +192,7 @@ test('Escape discards both turn edit drafts without changing the saved turn', as
 });
 
 test('turn edit recovery blocks composer submission until the edit is closed', async ({ page, context }) => {
+  await context.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
   const { state, calls } = await setup(page, 'dark');
   const composer = page.getByRole('textbox', { name: 'Your next turn', exact: true });
   const send = page.getByRole('button', { name: 'Send', exact: true });
@@ -216,7 +231,7 @@ test('turn edit recovery blocks composer submission until the edit is closed', a
   await pane.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(recovered).toHaveCount(0);
   await expect(send).toBeDisabled();
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Alt+Escape');
   await page.getByRole('button', { name: 'Composer actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
   await expect(recovered).toHaveValue(editText);

@@ -163,7 +163,7 @@ for (const width of [1440, 390]) test(`keeps the transcript anchored when switch
     await edit.click();
     await expect(editor).toHaveValue(longText.trimEnd());
     await expect.poll(bottomGap).toBeLessThan(2);
-    await editor.press('Escape');
+    await editor.press((await cancel.getAttribute('aria-keyshortcuts'))!);
     await expect(draft).toHaveValue('');
     await expect.poll(bottomGap).toBeLessThan(2);
 

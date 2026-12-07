@@ -18,7 +18,7 @@ import { stateLabel } from './localization-labels';
 import type { MessageText } from './localization';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from './localization';
 import { chatBehaviorStatusSchema, type ChatBehaviorStatus } from '../shared/chat-behavior';
-import { shortcutFocusScope } from './action-shortcuts';
+import { actionShortcut, shortcutFocusScope } from './action-shortcuts';
 import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet, shortcutPopupOpen, workspaceShortcut } from './composer-shortcuts';
 import { appearanceStatusSchema, defaultAppearance, type AppearanceStatus } from '../shared/appearance';
 import { roleplayConnectionId, chatDefaultsStatusSchema, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults';
@@ -940,12 +940,20 @@ export function App() {
     };
   }, [storyShortcutActive]);
 
-  function submitWithChatShortcut(event: KeyboardEvent<HTMLTextAreaElement>, allowed: boolean) {
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Escape') {
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || shortcutPopupOpen() || compactChatDetailsOpen()) return;
+      event.preventDefault();
+      event.currentTarget.blur();
+      return;
+    }
     // The Story handler owns modified Enter for sending. Continue and Save edit are composer actions.
     if (storySendShortcut) return;
     if (!isComposerSendKey(event.nativeEvent, enterKeyBehavior, mobileKeyboard, macKeyboard)) return;
     event.preventDefault();
-    if (!event.repeat && allowed) event.currentTarget.form?.requestSubmit();
+    if (!event.repeat && (composerEdit ? canSaveEdit : canSubmit)) event.currentTarget.form?.requestSubmit();
   }
 
   async function send() {
@@ -1076,7 +1084,8 @@ export function App() {
       <ChatTextarea textScale={appearance.settings.chatTextScale}
         aria-label={t('app.unsaved_turn_edit')} aria-describedby={messageId}
         value={recoveredEdit.text} onValueChange={text => setEdit({ ...recoveredEdit, text })} />
-      <button type="button" className="secondary" onClick={cancelEdit}>{t('app.close_edit')}</button>
+      <button type="button" className="secondary" aria-keyshortcuts={busy ? undefined : actionShortcut('Escape')}
+        onClick={cancelEdit}>{t('app.close_edit')}</button>
     </>,
   });
   if (!working && preparation?.generationId === null && preparation.error && ['failed', 'interrupted'].includes(preparation.status)) notices.push({
@@ -1135,7 +1144,7 @@ export function App() {
   });
   const hasHiddenNotices = composerNotices.hidden.length > 0;
   const showComposerNotices = t('app.show_composer_notices');
-  useEscapeAction(view === 'story' && edit && !busy && !composerNotices.hidden.includes('turn-edit') ? cancelEdit : undefined);
+  useEscapeAction(view === 'story' && edit && !busy && !composerNotices.hidden.includes('turn-edit') ? cancelEdit : undefined, true);
   const datasetChangeNotice = dataChanged && <ConditionWarning message={msg('app.application_data_was_imported_or_wiped_in')}
     recovery={{ label: t('app.reload_current_data'), run: () => window.location.reload() }} />;
   const failureDialog = !dataChanged && !connectionWarning && error && (failure?.kind === 'loading'
@@ -1547,7 +1556,7 @@ export function App() {
                   </div>
                   <span>{composerEdit.original.trim() || t('app.blank')}</span>
                 </div>
-                <button type="button" className="quiet" disabled={busy} onClick={cancelEdit}
+                <button type="button" className="quiet" disabled={busy} aria-keyshortcuts={actionShortcut('Escape')} onClick={cancelEdit}
                   aria-label={t("app.cancel_edit")} title={t("app.cancel_edit")}><Icon name="Close" /></button>
               </div>}
               <ChatTextarea textIdentity={composerEdit ? `${composerEdit.turnId}:${composerEdit.part}` : snapshot.id} autoSize textScale={appearance.settings.chatTextScale}
@@ -1555,7 +1564,7 @@ export function App() {
                 sharedScroll={isIOS} keyboardHeight={keyboardViewport?.height}
                 rows={1} id="turn-input" enterKeyHint="enter"
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
-                onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}
+                onKeyDown={handleComposerKeyDown}
                 placeholder={composerEdit ? undefined : t("app.what_happens_next")} value={composerEdit?.text ?? draft}
                 readOnly={composerEdit ? busy : awaitingSend?.chatId === snapshot.id && Boolean(drafts.unconfirmedRequestId)}
                 onValueChange={text => {

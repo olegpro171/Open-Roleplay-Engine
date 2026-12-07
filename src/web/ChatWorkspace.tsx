@@ -4,23 +4,27 @@ import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { FadingLabel } from './Controls';
 import { popupInput, restorePopupFocusAfterEscape, type PopupInput } from './popup-input';
+import { actionModifierHeld } from './action-shortcuts';
+import { shortcutPopupOpen } from './composer-shortcuts';
 
 export const ChatDetailsTarget = createContext<HTMLDivElement | null>(null);
 
-export function useEscapeAction(action: (() => void) | undefined) {
+export function useEscapeAction(action: (() => void) | undefined, withActionModifier = false) {
   useEffect(() => {
     if (!action) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return;
       // Controls and the Chat details disclosure handle Escape before it reaches window.
       // Native dialogs use the browser's cancel event after keydown.
-      if (document.querySelector('dialog[open]')) return;
+      if (withActionModifier) {
+        if (event.shiftKey || !actionModifierHeld(event) || shortcutPopupOpen()) return;
+      } else if (document.querySelector('dialog[open]')) return;
       event.preventDefault();
       action();
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-  }, [action]);
+  }, [action, withActionModifier]);
 }
 
 type ChatWorkspaceProps = {

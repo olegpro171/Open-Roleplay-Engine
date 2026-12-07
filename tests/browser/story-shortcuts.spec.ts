@@ -308,7 +308,12 @@ test('Ctrl+E reopens the latest input after cancelling or saving a keyboard edit
   await expect(draft).toHaveValue('My next turn');
   await page.keyboard.press('Control+e');
   await expect(editor).toHaveValue('Latest question');
+  await expect(page.getByRole('button', { name: 'Cancel edit' })).toHaveAttribute('aria-keyshortcuts', 'Control+Escape');
+  await editor.fill('Keep this edit until I cancel');
   await editor.press('Escape');
+  await expect(editor).toHaveValue('Keep this edit until I cancel');
+  await expect(editor).not.toBeFocused();
+  await page.keyboard.press('Control+Escape');
   await expect(draft).toHaveValue('My next turn');
 
   const opener = page.getByRole('button', { name: 'Guidance', exact: true });
@@ -320,7 +325,7 @@ test('Ctrl+E reopens the latest input after cancelling or saving a keyboard edit
   await expect(opener).toBeFocused();
   await page.keyboard.press('Control+e');
   await expect(editor).toHaveValue('Revised question');
-  await editor.press('Escape');
+  await editor.press('Control+Escape');
   await expect(opener).toBeFocused();
 });
 
