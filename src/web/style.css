@@ -1206,14 +1206,16 @@ body:has(dialog[open], [role="listbox"]) [data-shortcut-hint]::after,
 body:has([role="menu"]) [data-shortcut-hint]:not([role="menuitem"])::after,
 body:has(.chat-details.expanded) .turn-controls [data-shortcut-hint]::after { visibility:hidden; }
 body:has(dialog[open], [role="menu"], [role="listbox"]) .workspace-shortcut-hint { visibility:hidden; }
-/* Card opener hit areas already span their article. Put hints in its outer gutter. */
+/* Use the desktop gutter and keep compact cards aligned with the toolbar. */
 html:is([data-shortcut-hints], [data-shift-hints]) button[data-card-hint]:enabled::before {
   content:attr(data-card-hint) / ""; position:absolute; inset-inline-end:calc(100% + 4px);
   inset-block-start:50%; transform:translateY(-50%); pointer-events:none; white-space:nowrap;
   font-size:12px; font-weight:500; line-height:1; color:var(--muted);
 }
 @media(max-width:800px) {
-  .library-workspace .library-list:has([data-card-hint]) { padding-inline-start:6px; }
+  html:is([data-shortcut-hints], [data-shift-hints]) .library-workspace button[data-card-hint]:enabled::before {
+    inset-inline-end:4px; inset-block-start:3px; transform:none; z-index:3;
+  }
 }
 body:has(dialog[open], [role="listbox"], [role="menu"], .tag-filter-panel, .character-import-review, .lore-import-review) [data-card-hint]::before,
 body:has(.tag-filter-panel, .character-import:not([hidden]) .character-import-review, .lore-import-review) .library-workspace [data-shortcut-hint]::after { visibility:hidden; }
