@@ -1207,7 +1207,7 @@ export function App() {
     : appearance.settings.displayCharacterPicture && hasPicture;
   const storySkeleton = storyLoading && <StorySkeleton sidebarVisible={storySidebarVisible} ios={isIOS}
     titleLines={sidebarLayout?.titleLines} connectionLines={sidebarLayout?.connectionLines} showCharacterPicture={showCharacterPicture}
-    loadingLabel={t('app.loading_your_story')} />;
+    contextHasSubtitle={sidebarLayout?.contextHasSubtitle} loadingLabel={t('app.loading_your_story')} />;
   const appStyle = keyboardViewport ? {
     position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
     '--composer-viewport-height': `${keyboardViewport.height}px`,
@@ -1265,7 +1265,8 @@ export function App() {
     {displayPortrait && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
     <StorySidebarIdentity title={snapshot.settings.title}
       connection={snapshot.connection ? `${snapshot.connection.name} · ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}
-      hasPicture={displayPortrait && Boolean(selectedCharacterPicture)} rememberForChat={view === 'story' && !dataChanged ? snapshot.id : undefined} />
+      hasPicture={displayPortrait && Boolean(selectedCharacterPicture)} contextHasSubtitle={!coverageBesideTitle}
+      rememberForChat={view === 'story' && !dataChanged ? snapshot.id : undefined} />
     <dl className="sidebar-stats">
       <div className="sidebar-stat-row">
         <dt>{t('memory_timeline.turns')}</dt>

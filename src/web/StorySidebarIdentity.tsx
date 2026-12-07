@@ -7,6 +7,7 @@ const layoutSchema = z.object({
   hasPicture: z.boolean(),
   titleLines: z.int().min(1).max(64),
   connectionLines: z.int().min(1).max(64),
+  contextHasSubtitle: z.boolean().optional(),
 });
 
 export function readStorySidebarLayout(chatId: string | null) {
@@ -21,10 +22,11 @@ function lineCount(element: HTMLElement) {
   return Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)) || undefined;
 }
 
-export function StorySidebarIdentity({ title, connection, hasPicture, rememberForChat }: {
+export function StorySidebarIdentity({ title, connection, hasPicture, contextHasSubtitle, rememberForChat }: {
   title: string;
   connection: string;
   hasPicture: boolean;
+  contextHasSubtitle: boolean;
   rememberForChat?: string;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -40,7 +42,7 @@ export function StorySidebarIdentity({ title, connection, hasPicture, rememberFo
       const desktop = !window.matchMedia('(max-width: 800px)').matches;
       // Keep geometry only. The session check can render placeholders before reading any chat content.
       const value = JSON.stringify({
-        chatId, hasPicture,
+        chatId, hasPicture, contextHasSubtitle,
         titleLines: (desktop && lineCount(titleElement)) || previous?.titleLines || 1,
         connectionLines: (desktop && lineCount(connectionElement)) || previous?.connectionLines || 1,
       });
@@ -53,7 +55,7 @@ export function StorySidebarIdentity({ title, connection, hasPicture, rememberFo
     observer.observe(titleElement);
     observer.observe(connectionElement);
     return () => observer.disconnect();
-  }, [rememberForChat, hasPicture]);
+  }, [rememberForChat, hasPicture, contextHasSubtitle]);
 
   return <><h1 ref={heading}>{title}</h1><p ref={subtitle}>{connection}</p></>;
 }

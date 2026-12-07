@@ -27,7 +27,8 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
   const { id: connectionId } = await connection.json();
   const title = 'The lantern trail through the northern forest';
   const created = await page.request.post('/api/chats', { headers, data: {
-    title, characterId, personaId: null, promptId: 'default', connectionId, targetInputTokens: 32_000,
+    title, characterId, personaId: null, promptId: 'default-en', connectionId, targetInputTokens: 32_000,
+    contextPresetId: 'default-context-en', memoryMode: 'maximum',
   } });
   expect(created.ok(), await created.text()).toBe(true);
   const chat = (await library()).chats.find(item => item.title === title)!;
@@ -199,6 +200,16 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
   await checkReloadLayout(false, false);
   await layout({ theme: 'dark', sidebarVisible: true, displayCharacterPicture: false });
   await checkReloadLayout(false);
+
+  const { revision } = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  const targetMode = await page.request.put(`/api/chats/${chat.id}/selections`, { headers, data: { revision, settings: {
+    title, characterId, personaId: null, promptId: 'default-en', connectionId, targetInputTokens: 32_000,
+    contextPresetId: 'default-context-en', memoryMode: 'target',
+  } } });
+  expect(targetMode.ok(), await targetMode.text()).toBe(true);
+  await expect(page.getByRole('complementary', { name: 'Current chat' }).locator('.sidebar-limit')).toHaveText('Input target32,000');
+  await checkReloadLayout(false);
+
   await layout({ theme: 'dark', sidebarVisible: true, displayCharacterPicture: true, chatId: 'main', fail: true });
 
   await page.getByRole('button', { name: 'Close chat', exact: true }).click();

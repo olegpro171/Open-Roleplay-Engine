@@ -38,6 +38,7 @@
           const portrait = sidebar.querySelector('.chat-character-portrait');
           if (layout.hasPicture === true) portrait.hidden = false;
           else portrait.remove();
+          if (layout.contextHasSubtitle === true) sidebar.querySelector('.context-subtitle').hidden = false;
           for (const [selector, lines] of [['h1', layout.titleLines], ['h1 + p', layout.connectionLines]]) {
             if (!Number.isInteger(lines) || lines < 2 || lines > 64) continue;
             const text = sidebar.querySelector(selector);

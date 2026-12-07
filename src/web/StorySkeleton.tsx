@@ -26,11 +26,12 @@ export function InitialStoryShell() {
   </div>;
 }
 
-export function StorySkeleton({ sidebarVisible, showCharacterPicture, titleLines, connectionLines, ios, loadingLabel, initialDocument }: {
+export function StorySkeleton({ sidebarVisible, showCharacterPicture, titleLines, connectionLines, contextHasSubtitle, ios, loadingLabel, initialDocument }: {
   sidebarVisible: boolean;
   showCharacterPicture: boolean;
   titleLines?: number;
   connectionLines?: number;
+  contextHasSubtitle?: boolean;
   ios: boolean;
   loadingLabel?: string;
   initialDocument?: boolean;
@@ -60,7 +61,9 @@ export function StorySkeleton({ sidebarVisible, showCharacterPicture, titleLines
         <div className="context-dropdown">
           <div className="disclosure-summary">
             <span className="story-skeleton-context-label"><SkeletonText /></span>
-            <small className="context-subtitle story-skeleton-context-label"><SkeletonText /></small>
+            {(contextHasSubtitle || initialDocument) && <small className="context-subtitle story-skeleton-context-label" hidden={initialDocument}>
+              <SkeletonText />
+            </small>}
             <span className="story-skeleton-line story-skeleton-icon" />
           </div>
         </div>
