@@ -39,6 +39,8 @@ for (const width of [1440, 390]) {
       expect((await readDefaults(page)).settings.targetInputTokens).toBe(defaultChatPolicy.targetInputTokens);
     }
     await target.fill('24000');
+    await target.press('Enter');
+    await expect(target).not.toBeFocused();
     await expect(defaults.getByRole('alert')).toHaveCount(0);
     await mode.click();
     await page.getByRole('option', { name: 'Fit input target', exact: true }).click();
@@ -91,7 +93,8 @@ for (const width of [1440, 390]) {
       await expect(defaults.getByRole('combobox', { name: 'Memory mode', exact: true })).toHaveText('Maximum compression');
       const target = defaults.getByRole('textbox', { name: 'Target input tokens', exact: true });
       await target.fill('0');
-      await target.press('Tab');
+      await target.press('Enter');
+      await expect(target).not.toBeFocused();
       await expect(defaults.getByRole('alert')).toBeVisible();
       await defaults.screenshot({ path: testInfo.outputPath(`${theme}-maximum-compression-${width}.png`), animations: 'disabled' });
       await navigateWorkspace(page, 'Libraries');

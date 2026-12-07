@@ -1,3 +1,4 @@
+import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { DisclosureSummary } from './DisclosureSummary';
 import { LocalizedError, useTextState, errorText, t, message as msg, useLocale } from './localization';
 import { LibraryImport } from './LibraryImport';
@@ -239,7 +240,7 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
       </nav>
     </aside>
     <div className="document-panel library-panel settings-panel" ref={scrollPanel} onScroll={syncCurrentCategory} aria-labelledby="application-settings-heading">
-    <div className="settings-content" ref={settingsContent}>
+    <div className="settings-content" ref={settingsContent} onKeyDown={finishEditorFieldOnEnter}>
     {recovery}
     {error && !uncertain && !restoreOpen && !fileAction && <WarningDialog message={error} close={() => setError('')}>
       {errorDetails && <details className="backup-error-details"><DisclosureSummary>{t("application_settings.details")}</DisclosureSummary><pre>{errorDetails}</pre></details>}
