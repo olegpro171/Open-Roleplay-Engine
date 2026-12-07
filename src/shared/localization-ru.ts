@@ -325,6 +325,7 @@ export const russianMessages = {
   "app.turn_2": "ХОД {{ordinal}} {{value}}",
   "app.provider_reported_counts_for_the_saved_response": "Число токенов сохранённого ответа по данным провайдера, до последующих правок. Выход может включать токены рассуждений.",
   "app.in_out": "{{value}} вход · {{value2}} выход",
+  "app.in_cached_out": "{{value}} вход · {{cached}} из кэша · {{value2}} выход",
   "app.usage_unavailable": "Нет данных о токенах",
   "app.editing_message": "Редактирование",
   "app.edit_guidance_on": "Указания обновятся при сохранении",

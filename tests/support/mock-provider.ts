@@ -5,6 +5,7 @@ export async function startMockProvider() {
   const modelRequests: { authorization?: string }[] = [];
   let modelMode: 'normal' | 'error' | 'invalid' | 'redirect' | number = 'normal';
   const waiting: (() => void)[] = [];
+  let usageDetails: Record<string, unknown> = {};
   let mode: 'guidance-change' | 'guidance-unchanged' | 'normal' | 'refusal' | 'repair-unchanged' | 'hold' | 'hold-first-token' | 'markdown' | 'reasoning' | 'reasoning-only' | 'scroll-stream' | 'broken' | 'empty' | 'error' | 'padded' | 'whitespace' | 'placeholder' | 'no-usage' | 'bad-usage' | number = 'normal';
   const send = (response: ServerResponse, value: unknown) => response.write(`data: ${JSON.stringify(value)}\n\n`);
   const server = createServer(async (request, response) => {
@@ -24,6 +25,7 @@ export async function startMockProvider() {
     for await (const chunk of request) body += chunk;
     requests.push({ body: JSON.parse(body), authorization: request.headers.authorization });
     const currentMode = mode;
+    const usage = { prompt_tokens: 321, completion_tokens: 17, total_tokens: 338, ...usageDetails };
     if (typeof currentMode === 'number') { response.writeHead(currentMode).end('upstream-secret-do-not-save'); return; }
     let repairText: string | null = null;
     try {
@@ -42,7 +44,7 @@ export async function startMockProvider() {
       if (currentMode === 'broken') { response.end(); return; }
       if (!repairText && currentMode !== 'empty' && currentMode !== 'reasoning-only' && currentMode !== 'whitespace' && currentMode !== 'placeholder') send(response, { choices: [{ index: 0, delta: { content: currentMode === 'markdown' ? markdownReplyEnd : currentMode === 'padded' ? 'flickers. 🕯\r\n\r\n ' : 'flickers. 🕯' }, finish_reason: null }] });
       send(response, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
-      if (currentMode !== 'no-usage') send(response, { choices: [], usage: currentMode === 'bad-usage' ? { prompt_tokens: -1, completion_tokens: 'wrong', total_tokens: 19 } : { prompt_tokens: 321, completion_tokens: 17, total_tokens: 338 } });
+      if (currentMode !== 'no-usage') send(response, { choices: [], usage: currentMode === 'bad-usage' ? { prompt_tokens: -1, completion_tokens: 'wrong', total_tokens: 19 } : usage });
       response.end('data: [DONE]\n\n');
     };
     if (currentMode === 'scroll-stream') {
@@ -84,6 +86,7 @@ export async function startMockProvider() {
     url: `http://127.0.0.1:${address.port}/v1`, server, requests, modelRequests,
     setMode(value: typeof mode) { mode = value; },
     setModelMode(value: typeof modelMode) { modelMode = value; },
+    setUsageDetails(value: Record<string, unknown>) { usageDetails = value; },
     finishAll() { waiting.splice(0).forEach((finish) => finish()); },
     async close() { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); },
   };

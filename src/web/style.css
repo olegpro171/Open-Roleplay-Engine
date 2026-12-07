@@ -408,7 +408,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .budget{background:var(--surface);border-color:var(--line)}.budget small{color:var(--muted)}
 .input-meter{display:block;height:8px;flex-shrink:0;background:var(--surface-raised);border-radius:6px;overflow:hidden;margin:12px 0}
 .input-meter>span{display:block;height:100%;background:var(--success)}.input-meter.near>span{background:var(--info)}.input-meter.overflow>span{background:var(--danger)}
-.over-limit{color:var(--danger-text)}.turn-usage{letter-spacing:0;font-size:10px;margin-left:12px;margin-right:auto;color:var(--muted);white-space:nowrap}
+.over-limit{color:var(--danger-text)}.turn-heading{column-gap:12px}.turn-usage{letter-spacing:0;font-size:10px;margin-inline-end:auto;color:var(--muted)}
 .story-meta{overflow-y:auto}
 .context-dropdown { --context-inset:12px; --context-radius:8px; border:1px solid var(--line); border-radius:var(--context-radius); margin:0 0 20px; background:var(--surface); }
 .context-dropdown > .disclosure-summary {

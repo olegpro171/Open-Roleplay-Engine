@@ -56,7 +56,7 @@ export async function startBrowserApp(port = 0, { starterChat = true, clientDire
       return { revision: saved };
     });
     const url = await app.listen({ host: '127.0.0.1', port });
-    return { url, close, store, setLanHostname: (value: string | null) => { lanHostname = value; } };
+    return { url, close, store, setUsageDetails: mock.setUsageDetails, setLanHostname: (value: string | null) => { lanHostname = value; } };
   } catch (error) {
     await close();
     throw error;

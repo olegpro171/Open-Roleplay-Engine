@@ -318,6 +318,7 @@ export const englishMessages = {
   "app.turn_2": "TURN {{ordinal}} {{value}}",
   "app.provider_reported_counts_for_the_saved_response": "Provider-reported counts for the saved response, before any later edits. Output may include reasoning tokens.",
   "app.in_out": "{{value}} in · {{value2}} out",
+  "app.in_cached_out": "{{value}} in · {{cached}} cached · {{value2}} out",
   "app.usage_unavailable": "Usage unavailable",
   "app.editing_message": "Editing message",
   "app.edit_guidance_on": "Guidance update on save",

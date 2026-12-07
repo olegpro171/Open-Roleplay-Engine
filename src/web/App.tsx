@@ -1387,6 +1387,13 @@ export function App() {
               ? formatMessage(latestError ?? msg('continue.failed')) : '';
             const selectedGeneration = selectedGenerations.get(turn.id);
             const usage = selectedGeneration?.usage;
+            const tokenCounts = usage && {
+              value: usage.inputTokens.toLocaleString(locale()),
+              value2: usage.outputTokens.toLocaleString(locale()),
+            };
+            const usageLabel = !tokenCounts ? t('app.usage_unavailable')
+              : usage.cachedInputTokens === undefined ? t('app.in_out', tokenCounts)
+              : t('app.in_cached_out', { ...tokenCounts, cached: usage.cachedInputTokens.toLocaleString(locale()) });
             const reasoningGeneration = generating ? active : pendingAttempt ?? selectedGeneration;
             const reasoning = reasoningGeneration?.reasoningText?.trim() ? {
               text: reasoningGeneration.reasoningText, live: generating, chatId: snapshot.id,
@@ -1399,7 +1406,7 @@ export function App() {
             return <article className="turn" key={turn.id} data-turn-id={turn.id} aria-label={t("app.turn", { ordinal: turn.ordinal })}>
             <div className="turn-heading"><span className="turn-number">{turn.pinned && <span className="turn-pinned" title={t('pins.pinned')}><Icon name="Bookmark" /><span className="sr-only">{t('pins.pinned')}</span></span>}{t("app.turn_2", { ordinal: turn.ordinal, value: turn.complete ? summariesEnabled && turn.archived ? t("interface.archived") : '' : t("interface.pending") })}</span>
               {turn.complete && !generating && selectedGeneration && <span className="turn-usage" title={t(selectedGeneration.kind === 'continuation' ? 'continue.usage' : "app.provider_reported_counts_for_the_saved_response")}>
-                {usage ? t("app.in_out", { value: usage.inputTokens.toLocaleString(locale()), value2: usage.outputTokens.toLocaleString(locale()) }) : t("app.usage_unavailable")}
+                {usageLabel}
               </span>}
             </div>
             {(['user', 'assistant'] as const).filter(part => part !== 'user' || inputVisible).map((part) => <ChatMessage role={part} speaker={part === 'user' ? selectedPersonaName : selectedCharacterName} key={part}>

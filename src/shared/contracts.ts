@@ -85,7 +85,7 @@ export const pinnedSourceSchema = z.object({ turnId: z.string().min(1).max(100),
 export type PinnedSource = z.infer<typeof pinnedSourceSchema>;
 export const promptEntryKinds = ['prompt', 'character', 'persona', 'memory', 'history', 'draft', 'lore', 'pinned', 'continuation', 'opening'] as const;
 export type PromptEntry = { messageIndex: number; kind: (typeof promptEntryKinds)[number]; pinnedSources?: PinnedSource[]; label: string; labelMessage?: import('./localization.js').LocalizedMessage; tokens: number; group?: { id: string; label: string } };
-export type TokenUsage = { inputTokens: number; outputTokens: number; totalTokens: number };
+export type TokenUsage = { inputTokens: number; outputTokens: number; totalTokens: number; cachedInputTokens?: number };
 export type ConnectionDiagnostic = { message: string; localized?: import('./localization.js').LocalizedMessage; request?: RequestPreview; usage?: TokenUsage | null; response?: string };
 export type TokenCounting = {
   kind: 'reference' | 'model' | 'fallback'; tokenizer: string | null;

@@ -140,12 +140,14 @@ describe('portable backup persistence',() => {
     const view = source.generationSnapshot(id);
     const request = assembleRequest(connection, view.settings, view.turns, view.sources, view.context, { turnInstruction: view.turnInstruction });
     source.saveRequest(id, request);
-    source.finish(id, 'succeeded', '“May I have the key?”');
+    const usage = { inputTokens: 32, outputTokens: 8, totalTokens: 40, cachedInputTokens: 16 };
+    source.finish(id, 'succeeded', '“May I have the key?”', null, usage);
     const destination = store('suggestion-destination'), target = service(destination, 'suggestion-destination');
     const review = await target.inspect(Readable.from([await bytes(backups)]), owner);
     expect(review.blockers).toEqual([]);
     target.commit(review.stageId, owner, receipt(review));
     expect(destination.snapshot().generations).toEqual(source.snapshot().generations);
+    expect(destination.snapshot().generations[0].usage).toEqual(usage);
     expect(destination.snapshot().turns).toEqual([]);
     expect(destination.sqlite.prepare('SELECT * FROM composer_suggestion_sessions').all()).toEqual([]);
   });
