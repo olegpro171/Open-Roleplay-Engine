@@ -177,10 +177,13 @@ export function restoreComposerPosition(field: HTMLTextAreaElement, saved: Retur
   scrollComposer(field, saved.top);
 }
 
-const nativeSpeechPaint = typeof CSS !== 'undefined' && !!CSS.highlights
+// Safari can leave the dialogue stroke on narration while dropping its fill.
+// Keep ordinary glyphs on the base layer there and clip the stroke to speech.
+const nativeSpeechPaint = typeof navigator !== 'undefined' && navigator.vendor !== 'Apple Computer, Inc.'
+  && typeof CSS !== 'undefined' && !!CSS.highlights
   && typeof StaticRange !== 'undefined' && typeof Highlight !== 'undefined' && typeof Highlight.prototype.add === 'function';
 
-// On browsers without custom highlights, paint through speech rectangles over
+// Paint through speech rectangles over
 // a copy of the whole text. Neither copy splits the text at speech boundaries.
 function clipSpeechRanges(content: HTMLElement, ranges: Range[]) {
   const update = () => {

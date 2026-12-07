@@ -38,6 +38,21 @@ async function expectAlignedScroll(editor: Locator) {
   }
 }
 
+test('keeps narration glyphs filled when another paragraph becomes dialogue', async ({ page }) => {
+  await setupScene(page);
+  const field = page.getByLabel('Your next turn');
+  await field.fill('test\n\ntest');
+  const firstLine = async () => {
+    const bounds = (await field.boundingBox())!;
+    const clip = { x: bounds.x + 12, y: bounds.y + 4, width: 40, height: 22 };
+    return page.screenshot({ clip, scale: 'css', caret: 'hide' });
+  };
+  const ordinary = await firstLine();
+  await field.fill('test\n\n— test');
+  await expectComposerInk(field, '— test', 'rgb(168, 201, 240)');
+  expect((await firstLine()).equals(ordinary)).toBe(true);
+});
+
 for (const mode of ['native timeline', 'fallback'] as const) {
   test(`keeps composer speech aligned during ${mode} scrolling`, async ({ page }) => {
     if (mode === 'fallback') {
@@ -276,7 +291,7 @@ test.describe('iPhone native text editing', () => {
     expect(selected).toBe(line);
   });
 
-  for (const nativePaint of [true, false]) test(`keeps speech colored across resizing and composition with ${nativePaint ? 'native' : 'fallback'} painting`, async ({ page }) => {
+  for (const nativePaint of [true, false]) test(`keeps speech colored across resizing and composition with ${nativePaint ? 'default' : 'fallback'} painting`, async ({ page }) => {
     if (!nativePaint) await page.addInitScript(() => Object.defineProperty(CSS, 'highlights', { value: undefined }));
     await setupScene(page);
     const field = page.getByLabel('Your next turn');
