@@ -108,7 +108,7 @@ export function LanguageSettings({ serverUnavailable }: { serverUnavailable: boo
           <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={locale() === 'en'} onClick={() => download(extendTranslation(currentPack()), `${locale()}.json`)}><Icon name="Upload" />{t('language.extend')}</button>
         </ActionMenu>} />
     </div>
-    {selected && <p className="field-help small muted">{t('language.coverage', { translated: selected.translated, total: selected.total })}</p>}
+    {selected && selected.translated < selected.total && <p className="field-help small muted">{t('language.coverage', { translated: selected.translated, total: selected.total })}</p>}
     {!serverUnavailable && refreshError && <ConditionWarning message={refreshError} />}
     {fileError && <InlineNotice message={fileError} />}
     {error && <WarningDialog message={error} close={() => setError('')} />}

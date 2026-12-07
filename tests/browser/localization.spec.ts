@@ -4,7 +4,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import { readFile } from 'node:fs/promises';
 import type { ChatSnapshot } from '../../src/shared/contracts';
-import { englishPack, languagePackSchema, languageStatusSchema, validateTranslations } from '../../src/shared/localization';
+import { englishPack, extendTranslation, languagePackSchema, languageStatusSchema, validateTranslations } from '../../src/shared/localization';
 import { selectLibraryCategory } from './library-card-helpers';
 
 const russian = { formatVersion: 1, locale: 'ru', nativeName: 'Русский', direction: 'ltr', messages: {
@@ -47,7 +47,9 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
   await expect(page.getByRole('heading', { name: 'Язык', exact: true })).toBeVisible();
   const actions = await openLanguageActions(page);
   await expect(actions.getByRole('menuitem', { name: 'Download translation template', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Язык', exact: true })).toContainText(`${Object.keys(russian.messages).length} of`);
+  const language = page.getByRole('region', { name: 'Язык', exact: true });
+  const fallbackWarning = language.getByText('missing text uses English', { exact: false });
+  await expect(fallbackWarning).toContainText(`${Object.keys(russian.messages).length} of ${Object.keys(englishPack.messages).length} translations`);
   const downloading = page.waitForEvent('download');
   await actions.getByRole('menuitem', { name: 'Download extended translation', exact: true }).click();
   const path = await (await downloading).path();
@@ -70,10 +72,11 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
     [key]: englishPack.messages[key], 'language.template': 'Скачать шаблон',
     'counts.turns_few': '{{count}} хода', 'counts.turns_many': '{{count}} ходов',
   } };
-  await importRussianPack(page, Buffer.from(JSON.stringify(fixed)));
+  await importRussianPack(page, Buffer.from(JSON.stringify(extendTranslation(languagePackSchema.parse(fixed)))));
   await expect(review).toHaveCount(0);
   await openLanguageActions(page);
   await expect(page.getByRole('menuitem', { name: 'Скачать шаблон', exact: true })).toBeVisible();
+  await expect(fallbackWarning).toHaveCount(0);
   await page.keyboard.press('Escape');
   await chooseLanguage(page, 'Язык интерфейса', 'English');
 });

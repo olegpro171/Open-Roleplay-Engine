@@ -15,6 +15,26 @@ async function openTool(page: Page, name: string) {
   await page.getByRole('button', { name, exact: true }).click();
 }
 
+test('complete built-in languages omit the English fallback warning', async ({ page }) => {
+  const session = await page.request.get('/api/session').then(response => response.json());
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+  await navigateWorkspace(page, 'Settings');
+  const languageStatus = page.waitForResponse(response => response.ok() && response.url().endsWith('/api/localization/reload'));
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
+  await languageStatus;
+  const englishLanguage = page.getByRole('region', { name: 'Language', exact: true });
+  const selector = englishLanguage.getByRole('combobox', { name: 'Interface language', exact: true });
+  await expect(selector).toHaveText('English');
+  await expect(englishLanguage).not.toContainText('missing text uses English');
+  await selector.click();
+  await page.getByRole('option', { name: 'Русский', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+  await expect(page.getByRole('region', { name: 'Язык', exact: true })).not.toContainText('Переведено');
+});
+
 for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and preserves chat input at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
   const session = await page.request.get('/api/session').then(response => response.json());
@@ -78,7 +98,6 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.getByRole('heading', { name: 'Язык', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Язык', exact: true })).toContainText(`Переведено ${status.languages[0].total} из ${status.languages[0].total}`);
   await expect(page.getByRole('slider', { name: 'Размер текста чата', exact: true })).toHaveAttribute('aria-valuetext', '100%');
   const appearancePreview = page.getByRole('region', { name: 'Предпросмотр текста чата', exact: true });
   await expect(appearancePreview.locator('.part.user .direct-speech')).toHaveText('— Куда дальше?');
