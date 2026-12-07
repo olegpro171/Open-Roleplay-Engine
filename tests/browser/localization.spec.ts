@@ -198,8 +198,8 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   expect(await page.request.get(`/api/chats/${chatId}`).then(response => response.json())).toEqual(savedBefore);
   expect(await preview()).toEqual(inputBefore);
   await navigateWorkspace(page, 'Библиотеки');
-  await selectLibraryCategory(page, 'Characters');
-  const sorting = page.getByRole('combobox', { name: 'Sort characters', exact: true });
+  await selectLibraryCategory(page, 'Connections');
+  const sorting = page.getByRole('combobox', { name: 'Sort connections', exact: true });
   await expect(sorting).toHaveText('Добавлены: сначала самые новые записи');
   expect(await sorting.evaluate(button => {
     const arrow = button.querySelector('svg');

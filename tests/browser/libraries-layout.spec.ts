@@ -157,7 +157,7 @@ test.describe('phone category switching', () => {
     await expect(picker).toHaveText('Personas');
     await confirmation.getByRole('button', { name: 'Leave editor', exact: true }).tap();
     await expect(picker).toHaveText('Connections');
-    await expect(page.getByRole('searchbox', { name: 'Search connections' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New Connection', exact: true })).toBeVisible();
     await expect(draft).toHaveCount(0);
     expect((await library(page)).revision).toBe(revision);
   });
@@ -488,7 +488,7 @@ test('keeps every category and the library editors usable on narrow screens', as
     }
     await selectLibraryCategory(page, 'Personas');
     const content = page.getByRole('region', { name: 'Personas', exact: true });
-    await expect(content.getByRole('searchbox')).toBeInViewport();
+    await expect(content.getByRole('button', { name: 'New persona', exact: true })).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath(`libraries-phone-${width}.png`), animations: 'disabled' });
     await content.getByRole('button', { name: 'New persona', exact: true }).click();
     await content.getByLabel('Name', { exact: true }).fill('Unsaved phone persona');

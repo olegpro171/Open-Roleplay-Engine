@@ -126,7 +126,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await navigateWorkspace(page, 'Библиотека');
   for (const category of ['Чаты', 'Персонажи', 'Лорбуки', 'Промпты', 'Подключения', 'Пресеты памяти', 'Персоны']) {
     await selectLibraryCategory(page, category, 'Разделы библиотеки');
-    await expect(page.getByRole('searchbox')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Действия библиотеки', exact: true })).toBeVisible();
     if (category === 'Промпты') await page.screenshot({ path: testInfo.outputPath(`russian-library-prompts-${width}.png`) });
   }
   await page.getByRole('button', { name: 'Новая персона', exact: true }).click();

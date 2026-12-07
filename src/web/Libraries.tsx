@@ -15,7 +15,7 @@ import type { MessageText } from './localization';
 import { libraryEditorTitle, newLibraryLabel, searchLibraryLabel, sortLibraryLabel } from './localization-labels';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale, currentPack } from './localization';
 import { libraryLabel, characterFieldLabel, markerLabel as localizedMarkerLabel, shortMarkerLabel, stateLabel } from './localization-labels';
-import { librarySortSchema, readLibrarySort, sortLibraryItems, sortLibraryRecords, sortOptions, type LibrarySort } from './library-sorting';
+import { librarySortSchema, readLibrarySort, sortLibraryItems, sortLibraryRecords, sortOptions } from './library-sorting';
 import { defaultRegenerationInstructions, defaultContinuationInstruction, defaultImpersonateInstruction, defaultOpeningInstruction } from '../shared/default-prompt';
 import { chatGroupId, preferredBranch } from './chat-selection';
 import { ChatCardActivity } from './ChatCardActivity';
@@ -142,13 +142,6 @@ function matchesLibraryRecord(record: LibraryRecord, query: string): boolean {
   if ('description' in record && matches(record.description)) return true;
   if ('model' in record && matches(record.model)) return true;
   return 'entries' in record && record.entries.some(entry => matches(entry.name) || matches(entry.comment) || matches(entry.content) || entry.keys.some(matches) || entry.secondaryKeys.some(matches));
-}
-function LibrarySearch({ section, value, change, sort, changeSort, children }: { section: LibraryKind | 'chats'; value: string; change: (value: string) => void; sort: LibrarySort; changeSort: (value: string) => void; children?: ReactNode }) {
-  useLocale();
-  return <div className="library-browse-controls">
-    <LibrarySearchField label={searchLibraryLabel(section)} value={value} change={change} />
-    {children}<div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} /></div>
-  </div>;
 }
 const libraryIcons: Record<LibraryCategory, ReactNode> = {
   chats: <Icon name="ChatOutline" />,
@@ -506,6 +499,9 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       description: hasUpdate ? t('builtin_presets.available') : undefined, trailing: hasUpdate ? <PresetUpdateDot /> : undefined };
   });
   const currentCategory = categoryOptions.find(option => option.value === section);
+  const emptyGuide = library[section].length === 0 &&
+    (section === 'characters' || section === 'personas' || section === 'lorebooks' || section === 'connections')
+    ? `libraries.empty_${section}` as const : null;
   return <EditorActionsTarget.Provider value={actionsTarget}><div className="library-workspace"><main ref={layout} className="library-layout">
     <aside className="library-sidebar">
       <div className="library-navigation">
@@ -539,6 +535,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
           }} />
       </h1>
       <Fragment key={section}>
+      {!editorOpen && emptyGuide && <p className="muted">{t(emptyGuide)}</p>}
       {section === 'chats' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button {...actionShortcutProps('N')} disabled={busy} onClick={openNewChat}><Icon name="AddToList" />{t("libraries.new_chat")}</button>
         <TranscriptImport libraryShortcut destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')} />
       </div>}
@@ -583,9 +580,11 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         if (missing) setWarning({ message: msg("libraries.the_original_import_was_saved_but_its") });
         setDiagnostics(result.diagnostics);
       }} />}
-      {!editorOpen && <LibrarySearch section={section} value={search} change={setSearch} sort={sort} changeSort={changeSort}>
+      {!editorOpen && (!emptyGuide || section === 'characters') && <div className="library-browse-controls">
+        {!emptyGuide && <LibrarySearchField label={searchLibraryLabel(section)} value={search} change={setSearch} />}
         {section === 'characters' && <TagFilterMenu library={library} busy={busy} run={run} selected={filters} change={setFilters} />}
-      </LibrarySearch>}
+        {!emptyGuide && <div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} /></div>}
+      </div>}
       </Fragment>
     </LibraryHeader>
     <Fragment key={section}>
@@ -632,7 +631,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       </div>
     </> : <>
       {staleRecovery ? <StaleLibraryDraft draft={staleRecovery} close={cancelEditor} /> : editing ? renderEditor(editing) : <>
-      {section === 'characters' && filters.length > 0 && <div className="character-active-filters" aria-label={t("libraries.active_tag_filters")} role="group">
+      {section === 'characters' && !emptyGuide && filters.length > 0 && <div className="character-active-filters" aria-label={t("libraries.active_tag_filters")} role="group">
         <TagChips tags={library.tags} catalog={tagCatalog} selected={filters} remove={id => setFilters(filters.filter(value => value !== id))} />
         <button type="button" className="quiet" onClick={() => setFilters([])}>{t("libraries.clear_filters")}</button>
         <span className="small muted" role="status">{t("libraries.of_characters", { length: visibleRecords.length, length2: library.characters.length })}</span>
@@ -661,7 +660,10 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
                   <Icon name="TrashOutline" />{t('libraries.delete_2')}
               </button>
             </ActionMenu>
-          </>} />)}{library[section].length === 0 && <p className="muted">{t("libraries.empty_section")}</p>}{section !== 'characters' && query && visibleRecords.length === 0 && library[section].length > 0 && <p className="muted" role="status">{t("libraries.no_match_your_search", { value: libraryLabel(section).toLowerCase() })}</p>}</div>
+          </>} />)}
+        {!emptyGuide && library[section].length === 0 && <p className="muted">{t("libraries.empty_section")}</p>}
+        {section !== 'characters' && query && visibleRecords.length === 0 && library[section].length > 0 && <p className="muted" role="status">{t("libraries.no_match_your_search", { value: libraryLabel(section).toLowerCase() })}</p>}
+      </div>
       {section === 'characters' && library.characters.length > 0 && visibleRecords.length === 0 && <p role="status">{query ? filters.length ? t("libraries.no_characters_match_your_search_and_selected") : t("libraries.no_characters_match_your_search") : t("libraries.no_characters_match_all_selected_tags_clear")}</p>}
       </>}
     </>}

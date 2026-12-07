@@ -25,12 +25,8 @@ async function command(page: Page, url: string, data: unknown) {
   return response.json();
 }
 
-test('searches every library, preserves the query through editing, and combines character search with tags', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await login(page);
-  const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
-  const tag: { id: string } = await command(page, '/api/library/tags', { revision: (await library(page)).revision, name: 'Library search tag' });
-  const fixtures: { kind: LibraryKind; data: object }[] = [
+function searchFixtures(endpoint: string): { kind: LibraryKind; data: object }[] {
+  return [
     { kind: 'personas', data: { description: 'A search-fixture-observatory keeper.' } },
     { kind: 'characters', data: { description: 'A search-fixture-observatory keeper.', personality: '', scenario: '', first_mes: '', mes_example: '' } },
     { kind: 'lorebooks', data: { ...newLorebook(), entries: [{ ...newLoreEntry('search-entry'), content: 'The search-fixture-observatory bell rings.' }] } },
@@ -38,6 +34,14 @@ test('searches every library, preserves the query through editing, and combines 
     { kind: 'connections', data: { endpoint, model: 'search-fixture-observatory-model', contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {} } },
     { kind: 'contexts', data: defaultContextPreset },
   ];
+}
+
+test('searches every library, preserves the query through editing, and combines character search with tags', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
+  const tag: { id: string } = await command(page, '/api/library/tags', { revision: (await library(page)).revision, name: 'Library search tag' });
+  const fixtures = searchFixtures(endpoint);
   for (const suffix of ['Café', 'Garden']) {
     await command(page, '/api/chats', { title: `Search Chats ${suffix}`, promptId: 'default', targetInputTokens: 32_000, connectionId: null, characterId: null, personaId: null });
     for (const { kind, data } of fixtures) {
@@ -95,6 +99,13 @@ test('searches every library, preserves the query through editing, and combines 
 
 test('keeps search close to the actions on narrow screens and opens reviewed lorebook import from its button', async ({ page }, testInfo) => {
   await login(page);
+  const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
+  for (const { kind, data } of searchFixtures(endpoint)) {
+    const snapshot = await library(page);
+    if (!snapshot[kind].length) await command(page, '/api/library', {
+      revision: snapshot.revision, kind, data: { ...data, name: 'Phone search fixture' },
+    });
+  }
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     for (const category of categories) {

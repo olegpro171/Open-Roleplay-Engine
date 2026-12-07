@@ -90,6 +90,7 @@ details:not([open])>.disclosure-summary>.ui-icon{transform:rotate(-90deg)}
 
 .library-panel>h1{margin-bottom:24px}
 .library-browse-controls{position:relative;display:flex;align-items:center;gap:8px;margin-top:8px}
+.library-browse-controls:has(>.tag-filter-menu:only-child){display:flex;justify-content:flex-end}
 .library-search{position:relative;flex:1;min-width:0}
 .library-sort{flex:0 0 165px;min-width:0}
 .library-sort .select-trigger{font-size:13px;padding:10px 12px;white-space:nowrap;min-height:44px}
