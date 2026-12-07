@@ -160,7 +160,9 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
           {failure.change && retryRow && <button type="button" className="secondary" disabled={locked || pending || !listCurrent}
             onClick={() => { if (failure.change) changePin({ row: retryRow.turn, pinned: failure.change.pinned }); }}>{t('settings.retry')}</button>}
         </p>}
-        {list && matches.length === 0 && <p role="status">{t(query ? 'pins.no_matches' : 'pins.empty')}</p>}
+        {list && matches.length === 0 && <p className={query ? undefined : 'pins-empty'} role="status">
+          {t(query ? 'pins.no_matches' : 'pins.empty')}
+        </p>}
         <div className="library-list branch-list">{matches.slice(0, visibleRows).map(({ turn, pinned }) => {
           const status = !pinned ? 'pins.unpinned' : !list?.markerEnabled ? 'pins.omitted'
             : !turn.hasModelText ? 'pins.no_text' : !list.hasConnection ? 'pins.no_connection' : null;

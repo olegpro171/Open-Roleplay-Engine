@@ -1870,6 +1870,8 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .turn-number { display: inline-flex; gap: 5px; align-items: center; }
 .turn-pinned { display: inline-flex; align-items: center; }
 .turn-pinned .ui-icon { width: 14px; height: 14px; }
+.branch-manager-results:has(> .pins-empty) { display: flex; flex-direction: column; }
+.pins-empty { margin-block: auto; text-align: center; }
 .pinned-budget { margin: 12px 0; }
 .pinned-budget .allocation-legend li:has(.allocation.pinned) { font-weight: 700; }
 .library-card-body.pinned-row { flex-direction: column; gap: 6px; }
