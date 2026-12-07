@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ConditionWarning } from './WarningDialog';
-import { api, NetworkError } from './api';
+import { api } from './api';
 import { SettingsAutosave, type SettingsStatus } from './settings-autosave';
-import { errorText, formatMessage, t, useLocale } from './localization';
+import { t, useLocale } from './localization';
 
 export function useSettingsAutosave<Settings extends object, Status extends SettingsStatus<Settings>>({
   status, path, parse, committed, body = value => value,
@@ -36,7 +36,7 @@ export function SettingsSaveStatus({ saving, error, retry }: { saving: boolean; 
     return () => window.clearTimeout(timer);
   }, [saving]);
   if (error != null) return <ConditionWarning key="failed"
-    message={error instanceof NetworkError ? t('settings.save_offline') : t('settings.save_failed', { error: formatMessage(errorText(error)) })}
+    message={t('settings.save_failed')}
     recovery={{ label: t('settings.retry'), run: () => void retry() }} />;
   return saving && slow ? <ConditionWarning key="slow" message={t('settings.save_slow')} /> : null;
 }

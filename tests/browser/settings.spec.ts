@@ -5,7 +5,7 @@ import { appearanceStatusSchema, themeSchema, type AppearanceStatus } from '../.
 
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 
-for (const width of [1440, 390]) test(`settings save feedback stays quiet until one second and recovers at ${width}px`, async ({ page }, testInfo) => {
+for (const theme of themeSchema.options) for (const width of [1440, 390]) test(`settings save feedback stays quiet until one second and recovers in ${theme} at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 850 });
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
@@ -14,6 +14,9 @@ for (const width of [1440, 390]) test(`settings save feedback stays quiet until 
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const path = '/api/application/appearance';
   const read = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
+  const save = (revision: number, settings: AppearanceStatus['settings']) => page.request.put(path, {
+    headers: { Origin: new URL(page.url()).origin }, data: { revision, settings },
+  });
   const initial = await read();
   await navigateWorkspace(page, 'Settings');
   await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets', exact: true }).click();
@@ -25,18 +28,22 @@ for (const width of [1440, 390]) test(`settings save feedback stays quiet until 
   let release = () => {};
   let gate: Promise<void>;
   const hold = () => { gate = new Promise<void>(resolve => { release = resolve; }); };
-  let fail = false;
+  let failure: 'http' | 'network' | null = null;
   let writes = 0;
   hold();
   await page.route(`**${path}`, async route => {
     if (route.request().method() !== 'PUT') return route.continue();
     writes++;
-    const shouldFail = fail;
+    const outcome = failure;
     await gate;
-    if (shouldFail) await route.fulfill({ status: 503, json: { message: 'Synthetic save failure' } });
+    if (outcome === 'http') await route.fulfill({ status: 503, json: { message: 'Synthetic save failure' } });
+    else if (outcome === 'network') await route.abort('connectionreset');
     else await route.continue();
   });
   try {
+    expect((await save(initial.revision, { ...initial.settings, theme })).ok()).toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
     const before = await checkbox.boundingBox();
     await checkbox.setChecked(!initial.settings.displayCharacterPicture);
     await expect.poll(() => writes).toBe(1);
@@ -55,23 +62,27 @@ for (const width of [1440, 390]) test(`settings save feedback stays quiet until 
     await page.clock.runFor(999);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await page.clock.runFor(1);
-    await expect(page.getByRole('alert')).toContainText('Saving settings is taking longer than expected');
+    await expect(warning.getByRole('alert')).toHaveText('Applying changes...');
+    await expect(warning).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: testInfo.outputPath('slow-settings-save.png') });
     release();
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect((await read()).settings.displayCharacterPicture).toBe(initial.settings.displayCharacterPicture);
 
     hold();
-    fail = true;
+    failure = width === 1440 ? 'http' : 'network';
     await checkbox.setChecked(!initial.settings.displayCharacterPicture);
     await expect.poll(() => writes).toBe(3);
     release();
-    await expect(page.getByRole('alert')).toContainText('Synthetic save failure');
-    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+    await expect(warning.getByRole('alert')).toHaveText('Couldn’t apply settings');
+    await expect(warning.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath('failed-settings-save.png') });
+    await warning.getByRole('button', { name: 'Dismiss' }).click();
     await expect(checkbox).toBeChecked({ checked: !initial.settings.displayCharacterPicture });
     expect((await read()).settings.displayCharacterPicture).toBe(initial.settings.displayCharacterPicture);
     hold();
-    fail = false;
+    failure = null;
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(() => writes).toBe(4);
     await page.clock.runFor(999);
@@ -84,7 +95,7 @@ for (const width of [1440, 390]) test(`settings save feedback stays quiet until 
     release();
     await page.unrouteAll({ behavior: 'wait' });
     const current = await read();
-    const restored = await page.request.put(path, { headers: { Origin: 'http://127.0.0.1:4173' }, data: { revision: current.revision, settings: initial.settings } });
+    const restored = await save(current.revision, initial.settings);
     expect(restored.ok()).toBe(true);
   }
 });
