@@ -1670,10 +1670,13 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .soft-card-list .library-card-description{grid-column:1;grid-row:2}
 .soft-card-list .library-card-description:has(>p:empty){display:none}
 .soft-card-list .library-card-details{grid-column:1;grid-row:3;margin:3px 0 0;font-size:12px;line-height:1.45}
-.preset-title-row{grid-column:1;grid-row:1;display:flex;align-items:center;min-width:0;gap:4px}
+/* Leave room between the Update button's hit area and the details below. */
+.preset-title-row{grid-column:1;grid-row:1;display:flex;align-items:center;min-width:0;gap:4px;margin-block-end:6px}
 .soft-card-list .preset-title-row h2{flex:0 1 auto;min-width:0}
 .preset-name{display:block}
-.preset-title-row>button.quiet{flex:none;position:relative;z-index:2;min-height:44px;color:var(--accent);white-space:nowrap}
+/* Let the 44px update target use some of the card's vertical padding. */
+.preset-title-row>button.quiet{flex:none;position:relative;z-index:2;min-height:44px;margin-block:-8px;color:var(--accent);white-space:nowrap}
+.preset-title-row>button.quiet:focus-visible{outline-offset:-2px}
 .preset-restore>button{min-height:44px}
 @media(min-width:801px){
   :is(.soft-card-list,.chat-list){gap:12px}

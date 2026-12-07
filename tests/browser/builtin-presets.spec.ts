@@ -63,16 +63,26 @@ test('traces the library indicator to the memory preset when a user copy has the
   const matches = card(page, englishContextPreset.name);
   await expect(matches).toHaveCount(2);
   const update = page.getByRole('button', { name: 'Update', exact: true });
-  const markedTitle = matches.filter({ has: update }).getByRole('heading').getByRole('button');
-  const copyTitle = matches.filter({ hasNot: update }).getByRole('heading').getByRole('button');
+  const marked = matches.filter({ has: update });
+  const copy = matches.filter({ hasNot: update });
+  const markedTitle = marked.getByRole('heading').getByRole('button');
+  const copyTitle = copy.getByRole('heading').getByRole('button');
   await expect(markedTitle).toHaveAccessibleDescription('Update available');
   await expect(copyTitle).toHaveAccessibleDescription('');
   for (const width of [320, 390, 800, 801, 1440]) {
     await page.setViewportSize({ width, height: width === 800 ? 390 : 844 });
     const name = await markedTitle.boundingBox();
+    const copyName = await copyTitle.boundingBox();
     const button = await update.boundingBox();
-    expect(name && button && name.x + name.width <= button.x + 1
-      && Math.abs(name.y + name.height / 2 - button.y - button.height / 2) <= 1).toBe(true);
+    const markedCard = await marked.boundingBox();
+    const copyCard = await copy.boundingBox();
+    if (!name || !copyName || !button || !markedCard || !copyCard) throw new Error('Missing preset card or update control');
+    expect(name.x + name.width).toBeLessThanOrEqual(button.x + 1);
+    expect(Math.abs(name.y + name.height / 2 - button.y - button.height / 2)).toBeLessThanOrEqual(1);
+    const titleInset = name.y - markedCard.y;
+    const copyTitleInset = copyName.y - copyCard.y;
+    expect(Math.abs(titleInset - copyTitleInset)).toBeLessThanOrEqual(3);
+    expect(button.height).toBeGreaterThanOrEqual(44);
     await expect(update).toBeInViewport({ ratio: 1 });
   }
   await page.setViewportSize({ width: 390, height: 844 });
