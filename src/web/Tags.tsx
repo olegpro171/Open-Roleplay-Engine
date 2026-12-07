@@ -164,7 +164,7 @@ export function TagFilterMenu({ library, busy, run, selected, change }: { librar
       }
     }
   }}>
-    <button type="button" className="secondary tag-filter-trigger" ref={trigger} aria-expanded={open} aria-controls={panelId} onClick={() => {
+    <button type="button" className="tag-filter-trigger" ref={trigger} aria-expanded={open} aria-controls={panelId} onClick={() => {
       if (!open) openedWith.current = popupInput();
       setOpen(!open);
     }}>

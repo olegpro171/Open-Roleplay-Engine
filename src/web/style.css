@@ -157,7 +157,8 @@ dialog:focus,dialog h2[tabindex="-1"]:focus,.action-menu[tabindex="-1"]:focus{ou
 .server-outage > .ui-icon { width:16px; height:16px; }
 
 .dropdown{position:relative;min-width:0;width:100%;font-weight:400}
-.select-trigger{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;text-align:left;overflow-wrap:anywhere;border:1px solid var(--control-border);border-radius:7px;background:var(--input-bg);color:var(--text);padding:10px 12px;font:inherit}
+.select-trigger,.tag-filter-trigger{border:1px solid var(--control-border);border-radius:7px;background:var(--input-bg);color:var(--text)}
+.select-trigger{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;text-align:left;overflow-wrap:anywhere;padding:10px 12px;font:inherit}
 .select-trigger span{color:var(--muted);flex-shrink:0}
 .select-trigger .select-label{min-width:0;flex-shrink:1;color:inherit}
 /* Overlap the labels so the widest translation sets the intrinsic width. */
@@ -176,8 +177,9 @@ dialog:focus,dialog h2[tabindex="-1"]:focus,.action-menu[tabindex="-1"]:focus{ou
 .select-option-content>.select-option-text{min-width:0;flex-shrink:1;color:inherit}
 .select-option-leading .character-avatar{width:24px;height:24px}
 .select-trigger:focus-visible{outline:2px solid var(--muted);outline-offset:3px}
-.select-trigger[aria-expanded=true]{border-color:var(--accent-border)}
-.select-menu{position:fixed;z-index:100;overflow:auto;overscroll-behavior:contain;padding:5px;background:var(--surface);border:1px solid var(--accent-line);border-radius:8px;box-shadow:0 12px 36px var(--shadow);color:var(--text);font-size:14px;font-weight:400;scrollbar-color:var(--scrollbar) transparent}
+:is(.select-trigger,.tag-filter-trigger)[aria-expanded=true]{border-color:var(--accent-border)}
+.select-menu,.tag-filter-panel{border:1px solid var(--accent-line);border-radius:8px;background:var(--surface)}
+.select-menu{position:fixed;z-index:100;overflow:auto;overscroll-behavior:contain;padding:5px;box-shadow:0 12px 36px var(--shadow);color:var(--text);font-size:14px;font-weight:400;scrollbar-color:var(--scrollbar) transparent}
 .select-menu [role=option]{min-height:42px;padding:9px 10px;border-radius:4px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;overflow-wrap:anywhere}
 .select-menu-fit{scrollbar-gutter:stable}
 .select-menu-fit [role=option][aria-selected=false]>.ui-icon{visibility:hidden}
@@ -869,7 +871,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .tag-filter-menu{flex:none}
 .tag-filter-trigger{display:flex;align-items:center;gap:9px;min-height:44px;white-space:nowrap}
 .tag-filter-count{min-width:20px;padding:0 5px;border-radius:10px;background:var(--accent-tint);color:var(--header-highlight);font-size:12px}
-.tag-filter-panel{position:fixed;z-index:60;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;border:1px solid var(--control-border);border-radius:10px;background:var(--surface);box-shadow:0 12px 35px var(--shadow)}
+.tag-filter-panel{position:fixed;z-index:60;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;box-shadow:0 12px 35px var(--shadow)}
 .tag-filter-panel>.tag-filter-close{display:none;position:absolute;top:6px;right:6px;width:44px;height:44px;justify-content:center}
 @media(max-width:800px){
   .tag-filter-panel>.tag-filter-close{display:flex}
