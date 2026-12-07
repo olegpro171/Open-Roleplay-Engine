@@ -264,7 +264,7 @@ for (const width of [1440,390]) test(`invalid backup details and recovery at ${w
   await expect(page.getByRole('heading',{ name: 'Import review',exact: true })).toHaveCount(0);
 });
 
-for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry, wipe and second-tab recovery at ${width}px`,async ({ page,context }) => {
+for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry, wipe and second-tab recovery at ${width}px`,async ({ page,context }, testInfo) => {
   await page.setViewportSize({ width,height: 950 }); await login(page); const chatId = await fixture(page,width);
   await openChat(page,`Backup story ${width}`);
   const other = await context.newPage(); await other.goto('/'); await openChat(other,`Backup story ${width}`);
@@ -301,6 +301,33 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
   const leaf = turns.locator('.backup-record').filter({ has: page.locator('summary').filter({ hasText: /^Turn 1$/ }) });
   await leaf.locator('> summary').click(); await expect(leaf.locator('pre')).toContainText('Backup input 1');
   await expect(leaf.getByRole('button',{ name: 'Next text',exact: true })).toBeEnabled();
+  const appearancePath = '/api/application/appearance';
+  const auth = await headers(page);
+  for (const theme of themeSchema.options) {
+    const appearance = appearanceStatusSchema.parse(await page.request.get(appearancePath).then(response => response.json()));
+    expect((await page.request.put(appearancePath, { headers: auth, data: {
+      revision: appearance.revision, settings: { ...appearance.settings, theme },
+    } })).ok()).toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    for (const { name, scope, label, following } of [
+      { name: 'text', scope: leaf, label: leaf.getByText(/^1–8192 of /),
+        following: turns.getByText('Turn 2', { exact: true }).locator('..') },
+      { name: 'records', scope: turns, label: turns.getByText('85 records · page 1'),
+        following: page.getByText('Saved requests and generations', { exact: true }).locator('..') },
+    ]) {
+      const previous = scope.getByRole('button', { name: `Previous ${name}`, exact: true });
+      const next = scope.getByRole('button', { name: `Next ${name}`, exact: true });
+      await expect(previous).toBeDisabled();
+      await label.evaluate(element => element.scrollIntoView({ block: 'center' }));
+      const start = (await previous.boundingBox())!, end = (await next.boundingBox())!, count = (await label.boundingBox())!;
+      expect(Math.abs(start.y - end.y)).toBeLessThan(1);
+      expect(Math.abs(start.y + start.height / 2 - (count.y + count.height / 2))).toBeLessThan(1);
+      expect(count.x - (start.x + start.width)).toBeGreaterThanOrEqual(8);
+      expect(end.x - (count.x + count.width)).toBeGreaterThanOrEqual(8);
+      expect((await following.boundingBox())!.y - (end.y + end.height)).toBeGreaterThanOrEqual(8);
+      await page.screenshot({ path: testInfo.outputPath(`backup-${name}-${theme}-${width}.png`) });
+    }
+  }
   expect(requests.filter(url => /records\/turns\/[0-9]+\?/.test(url))).toHaveLength(1);
   await leaf.getByRole('button',{ name: 'Next text',exact: true }).click(); await expect(leaf.getByText(/8193–/)).toBeVisible();
   await turns.getByRole('button',{ name: 'Next records',exact: true }).click(); await expect(turns.locator('.backup-record').first().locator('> summary')).toHaveText('Turn 41');

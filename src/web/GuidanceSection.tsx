@@ -87,9 +87,11 @@ export function GuidanceSection({ chat, revision, initialVersion, value, automat
               <h3 ref={comparisonHeading} tabIndex={-1}>{t('guidance.selected')} #{selected}</h3>
               <Suspense fallback={<p role="status">{t('app.loading_history')}</p>}><TextComparison original={comparison.value.previous} value={comparison.value.text}
                 originalLabel={t('guidance.previous')} modifiedLabel={t('guidance.selected')} /></Suspense>
-              <button type="button" className="secondary" disabled={locked || pending}
-                onClick={() => { void restore(selected).then(saved => { setRestoreFailed(!saved); if (saved) { setBefore(null); select(null); } }); }}>
-                {t('guidance.restore')}</button>
+              <div className="actions">
+                <button type="button" className="secondary" disabled={locked || pending}
+                  onClick={() => { void restore(selected).then(saved => { setRestoreFailed(!saved); if (saved) { setBefore(null); select(null); } }); }}>
+                  {t('guidance.restore')}</button>
+              </div>
               {restoreFailed && <InlineNotice message={t('guidance.restore_failed')} />}
             </>}
           </>)}

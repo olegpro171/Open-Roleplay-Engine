@@ -1,11 +1,13 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './appearance-test';
+import { themeSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import { defaultContextPreset } from '../../src/shared/context';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { createCompactPrompt } from './compact-prompt';
 
-test('discovers saved refusals, keeps false positives, regenerates without refusal input, and previews suffix deletion on desktop and phone', async ({ page, request }) => {
+test('discovers saved refusals, keeps false positives, regenerates without refusal input, and previews suffix deletion on desktop and phone', async ({ page, request, setAppearance }, testInfo) => {
   test.setTimeout(60_000);
   const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
@@ -75,13 +77,24 @@ test('discovers saved refusals, keeps false positives, regenerates without refus
   const deletion = page.getByRole('region', { name: 'Delete memory from this point onward?', exact: true });
   await expect(deletion.getByRole('heading')).toBeFocused();
   await expect(deletion).toContainText('Original turns and saved requests are kept.');
-  await review.screenshot({ path: 'test-results/refusals-desktop.png' });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await deletion.getByRole('button', { name: 'Delete this memory suffix', exact: true }).scrollIntoViewIfNeeded();
-  await expect(deletion.getByRole('button', { name: 'Delete this memory suffix', exact: true })).toBeVisible();
+  const confirmDeletion = deletion.getByRole('button', { name: 'Delete this memory suffix', exact: true });
+  const cancelDeletion = deletion.getByRole('button', { name: 'Cancel deletion', exact: true });
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await cancelDeletion.scrollIntoViewIfNeeded();
+      const confirm = (await confirmDeletion.boundingBox())!;
+      const cancel = (await cancelDeletion.boundingBox())!;
+      const gap = cancel.y >= confirm.y + confirm.height ? cancel.y - (confirm.y + confirm.height) : cancel.x - (confirm.x + confirm.width);
+      expect(gap).toBeGreaterThanOrEqual(8);
+      await confirmDeletion.press('Tab');
+      await expect(cancelDeletion).toBeFocused();
+      await page.screenshot({ path: testInfo.outputPath(`refusal-actions-${theme}-${width}.png`) });
+    }
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: 'test-results/refusals-phone.png' });
-  await deletion.getByRole('button', { name: 'Cancel deletion', exact: true }).click();
+  await cancelDeletion.press('Enter');
   expect((await state()).context.selected.length).toBe(1);
   await review.getByRole('button', { name: 'Delete from here onward…', exact: true }).click();
   const beforeDeletion = await state(), callsBeforeDeletion = (await requests()).length;

@@ -295,15 +295,18 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
           {awaiting && <p role="status">{t("memory.close_the_repair_review_before_deleting_summaries")}</p>}
           <ul>{nodes.filter(node => deletion.deletedIds.has(node.id)).map(node => <li key={node.id}>{summaryOptions.find(option => option.value === node.id)?.label}
             {reviewToken && node.manual && <p>{node.text}</p>}</li>)}</ul>
-          {reviewJobId && review ? <button type="button" disabled={busy} onClick={() => void run(() => api(`/context/jobs/${reviewJobId}/deletion`, 'POST', { token: review.token }))}>{t('memory.delete_and_continue_preparation')}</button>
-          : deletionTarget && <button type="button" disabled={locked || Boolean(awaiting)} onClick={() => void run(async () => {
-            await api(`/chats/${snapshot.id}/context/summaries/${deletionTarget.node.id}`, 'DELETE', { revision: deletionTarget.revision, summaryRevision: deletionTarget.node.revision });
-            setDeletionTarget(null); setInspected(null);
-          })}>{t("memory.delete_summaries", { size: deletion.deletedIds.size })}</button>}
         </> : reviewError ? <ReadFailure message={reviewError} retry={() => { setReviewRead(undefined); setReviewRetry(value => value + 1); }} />
           : <p role="status">{t(reviewToken ? 'memory.loading_preparation_deletion' : 'memory.the_chat_or_view_changed_cancel_this')}</p>}
-        {reviewJobId && preparation ? <button type="button" className="quiet" disabled={busy} onClick={() => void run(() => api(preparation.generationId ? `/generations/${preparation.generationId}/cancel` : `/context/jobs/${reviewJobId}/cancel`, 'POST', {}))}>{t('memory.decline_preparation_deletion')}</button>
-          : <button type="button" className="quiet" disabled={busy} onClick={() => setDeletionTarget(null)}>{t("memory.cancel_deletion")}</button>}
+        <div className="actions">
+          {deletion && (reviewJobId && review
+            ? <button type="button" disabled={busy} onClick={() => void run(() => api(`/context/jobs/${reviewJobId}/deletion`, 'POST', { token: review.token }))}>{t('memory.delete_and_continue_preparation')}</button>
+            : deletionTarget && <button type="button" disabled={locked || Boolean(awaiting)} onClick={() => void run(async () => {
+              await api(`/chats/${snapshot.id}/context/summaries/${deletionTarget.node.id}`, 'DELETE', { revision: deletionTarget.revision, summaryRevision: deletionTarget.node.revision });
+              setDeletionTarget(null); setInspected(null);
+            })}>{t("memory.delete_summaries", { size: deletion.deletedIds.size })}</button>)}
+          {reviewJobId && preparation ? <button type="button" className="quiet" disabled={busy} onClick={() => void run(() => api(preparation.generationId ? `/generations/${preparation.generationId}/cancel` : `/context/jobs/${reviewJobId}/cancel`, 'POST', {}))}>{t('memory.decline_preparation_deletion')}</button>
+            : <button type="button" className="quiet" disabled={busy} onClick={() => setDeletionTarget(null)}>{t("memory.cancel_deletion")}</button>}
+        </div>
       </section>}
     </section>
     {nodes.length > 0 && <label>{t("memory.inspect_saved_summary")}<Dropdown aria-label={t("memory.inspect_saved_summary")} value={inspected?.id ?? ''} onChange={id => inspectSummary(nodes.find(node => node.id === id) ?? null)} options={[{ value: '', label: t("memory.choose_an_identity_and_range") }, ...summaryOptions]} /></label>}

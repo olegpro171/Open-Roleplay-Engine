@@ -74,9 +74,11 @@ export function RefusalReview({ snapshot, locked, run }: {
         <p>{t('refusals.restore_turns', { count: deletion.restoredTurnIds.length })}</p>
         {deletion.deleted.some(node => node.manual) && <p><strong>{t('memory.this_includes_manually_corrected_summaries')}</strong></p>}
         <ul>{[...new Map(deletion.deleted.map(node => [node.id, node])).values()].map(node => <li key={node.id}>{t('refusals.range', { level: node.level, first: positions.get(node.turns[0]?.turnId) ?? '—', last: positions.get(node.turns.at(-1)?.turnId ?? '') ?? '—', state: node.manual ? t('interface.manually_corrected') : t('labels.state.retained') })}</li>)}</ul>
-        <button type="button" disabled={locked} onClick={() => void resolve(preview.refs, 'delete', preview.revision)}>{t('refusals.delete_confirm')}</button>
       </> : <p role="status">{t('refusals.obsolete')}</p>}
-      <button type="button" className="quiet" disabled={locked} onClick={() => setPreview(null)}>{t('refusals.cancel')}</button>
+      <div className="actions">
+        {deletion && <button type="button" disabled={locked} onClick={() => void resolve(preview.refs, 'delete', preview.revision)}>{t('refusals.delete_confirm')}</button>}
+        <button type="button" className="quiet" disabled={locked} onClick={() => setPreview(null)}>{t('refusals.cancel')}</button>
+      </div>
     </section>}
   </section>;
 }

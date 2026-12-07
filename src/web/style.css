@@ -1534,7 +1534,9 @@ label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-
 @media(hover:hover) { .backup-disclosure summary:hover { background:var(--surface-raised); } }
 .backup-disclosure > p { margin:6px 8px 12px; }
 .backup-pager { display:flex; align-items:center; gap:10px; padding:4px 0 10px; font-size:14px; }
-.backup-pager button { min-height:44px; min-width:44px; justify-content:center; padding:6px; }
+.backup-pager button { flex:none; min-height:44px; min-width:44px; justify-content:center; padding:6px; }
+.backup-pager > span { min-inline-size:0; text-align:center; }
+.backup-tree .backup-pager { padding-block-start:8px; }
 .backup-change-list, .backup-tree { max-block-size:52dvh; overflow:auto; scrollbar-color:var(--scrollbar) transparent; border:1px solid var(--line); border-radius:6px; padding:4px 10px; }
 .backup-change-list[data-paged] { block-size:52dvh; }
 .backup-change-list:empty { display:none; }

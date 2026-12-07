@@ -601,7 +601,10 @@ test.describe('Automatic guidance', () => {
       await page.setViewportSize({width,height:844});
       for (const theme of themeSchema.options) {
         await setTheme(theme);
-        await dialog.locator('.comparison-editors').scrollIntoViewIfNeeded();
+        const restore = dialog.getByRole('button', { name: 'Restore this version', exact: true });
+        await restore.scrollIntoViewIfNeeded();
+        const legend = (await dialog.locator('.comparison-legend').boundingBox())!;
+        expect((await restore.boundingBox())!.y - (legend.y + legend.height)).toBeGreaterThanOrEqual(8);
         expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
         await page.screenshot({path:testInfo.outputPath(`history-${theme}-${width}.png`)});
       }

@@ -39,6 +39,26 @@ const unitKinds = {
   library: 'backup.library_items', tags: 'character_editor.tags',
 } as const;
 
+type BackupPageAction = {
+  label: MessageKey;
+  disabled: boolean;
+  run: () => void;
+};
+
+function BackupPager({ status, previous, next }: { status: string; previous: BackupPageAction; next: BackupPageAction }) {
+  const previousLabel = t(previous.label);
+  const nextLabel = t(next.label);
+  return <div className="backup-pager">
+    <button type="button" className="secondary" aria-label={previousLabel} title={previousLabel} disabled={previous.disabled} onClick={previous.run}>
+      <Icon name="ArrowShortBack" />
+    </button>
+    <span role="status">{status}</span>
+    <button type="button" className="secondary" aria-label={nextLabel} title={nextLabel} disabled={next.disabled} onClick={next.run}>
+      <Icon name="ArrowShortForward" />
+    </button>
+  </div>;
+}
+
 export function BackupInspection({ review, file, offset, loading, disabled, refresh, openLibraries, cancel, commit }: {
   review: BackupReview; file: BackupFileInfo; offset: number; loading: boolean; disabled: boolean;
   refresh: (offset?: number) => void; openLibraries: () => void; cancel: () => void; commit: () => void;
@@ -69,13 +89,9 @@ export function BackupInspection({ review, file, offset, loading, disabled, refr
       <DisclosureSummary>{t('backup.changes')}</DisclosureSummary>
       <p className="small muted">{t('backup.matching')}</p>
       {pages === 0 && <p>{t('backup.no_changes')}</p>}
-      {pages > 1 && <div className="backup-pager">
-        <button className="secondary" aria-label={t('application_settings.previous_review_page')} disabled={disabled || page <= 1}
-          onClick={() => refresh(offset - backupLimits.page)}><Icon name="ArrowShortBack" /></button>
-        <span role="status">{t('lorebook_editor.page_of', { value: page, value2: pages })}</span>
-        <button className="secondary" aria-label={t('application_settings.next_review_page')} disabled={disabled || page >= pages}
-          onClick={() => refresh(offset + backupLimits.page)}><Icon name="ArrowShortForward" /></button>
-      </div>}
+      {pages > 1 && <BackupPager status={t('lorebook_editor.page_of', { value: page, value2: pages })}
+        previous={{ label: 'application_settings.previous_review_page', disabled: disabled || page <= 1, run: () => refresh(offset - backupLimits.page) }}
+        next={{ label: 'application_settings.next_review_page', disabled: disabled || page >= pages, run: () => refresh(offset + backupLimits.page) }} />}
       <div className="backup-change-list" data-paged={pages > 1 || undefined} aria-busy={loading} tabIndex={0} role="region" aria-label={t('backup.changes')} key={offset}>
         {review.units.map(unit => <div className="backup-change" key={`${unit.kind}:${unit.id}`}>
           <div><strong>{unit.name}</strong><small>{t(unitKinds[unit.kind])} · <code>{unit.id}</code></small>
@@ -114,7 +130,10 @@ function BackupBranch({ stageId,table,chat }: { stageId: string; table: BackupTa
   return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}><DisclosureSummary>{t(labels[table])}</DisclosureSummary>{open && <>
     {error ? <ReadFailure message={error} retry={() => setAttempt(value => value + 1)} label={t('application_settings.retry_branch')} /> : !page ? <p role="status">{t("application_settings.loading_records")}</p> : <>
       {page.total === 0 && <p>{t("application_settings.no_saved_records")}</p>}{page.items.map(item => <BackupRecord key={item.key} stageId={stageId} table={table} item={item} />)}
-      {page.total > backupLimits.page && <div className="actions"><button className="secondary" disabled={offset === 0} onClick={() => setOffset(value => Math.max(0,value-backupLimits.page))}>{t("application_settings.previous_records")}</button><span>{t("application_settings.records_page", { total: page.total, value: Math.floor(offset/backupLimits.page)+1 })}</span><button className="secondary" disabled={offset+backupLimits.page >= page.total} onClick={() => setOffset(value => value+backupLimits.page)}>{t("application_settings.next_records")}</button></div>}
+      {page.total > backupLimits.page && <BackupPager
+        status={t('application_settings.records_page', { total: page.total, value: Math.floor(offset / backupLimits.page) + 1 })}
+        previous={{ label: 'application_settings.previous_records', disabled: offset === 0, run: () => setOffset(value => Math.max(0, value - backupLimits.page)) }}
+        next={{ label: 'application_settings.next_records', disabled: offset + backupLimits.page >= page.total, run: () => setOffset(value => value + backupLimits.page) }} />}
     </>}
   </>}</details>;
 }
@@ -134,7 +153,11 @@ function BackupRecord({ stageId,table,item }: { stageId: string; table: BackupTa
       {leaf.imageUrl && <img src={leaf.imageUrl} alt={t("application_settings.saved_picture")} loading="lazy" />}
       <dl>{leaf.fields.map(field => <div key={field.name}><dt>{field.name}</dt><dd>{field.value}</dd></div>)}</dl>
       {leaf.textFields && leaf.textFields.length > 0 && <label>{t("application_settings.record_text_field")}<Dropdown aria-label={t("application_settings.record_text_field")} value={leaf.field ?? ''} onChange={value => { setOffset(0); setField(value); }} options={leaf.textFields.map(name => ({ value: name,label: name }))} /></label>}
-      {leaf.text !== null && <pre>{leaf.text}</pre>}{leaf.total > 8192 && <div className="actions"><button disabled={offset === 0} onClick={() => setOffset(value => Math.max(0,value-8192))}>{t("application_settings.previous_text")}</button><span>{t("application_settings.of_characters", { value: offset+1, value2: Math.min(offset+8192,leaf.total), total: leaf.total })}</span><button disabled={offset+8192 >= leaf.total} onClick={() => setOffset(value => value+8192)}>{t("application_settings.next_text")}</button></div>}
+      {leaf.text !== null && <pre>{leaf.text}</pre>}
+      {leaf.total > 8192 && <BackupPager
+        status={t('application_settings.of_characters', { value: offset + 1, value2: Math.min(offset + 8192, leaf.total), total: leaf.total })}
+        previous={{ label: 'application_settings.previous_text', disabled: offset === 0, run: () => setOffset(value => Math.max(0, value - 8192)) }}
+        next={{ label: 'application_settings.next_text', disabled: offset + 8192 >= leaf.total, run: () => setOffset(value => value + 8192) }} />}
     </>}
   </>}</details>;
 }
