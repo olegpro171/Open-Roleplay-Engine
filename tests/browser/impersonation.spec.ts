@@ -1,3 +1,4 @@
+import { expectComposerInk } from './composer-paint';
 import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect, type Page } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
@@ -346,9 +347,11 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(spoken).toHaveText('Stay close');
-      await expect(mirror.locator('.direct-speech')).toHaveText(['"Wait here."', '— Да,']);
       await expect(mirror).toHaveText(editable);
-      await expect(mirror.locator('.direct-speech').first()).toHaveCSS('color', await spoken.evaluate(el => getComputedStyle(el).color));
+      const speechColor = await spoken.evaluate(el => getComputedStyle(el).color);
+      await expectComposerInk(draft, '"Wait here."', speechColor);
+      await expectComposerInk(draft, '— Да,', speechColor);
+      await expectComposerInk(draft, 'сказала она.', await mirror.evaluate(el => getComputedStyle(el).color));
       await expect(draft).toHaveValue(editable);
       await page.screenshot({ path: info.outputPath(`speech-${theme}-${width}.png`) });
     }
@@ -368,11 +371,12 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
     field.scrollTop = field.scrollHeight;
   });
   await expect.poll(() => draft.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  await expect(mirror.locator('.direct-speech').last()).toBeInViewport();
+  const speechColor = await mirror.evaluate(el => getComputedStyle(el.querySelector('.composer-speech-text')!).color);
+  await expectComposerInk(draft, '"One more step."', speechColor);
   await draft.pressSequentially('"Done."');
-  await expect(mirror.locator('.direct-speech').last()).toHaveText('"Done."');
+  await expectComposerInk(draft, '"Done."', speechColor);
   await draft.press('Backspace');
-  await expect(mirror.locator('.direct-speech').last()).toHaveText('"One more step."');
+  await expectComposerInk(draft, '"Done.', await mirror.evaluate(el => getComputedStyle(el).color));
   await expect(draft).toHaveValue(long + '"Done.');
 });
 
@@ -808,7 +812,15 @@ test('opens a long suggestion at its editable end in one frame even when Story r
         requestAnimationFrame(sample);
       } else {
         const port = field.closest('.composer-scrollport') ?? field;
-        const quote = field.parentElement?.querySelector('.composer-speech .direct-speech:last-of-type')?.getBoundingClientRect();
+        const text = field.parentElement?.querySelector('.composer-speech-text')?.firstChild;
+        const phrase = '"Right this way."';
+        const start = text instanceof Text ? text.data.lastIndexOf(phrase) : -1;
+        const range = document.createRange();
+        if (text && start >= 0) {
+          range.setStart(text, start);
+          range.setEnd(text, start + phrase.length);
+        }
+        const quote = start >= 0 && range.getBoundingClientRect();
         const bounds = port.getBoundingClientRect();
         observed.lastQuoteVisible = Boolean(quote && quote.top >= bounds.top && quote.bottom <= bounds.bottom);
         observed.focused = document.activeElement === field;

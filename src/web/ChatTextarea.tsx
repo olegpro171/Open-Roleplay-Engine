@@ -63,6 +63,11 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
   useLayoutEffect(() => {
     const field = textarea.current;
     if (!autoSize || !field) return;
+    if (!composing && field === document.activeElement && (sharedScroll || navigator.vendor === 'Apple Computer, Inc.')) {
+      // WebKit can keep a soft break from before the edit, even in plain drafts.
+      // Switching between equivalent zero indents invalidates line layout before sizing.
+      field.style.textIndent = field.style.textIndent === '0%' ? '' : '0%';
+    }
     // With an outer scrollport the native field can grow without its own height cap.
     // Avoid measuring a second textarea (and resetting scroll) on modern WebKit.
     if (sharedScroll && getComputedStyle(field).getPropertyValue('field-sizing') === 'content') return;
@@ -107,7 +112,15 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
     });
     observer.observe(field);
     return () => observer.disconnect();
-  }, [autoSize, value, textScale, sharedScroll]);
+  }, [autoSize, value, textScale, sharedScroll, composing]);
+
+  useLayoutEffect(() => {
+    const field = textarea.current;
+    if (sharedScroll || !speechColor || !field) return;
+    // The content can change scroll range while the sized field stays capped.
+    const layer = field.parentElement?.querySelector<HTMLDivElement>('.composer-speech');
+    if (layer) measureOverlay(field, layer);
+  }, [value, textScale, sharedScroll, composing, speechColor]);
 
   const input = <textarea {...props} style={speechColor ? props.style : { ...style, ...props.style }} ref={attachTextarea} value={value}
     onCompositionStart={event => { setComposing(true); props.onCompositionStart?.(event); }}
@@ -120,7 +133,7 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
   if (!speechColor) return input;
   const editor = <div className={!sharedScroll && supportsComposerScrollTimeline ? 'composer-text composer-text-timeline' : 'composer-text'} style={style}>
     {input}
-    {!composing && <ComposerSpeech value={value} textScale={textScale} textarea={textarea} sharedScroll={sharedScroll} />}
+    {!composing && <ComposerSpeech value={value} textarea={textarea} sharedScroll={sharedScroll} />}
   </div>;
   // Both layers ride the same native scroll surface, including elastic motion.
   return sharedScroll ? <ComposerViewportScroll style={style} value={value} identity={textIdentity} keyboardHeight={keyboardHeight}>
@@ -164,26 +177,77 @@ export function restoreComposerPosition(field: HTMLTextAreaElement, saved: Retur
   scrollComposer(field, saved.top);
 }
 
-function ComposerSpeech({ value, textScale, textarea, sharedScroll }: {
-  value: string; textScale: ChatTextScale | undefined; textarea: RefObject<HTMLTextAreaElement | null>; sharedScroll: boolean;
+const nativeSpeechPaint = typeof CSS !== 'undefined' && !!CSS.highlights
+  && typeof StaticRange !== 'undefined' && typeof Highlight !== 'undefined' && typeof Highlight.prototype.add === 'function';
+
+// On browsers without custom highlights, paint through speech rectangles over
+// a copy of the whole text. Neither copy splits the text at speech boundaries.
+function clipSpeechRanges(content: HTMLElement, ranges: Range[]) {
+  const update = () => {
+    const origin = content.getBoundingClientRect();
+    const paths = ranges.flatMap(range => Array.from(range.getClientRects(), rect => {
+      const x = rect.left - origin.left;
+      const y = rect.top - origin.top;
+      return `M${x} ${y}h${rect.width}v${rect.height}h${-rect.width}Z`;
+    }));
+    content.style.setProperty('--speech-clip', `path("${paths.join(' ')}")`);
+  };
+  update();
+  const observer = new ResizeObserver(update);
+  observer.observe(content);
+  const direction = new MutationObserver(update);
+  direction.observe(document.documentElement, { attributes: true, attributeFilter: ['dir', 'lang'] });
+  return () => { observer.disconnect(); direction.disconnect(); };
+}
+
+function ComposerSpeech({ value, textarea, sharedScroll }: {
+  value: string; textarea: RefObject<HTMLTextAreaElement | null>; sharedScroll: boolean;
 }) {
   const mirror = useRef<HTMLDivElement>(null);
-  const paintedText = useMemo(() => {
-    // Native textarea values display CRLF and CR as one newline.
-    const source = value.replace(/\r\n?/g, '\n');
-    const ranges = directSpeechRanges(source);
-    if (!ranges.length) return null;
-    let end = 0;
-    const parts = ranges.flatMap(range => {
-      const before = source.slice(end, range.start);
-      end = range.end;
-      return [before, <span className="direct-speech" key={range.start}>{source.slice(range.start, end)}</span>];
-    });
-    parts.push(source.slice(end));
-    return parts;
-  }, [value]);
+  const textElement = useRef<HTMLDivElement>(null);
+  // Offsets must address exactly the text the native field displays.
+  const source = value.replace(/\r\n?/g, '\n');
+  const speech = useMemo(() => directSpeechRanges(source), [source]);
+  const painting = speech.length > 0;
+  useLayoutEffect(() => {
+    const content = textElement.current;
+    if (!content) return;
+    // Create the ranges off-document so registering each one cannot relayout
+    // a long visible draft. Publish the entire painted text before the frame.
+    const text = document.createTextNode(source);
+    if (!nativeSpeechPaint) {
+      const ranges = speech.map(({ start, end }) => {
+        const range = new Range();
+        range.setStart(text, start);
+        range.setEnd(text, end);
+        return range;
+      });
+      content.replaceChildren(text);
+      return clipSpeechRanges(content, ranges);
+    }
 
-  const painting = paintedText !== null;
+    // Highlight narration. WebKit and Chromium paint its ordinary fill, while
+    // unhighlighted dialogue retains the originating element's text stroke.
+    const name = 'composer-narration';
+    const highlight = new Highlight();
+    const addNarration = (startOffset: number, endOffset: number) => {
+      highlight.add(new StaticRange({ startContainer: text, startOffset, endContainer: text, endOffset }));
+    };
+    let end = 0;
+    for (const range of speech) {
+      if (end < range.start) addNarration(end, range.start);
+      end = range.end;
+    }
+    if (end < text.length) addNarration(end, text.length);
+    content.replaceChildren(text);
+    CSS.highlights.set(name, highlight);
+    return () => {
+      // Detach first so clearing the old ranges does not repaint a long draft.
+      text.remove();
+      if (CSS.highlights.get(name) === highlight) CSS.highlights.delete(name);
+    };
+  }, [speech, source]);
+
   useLayoutEffect(() => {
     const field = textarea.current;
     const layer = mirror.current;
@@ -198,14 +262,7 @@ function ComposerSpeech({ value, textScale, textarea, sharedScroll }: {
     };
   }, [sharedScroll, painting, textarea]);
 
-  useLayoutEffect(() => {
-    const field = textarea.current;
-    const layer = mirror.current;
-    // Content and font size can change the scroll range while the field stays capped.
-    if (!sharedScroll && field && layer) measureOverlay(field, layer);
-  }, [sharedScroll, paintedText, textScale, textarea]);
-
   return painting ? <div ref={mirror} className="composer-speech" aria-hidden="true">
-    <div className="composer-speech-text">{paintedText}</div>
+    <div ref={textElement} className="composer-speech-text" data-speech-source={nativeSpeechPaint ? undefined : source} />
   </div> : null;
 }

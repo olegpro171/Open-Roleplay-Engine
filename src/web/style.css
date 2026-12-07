@@ -631,11 +631,19 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   white-space:pre-wrap;overflow-wrap:break-word;
 }
 .composer-speech {
-  position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;
+  /* The textarea receives input. WebKit skips range painting on unselectable text. */
+  position:absolute;inset:0;overflow:hidden;pointer-events:none;
 }
 /* Preserve the empty last line and the native caret's character widths. */
 .composer-speech-text::after{content:"\200b"}
-.composer-speech .direct-speech{color:var(--direct-speech-color);-webkit-text-stroke:.035em currentColor}
+.composer-speech-text{color:var(--direct-speech-color);-webkit-text-stroke:.035em currentColor}
+.composer-speech-text::highlight(composer-narration){color:var(--text);-webkit-text-stroke:0 transparent}
+.composer-speech-text[data-speech-source]{position:relative;color:inherit;-webkit-text-stroke:0}
+.composer-speech-text[data-speech-source]::before{
+  content:attr(data-speech-source) "\200b";position:absolute;inset:0;
+  color:var(--direct-speech-color);-webkit-text-stroke:.035em currentColor;
+  clip-path:var(--speech-clip,inset(100%));
+}
 .composer-text-timeline:has(> .composer-speech){timeline-scope:--composer-scroll}
 /* The temporary sizing textarea follows the live field in the DOM. */
 .composer-text-timeline:has(> .composer-speech) > textarea:first-child{scroll-timeline:--composer-scroll y}
