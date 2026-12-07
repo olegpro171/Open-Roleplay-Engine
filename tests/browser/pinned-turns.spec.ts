@@ -189,8 +189,8 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   await older.getByRole('button', { name: 'Unpin', exact: true }).click();
   await expect(older.getByText('Unpinned', { exact: true })).toBeVisible();
   await command('DELETE', `/api/chats/${id}/turns/${oldTurnId}`, { revision: (await story()).revision });
-  await older.getByRole('button', { name: 'Turn 3', exact: true }).click();
-  await expect(manager.getByRole('alert')).toContainText('Could not open this turn');
+  await expect(older).toHaveCount(0);
+  await expect(manager.getByRole('article')).toHaveCount(1);
   await manager.getByRole('button', { name: 'Close Pinned turns' }).click();
   await open();
   await expect(older).toHaveCount(0);

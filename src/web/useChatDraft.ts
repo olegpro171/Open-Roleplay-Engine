@@ -21,6 +21,7 @@ type Entry = {
   syncError: boolean;
   reading: boolean;
   refreshNeeded: boolean;
+  announcedRevision: number;
   writing: boolean;
   flushNeeded: boolean;
   timer?: ReturnType<typeof setTimeout>;
@@ -64,7 +65,7 @@ class ChatDrafts {
     if (cached) return cached;
     const entry: Entry = {
       local: emptyDraft(), remote: null, storage: 'unchecked', syncError: false,
-      reading: false, refreshNeeded: false, writing: false, flushNeeded: false,
+      reading: false, announcedRevision: -1, refreshNeeded: false, writing: false, flushNeeded: false,
     };
     try { entry.local = readLocal(id) ?? entry.local; }
     catch { entry.storage = 'failed'; }
@@ -201,10 +202,20 @@ class ChatDrafts {
     this.keep(id, entry, { ...local, epoch: datasetEpoch(), text: remote.text, sync, editedAfterUnconfirmedSend: undefined }, true);
   }
 
-  refresh = async (id: string, revision?: number) => {
+  notify = (id: string, revision: number, observed: boolean) => {
     if (!this.active) return;
     const entry = this.entry(id);
-    if (revision !== undefined && (entry.remote?.revision ?? -1) >= revision) return;
+    if ((entry.remote?.revision ?? -1) >= revision) return;
+    if (revision > entry.announcedRevision) {
+      entry.announcedRevision = revision;
+      this.render();
+    }
+    if (observed) void this.refresh(id);
+  };
+
+  refresh = async (id: string) => {
+    if (!this.active) return;
+    const entry = this.entry(id);
     entry.refreshNeeded = true;
     if (entry.reading) return;
     entry.reading = true;
@@ -293,6 +304,7 @@ export function useChatDraft(id: string | null, activeId: string | null, enabled
     knownRevision: (chat: string) => drafts.entry(chat).remote?.revision ?? -1,
     acceptStoryDraft: drafts.acceptStoryDraft.bind(drafts),
     localEditId: current?.local.editId,
+    awaitingRevision: Boolean(current && (current.remote?.revision ?? -1) < current.announcedRevision),
     savedRevision: current?.remote && !current.local.sync?.pending && current.remote.text === current.local.text ? current.remote.revision : null,
     replace: drafts.replace.bind(drafts),
     recovery: current && draftRecovery(current),
@@ -303,7 +315,7 @@ export function useChatDraft(id: string | null, activeId: string | null, enabled
     change: (text: string) => { if (id !== null) drafts.change(id, text); },
     review: () => { if (id !== null) drafts.review(id); },
     retry: () => { if (id !== null) void drafts.refresh(id); },
-    refresh: drafts.refresh,
+    refresh: drafts.refresh, notify: drafts.notify,
     stage: drafts.stage.bind(drafts), acknowledge: drafts.acknowledge.bind(drafts), reject: drafts.reject.bind(drafts),
   };
 }

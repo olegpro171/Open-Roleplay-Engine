@@ -234,6 +234,7 @@ export function App() {
   // Keep the previous display through acknowledgement, unless the player types a newer edit.
   const draft = savingSuggestion && savingSuggestion.localEditId === drafts.localEditId ? savingSuggestion.draft : drafts.text;
   const refreshDraft = drafts.refresh;
+  const notifyDraft = drafts.notify;
   const [busy, setBusy] = useState(false);
   const [awaitingSend, setAwaitingSend] = useState<{ chatId: string; showNotice: boolean } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -576,8 +577,8 @@ export function App() {
         const parsed = changeSchema.safeParse(JSON.parse(event.data));
         if (parsed.success) {
           const change = parsed.data;
-          if (change.kind === 'draft' && observedDraftChat.current === change.chatId) {
-            void refreshDraft(change.chatId, change.revision);
+          if (change.kind === 'draft' && selectedChat.current === change.chatId) {
+            notifyDraft(change.chatId, change.revision, observedDraftChat.current === change.chatId);
           }
           scope = scopeForChange(change, selectedChat.current, visibleView.current === 'story');
         }
@@ -612,7 +613,7 @@ export function App() {
       window.removeEventListener('offline', offline);
       window.removeEventListener('online', online);
     };
-  }, [session?.authenticated, refresh, refreshDraft, refreshSession, clearServerError, reportServerError, recoverConnection]);
+  }, [session?.authenticated, refresh, refreshDraft, notifyDraft, refreshSession, clearServerError, reportServerError, recoverConnection]);
   useEffect(() => {
     if (session?.authenticated && libraryCache.current) void refresh({ story: true });
   }, [chatId, session?.authenticated, refresh]);
@@ -780,8 +781,11 @@ export function App() {
       : openingPreview ? { kind: 'opening' }
       : continuationPreview ? { kind: 'continuation', turnId: continuationPreview } : undefined);
   const currentRequest = snapshot?.connection && (tab !== 'settings' || preview.estimateCurrent) ? preview.estimate : null;
-  const inspectionCurrent = preview.current;
-  const previewError = formatMessage(preview.error);
+  const awaitingDraft = drafts.awaitingRevision && usesComposerDraft && !pending;
+  const inspectionCurrent = preview.current && !awaitingDraft;
+  const liveError = awaitingDraft ? (drafts.syncError ? msg('composer_draft.sync_failed') : '') : preview.error;
+  const retryLive = awaitingDraft ? drafts.retry : preview.retry;
+  const previewError = formatMessage(liveError);
   const countingInput = !previewError && !currentRequest && Boolean(snapshot?.connection);
   const inspectionError = previewError || (countingInput ? t('app.counting_current_input') : '');
   const savedConnection = library?.connections.find(item => item.id === roleplayConnectionId(snapshot?.settings.connectionId));
@@ -1579,7 +1583,7 @@ export function App() {
       <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
         selectedId={inspectorRequestId} select={id => { setInspectorRequestId(id); if ((!id || !id.startsWith('generation:')) && inspectorView === 'compare') setInspectorView('messages'); }}
         view={inspectorView} setView={setInspectorView} live={snapshot.connection && inspectionCurrent ? preview.request : null}
-        liveError={preview.error} hasConnection={Boolean(snapshot.connection)} retryLive={preview.retry} openSettings={() => setTab('settings')}
+        liveError={liveError} hasConnection={Boolean(snapshot.connection)} retryLive={retryLive} openSettings={() => setTab('settings')}
         liveWarnings={[...(memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []), ...(inspectionBudgetWarning ? [msg(inspectionBudgetWarning)] : [])]}
         warningActions={close => inspectionBudgetWarning && <>
           {pinsIncluded && <button type="button" className="secondary" onClick={() => { close(); openPins(); }}>{t('pins.title')}</button>}
@@ -1591,10 +1595,10 @@ export function App() {
       open={id => openChat(id)} refresh={refresh} />}
     {snapshot && pinnedChat === snapshot.id && tab === 'story' && <PinnedTurns key={snapshot.id} branch={snapshot.id}
       revision={snapshot.revision} estimate={currentRequest} estimateCurrent={inspectionCurrent}
-      estimateError={preview.error} retryEstimate={preview.retry} locked={working || busy || dataChanged || snapshot.memory.awaitingReview}
+      estimateError={liveError} retryEstimate={retryLive} locked={working || busy || dataChanged || snapshot.memory.awaitingReview}
       close={() => setPinnedChat(null)} refresh={refresh}
       jump={(turnId, revision) => moveTranscript({ chatId: snapshot.id, turnId, revision })} />}
-    {peek && <PromptPeek stale={memoryStale} request={inspectionCurrent ? preview.request : null} error={inspectionError} retry={preview.retry} close={() => setPeek(false)} />}
+    {peek && <PromptPeek stale={memoryStale} request={inspectionCurrent ? preview.request : null} error={inspectionError} retry={retryLive} close={() => setPeek(false)} />}
     {authorNoteOpen && tab === 'story' && snapshot && authorNote.draft && <AuthorNoteDialog key={snapshot.id} note={authorNote.draft} editor={authorNote.editor}
       chat={snapshot.id} revision={snapshot.revision} viewVersion={viewGuideVersion} pending={authorNote.pending} learning={learning}
       restore={version => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/guidance/versions/${version}/restore`, 'POST', { revision: snapshot.revision }))}

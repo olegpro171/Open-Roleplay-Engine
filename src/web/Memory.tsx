@@ -3,7 +3,7 @@ import { useRetainedRead } from './useRetainedRead';
 import { useConfirmEditorLeave, useWarnOnEditorLeave, type useEditorLeaveGuard } from './EditorLeaveGuard';
 import { RangeSlider } from './RangeSlider';
 import { DisclosureSummary } from './DisclosureSummary';
-import { type MemoryMode, usesMaximumCompression } from '../shared/memory-mode';
+import { usesMaximumCompression } from '../shared/memory-mode';
 import { MemoryModeField } from './MemoryModeField';
 import { stateLabel } from './localization-labels';
 import { sortLibraryRecords } from './library-sorting';
@@ -41,6 +41,13 @@ function legendText(value: string): string {
   return value.replace(/^●\s*/u, '');
 }
 
+// Keep each local choice until the saved value catches up or the owner reverts it.
+function useMemorySetting<T>(saved: T) {
+  const [override, setOverride] = useState<T>();
+  if (override !== undefined && override === saved) setOverride(undefined);
+  return [override ?? saved, (value: T) => setOverride(value === saved ? undefined : value)] as const;
+}
+
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
 export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, editPreset, behavior, outcomes, hasConnection, openSettings, openPins, preparation, inspectRequest }: { leaveGuard: ReturnType<typeof useEditorLeaveGuard>; refreshId: number; snapshot: MemorySnapshot; library: LibrarySnapshot; busy: boolean; run: Run; editPreset: (id: string) => void; openPins: () => void; outcomes: OutcomeReceipts; hasConnection: boolean; openSettings: () => void; behavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>; preparation?: StoryPreparation; inspectRequest: (id: string) => void }) {
   useLocale();
@@ -63,8 +70,9 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const leaveSummary = useConfirmEditorLeave(snapshot.id, () => summaryDirty);
   const savedPresetId = snapshot.settings.contextPresetId;
   const savedMode = snapshot.settings.memoryMode ?? 'target';
-  const [mode, setMode] = useState<MemoryMode>(savedMode);
-  const [presetId, setPresetId] = useState(savedPresetId ?? ''), [target, setTarget] = useState(snapshot.settings.targetInputTokens);
+  const [mode, setMode] = useMemorySetting(savedMode);
+  const [presetId, setPresetId] = useMemorySetting(savedPresetId ?? '');
+  const [target, setTarget] = useMemorySetting(snapshot.settings.targetInputTokens);
   const [historyId, setHistoryId] = useState('');
   const [selectedStep, setSelectedStep] = useState<{ key: string; step: number } | null>(null);
   const [repairSession, setRepairSession] = useState('');
@@ -110,7 +118,6 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const active = snapshot.context.jobs.find(job => job.status === 'running');
   const awaiting = snapshot.context.jobs.find(job => job.status === 'awaiting_review');
   const locked = busy || Boolean(active) || snapshot.generating;
-  useEffect(() => { setMode(savedMode); setPresetId(savedPresetId ?? ''); setTarget(snapshot.settings.targetInputTokens); }, [savedMode, savedPresetId, snapshot.settings.targetInputTokens]);
   const historyJob = snapshot.context.jobs.find(job => job.id === historyId);
   const finished = historyJob && historyJob.status !== 'running' && historyJob.status !== 'awaiting_review';
   const frameKey = historyJob ? JSON.stringify([historyId, historyJob.updatedAt, historyJob.status, snapshot.context.revision, finished ? null : refreshId]) : null;

@@ -74,6 +74,11 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   const diagnosticsKey = JSON.stringify([snapshot.id, snapshot.revision, library.revision, value.promptId, value.characterId, value.personaId, value.lorebookId, diagnosticsRetry]);
   const [draftDiagnostics, setDiagnostics] = useState<{ key: string; warnings: PromptDiagnostic[]; error?: MessageText } | null>(null);
   const saved = selection(snapshot);
+  if (!dirty && snapshot.revision > revision) {
+    setBaseline(saved);
+    setValue(saved);
+    setRevision(snapshot.revision);
+  }
   const useSavedDiagnostics = saved.promptId === value.promptId
     && saved.characterId === value.characterId && saved.personaId === value.personaId && saved.lorebookId === value.lorebookId;
   const diagnostics = useSavedDiagnostics ? { key: diagnosticsKey, warnings: snapshot.promptDiagnostics } : draftDiagnostics;
