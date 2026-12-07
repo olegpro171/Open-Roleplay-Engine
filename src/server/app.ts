@@ -232,7 +232,7 @@ export async function createApp(options: {
   });
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) return reply.code(error.status).send({ code: error.code, message: error.message, ...(error.localized ? { localized: error.localized } : {}), ...(error instanceof BackupValidationError ? { details: error.details } : {}) });
-    if (error instanceof ZodError) return reply.code(400).send({ code: 'invalid_input', message: error.issues.map((issue) => `${issue.path.join('.') || 'Input'}: ${issue.message}`).join('; '), issues: error.issues.slice(0, 100).map(issue => ({ path: issue.path.join('.') || 'Input', localized: validationMessage(issue) })) });
+    if (error instanceof ZodError) return reply.code(400).send({ code: 'invalid_input', message: error.issues.map((issue) => `${issue.path.join('.') || 'Input'}: ${issue.message}`).join('; '), issues: error.issues.slice(0, 100).map(issue => ({ path: issue.path.join('.'), localized: validationMessage(issue) })) });
     const status = (error as { statusCode?: number }).statusCode;
     if (status === 413 && request.routeOptions.bodyLimit === transcriptRequestLimit) {
       const localized = message('importErrors.upload_too_large');
@@ -495,8 +495,8 @@ export async function createApp(options: {
     const result = await saveLibrary(request, id); coordinator.changed({ kind: 'library' }); return { ...result, libraryRevision: store.libraryRevision() };
   });
   app.post('/api/library/contexts/import', { bodyLimit: librarySaveRequestLimit }, async request => {
-    const { revision, data } = z.object({ revision: revisionSchema, data: contextPresetSchema }).strict().parse(request.body);
-    const result = store.importContextPreset(revision, data);
+    const { revision, data } = z.object({ revision: revisionSchema, data: z.unknown() }).strict().parse(request.body);
+    const result = store.importContextPreset(revision, contextPresetSchema.parse(data));
     coordinator.changed({ kind: 'library' });
     return result;
   });
@@ -632,7 +632,7 @@ export async function createApp(options: {
     try { return { ...review, picture: { status: 'ready', image: await previewPicture(parsed.artwork, reply) } }; }
     catch (error) {
       if (!(error instanceof AppError) || error.status !== 422) throw error;
-      return { ...review, picture: { status: 'error', message: error.message } };
+      return { ...review, picture: { status: 'error', ...diagnosticMessage(error.localized ?? message('errors.picture_processing_failed_choose_another_picture')) } };
     }
   }
   app.post('/api/library/characters/preview', { bodyLimit: pictureBase64Limit + 1000 }, async (request, reply) => {

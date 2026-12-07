@@ -22,11 +22,32 @@ export function locale() { return i18n.language ?? 'en'; }
 export function t(key: MessageKey, params?: MessageParameters): string {
   return i18n.t(key, { replace: params, ...(typeof params?.count === 'number' ? { count: params.count } : {}) });
 }
+const validationTypes = new Map<string, MessageKey>([
+  ['string', 'validation.type_string'],
+  ['number', 'validation.type_number'],
+  ['int', 'validation.type_int'],
+  ['boolean', 'validation.type_boolean'],
+  ['array', 'validation.type_array'],
+  ['object', 'validation.type_object'],
+  ['record', 'validation.type_object'],
+  ['null', 'validation.type_null'],
+  ['file', 'validation.type_file'],
+]);
+
 export function formatMessage(value: MessageText | null | undefined): string {
   if (!value) return '';
   if (typeof value === 'string') return value;
-  if ('issues' in value) return value.issues.map(issue => t('validation.field', { field: issue.path, message: formatMessage(issue.localized) })).join('; ');
-  return i18n.t(value.key, { replace: value.params, ...(typeof value.params?.count === 'number' ? { count: value.params.count } : {}), defaultValue: value.fallback });
+  if ('issues' in value) return value.issues.map(issue => {
+    const explanation = formatMessage(issue.localized);
+    return issue.path ? t('validation.field', { field: issue.path, message: explanation }) : explanation;
+  }).join('; ');
+  let params = value.params;
+  if ((value.key === 'validation.type' || value.key === 'language.invalidType') && typeof params?.expected === 'string') {
+    const type = validationTypes.get(params.expected);
+    if (!type) return value.key === 'language.invalidType' ? t('language.invalidField', params) : t('validation.unknown');
+    params = { ...params, expected: t(type) };
+  }
+  return i18n.t(value.key, { replace: params, ...(typeof value.params?.count === 'number' ? { count: value.params.count } : {}), defaultValue: value.fallback });
 }
 export function errorText(error: unknown, fallback: MessageText = message('app.the_request_failed')): MessageText {
   if (error instanceof Error) {

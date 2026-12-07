@@ -7,6 +7,7 @@ import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { DisclosureSummary } from './DisclosureSummary';
 import { moveListItem, useListReorder } from './useListReorder';
+import { parseLibraryJson } from './library-import-json';
 import { LibraryImport } from './LibraryImport';
 import { ActionMenu } from './ActionMenu';
 import { LibrarySearchField } from './LibrarySearchField';
@@ -62,14 +63,6 @@ import { newLorebook, type Lorebook, type LoreDiagnostic } from '../shared/loreb
 import { LorebookEditor, LorebookImport, LoreDiagnostics, type LorebookView } from './LorebookEditor';
 import { CopyLibraryDraft, LibraryDraftNotice, StaleLibraryDraft, useLibraryEditorDraft } from './LibraryDraft';
 import { sameDraftValue, type DraftOf, type LibraryDraft, type LibraryEditorDraft, type SetupReturn } from './library-draft';
-
-function parsePresetJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new LocalizedError(msg('library_import.invalid_json'));
-  }
-}
 
 function readImportedPrompt(value: unknown): PromptPreset {
   try {
@@ -574,7 +567,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             let usedChatConnection = false;
             const saved = await run(async () => {
               if (file.size > 1_000_000) throw new LocalizedError(msg("libraries.preset_file_is_too_large"));
-              const value = parsePresetJson(await file.text());
+              const value = parseLibraryJson(await file.text());
               if (section === 'prompts') {
                 await api('/library', 'POST', { kind: section, revision: library.revision, data: readImportedPrompt(value) });
               } else {

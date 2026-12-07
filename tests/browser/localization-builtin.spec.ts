@@ -4,6 +4,8 @@ import { languageStatusSchema } from '../../src/shared/localization';
 import { z } from 'zod';
 import { englishMessages } from '../../src/shared/localization-en';
 import { russianMessages } from '../../src/shared/localization-ru';
+import { pngChunk } from '../support/pictures';
+import { defaultContextPreset } from '../../src/shared/context';
 import { defaultPrompt } from '../../src/shared/library';
 import { selectLibraryCategory } from './library-card-helpers';
 
@@ -143,7 +145,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
 });
 
 for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]] as const) {
-  test(`preset import explains invalid files in ${locale}`, async ({ page }) => {
+  test(`import warnings explain invalid files in ${locale}`, async ({ page }) => {
     const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
@@ -155,21 +157,49 @@ for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]
     await navigateWorkspace(page, labels['app.libraries']);
     const library = () => page.request.get('/api/library').then(response => response.json());
     const before = await library();
-    for (const [category, preset, source, explanation] of [
-      ['labels.library.prompts', 'interface.prompt_preset', '{"name":"Sample"}', labels['library_import.invalid_prompt_field'].replace('{{field}}', 'blocks')],
-      ['labels.library.prompts', 'interface.prompt_preset', 'null', labels['library_import.invalid_prompt']],
-      ['labels.library.prompts', 'interface.prompt_preset', '{"name":', labels['library_import.invalid_json']],
-      ['labels.library.contexts', 'interface.context_preset', '{', labels['library_import.invalid_json']],
-    ] as const) {
-      await selectLibraryCategory(page, labels[category], labels['libraries.library_categories']);
-      const inputLabel = labels['libraries.import'].replace('{{value}}', labels[preset]);
-      await page.getByLabel(inputLabel, { exact: true }).setInputFiles({
-        name: 'preset.json', mimeType: 'application/json', buffer: Buffer.from(source),
+    const prompt = labels['libraries.import'].replace('{{value}}', labels['interface.prompt_preset']);
+    const memory = labels['libraries.import'].replace('{{value}}', labels['interface.context_preset']);
+    const lorebook = labels['lorebook_editor.lorebook_json_file'];
+    const character = labels['character_import.import_character'];
+    const textError = labels['validation.type'].replace('{{expected}}', labels['validation.type_string']);
+    const numberError = labels['validation.type'].replace('{{expected}}', labels['validation.type_number']);
+    async function expectFileWarning(input: string, source: string, explanation: string) {
+      await page.getByLabel(input, { exact: true }).setInputFiles({
+        name: 'sample.json', mimeType: 'application/json', buffer: Buffer.from(source),
       });
       const warning = page.getByRole('dialog', { name: labels['warning.title'] });
       await expect(warning.getByRole('alert')).toHaveText(explanation);
       await warning.getByRole('button', { name: labels['app.dismiss'] }).click();
     }
+    for (const [category, input, source, explanation] of [
+      ['labels.library.prompts', prompt, '{"name":"Sample"}', labels['library_import.invalid_prompt_field'].replace('{{field}}', 'blocks')],
+      ['labels.library.prompts', prompt, 'null', labels['library_import.invalid_prompt']],
+      ['labels.library.prompts', prompt, '{"name":', labels['library_import.invalid_json']],
+      ['labels.library.contexts', memory, '{', labels['library_import.invalid_json']],
+      ['labels.library.contexts', memory, JSON.stringify({ ...defaultContextPreset, minTail: 'bad' }), `minTail: ${numberError}`],
+      ['labels.library.lorebooks', lorebook, '{"name":', labels['library_import.invalid_json']],
+      ['labels.library.lorebooks', lorebook, '{"name":"Sample"}', labels['importErrors.lorebook_entries']],
+      ['labels.library.lorebooks', lorebook, '{"spec":"lorebook_v3"}', labels['importErrors.lorebook_v3_data']],
+      ['labels.library.personas', labels['libraries.import_personas'], '{"name":4}', `name: ${textError}`],
+      ['labels.library.characters', character, '{"name":4}', `name: ${textError}`],
+    ] as const) {
+      await selectLibraryCategory(page, labels[category], labels['libraries.library_categories']);
+      await expectFileWarning(input, source, explanation);
+    }
+
+    // Intact card metadata, but no image pixels to decode.
+    const card = Buffer.from(JSON.stringify({ name: 'Artwork test' })).toString('base64');
+    const damaged = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), pngChunk('tEXt', Buffer.from(`chara\0${card}`))]);
+    await page.getByLabel(character, { exact: true }).setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: damaged });
+    await expect(page.getByRole('alert')).toHaveText(labels['character_import.cancel_and_select_a_card_with_valid']
+      .replace('{{message}}', labels['pictures.decode_failed']));
+    await expect(page.getByRole('button', { name: labels['character_import.import'], exact: true })).toBeDisabled();
     expect(await library()).toEqual(before);
+
+    await navigateWorkspace(page, labels['app.settings']);
+    await page.getByRole('button', { name: labels['application_settings.interface'], exact: true }).click();
+    const pack = { formatVersion: 1, locale: 4, nativeName: 'Sample', direction: 'ltr', messages: {} };
+    await expectFileWarning(labels['language.import'], JSON.stringify(pack),
+      labels['language.invalidType'].replace('{{path}}', 'locale').replace('{{expected}}', labels['validation.type_string']));
   });
 }

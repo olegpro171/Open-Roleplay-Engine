@@ -1,4 +1,4 @@
-import { message } from '../shared/localization.js';
+import { localizedMessageSchema, message } from '../shared/localization.js';
 import { fork, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -71,8 +71,8 @@ export class PictureProcessor {
           const result = processedSchema.safeParse(value);
           if (result.success) work.resolve({ ...result.data, original: work.bytes, digest: pictureDigest(work.bytes), renditionVersion: 1 });
           else {
-            const failure = z.object({ ok: z.literal(false), message: z.string().max(500) }).safeParse(value);
-            work.reject(new AppError(422, 'invalid_picture', failure.success ? failure.data.message : message("errors.picture_processing_failed_choose_another_picture")));
+            const failure = z.object({ ok: z.literal(false), localized: localizedMessageSchema }).safeParse(value);
+            work.reject(new AppError(422, 'invalid_picture', failure.success ? failure.data.localized : message("errors.picture_processing_failed_choose_another_picture")));
           }
         }
       };

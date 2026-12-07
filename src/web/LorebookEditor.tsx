@@ -4,6 +4,7 @@ import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { flushSync } from 'react-dom';
 import { compareInsertionOrder, rankLoreEntry } from '../core/lore-entry-order';
 import { moveListItem } from './useListReorder';
+import { parseLibraryJson } from './library-import-json';
 import { LibraryImport } from './LibraryImport';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from './localization';
 import { validationMessage } from '../shared/localization-validation';
@@ -61,7 +62,7 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
       const current = ++attempt.current; setReview(null); setError(''); setReading(true); setAttempted(false);
       try {
         if (file.size > LOREBOOK_FILE_LIMIT) throw new LocalizedError(msg("lorebook_editor.lorebook_imports_are_limited_to_5_mb"));
-        const value: unknown = JSON.parse(await file.text());
+        const value: unknown = parseLibraryJson(await file.text());
         const preview = await api<LoreImportPreview>('/library/lorebooks/preview', 'POST', { value });
         if (attempt.current === current) setReview({ preview, value, revision, requestId: newId(), filename: file.name });
       } catch (failure) { if (attempt.current === current) setError(errorText(failure, msg("lorebook_editor.could_not_read_this_lorebook"))); }
