@@ -276,7 +276,6 @@ export const englishMessages = {
   "app.prompt_peek": "Prompt peek",
   "app.select_a_connection_to_inspect_input": "Select a Connection to inspect input.",
   "app.ore": "ORE",
-  "app.your_stories_room_to_continue": "Your stories. Room to continue.",
   "app.workspace": "Workspace",
   "app.story": "Story",
   "app.libraries": "Libraries",

@@ -1224,7 +1224,7 @@ export function App() {
   } as CSSProperties : undefined;
   const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
   const header = <header className="topbar">
-    <div className="brand"><BrandMark /><div><strong>{t("app.ore")}</strong><small>{t("app.your_stories_room_to_continue")}</small></div></div>
+    <div className="brand"><BrandMark /><span className="brand-name">{t('app.ore')}</span></div>
     {library ? <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
       presetUpdates={Object.values(library.builtinPresets ?? {}).some(preset => preset.updateAvailable)}
       busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />

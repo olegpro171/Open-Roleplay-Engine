@@ -283,7 +283,6 @@ export const russianMessages = {
   "app.prompt_peek": "Просмотр промпта",
   "app.select_a_connection_to_inspect_input": "Выберите подключение для просмотра входа.",
   "app.ore": "ORE",
-  "app.your_stories_room_to_continue": "Простор для Ваших историй.",
   "app.workspace": "Рабочая область",
   "app.story": "История",
   "app.libraries": "Библиотека",

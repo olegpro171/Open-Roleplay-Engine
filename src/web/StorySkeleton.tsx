@@ -16,7 +16,7 @@ export function InitialStoryShell() {
     <header className="topbar">
       <div className="brand story-skeleton-brand">
         <span className="brand-mark story-skeleton-line" />
-        <div><span className="story-skeleton-line" /><span className="story-skeleton-line" /></div>
+        <span className="story-skeleton-line story-skeleton-brand-name" />
       </div>
       <WorkspaceNavigationSkeleton />
       <div className="story-sidebar-control"><span className="story-skeleton-line" /></div>
