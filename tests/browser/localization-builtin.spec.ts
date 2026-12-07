@@ -2,6 +2,8 @@ import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigatio
 import { expect, test, type Page } from '@playwright/test';
 import { languageStatusSchema } from '../../src/shared/localization';
 import { z } from 'zod';
+import { englishMessages } from '../../src/shared/localization-en';
+import { russianMessages } from '../../src/shared/localization-ru';
 import { defaultPrompt } from '../../src/shared/library';
 import { selectLibraryCategory } from './library-card-helpers';
 
@@ -139,3 +141,35 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
     .getByRole('button', { name: 'Выйти из редактора', exact: true }).click();
   await expect(page.getByLabel('Ваш следующий ход')).toHaveValue(draft);
 });
+
+for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]] as const) {
+  test(`preset import explains invalid files in ${locale}`, async ({ page }) => {
+    const session = await page.request.get('/api/session').then(response => response.json());
+    await page.goto('/');
+    await page.getByLabel('Owner password').fill('browser-synthetic-password');
+    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+    await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+    await page.evaluate(locale => localStorage.setItem('ore-interface-language', locale), locale);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await navigateWorkspace(page, labels['app.libraries']);
+    const library = () => page.request.get('/api/library').then(response => response.json());
+    const before = await library();
+    for (const [category, preset, source, explanation] of [
+      ['labels.library.prompts', 'interface.prompt_preset', '{"name":"Sample"}', labels['library_import.invalid_prompt_field'].replace('{{field}}', 'blocks')],
+      ['labels.library.prompts', 'interface.prompt_preset', 'null', labels['library_import.invalid_prompt']],
+      ['labels.library.prompts', 'interface.prompt_preset', '{"name":', labels['library_import.invalid_json']],
+      ['labels.library.contexts', 'interface.context_preset', '{', labels['library_import.invalid_json']],
+    ] as const) {
+      await selectLibraryCategory(page, labels[category], labels['libraries.library_categories']);
+      const inputLabel = labels['libraries.import'].replace('{{value}}', labels[preset]);
+      await page.getByLabel(inputLabel, { exact: true }).setInputFiles({
+        name: 'preset.json', mimeType: 'application/json', buffer: Buffer.from(source),
+      });
+      const warning = page.getByRole('dialog', { name: labels['warning.title'] });
+      await expect(warning.getByRole('alert')).toHaveText(explanation);
+      await warning.getByRole('button', { name: labels['app.dismiss'] }).click();
+    }
+    expect(await library()).toEqual(before);
+  });
+}

@@ -1,3 +1,4 @@
+import { ZodError } from 'zod';
 import { useWorkspaceReads } from './retained-reads';
 import { actionShortcutProps } from './action-shortcuts';
 import { cardShortcutProps, sectionKeys, useLibraryShortcuts } from './library-shortcuts';
@@ -61,6 +62,27 @@ import { newLorebook, type Lorebook, type LoreDiagnostic } from '../shared/loreb
 import { LorebookEditor, LorebookImport, LoreDiagnostics, type LorebookView } from './LorebookEditor';
 import { CopyLibraryDraft, LibraryDraftNotice, StaleLibraryDraft, useLibraryEditorDraft } from './LibraryDraft';
 import { sameDraftValue, type DraftOf, type LibraryDraft, type LibraryEditorDraft, type SetupReturn } from './library-draft';
+
+function parsePresetJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new LocalizedError(msg('library_import.invalid_json'));
+  }
+}
+
+function readImportedPrompt(value: unknown): PromptPreset {
+  try {
+    return upgradePrompt(value);
+  } catch (error) {
+    if (!(error instanceof ZodError)) throw error;
+    const issue = error.issues[0];
+    const field = issue?.path.join('.');
+    if (field) throw new LocalizedError(msg('library_import.invalid_prompt_field', { field }));
+    if (issue?.code === 'custom') throw new LocalizedError(validationMessage(issue));
+    throw new LocalizedError(msg('library_import.invalid_prompt'));
+  }
+}
 
 const ConnectionFields = lazy(() => import('./ConnectionFields').then(module => ({ default: module.ConnectionFields })));
 
@@ -552,9 +574,9 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             let usedChatConnection = false;
             const saved = await run(async () => {
               if (file.size > 1_000_000) throw new LocalizedError(msg("libraries.preset_file_is_too_large"));
-              const value: unknown = JSON.parse(await file.text());
+              const value = parsePresetJson(await file.text());
               if (section === 'prompts') {
-                await api('/library', 'POST', { kind: section, revision: library.revision, data: upgradePrompt(value) });
+                await api('/library', 'POST', { kind: section, revision: library.revision, data: readImportedPrompt(value) });
               } else {
                 const result = await api<{ usedChatConnection: boolean }>('/library/contexts/import', 'POST', { revision: library.revision, data: value });
                 usedChatConnection = result.usedChatConnection;
