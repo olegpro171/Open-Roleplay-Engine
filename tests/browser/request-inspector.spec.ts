@@ -1,9 +1,44 @@
 import { expect } from '@playwright/test';
+import { defaultPrompt } from '../../src/shared/library';
 import { themeSchema } from '../../src/shared/appearance';
 import type { GenerationPage, RequestPreview } from '../../src/shared/contracts';
 import { openChatTool } from './chat-tools';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
+
+test('updates the live request when another browser replaces or clears the draft', async ({ page, browser, browserApp }) => {
+  const { calls } = await setupScene(page);
+  const original = 'I raise the lantern.';
+  const replacement = 'I ring the ferry bell.';
+  await page.getByLabel('Your next turn').fill(original);
+  await openChatTool(page, 'Request inspector');
+  const inspector = page.getByRole('region', { name: 'Request inspector' });
+  await inspector.getByRole('tab', { name: 'Request JSON' }).click();
+  const body = inspector.getByTestId('request-body');
+  await expect(body).toContainText(original);
+
+  const editor = await browser.newContext({ baseURL: browserApp.url, storageState: await page.context().storageState() });
+  try {
+    const second = await editor.newPage();
+    await second.goto('/');
+    const composer = second.getByLabel('Your next turn');
+    await expect(composer).toHaveValue(original);
+    for (const text of [replacement, '']) {
+      const save = second.waitForResponse(response => response.url().endsWith('/draft') && response.request().method() === 'PUT');
+      await composer.fill(text);
+      expect((await save).ok()).toBe(true);
+      const expected = text || defaultPrompt.openingInstruction?.replaceAll('{{user}}', 'You');
+      await expect.poll(async () => {
+        if (!await body.isVisible()) return [];
+        const request: RequestPreview['body'] = JSON.parse(await body.innerText());
+        return request.messages.filter(message => message.role === 'user');
+      }).toEqual([{ role: 'user', content: expected }]);
+      await expect(body).not.toContainText(original);
+    }
+    await expect(body).not.toContainText(replacement);
+    expect(await calls()).toHaveLength(0);
+  } finally { await editor.close(); }
+});
 
 test('finds and copies messages in model order and compares the retained body with an unsent draft', async ({ page, context, browserApp }) => {
   const { chatId, write, state, calls } = await setupScene(page);

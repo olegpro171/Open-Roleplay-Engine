@@ -214,13 +214,17 @@ export function App() {
   const refreshReader = useRef<(request: RefreshRequest) => Promise<void>>(async () => {});
   const [refreshQueue] = useState(() => new RefreshQueue(request => refreshReader.current(request)));
   const refresh = useCallback((scope: RefreshScope = fullRefresh, resume?: ResumeRefresh) => refreshQueue.request(scope, resume), [refreshQueue]);
+  const usesComposerDraft = view === 'story' || view === 'request' || view === 'memory';
+  const draftChatId = usesComposerDraft && snapshot?.id === chatId ? chatId : null;
+  const observedDraftChat = useRef(draftChatId);
+  observedDraftChat.current = draftChatId;
   const refreshWithStory = useCallback((id: string, sent: boolean) => {
     const story = snapshotRef.current;
-    if (visibleView.current !== 'story' || story?.id !== id || (!story.suggestion && !sent)) return false;
+    if (observedDraftChat.current !== id || story?.id !== id || (!story.suggestion && !sent)) return false;
     void refresh({ story: true });
     return true;
   }, [refresh]);
-  const drafts = useChatDraft(chatId, view === 'story' && snapshot?.id === chatId ? chatId : null,
+  const drafts = useChatDraft(chatId, draftChatId,
     session?.authenticated === true && !dataChanged, refreshWithStory);
   const [sendableSuggestion, setSendableSuggestion] = useState<SendableSuggestion | null>(null);
   const [applyingSuggestion, setApplyingSuggestion] = useState<{ chatId: string; attempt: StorySuggestion; draft: string; localEditId: string } | null>(null);
@@ -544,7 +548,7 @@ export function App() {
   selectedChat.current = chatId;
   const recoverConnection = useCallback(async () => {
     if (await refreshSession()) {
-      if (selectedChat.current && visibleView.current === 'story') void refreshDraft(selectedChat.current);
+      if (observedDraftChat.current) void refreshDraft(observedDraftChat.current);
       await refresh();
     }
   }, [refreshSession, refresh, refreshDraft]);
@@ -564,7 +568,7 @@ export function App() {
     const opened = () => {
       setServerConnection(value => value + 1);
       setOnline(true); clearServerError(); void refresh();
-      if (selectedChat.current && visibleView.current === 'story') void refreshDraft(selectedChat.current);
+      if (observedDraftChat.current) void refreshDraft(observedDraftChat.current);
     };
     const changed = (event: MessageEvent) => {
       let scope: RefreshScope | null = fullRefresh;
@@ -572,7 +576,7 @@ export function App() {
         const parsed = changeSchema.safeParse(JSON.parse(event.data));
         if (parsed.success) {
           const change = parsed.data;
-          if (change.kind === 'draft' && selectedChat.current === change.chatId && visibleView.current === 'story') {
+          if (change.kind === 'draft' && observedDraftChat.current === change.chatId) {
             void refreshDraft(change.chatId, change.revision);
           }
           scope = scopeForChange(change, selectedChat.current, visibleView.current === 'story');
@@ -589,7 +593,7 @@ export function App() {
     const resumed = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       void resume().then(authenticated => {
-        if (authenticated && selectedChat.current && visibleView.current === 'story') void refreshDraft(selectedChat.current);
+        if (authenticated && observedDraftChat.current) void refreshDraft(observedDraftChat.current);
       });
     };
     window.addEventListener('pageshow', resumed);
