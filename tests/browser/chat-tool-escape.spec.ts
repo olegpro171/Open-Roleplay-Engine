@@ -107,8 +107,8 @@ for (const width of [1280, 390]) {
       await route.continue();
     }, { times: 1 });
     try {
-      await page.getByRole('button', { name: 'Save and return', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Return without saving', exact: true })).toBeDisabled();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
       await page.keyboard.press('Escape');
       await expect(settings).toBeVisible();
     } finally {

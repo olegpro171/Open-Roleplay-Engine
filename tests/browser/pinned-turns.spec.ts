@@ -144,7 +144,7 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   expect((await story()).settings.promptId).toBe(enabled.id);
   await choose('Without Pinned messages');
   await checkPinWarning();
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await story()).settings.promptId).toBe(missing.id);
   await expect(page.getByRole('button', { name: 'Chat settings', exact: true })).toContainText('(1)');
   await page.getByRole('textbox', { name: 'Your next turn' }).fill('I return to the stairs.');
@@ -156,7 +156,7 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   await openChatTool(page, 'Chat settings');
   await checkPinWarning();
   await choose('With Pinned messages');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await story()).settings.promptId).toBe(enabled.id);
 
   for (const theme of ['dark', 'light', 'midnight-black'] as const) {

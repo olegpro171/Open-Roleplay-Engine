@@ -211,7 +211,7 @@ test('remembers the desktop Story sidebar while mobile details and chat tools st
   await page.setViewportSize({ width: 801, height: 844 });
   await expect(page.getByRole('complementary', { name: 'Current chat' })).toBeVisible();
   await expect(show).toBeHidden();
-  await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(show).toBeVisible();
   const secondTab = await page.context().newPage();
   await secondTab.goto('/');

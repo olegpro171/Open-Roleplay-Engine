@@ -762,8 +762,6 @@ export const russianMessages = {
   "libraries.lorebook": "Лорбук",
   "libraries.new_chat": "Новый чат",
   "libraries.could_not_check_prompt_configuration": "Не удалось проверить настройки промпта.",
-  "libraries.save_and_return": "Сохранить и вернуться",
-  "libraries.return_without_saving": "Вернуться без сохранения",
   "chat_setup.inline_prompt": "Инструкции из этого чата",
   "chat_setup.scope": "{{title}} · Для всех веток чата",
   "chat_setup.unsaved_changes": "Несохранённые изменения",

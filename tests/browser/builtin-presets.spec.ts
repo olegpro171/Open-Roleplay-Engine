@@ -287,7 +287,7 @@ test('saves Chat settings and Inspect memory for inline instructions after the R
   await openChatTool(page, 'Chat settings');
   await expect(page.getByRole('combobox', { name: 'Prompt preset', exact: true })).toHaveText('Instructions saved in this chat');
   await page.getByLabel('Chat title', { exact: true }).fill('Renamed tower');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await openChatTool(page, 'Inspect memory');
   const settings = page.getByRole('group', { name: 'Preparation settings', exact: true });
   await settings.getByRole('textbox', { name: 'Input target', exact: true }).fill('4000');

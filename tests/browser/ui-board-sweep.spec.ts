@@ -32,7 +32,7 @@ test('saving chat settings preserves edits and rejects remote changes', async ({
   const id = await setup(page);
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Chat title', { exact: true }).fill('Edited before import');
-  const save = page.getByRole('button', { name: 'Save and return', exact: true });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeEnabled();
   await expect(page.getByLabel('Chat title', { exact: true })).toHaveValue('Edited before import');
   await save.click();

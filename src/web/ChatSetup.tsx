@@ -165,8 +165,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
       )}</WarningDetails>;
 
   return <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={leavingDisabled ? undefined : () => leaveForStory()} actions={<>
-    <button ref={saveButton} {...actionShortcutProps('S')} type="submit" form={formId} disabled={saveDisabled} aria-label={t('libraries.save_and_return')} title={t('libraries.save_and_return')}><Icon name="SaveOutline" /><span>{t('libraries.save_and_return')}</span></button>
-    <button type="button" aria-keyshortcuts="Escape" data-shortcut-hint="Esc" className="secondary" disabled={leavingDisabled} onClick={event => leaveForStory(event.currentTarget)} aria-label={t('libraries.return_without_saving')} title={t('libraries.return_without_saving')}><Icon name="Close" /><span>{t('libraries.return_without_saving')}</span></button>
+    <button ref={saveButton} {...actionShortcutProps('S')} type="submit" form={formId} disabled={saveDisabled} aria-label={t('editor_actions.save')} title={t('editor_actions.save')}><Icon name="SaveOutline" /><span>{t('editor_actions.save')}</span></button>
+    <button type="button" aria-keyshortcuts="Escape" data-shortcut-hint="Esc" className="secondary" disabled={leavingDisabled} onClick={event => leaveForStory(event.currentTarget)} aria-label={t('character_import.cancel')} title={t('character_import.cancel')}><Icon name="Close" /><span>{t('character_import.cancel')}</span></button>
   </>}>
     <section className="document-panel chat-panel chat-settings-panel" aria-labelledby={`${formId}-heading`}>
       <h1 id={`${formId}-heading`}>{t('app.chat_settings')}</h1>

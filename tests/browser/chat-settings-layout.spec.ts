@@ -121,7 +121,8 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   await page.getByRole('button', { name: 'Close peek', exact: true }).click();
   await branchContext.click();
 
-  const save = sidebar.getByRole('button', { name: 'Save and return', exact: true });
+  const save = sidebar.getByRole('button', { name: 'Save', exact: true });
+  const cancel = sidebar.getByRole('button', { name: 'Cancel', exact: true });
   const chatDetails = page.getByRole('button', { name: /Chat details$/ });
   for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
@@ -132,6 +133,7 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
       await page.setViewportSize({ width, height: 900 });
       await panel.evaluate(node => { node.scrollTop = 0; });
       await expect(save).toBeInViewport();
+      await expect(cancel).toBeInViewport();
       await expect(panel.getByRole('heading', { name: 'Chat settings', exact: true, level: 1 })).toBeInViewport();
       expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}.png`), animations: 'disabled' });
@@ -177,6 +179,11 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   await expect(russian.getByText(/Оценка для сохранённых настроек/)).toHaveCount(0);
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 900 });
+    for (const label of ['Сохранить', 'Отмена']) {
+      const action = page.locator('.chat-page-actions').getByRole('button', { name: label, exact: true });
+      await expect(action).toBeInViewport();
+      await expect(action).toHaveAttribute('title', label);
+    }
     expect(await russian.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`porcelain-russian-${width}.png`), animations: 'disabled' });
   }

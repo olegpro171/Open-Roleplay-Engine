@@ -46,7 +46,7 @@ test('guards category and header navigation and editor cancel across themes and 
   await openCategory(page, 'Chats');
   await openBlankChatFixture(page);
   await openNewChatSettings(page);
-  await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await openCategory(page, 'Personas');
   const newPersona = page.getByRole('button', { name: 'New persona', exact: true });
 

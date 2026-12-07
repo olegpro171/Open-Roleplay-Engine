@@ -167,7 +167,7 @@ test('Libraries reopens the last category and new Connections reserve 8,196 outp
   await login(page);
   await openBlankChatFixture(page);
   await openNewChatSettings(page);
-  await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
   await page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Connections', exact: true }).click();
   await page.getByRole('button', { name: 'New Connection', exact: true }).click();

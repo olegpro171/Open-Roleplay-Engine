@@ -167,7 +167,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('combobox', { name: 'Character', exact: true })).toContainText(characterName);
     await expect(page.getByRole('combobox', { name: 'Persona', exact: true })).toContainText(`Starter visitor ${width}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
     await page.getByRole('button', { name: previous.settings.title, exact: true }).click();
@@ -250,7 +250,7 @@ test('an empty Story guides the first send or offers help choosing a Connection'
   await expect(send).toBeDisabled();
   await settingsShortcut.click();
   await choose(page, 'Connection', 'Chat fixture model');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(firstMessage).toBeVisible();
   await expect(composer).toHaveValue('Keep this first draft.');
   await expect(send).toBeEnabled();

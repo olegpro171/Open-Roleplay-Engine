@@ -753,8 +753,6 @@ export const englishMessages = {
   "libraries.lorebook": "Lorebook",
   "libraries.new_chat": "New chat",
   "libraries.could_not_check_prompt_configuration": "Could not check prompt configuration.",
-  "libraries.save_and_return": "Save and return",
-  "libraries.return_without_saving": "Return without saving",
   "chat_setup.inline_prompt": "Instructions saved in this chat",
   "chat_setup.scope": "{{title}} · Applies to all branches of this chat",
   "chat_setup.unsaved_changes": "Unsaved changes",

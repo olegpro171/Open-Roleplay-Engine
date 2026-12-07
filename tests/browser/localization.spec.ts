@@ -146,7 +146,7 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   await navigateWorkspace(page, 'Libraries');
   await openBlankChatFixture(page);
   await openNewChatSettings(page);
-  await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByLabel('Your next turn').fill('Keep this composer draft exactly.');
   const chatId = await page.evaluate(() => localStorage.getItem('roleplay-chat'));
   const savedBefore = await page.request.get(`/api/chats/${chatId}`).then(response => response.json() as Promise<ChatSnapshot>);

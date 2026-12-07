@@ -682,7 +682,7 @@ test('saves maximum compression across both editors and gauges input against cap
   await expect(maximum).toBeFocused();
   await expect(maximum).toBeChecked();
   await expect(page.getByLabel('Target input tokens')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Save and return' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await state()).settings).toMatchObject({ memoryMode: 'maximum', targetInputTokens: 200 });
   await openChatTool(page, 'Inspect memory');
   const memory = page.getByRole('region', { name: 'Memory', exact: true });

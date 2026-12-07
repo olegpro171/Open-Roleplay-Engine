@@ -119,7 +119,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Target input tokens').fill('45000');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(meta.getByText(/^\d+ total · 7 active$/)).toBeVisible();
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
