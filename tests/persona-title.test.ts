@@ -73,7 +73,7 @@ it('keeps ordinary persona edits revisioned and rejects stale metadata writes', 
 });
 
 it('validates bounded single-line titles and formats labels', () => {
-  expect(personaLabel(libraryPersonaSchema.parse({ ...persona, titleComment: '  Средневековая версия  ' }))).toBe('Alex · Средневековая версия');
+  expect(personaLabel(libraryPersonaSchema.parse({ ...persona, titleComment: '  Средневековая версия  ' }))).toBe('Alex — Средневековая версия');
   expect(libraryPersonaSchema.parse({ ...persona, titleComment: '界'.repeat(200) }).titleComment).toHaveLength(200);
   for (const titleComment of ['x'.repeat(201), 'two\nlines', 42, null]) expect(libraryPersonaSchema.safeParse({ ...persona, titleComment }).success).toBe(false);
 });

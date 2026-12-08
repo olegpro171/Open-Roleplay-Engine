@@ -121,8 +121,8 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await page.locator('.context-dropdown > summary').click();
   await page.getByRole('button', { name: 'Prompt peek', exact: true }).click();
   const peek = page.getByRole('dialog', { name: 'Prompt peek', exact: true });
-  await expect(peek).toContainText('system_prompt · card');
-  await expect(peek).toContainText('Character depth note · depth 1');
+  await expect(peek).toContainText('system_prompt, card');
+  await expect(peek).toContainText('Character depth note (depth 1)');
   await page.screenshot({ path: 'test-results/card-peek-desktop.png', fullPage: true });
   await page.getByRole('button', { name: 'Close peek', exact: true }).click();
   const preview: RequestPreview = await command(`/api/chats/${chat.id}/preview`, { revision: (await state()).revision, text: 'Continue now.' });
@@ -141,6 +141,6 @@ test('edits card instructions, enables preset injection, explains unavailable so
   const savedRequest = (await state()).generations[0].request;
   // Submitting the draft changes only its inspection classification, not input.
   expect(savedRequest?.layout).toEqual(preview.layout?.map(part => part.kind === 'draft' ? {
-    ...part, kind: 'history', label: 'Turn 2 · input', labelMessage: message('diagnostics.turn_input', { value: '2' }),
+    ...part, kind: 'history', label: 'Turn 2 input', labelMessage: message('diagnostics.turn_input', { value: '2' }),
   } : part));
 });

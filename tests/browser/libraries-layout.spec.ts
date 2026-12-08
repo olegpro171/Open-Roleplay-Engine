@@ -38,7 +38,7 @@ test.describe('phone editor scroll recovery', () => {
     const name = `Momentum character ${height} run ${test.info().repeatEachIndex}`;
     await addRecord(page, 'characters', { name, description: 'A long source field.\n'.repeat(150), personality: '', scenario: '', first_mes: '', mes_example: '' });
     await selectLibraryCategory(page, 'Characters');
-    const search = page.getByPlaceholder('Search characters');
+    const search = page.getByRole('searchbox', { name: 'Search characters', exact: true });
     await search.fill(name);
     const content = page.getByRole('region', { name: 'Characters', exact: true });
     await expect(content.getByRole('article')).toHaveCount(1);
@@ -309,7 +309,7 @@ test('fits loaded multiline text, preserves manual sizing while typing and remea
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await selectLibraryCategory(page, 'Characters');
-    await page.getByRole('button', { name: 'Sized character editor · Night watch', exact: true }).click();
+    await page.getByRole('button', { name: 'Sized character editor — Night watch', exact: true }).click();
     const description = page.getByLabel('Character description', { exact: true });
     const measure = () => description.evaluate(element => ({ height: element.getBoundingClientRect().height, base: parseFloat(getComputedStyle(element).minHeight) }));
     const loaded = await measure();
@@ -357,7 +357,7 @@ test('fits loaded multiline text, preserves manual sizing while typing and remea
     await page.screenshot({ path: testInfo.outputPath(`character-editor-${width}.png`), animations: 'disabled' });
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await confirmLeaveEditor(page);
-    await page.getByRole('button', { name: 'Sized character editor · Night watch', exact: true }).click();
+    await page.getByRole('button', { name: 'Sized character editor — Night watch', exact: true }).click();
     expect((await measure()).height).toBe(loaded.base * 4);
     await expect(description).toHaveValue(longText);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -733,7 +733,7 @@ test('keeps both memory preset tabs readable across themes and panel widths', as
   const connection = page.getByRole('combobox', { name: 'Подключение для сводок', exact: true });
   const shortHeight = (await connection.boundingBox())?.height;
   await connection.click();
-  await page.getByRole('option', { name: `${connectionName} · ${modelName}`, exact: true }).click();
+  await page.getByRole('option', { name: `${connectionName} — ${modelName}`, exact: true }).click();
   expect((await connection.boundingBox())?.height).toBe(shortHeight);
   const path = '/api/application/appearance';
   const readAppearance = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));

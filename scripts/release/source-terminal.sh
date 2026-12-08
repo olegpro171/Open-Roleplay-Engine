@@ -193,7 +193,7 @@ ore_read_choice() {
 ore_build_label() {
   # Snapshots of different local edits can share a base commit.
   if [[ "$1" =~ ^(dev|release)-([a-f0-9]{12})-([a-f0-9]{8})- ]]; then
-    printf '%s · %s' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+    printf '%s (%s)' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
   else printf '%s' "$1"; fi
 }
 
@@ -218,7 +218,7 @@ ore_install_summary() {
   fi
   if [ -n "$id" ]; then id=$(ore_build_label "$id")
   elif [ ! -e "$ore_home/current" ]; then id=$(ore_say 'First installation' 'Первая установка'); fi
-  printf -v ore_summary '%s%s%s' "$mode" "${branch:+  ·  $branch}" "${id:+  ·  $id}"
+  printf -v ore_summary '%s%s%s' "$mode" "${branch:+ — $branch}" "${id:+ — $id}"
 }
 
 ore_read_browser() {
@@ -309,12 +309,12 @@ ore_manage_versions() {
           [[ "$id" =~ ^(dev|release)-[a-z0-9-]+$ && "$rest" == schema\ * ]] || continue
           local label
           label=$(ore_build_label "$id")
-          if [ "$id" = "$working" ]; then label="$label  ·  $ore_msg_menuLastWorking"; fi
-          case "$rest" in *'previous working'*) label="$label  ·  $ore_msg_menuPreviousWorking";; esac
-          case "$rest" in *'  current'*) label="$label  ·  $ore_msg_menuSelected";; esac
+          if [ "$id" = "$working" ]; then label="$label — $ore_msg_menuLastWorking"; fi
+          case "$rest" in *'previous working'*) label="$label — $ore_msg_menuPreviousWorking";; esac
+          case "$rest" in *'  current'*) label="$label — $ore_msg_menuSelected";; esac
           case "$rest" in *'  retained-file '*)
             path=${rest#*'  retained-file '}
-            label="$label  ·  $(ore_say "Kept for file $path" "Сохранён файл $path")" ;;
+            label="$label — $(ore_say "Kept for file $path" "Сохранён файл $path")" ;;
           esac
           ids+=("$id"); labels+=("$label")
         done <<< "$listing"

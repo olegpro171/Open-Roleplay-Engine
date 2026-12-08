@@ -473,9 +473,9 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Start ORE (3 s)', keys:enter},
       {screen:'› Manage versions', keys:enter},
-      {screen:'aaaaaaaaaaaa · 12345678  ·  Selected', keys:down.repeat(2) + enter},
+      {screen:'aaaaaaaaaaaa (12345678) — Selected', keys:down.repeat(2) + enter},
       {screen:'› Back', keys:enter},
-      {screen:'› aaaaaaaaaaaa · 12345678', keys:enter},
+      {screen:'› aaaaaaaaaaaa (12345678)', keys:enter},
       {screen:'› Back', keys:up + enter},
       {screen:'Fixed version', keys:back},
     ], {ORE_SKIP_UPDATE:'1'});
@@ -495,7 +495,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Start ORE (3 s)', keys:down + enter},
       {screen:'Early access (develop)', keys:down + enter},
-      {screen:'Early access (develop)  ·  dev-', keys:enter},
+      {screen:'Early access (develop) — dev-', keys:enter},
     ]);
     expect(f.git(f.source,'rev-parse','--abbrev-ref','@{u}')).toBe('release-server/develop');
     expect(existsSync(join(f.home,'updates-paused'))).toBe(false);
@@ -505,7 +505,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Запустить ORE (3 с)', keys:down + enter},
       {screen:'› Стабильный канал (main)', keys:enter},
-      {screen:'Стабильный канал (main)  ·  dev-', keys:enter},
+      {screen:'Стабильный канал (main) — dev-', keys:enter},
     ], {LC_ALL:'ru_RU.UTF-8'});
     expect(f.git(f.source,'rev-parse','HEAD')).toBe(stable);
     expect(readFileSync(join(f.home,'built'),'utf8')).toBe('updated');
@@ -516,7 +516,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Start ORE (3 s)', keys:down + enter},
       {screen:'› Stable (main)\r\n', keys:back},
-      {screen:'Local checkout  ·  main', keys:enter},
+      {screen:'Local checkout — main', keys:enter},
     ]);
     expect(existsSync(f.fetches)).toBe(false);
     expect(readFileSync(join(f.home,'starts'),'utf8')).toBe('initial');
@@ -534,7 +534,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Start ORE (3 s)', keys:down + enter},
       {screen:'› Stable (main)', keys:enter},
-      {screen:'Stable (main)  ·  dev-', keys:enter},
+      {screen:'Stable (main) — dev-', keys:enter},
       {screen:'Compiling ORE…'},
       {screen:'Uncommitted changes. Updates are paused and ORE rebuilds on every launch.'},
     ], {FIXTURE_UPSTREAM:''});
@@ -566,7 +566,7 @@ describe.skipIf(process.platform === 'win32')('source launcher terminal', () => 
     await terminal(f, [
       {screen:'Start ORE (3 s)', keys:down + enter},
       {screen:'Early access (develop)', keys:down + enter},
-      {screen:'Early access (develop)  ·  First installation', keys:back},
+      {screen:'Early access (develop) — First installation', keys:back},
     ]);
     expect(f.git(f.source,'rev-parse','--abbrev-ref','@{u}')).toBe('release-server/develop');
     expect(existsSync(join(f.home,'current'))).toBe(false);

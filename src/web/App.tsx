@@ -1106,9 +1106,8 @@ export function App() {
   if (drafts.storage === 'failed') notices.push({ title: t('notice.draft_storage'), id: 'draft-storage', role: 'alert', kind: 'warning', message: t('app.draft_could_not_be_saved_in_this') });
   if (awaitingSend && awaitingSend.chatId === snapshot?.id) {
     if (awaitingSend.showNotice) notices.push({ id: 'awaiting-send', role: 'status', kind: 'progress', message: t('composer_draft.waiting') });
-  } else {
-    if (connectionWarning) notices.push({ id: 'offline', role: 'status', kind: 'warning', message: t('notice.offline_draft') });
-    if (drafts.unconfirmedRequestId && !drafts.recovery) notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
+  } else if (drafts.unconfirmedRequestId && !drafts.recovery) {
+    notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
   }
   if (drafts.syncError && !connectionWarning) notices.push({
     id: 'draft-sync', role: 'alert', kind: 'warning', title: t('composer_draft.sync_failed'), message: t('notice.draft_sync_detail'),
@@ -1131,12 +1130,11 @@ export function App() {
   // Clear collapsed conditions only on confirmed recovery. A draft read may
   // still be loading, or a pending note may be replaying its saved edits.
   const noticeBranch = session?.authenticated && snapshot?.id === chatId ? chatId : null;
-  const composerNotices = useComposerNotices(noticeBranch, notices, {
+  const composerNotices = useComposerNotices(noticeBranch, notices, connected, {
     'turn-edit': !edit,
     'unconfirmed-send': !drafts.unconfirmedRequestId,
     'draft-review': drafts.savedRevision !== null && !drafts.recovery,
     continuation: !snapshot?.latestTurn?.continuationBlocked,
-    offline: connected,
     'draft-storage': drafts.storage === 'saved',
     'draft-sync': drafts.savedRevision !== null && !drafts.syncError,
     'author-note-save': !authorNote.pending,
@@ -1229,6 +1227,7 @@ export function App() {
     : appearance.settings.displayCharacterPicture && hasPicture;
   const storySkeleton = storyLoading && <StorySkeleton sidebarVisible={storySidebarVisible} ios={isIOS}
     titleLines={sidebarLayout?.titleLines} connectionLines={sidebarLayout?.connectionLines} showCharacterPicture={showCharacterPicture}
+    showSpeakerNames={appearance.settings.showSpeakerNames}
     contextHasSubtitle={sidebarLayout?.contextHasSubtitle} loadingLabel={t('app.loading_your_story')} />;
   const appStyle = {
     '--chat-column-width': `${appearance.settings.chatColumnWidth}px`,
@@ -1270,8 +1269,10 @@ export function App() {
   const selectedPersona = library.personas.find(persona => persona.id === snapshot?.settings.personaId);
   const personaSpeechColor = selectedPersona?.speechColor ?? appearance.settings.personaSpeechColor ?? 'var(--speech-persona)';
   const characterSpeechColor = selectedCharacter?.speechColor ?? appearance.settings.characterSpeechColor ?? 'var(--speech-character)';
-  const selectedCharacterName = selectedCharacter?.name ?? snapshot?.sources.character?.name ?? t("app.character");
-  const selectedPersonaName = selectedPersona?.name ?? snapshot?.sources.persona?.name ?? t("app.you");
+  const characterSpeaker = appearance.settings.showSpeakerNames
+    ? selectedCharacter?.name ?? snapshot?.sources.character?.name ?? t("app.character") : null;
+  const personaSpeaker = appearance.settings.showSpeakerNames
+    ? selectedPersona?.name ?? snapshot?.sources.persona?.name ?? t("app.you") : null;
 
   function openPins() {
     if (!snapshot) return;
@@ -1289,7 +1290,7 @@ export function App() {
     <p className="eyebrow">{t('app.current_chat')}</p>
     {displayPortrait && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
     <StorySidebarIdentity title={snapshot.settings.title}
-      connection={snapshot.connection ? `${snapshot.connection.name} · ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}
+      connection={snapshot.connection ? `${snapshot.connection.name} — ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}
       hasPicture={displayPortrait && Boolean(selectedCharacterPicture)} contextHasSubtitle={!coverageBesideTitle}
       rememberForChat={view === 'story' && !dataChanged ? snapshot.id : undefined} />
     <dl className="sidebar-stats">
@@ -1419,7 +1420,7 @@ export function App() {
                 {usageLabel}
               </span>}
             </div>
-            {(['user', 'assistant'] as const).filter(part => part !== 'user' || inputVisible).map((part) => <ChatMessage role={part} speaker={part === 'user' ? selectedPersonaName : selectedCharacterName} key={part}>
+            {(['user', 'assistant'] as const).filter(part => part !== 'user' || inputVisible).map((part) => <ChatMessage role={part} speaker={part === 'user' ? personaSpeaker : characterSpeaker} key={part}>
               {part === 'assistant' && showLiveReasoning && !continuing && <ReasoningPreview text={reasoning.text} />}
               <div className="prose">
                 {part === 'assistant' && continuing

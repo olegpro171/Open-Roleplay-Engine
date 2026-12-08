@@ -62,12 +62,16 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) test(`
     await checkbox.setChecked(initial.settings.displayCharacterPicture);
     await expect.poll(() => writes).toBe(2);
     await page.clock.runFor(999);
+    await expect(progress).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await page.clock.runFor(1);
     await expect(progress).toHaveText('Applying changes...');
     await expect(progress).toBeInViewport({ ratio: 1 });
+    await expect(checkbox).toBeInViewport({ ratio: 1 });
+    await expect(checkbox).toBeFocused();
     await page.screenshot({ path: testInfo.outputPath('slow-settings-save.png') });
     release();
+    await expect(progress).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     expect((await read()).settings.displayCharacterPicture).toBe(initial.settings.displayCharacterPicture);
 
@@ -172,7 +176,7 @@ for (const width of [1440, 801, 800, 390, 320]) {
             const slider = page.getByRole('slider', { name: 'Chat text size', exact: true });
             const size = section.locator('.settings-row').filter({ has: slider });
             await expect(section.getByRole('heading', { name: 'Chat text size', exact: true })).toHaveCount(0);
-            await expect(size.getByText(/^Chat text size · \d+%$/)).toBeVisible();
+            await expect(size.getByText(/^Chat text size \d+%$/)).toBeVisible();
             await expect(slider).toHaveAccessibleDescription(/Default: 100%/);
             await size.screenshot({ path: testInfo.outputPath(`text-size-${theme}-${width}.png`) });
             const preview = section.getByRole('region', { name: 'Chat text preview', exact: true });

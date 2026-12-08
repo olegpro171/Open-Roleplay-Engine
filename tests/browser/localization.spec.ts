@@ -13,6 +13,7 @@ const russian = { formatVersion: 1, locale: 'ru', nativeName: 'Русский', 
   'libraries.chat_title': 'Название истории',
   'editor_actions.save': 'Сохранить',
   'libraries.import': 'Импорт: {{value}}', 'interface.prompt_preset': 'промпт',
+  'libraries.import_short': 'Импортировать',
   'library-sorting.added_newest': 'Добавлены: сначала самые новые записи',
   'color_picker.title': 'Выбор цвета', 'color_picker.hue': 'Оттенок',
   'errors.this_response_is_no_longer_active': 'Этот ответ уже завершён.',
@@ -210,7 +211,8 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   })).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`localized-sorting-${width}.png`) });
   await selectLibraryCategory(page, 'Prompts');
-  await expect(page.getByText('Импорт: промпт', { exact: true })).toBeVisible();
+  const importPrompt = page.getByRole('button', { name: 'Импорт: промпт', exact: true });
+  await expect(importPrompt.getByText('Импортировать', { exact: true })).toBeVisible();
   await selectLibraryCategory(page, 'Personas');
   await page.getByRole('button', { name: 'New persona', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Unsaved persona name');

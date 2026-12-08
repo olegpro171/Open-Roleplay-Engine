@@ -4,7 +4,7 @@ import { datasetEpoch } from './api';
 
 // Outcomes belong to saved attempts. A collapsed recovery warning belongs to
 // the tab observing it (another tab may be online or have different edits).
-const recoverySources = ['turn-edit', 'unconfirmed-send', 'draft-review', 'continuation', 'offline', 'draft-sync',
+const recoverySources = ['turn-edit', 'unconfirmed-send', 'draft-review', 'continuation', 'draft-sync',
   'draft-storage', 'author-note-save', 'author-note-storage'] as const;
 type RecoverySource = typeof recoverySources[number];
 type CollapsedWarnings = Partial<Record<RecoverySource, string>>;
@@ -86,7 +86,9 @@ function useAcknowledgedOutcomes(scope: string | null) {
   return { has, acknowledge };
 }
 
-export function useComposerNotices(branchId: string | null, notices: ComposerNotice[], resolved: Record<RecoverySource, boolean>) {
+export function useComposerNotices(
+  branchId: string | null, notices: ComposerNotice[], connected: boolean, resolved: Record<RecoverySource, boolean>,
+) {
   const scope = branchId && `ore-composer-notice:${datasetEpoch()}:${branchId}:`;
   const outcomes = useAcknowledgedOutcomes(scope);
   // Older clients kept guidance update receipts here. Share the matching one
@@ -96,8 +98,8 @@ export function useComposerNotices(branchId: string | null, notices: ComposerNot
   const legacyOccurrence = legacy?.occurrence;
   const syncLegacy = useEffectEvent(() => legacy?.dismissShared?.());
   useEffect(() => {
-    if (scope && resolved.offline && legacyOccurrence) syncLegacy();
-  }, [scope, resolved.offline, legacyOccurrence]);
+    if (scope && connected && legacyOccurrence) syncLegacy();
+  }, [scope, connected, legacyOccurrence]);
   const [dismissed, setDismissed] = useState(() => readWarnings(scope));
   if (dismissed.scope !== scope) setDismissed(readWarnings(scope));
   const progress = dismissed.progress.filter(id => notices.some(notice => notice.id === id));

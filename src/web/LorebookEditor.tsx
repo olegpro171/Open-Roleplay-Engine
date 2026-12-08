@@ -45,7 +45,7 @@ export function LoreDiagnostics({ diagnostics }: { diagnostics: LoreDiagnostic[]
   return <WarningDetails label={label} title={label}>
     <p>{t("lorebook_editor.unsupported_behavior_is_preserved_for_export_and")}</p>
     <ul className="warning-messages">{diagnostics.slice(shown * pageSize, (shown + 1) * pageSize).map((item, index) => (
-      <li key={index}>{formatMessage(item.localized ?? item.message)}{item.field && <small> · {item.field}</small>}</li>
+      <li key={index}>{formatMessage(item.localized ?? item.message)}{item.field && <small> ({item.field})</small>}</li>
     ))}</ul>
     {last > 0 && <LorePagination page={shown} last={last} change={setPage} />}
   </WarningDetails>;
@@ -57,7 +57,7 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
   const [error, setError] = useTextState(''), [reading, setReading] = useState(false), [attempted, setAttempted] = useState(false);
   const attempt = useRef(0);
   useEffect(() => () => { attempt.current++; }, []);
-  return <div className="lore-import">
+  return <>
     <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}>{leadingAction}<LibraryImport libraryShortcut label={t("lorebook_editor.import_lorebook")} description={t('library_import.lorebook_description')} inputLabel={t("lorebook_editor.lorebook_json_file")} accept=".json,application/json" disabled={busy || reading} onChange={async event => {
       const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
       const current = ++attempt.current; setReview(null); setError(''); setReading(true); setAttempted(false);
@@ -87,7 +87,7 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
       }}>{attempted ? t("lorebook_editor.retry_reviewed_import") : t("lorebook_editor.import_reviewed_lorebook")}</button><button className="quiet" disabled={busy} onClick={() => { setReview(null); setAttempted(false); }}>{t("lorebook_editor.cancel_import")}</button></div>
       {attempted && <p className="small muted">{t("lorebook_editor.retry_keeps_the_same_import_identity_and")}</p>}
     </div>}
-  </div>;
+  </>;
 }
 
 function markBook(book: Lorebook, patch: Partial<Lorebook>): Lorebook {

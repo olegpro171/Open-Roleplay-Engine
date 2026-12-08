@@ -92,7 +92,7 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await expect(dialog.locator('.cm-changedText').first()).toBeVisible();
   await dialog.getByRole('button', { name: 'Next difference', exact: true }).first().click();
   await expect(proposal()).toBeFocused();
-  await dialog.getByText('Why this needs repair · compare sources', { exact: true }).click();
+  await dialog.getByText('Why this needs repair (compare sources)', { exact: true }).click();
   await expect(dialog.getByLabel('Current sources', { exact: true })).toContainText('Mira kept the key');
   await expect(dialog.getByLabel('Previous sources', { exact: true })).toContainText('Mira gives Leon');
   await dialog.screenshot({ path: testInfo.outputPath('repair-desktop.png') });
@@ -217,7 +217,7 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   const autoDetails = await page.request.get(`/api/context/jobs/${automatic.context.jobs[0].id}`).then(response => response.json() as Promise<ContextJobDetails>);
   expect(autoDetails.steps.every(step => step.status === 'saved' && step.repairOutcome)).toBe(true);
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
-  await page.getByRole('option', { name: /repair · succeeded/ }).first().click();
+  await page.getByRole('option', { name: /repair, succeeded/ }).first().click();
   // A model check is an ordinary successful request even when its output changed nothing.
   const lastModelCheck = autoDetails.steps.filter(step => step.request).at(-1);
   expect(lastModelCheck?.repairOutcome).toBe('model_unchanged');

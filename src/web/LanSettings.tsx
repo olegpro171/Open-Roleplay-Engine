@@ -17,7 +17,7 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
     return () => clearInterval(timer);
   }, [autosave, serverUnavailable]);
   const disabled = !status?.canConfigure;
-  const options = [{ value: '', label: t("lan_settings.select_a_local_network") }, ...(status?.interfaces.map(item => ({ value: item.id, label: `${item.name} · ${item.address}/${item.prefix}` })) ?? [])];
+  const options = [{ value: '', label: t("lan_settings.select_a_local_network") }, ...(status?.interfaces.map(item => ({ value: item.id, label: `${item.name} (${item.address}/${item.prefix})` })) ?? [])];
   if (draft?.interfaceId && !options.some(option => option.value === draft.interfaceId)) options.push({ value: draft.interfaceId, label: `${draft.interfaceId} (unavailable)` });
   return <section className="settings-section lan-settings" aria-labelledby="lan-heading">
     <h3 id="lan-heading">{t("application_settings.phone_lan_access")}</h3>

@@ -92,7 +92,7 @@ export function ChatAppearanceSettings({ autosave, update, feedbackField }: Appe
     <h3 id="chat-appearance-heading">{t("application_settings.chat_appearance")}</h3>
     <div className="settings-rows">
       <div className="settings-row">
-        <label htmlFor="chat-text-scale"><span>{t("chat_appearance_settings.chat_text_size")}<span aria-hidden="true"> · {draft.chatTextScale}%</span></span></label>
+        <label htmlFor="chat-text-scale"><span>{t("chat_appearance_settings.chat_text_size")}<span aria-hidden="true"> {draft.chatTextScale}%</span></span></label>
         <p className="small muted" id="chat-text-scale-help">{t("chat_appearance_settings.adjust_message_text_independently_of_the_rest")}</p>
         <div className="range-field">
           <RangeSlider id="chat-text-scale" min={minTextScale} max={maxTextScale} step={textScaleStep} value={draft.chatTextScale}
@@ -109,7 +109,7 @@ export function ChatAppearanceSettings({ autosave, update, feedbackField }: Appe
         {feedbackField === 'chatTextScale' && feedback}
       </div>
       <div className="settings-row">
-        <label htmlFor="chat-column-width"><span>{t('chat_appearance_settings.column_width')}<span aria-hidden="true"> · {t('chat_appearance_settings.width_px', { value: draft.chatColumnWidth })}</span></span></label>
+        <label htmlFor="chat-column-width"><span>{t('chat_appearance_settings.column_width')}<span aria-hidden="true"> {t('chat_appearance_settings.width_px', { value: draft.chatColumnWidth })}</span></span></label>
         <p className="small muted" id="chat-column-width-help">{t('chat_appearance_settings.column_width_help')}</p>
         <div className="range-field">
           <RangeSlider id="chat-column-width" {...chatColumnWidth} value={draft.chatColumnWidth}
@@ -125,6 +125,12 @@ export function ChatAppearanceSettings({ autosave, update, feedbackField }: Appe
         <div className="chat-column-preview" style={{ '--preview-column-width': `${draft.chatColumnWidth}px` } as CSSProperties}>
           <ChatTextPreview {...draft} readingSample />
         </div>
+      </div>
+      <div className="settings-row">
+        <label className="checkbox"><input type="checkbox" checked={draft.showSpeakerNames} onChange={event => {
+          update('showSpeakerNames', event.target.checked);
+        }} />{t('chat_appearance_settings.show_speaker_names')}</label>
+        {feedbackField === 'showSpeakerNames' && feedback}
       </div>
       <div className="settings-row">
         <label className="checkbox"><input type="checkbox" checked={draft.displayCharacterPicture} onChange={event => {

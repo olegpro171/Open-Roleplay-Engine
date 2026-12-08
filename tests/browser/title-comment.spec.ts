@@ -22,8 +22,8 @@ for (const width of [1440, 390]) {
     await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Characters');
     const name = `Title Alice ${width}`;
-    const university = `${name} · University version`;
-    const medieval = `${name} · Medieval version`;
+    const university = `${name} — University version`;
+    const medieval = `${name} — Medieval version`;
     const fields = { name, description: '{{char}} at the university.', personality: '', scenario: '', first_mes: 'I am {{char}}.', mes_example: '' };
     const created = await page.request.post('/api/library', {
       headers: { Origin: browserApp.url },

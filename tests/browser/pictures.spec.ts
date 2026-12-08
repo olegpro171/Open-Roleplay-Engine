@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
+import { confirmLeaveEditor, libraryImportInput, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
@@ -41,7 +41,7 @@ test('imports a PNG card with a null lorebook and retains its picture and greeti
   await login(page);
   const source = { spec: 'chara_card_v2', data: { ...fields('Null book browser keeper'), first_mes: 'The keeper welcomes you.', alternate_greetings: ['The keeper waves.'], character_book: null } };
   const before = await library(page);
-  await page.getByLabel('Import character', { exact: true }).setInputFiles({ name: 'null-book.png', mimeType: 'image/png', buffer: cardPng(await quadrantPicture(), source) });
+  await libraryImportInput(page, 'Import character').setInputFiles({ name: 'null-book.png', mimeType: 'image/png', buffer: cardPng(await quadrantPicture(), source) });
   await expect(page.getByRole('heading', { name: `Review ${source.data.name}` })).toBeVisible();
   await expect(page.locator('.import-picture .cropped-picture')).toBeVisible();
   const review = page.locator('.character-import-review');
@@ -72,7 +72,7 @@ test('reviews and commits cards above both previous limits on desktop and phone'
   const png = padCardPng(cardPng(await quadrantPicture(), fields(pngName)), 12_000_000);
   const jsonName = 'Large JSON browser keeper';
   const json = Buffer.from(JSON.stringify({ ...fields(jsonName), extensions: { retained: 'x'.repeat(2_100_000) } }));
-  const picker = page.getByLabel('Import character', { exact: true });
+  const picker = libraryImportInput(page, 'Import character');
   const review = page.locator('.character-import-review');
   for (const [width, name, buffer, extension] of [[1280, pngName, png, 'png'], [390, jsonName, json, 'json']] as const) {
     await page.setViewportSize({ width, height: 844 });
@@ -101,7 +101,7 @@ test('recrops a saved PNG card above the standalone picture limit', async ({ pag
   await login(page);
   const name = 'Large saved recrop';
   const png = padCardPng(cardPng(await quadrantPicture(), fields(name)), 12_000_000);
-  await page.getByLabel('Import character', { exact: true }).setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: png });
+  await libraryImportInput(page, 'Import character').setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: png });
   await expect(page.getByRole('heading', { name: `Review ${name}` })).toBeVisible();
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(row(page, name)).toBeVisible();
@@ -319,7 +319,7 @@ test('reviews PNG artwork, preserves diagnostics, blocks failed art and retains 
   await login(page);
   const source = { spec: 'chara_card_v3', data: { ...fields('Picture imported card'), tags: ['picture-imported-tag'], character_book: { name: 'Picture import book', entries: [], extensions: {} } } };
   const image = await quadrantPicture(); const original = cardPng(image, source);
-  await page.getByLabel('Import character', { exact: true }).setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: original });
+  await libraryImportInput(page, 'Import character').setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: original });
   await expect(page.getByRole('heading', { name: 'Review Picture imported card' })).toBeVisible(); await expect(page.locator('.import-picture .cropped-picture')).toBeVisible();
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(row(page, source.data.name)).toBeVisible(); await row(page, source.data.name).getByRole('button', { name: `${source.data.name}`, exact: true }).click();
@@ -343,7 +343,7 @@ test('reviews PNG artwork, preserves diagnostics, blocks failed art and retains 
   await page.getByRole('button', { name: 'Use current text and tags; keep my picture draft', exact: true }).click(); await expect(page.getByLabel('Character description')).toHaveValue('Newer independent text');
   await expect(page.getByRole('button', { name: 'Adjust crop', exact: true })).toBeEnabled(); await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(row(page, card.name)).toContainText('Newer independent text');
   const invalidSource = { ...source, data: { ...source.data, name: 'Picture metadata only' } }, invalid = Buffer.concat([image.subarray(0,8), pngChunk('tEXt', Buffer.from(`chara\0${Buffer.from(JSON.stringify(invalidSource)).toString('base64')}`))]);
-  await page.getByLabel('Import character', { exact: true }).setInputFiles({ name: 'invalid-card.png', mimeType: 'image/png', buffer: invalid }); await expect(page.getByRole('heading', { name: 'Review Picture metadata only' })).toBeVisible();
+  await libraryImportInput(page, 'Import character').setInputFiles({ name: 'invalid-card.png', mimeType: 'image/png', buffer: invalid }); await expect(page.getByRole('heading', { name: 'Review Picture metadata only' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
   await expect(page.getByRole('alert').filter({ hasText: 'Cancel and select a card with valid artwork' })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Import without picture', exact: true })).toHaveCount(0);

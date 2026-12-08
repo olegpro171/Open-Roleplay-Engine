@@ -25,7 +25,7 @@ def launch():
     class App:
         def __init__(self, root):
             self.root = root
-            root.title("Roleplay Engine · Compaction lab")
+            root.title("Roleplay Engine — Compaction lab")
             root.geometry("1240x880")
             root.minsize(1000, 760)
             root.configure(bg=BG)
@@ -43,7 +43,7 @@ def launch():
             header.pack(fill="x", padx=26, pady=(20, 12))
             self.label(header, "COMPACTION LAB", 11, ACTIVE).pack(anchor="w")
             self.label(header, "How history becomes memory", 25).pack(anchor="w", pady=(5, 3))
-            self.label(header, "Synthetic completed turns · 1,000 tokens each · no model calls", 12, MUTED).pack(anchor="w")
+            self.label(header, "Synthetic completed turns (1,000 tokens each). No model calls.", 12, MUTED).pack(anchor="w")
 
             settings_box = tk.Frame(root, bg=PANEL, padx=14, pady=12)
             settings_box.pack(fill="x", padx=26)
@@ -179,11 +179,11 @@ def launch():
             state, cfg = self.states[index], self.settings
             operation, explanation = next_operation(state, cfg)
             tokens = state.tokens(cfg)
-            self.turn_count.configure(text=f"{state.turns:,} turns · {state.turns * 1000:,} raw tokens")
+            self.turn_count.configure(text=f"{state.turns:,} turns, {state.turns * 1000:,} raw tokens")
             self.step_label.configure(text=f"This turn: {index} / {len(self.states) - 1} saves")
-            self.metrics.configure(text=f"INPUT  {tokens:,} / {cfg.target:,} tokens     ·     "
-                                   f"{state.turns - state.archived} verbatim     ·     {state.archived} archived     ·     "
-                                   f"{len(state.active)} active summaries     ·     {cfg.overhead:,} other input")
+            self.metrics.configure(text=f"INPUT  {tokens:,} / {cfg.target:,} tokens     "
+                                   f"{state.turns - state.archived} verbatim     {state.archived} archived     "
+                                   f"{len(state.active)} active summaries     {cfg.overhead:,} other input")
             blocked = operation is None and tokens > cfg.target
             if state.turns < self.turn_value.get():
                 explanation = (f"Replay stops at turn {state.turns}; cannot reach {self.turn_value.get()}. "
@@ -226,7 +226,7 @@ def launch():
                 status = "Prepared for promotion; still in input" if summary.id in prepared_ids else "Active in input" if not inactive else "Retained child; excluded from input"
                 source = f"{len(summary.children)} L{summary.level - 1} summaries" if summary.children else f"{summary.end - summary.start + 1} original turns"
                 self.regions.append((a, y - 20, b, y + 10,
-                                     f"L{summary.level} · turns {summary.start}–{summary.end} · {source} · {cfg.summary_tokens:,} tokens · {status}"))
+                                     f"L{summary.level}, turns {summary.start}–{summary.end}, {source}, {cfg.summary_tokens:,} tokens, {status}"))
             if operation:
                 y = bottom - operation.level * 58
                 a, b = x(operation.start), x(operation.end + 1)
@@ -261,7 +261,7 @@ def launch():
                 status = "Archived; represented by an active summary" if turn <= state.archived else "Active; sent verbatim"
                 if operation and operation.level == 1 and operation.start <= turn <= operation.end:
                     status = "Prepared for compaction; still sent verbatim until saved"
-                self.inspector.configure(text=f"Turn {turn} · 1,000 tokens · {status}")
+                self.inspector.configure(text=f"Turn {turn}, 1,000 tokens, {status}")
                 return
             self.inspector.configure(text=self.hint)
 

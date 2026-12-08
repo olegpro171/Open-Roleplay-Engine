@@ -36,7 +36,7 @@ export const libraryCharacterSchema = characterSchema.extend({
 });
 export type LibraryCharacter = z.infer<typeof libraryCharacterSchema>;
 export function characterLabel(character: { name: string; titleComment?: string }): string {
-  return character.titleComment ? `${character.name} · ${character.titleComment}` : character.name;
+  return character.titleComment ? `${character.name} — ${character.titleComment}` : character.name;
 }
 export const personaLabel = characterLabel;
 export const characterFields = ['name', 'description', 'personality', 'scenario', 'examples'] as const;

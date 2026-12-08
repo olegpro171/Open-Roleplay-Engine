@@ -65,7 +65,7 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
   await exportText.click();
   const textAttachment = await textDownload;
   expect(textAttachment.suggestedFilename()).toBe('Main-summaries.txt');
-  expect(await readFile(await textAttachment.path(), 'utf8')).toBe(`[Memory L1 · turns 1–3]\n${file.summaries[0].text}\n`);
+  expect(await readFile(await textAttachment.path(), 'utf8')).toBe(`[Memory L1, turns 1–3]\n${file.summaries[0].text}\n`);
   file.summaries[0].text = 'Mira lends Leon a silver key. He must return it before the first bell.';
 
   const input = page.getByLabel('Summary JSON file', { exact: true });

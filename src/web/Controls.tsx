@@ -1,5 +1,5 @@
 import { t, useLocale, locale } from './localization';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { capturePopupScroll, popupInput, restorePopupFocusAfterEscape, type PopupInput } from './popup-input';
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,10 +8,10 @@ type Option = { value: string; label: string; disabled?: boolean; description?: 
 type DropdownProps = {
   value: string; onChange: (value: string) => void; options: Option[];
   'aria-label'?: string; 'aria-describedby'?: string; disabled?: boolean; editable?: boolean; required?: boolean; minMenuWidth?: number;
-  presentation?: 'heading'; triggerRef?: RefObject<HTMLButtonElement | null>; fitOptionLabels?: boolean;
+  presentation?: 'heading'; triggerRef?: RefObject<HTMLButtonElement | null>; fitOptionLabels?: boolean; compactIcon?: IconName;
 };
 
-export function Dropdown({ value, onChange, options, disabled, editable, required, minMenuWidth, presentation, triggerRef, fitOptionLabels, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
+export function Dropdown({ value, onChange, options, disabled, editable, required, minMenuWidth, presentation, triggerRef, fitOptionLabels, compactIcon, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
   useLocale();
   const heading = presentation === 'heading';
   const fitMenu = fitOptionLabels && !heading;
@@ -48,7 +48,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
         const rightEdge = leftEdge + (viewport?.width ?? innerWidth);
         const below = topEdge + (viewport?.height ?? innerHeight) - rect.bottom - 12;
         const above = rect.top - topEdge - 12;
-        const width = Math.min(rect.width, rightEdge - leftEdge - 16);
+        const width = Math.min(Math.max(rect.width, minMenuWidth ?? 0), rightEdge - leftEdge - 16);
         const left = Math.max(leftEdge + 8, Math.min(rect.left, rightEdge - width - 8));
         const upwards = below < visible.length * 44 + 12 && above > below;
         setPosition({ left, width, maxHeight: Math.max(0, upwards ? above : below),
@@ -154,7 +154,8 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
   const triggerLabel = <OptionLabel label={selectedLabel} leading={heading ? undefined : selected?.leading} trailing={selected?.trailing} inTrigger />;
   return <Anchor className={heading ? 'dropdown heading-dropdown' : 'dropdown'} ref={element => { anchor.current = element; }}>
     {editable ? <input {...props} required={required} autoComplete="off" value={value} onFocus={show} onClick={show} onChange={event => { onChange(event.target.value); setActive(0); setOpen(true); }} />
-      : <button {...props} aria-description={selected?.trailing && typeof selected.description === 'string' ? selected.description : undefined} ref={triggerRef} type="button" className="select-trigger" onClick={event => {
+      : <button {...props} aria-description={compactIcon ? selectedLabel : selected?.trailing && typeof selected.description === 'string' ? selected.description : undefined}
+        title={compactIcon ? selectedLabel : undefined} ref={triggerRef} type="button" className="select-trigger" onClick={event => {
         if (expanded) setOpen(false);
         else {
           // WebKit can leave a pointer-activated button unfocused. The
@@ -168,6 +169,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
           {triggerLabel}
         </span> : triggerLabel}
         <Icon name="ArrowShortBottom" />
+        {compactIcon && <span className="select-trigger-compact-icon"><Icon name={compactIcon} /></span>}
       </button>}
     {expanded && heading && createPortal(<div className="heading-select-backdrop" aria-hidden="true"
       onMouseDown={event => event.preventDefault()} onClick={() => {

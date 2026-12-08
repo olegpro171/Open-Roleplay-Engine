@@ -6,7 +6,7 @@ import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot, PromptPreset } from '../../src/shared/library';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
 import { legacyLorePrompt } from '../../src/persistence/legacy-prompt';
-import { selectLibraryCategory } from './library-card-helpers';
+import { libraryImportInput, selectLibraryCategory } from './library-card-helpers';
 
 async function choose(page: Page, label: string, value: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click();
@@ -87,8 +87,8 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
   await expect(messages.getByRole('region', { name: 'Character messages', exact: true })).toHaveCount(0);
   expect(await messages.locator(':scope > .prompt-message > summary').allTextContents()).toEqual([
     expect.stringContaining('Pre-history instructions'), expect.stringContaining('Description'),
-    expect.stringContaining('Lore · Tower secret'), expect.stringContaining('Scenario'),
-    expect.stringContaining('Persona'), expect.stringContaining('Unsent input'), expect.stringContaining('Lore · History lore'),
+    expect.stringContaining('Lore: Tower secret'), expect.stringContaining('Scenario'),
+    expect.stringContaining('Persona'), expect.stringContaining('Unsent input'), expect.stringContaining('Lore: History lore'),
   ]);
   const colors = await messages.locator(':scope > .prompt-message').evaluateAll(elements => elements.map(element => getComputedStyle(element).borderLeftColor));
   expect(colors[2]).toBe(colors[6]);
@@ -99,7 +99,7 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
   await expect(lore).not.toHaveAttribute('open');
   await expect(lore.getByRole('region', { name: 'Resolved lore' })).not.toBeVisible();
   await lore.locator(':scope > summary').click();
-  await expect(peek).toContainText('Absent personality lore · excluded');
+  await expect(peek).toContainText('Absent personality lore, excluded');
   await expect(lore.getByRole('region', { name: 'Resolved lore' })).toBeVisible();
   await lore.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/character-peek-lore-desktop.png', fullPage: true });
@@ -158,7 +158,7 @@ test('imports older prompt exports with retired lore controls as selectable fiel
   await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
   await selectLibraryCategory(page, 'Prompts');
-  await page.getByLabel('Import prompt preset', { exact: true }).setInputFiles({ name: 'old-prompt.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...legacyLorePrompt, name: 'Legacy fields import' })) });
+  await libraryImportInput(page, 'Import prompt preset').setInputFiles({ name: 'old-prompt.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...legacyLorePrompt, name: 'Legacy fields import' })) });
   await expect(page.getByRole('heading', { name: 'Legacy fields import', exact: true })).toBeVisible();
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
   const prompt = library.prompts.find(item => item.name === 'Legacy fields import');

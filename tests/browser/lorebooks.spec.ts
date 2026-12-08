@@ -1,6 +1,6 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { dismissWarning } from './warning-dialog';
-import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
+import { confirmLeaveEditor, openLibraryActions, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
 import { test, expect, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
@@ -72,7 +72,7 @@ test('localizes Prompt Peek lore outcomes while keeping entry names and prose li
     ['Moon', 'исключено', 'дополнительное условие'],
     ['Tower', 'исключено', 'нет совпадения'],
   ]) {
-    const summary = region.getByText(`${name} · ${status} · ≈`, { exact: false });
+    const summary = region.getByText(`${name}, ${status}, ≈`, { exact: false });
     await expect(summary).toBeVisible();
     await summary.click();
     await expect(region.getByText(reason, { exact: true })).toBeVisible();
@@ -165,7 +165,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await page.getByRole('tab', { name: 'Context', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory · admitted');
+  await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory, admitted');
   await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   await expect(page.getByTestId('request-body')).toContainText('silver crescent');
   await expect(page.getByTestId('request-body')).not.toContainText('@@role');
@@ -206,7 +206,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await page.getByRole('dialog').getByRole('button', { name: /succeeded/ }).first().click();
   await page.getByRole('tab', { name: 'Context', exact: true }).click();
   const region = page.getByRole('region', { name: 'Resolved lore' });
-  await region.getByText('Moon Gate memory · admitted', { exact: false }).click();
+  await region.getByText('Moon Gate memory, admitted', { exact: false }).click();
   await expect(region).toContainText('silver crescent');
   await expect(region).not.toContainText('golden sun');
   const after: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
@@ -259,7 +259,7 @@ test('reviews separate and embedded imports and retries a lost import acknowledg
   expect(exported.entries['17'].group).toBe('unsupported-group');
   await selectLibraryCategory(page, 'Characters');
   const character = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Imported harbor keeper', description: 'The keeper waits.', personality: '', scenario: '', first_mes: '', mes_example: '', character_book: { name: 'Embedded harbor book', entries: [{ keys: ['bell'], content: 'The bell is bronze.', enabled: true, insertion_order: 0, extensions: {} }], extensions: {} } } };
-  await page.getByLabel('Import character', { exact: true }).setInputFiles({ name: 'keeper.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(character)) });
+  await libraryImportInput(page, 'Import character').setInputFiles({ name: 'keeper.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(character)) });
   await expect(page.locator('.character-import-review')).toContainText("Imported harbor keeper's lorebook");
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.locator('.character-import-review')).toHaveCount(0);

@@ -426,7 +426,7 @@ it('finishes every eligible extraction and promotion before Send and only prepar
   const request = state.generations[0].request!;
   expect(request.context?.archivedTurnIds).toEqual(state.turns.slice(0, 6).map(turn => turn.id));
   expect(request.body.messages.filter(message => message.content.includes('[Memory')).map(message => message.content))
-    .toEqual([expect.stringMatching(/\[Memory L2 · turns 1–4\][\s\S]*\[Memory L1 · turns 5–6\]/)]);
+    .toEqual([expect.stringMatching(/\[Memory L2, turns 1–4\][\s\S]*\[Memory L1, turns 5–6\]/)]);
   expect(request.body.messages.at(-1)?.content).toBe('Mira opens the door.');
   expect(request.budget).toMatchObject({ memoryMode: 'maximum', targetInputTokens: 20_000 });
   expect(state.context.jobs).toHaveLength(1);

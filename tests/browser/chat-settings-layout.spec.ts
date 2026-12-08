@@ -58,9 +58,9 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   const savedTarget = targetInputTokens.toLocaleString('en');
   const inputEstimate = (tokens: number) => `≈ ${tokens.toLocaleString('en')} tokens`;
   expect(draftTokens).toBeGreaterThan(savedTokens);
-  await expect(sidebar.getByText('Saved Connection · saved-model', { exact: true })).toBeVisible();
+  await expect(sidebar.getByText('Saved Connection — saved-model', { exact: true })).toBeVisible();
   await composer.fill(draft);
-  await expect(stats).toHaveText(['2 total · 2 active', inputEstimate(draftTokens), savedTarget]);
+  await expect(stats).toHaveText(['2 total, 2 active', inputEstimate(draftTokens), savedTarget]);
 
   const panel = page.getByRole('region', { name: 'Chat settings', exact: true });
   const context = panel.getByRole('region', { name: 'Context', exact: true });
@@ -76,7 +76,7 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   try {
     await openChatTool(page, 'Chat settings');
     await expect(target).toBeVisible();
-    await expect(stats).toHaveText(['2 total · 2 active', '—', savedTarget]);
+    await expect(stats).toHaveText(['2 total, 2 active', '—', savedTarget]);
   } finally {
     releasePreview();
   }
@@ -84,15 +84,15 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   await expect(panel.getByText('Applies to all branches of this chat', { exact: false })).toBeVisible();
   await expect(panel.getByRole('region', { name: 'Story', exact: true }).getByLabel('Chat title')).toHaveValue(settings.title);
   const connection = panel.getByRole('region', { name: 'Generation', exact: true }).getByRole('combobox', { name: 'Connection', exact: true });
-  await expect(connection).toHaveAccessibleDescription('Model · saved-model');
+  await expect(connection).toHaveAccessibleDescription('Model: saved-model');
   await connection.click();
   await page.getByRole('option', { name: 'Alternate Connection', exact: true }).click();
   await target.fill('15000');
-  await expect(connection).toHaveAccessibleDescription('Model · alternate-model');
+  await expect(connection).toHaveAccessibleDescription('Model: alternate-model');
   await expect(panel.getByText('Unsaved changes', { exact: true })).toBeVisible();
   await expect(context.locator('details')).toHaveCount(0);
-  await expect(sidebar.getByText('Saved Connection · saved-model', { exact: true })).toBeVisible();
-  await expect(stats).toHaveText(['2 total · 2 active', inputEstimate(savedTokens), savedTarget]);
+  await expect(sidebar.getByText('Saved Connection — saved-model', { exact: true })).toBeVisible();
+  await expect(stats).toHaveText(['2 total, 2 active', inputEstimate(savedTokens), savedTarget]);
   await expect(branchContext).toContainText('Full history');
   await branchContext.click();
   await peekButton.click();
@@ -170,11 +170,11 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   await navigateWorkspace(page, 'История');
   await page.setViewportSize({ width: 1280, height: 900 });
   const russianSummary = page.locator('.chat-details .sidebar-stats');
-  await expect(russianSummary).toContainText('2 всего · 2 активных');
+  await expect(russianSummary).toContainText('2 всего, 2 активных');
   await expect(russianSummary).toContainText('Цель ввода');
   await openNewChatSettings(page, 'ru');
   const russian = page.getByRole('region', { name: 'Настройки чата', exact: true });
-  await expect(russian.getByRole('combobox', { name: 'Подключение', exact: true })).toHaveAccessibleDescription('Модель · alternate-model');
+  await expect(russian.getByRole('combobox', { name: 'Подключение', exact: true })).toHaveAccessibleDescription('Модель: alternate-model');
   await expect(russian.getByLabel('Целевой размер входа в токенах', { exact: true })).toHaveValue('15000');
   await expect(russian.getByText(/Оценка для сохранённых настроек/)).toHaveCount(0);
   for (const width of [1280, 320]) {

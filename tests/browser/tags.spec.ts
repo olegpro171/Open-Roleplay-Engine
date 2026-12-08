@@ -1,6 +1,6 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { dismissWarning } from './warning-dialog';
-import { confirmLeaveEditor, openLibraryActions, selectLibraryCategory } from './library-card-helpers';
+import { confirmLeaveEditor, openLibraryActions, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
 import { test, expect, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
@@ -94,12 +94,12 @@ test('reviews every import mode before commit, cancels without writes and safely
   await command(page, '/library/tags', { revision: (await library(page)).revision, name: 'import-fantasy' });
   const file = (name: string) => ({ name: 'tag-card.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { ...fields(name), tags: ['Import-Fantasy', 'import-adventure', 'IMPORT-FANTASY', null, ' '], character_book: { name: 'Tag embedded book', entries: [], extensions: {} } } })) });
   const before = await library(page);
-  await page.getByLabel('Import character', { exact: true }).setInputFiles(file('Tag cancelled import')); await expect(page.getByRole('heading', { name: 'Review Tag cancelled import' })).toBeVisible();
+  await libraryImportInput(page, 'Import character').setInputFiles(file('Tag cancelled import')); await expect(page.getByRole('heading', { name: 'Review Tag cancelled import' })).toBeVisible();
   expect((await library(page)).characters).toEqual(before.characters);
   await expect(page.getByRole('radio', { name: 'All tags', exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); expect((await library(page)).revision).toBe(before.revision);
   for (const [mode, label] of [['existing', 'Existing tags only'], ['none', 'Skip tags'], ['all', 'All tags']] as const) {
-    await page.getByLabel('Import character', { exact: true }).setInputFiles(file(`Tag import ${mode}`));
+    await libraryImportInput(page, 'Import character').setInputFiles(file(`Tag import ${mode}`));
     await page.getByRole('radio', { name: label, exact: true }).check();
     const summary = page.locator('.character-import-review').getByRole('status');
     await expect(summary).toHaveText(mode === 'all' ? 'Will assign 1 existing tag and create 1 more.' : mode === 'existing' ? 'Will assign 1 existing tag.' : 'No tags will be added.');
@@ -129,7 +129,7 @@ test('reviews every import mode before commit, cancels without writes and safely
   }
   await openFilters(page); await filters(page).getByRole('checkbox', { name: /import-adventure/ }).check();
   await page.keyboard.press('Escape');
-  await page.getByLabel('Import character', { exact: true }).setInputFiles(file('Tag hidden import')); await page.getByRole('radio', { name: 'Skip tags', exact: true }).check(); await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await libraryImportInput(page, 'Import character').setInputFiles(file('Tag hidden import')); await page.getByRole('radio', { name: 'Skip tags', exact: true }).check(); await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   await expect(row(page, 'Tag hidden import')).toHaveCount(0);
   expect((await library(page)).characters.some(card => card.name === 'Tag hidden import')).toBe(true);
@@ -161,7 +161,7 @@ test('reviews and applies tag choices in Russian while preserving card text and 
   await selectLibraryCategory(page, 'Персонажи', 'Разделы библиотеки');
 
   const data = { ...fields('Tag language review'), tags: ['Existing', 'New', 'x'.repeat(101)] };
-  await page.getByLabel('Импортировать персонажа', { exact: true }).setInputFiles({
+  await libraryImportInput(page, 'Импортировать персонажа').setInputFiles({
     name: 'tag-language.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ spec: 'chara_card_v2', data })),
   });
   const review = page.locator('.character-import-review');
@@ -207,7 +207,7 @@ test('previews descriptions, paginates bounded tag rows and imports all tags by 
   const source = { spec: 'chara_card_v3', data: { ...fields('Tag table preview'), description, tags } };
   const file = { name: 'review.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(source)) };
   const before = await library(page);
-  await page.getByLabel('Import character', { exact: true }).setInputFiles(file);
+  await libraryImportInput(page, 'Import character').setInputFiles(file);
   const review = page.locator('.character-import-review');
   await expect(review.getByLabel('Character description preview')).toHaveText(description);
   await expect(review.getByRole('group', { name: 'Import tags', exact: true }).getByRole('radio')).toHaveCount(3);
@@ -275,7 +275,7 @@ test('requires a fresh review after library changes and allows existing tags whe
   const overlong = 'x'.repeat(300);
   const source = { spec: 'chara_card_v2', data: { ...fields('Tag blocked review'), tags: ['review-matching', overlong] } };
   const file = { name: 'blocked.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(source)) };
-  await page.getByLabel('Import character', { exact: true }).setInputFiles(file);
+  await libraryImportInput(page, 'Import character').setInputFiles(file);
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
   await page.getByText('Tag list', { exact: true }).click();
   await expect(page.getByRole('radio', { name: 'All tags', exact: true })).toBeDisabled();
@@ -291,7 +291,7 @@ test('requires a fresh review after library changes and allows existing tags whe
   const changed = await library(page);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await library(page)).revision).toBe(changed.revision);
-  await page.getByLabel('Import character', { exact: true }).setInputFiles(file);
+  await libraryImportInput(page, 'Import character').setInputFiles(file);
   await expect(page.getByRole('radio', { name: 'All tags', exact: true })).toBeChecked();
   await page.getByRole('radio', { name: 'Existing tags only', exact: true }).check();
   await page.getByRole('button', { name: 'Import', exact: true }).click();
@@ -467,7 +467,8 @@ test('keeps tag tools optional, dismisses the picker, and retains visible remova
     const search = await page.getByRole('searchbox', { name: 'Search characters', exact: true }).boundingBox();
     if (!create || !importCard || !tags || !search) throw new Error('Missing Library controls');
     expect(create.y).toBe(importCard.y);
-    expect(Math.abs(create.width - importCard.width)).toBeLessThanOrEqual(1);
+    expect(create.height).toBe(importCard.height);
+    expect(create.x + create.width).toBeLessThan(importCard.x);
     expect(Math.abs(tags.y + tags.height / 2 - search.y - search.height / 2)).toBeLessThanOrEqual(1);
     await openFilters(page);
     await expect(page.getByRole('button', { name: /^Tags/ })).toBeFocused();
@@ -575,7 +576,7 @@ test('reviews a cross-page tag batch once, counts each character once, and prese
     expect(await listBounds()).toEqual(bounds);
     await selectAll.click();
     await catalog.getByRole('button', { name: 'Next tags', exact: true }).click();
-    await expect(catalog.getByRole('status')).toHaveText('55 selected · 50 off this page');
+    await expect(catalog.getByRole('status')).toHaveText('55 selected (50 off this page)');
     expect(await listBounds()).toEqual(bounds);
     await catalog.getByRole('button', { name: 'Clear', exact: true }).click();
     await expect(catalog.getByRole('status')).toHaveText('0 selected');
@@ -587,7 +588,7 @@ test('reviews a cross-page tag batch once, counts each character once, and prese
   await expect(catalog.getByRole('status')).toHaveText('50 selected');
   await catalog.getByRole('button', { name: 'Select all 55 matches' }).click();
   await catalog.getByRole('button', { name: 'Next tags' }).click();
-  await expect(catalog.getByRole('status')).toHaveText('55 selected · 50 off this page');
+  await expect(catalog.getByRole('status')).toHaveText('55 selected (50 off this page)');
   await catalog.getByRole('button', { name: 'Clear', exact: true }).click();
 
   await setUsage('Used once');
@@ -596,7 +597,7 @@ test('reviews a cross-page tag batch once, counts each character once, and prese
   await setUsage('Unused');
   await expect(catalog.locator('.tag-catalog-row')).toHaveCount(48);
   await catalog.getByRole('checkbox', { name: 'Bulk tag 07' }).check();
-  await expect(catalog.getByRole('status')).toHaveText('8 selected · 7 off this page');
+  await expect(catalog.getByRole('status')).toHaveText('8 selected (7 off this page)');
   const start = catalog.getByRole('button', { name: 'Delete 8 tags' });
   const review = page.getByRole('dialog', { name: 'Delete 8 tags?' });
   const requests: { revision: number; tagIds: string[] }[] = [];

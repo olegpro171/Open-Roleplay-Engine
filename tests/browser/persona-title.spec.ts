@@ -17,8 +17,8 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     const name = `Persona Alex ${width}`;
-    const university = `${name} · University version`;
-    const medieval = `${name} · Medieval version`;
+    const university = `${name} — University version`;
+    const medieval = `${name} — Medieval version`;
     const created = await page.request.post('/api/library', {
       headers: { Origin: browserApp.url },
       data: { kind: 'personas', revision: (await library(page)).revision, data: { name, description: 'Another timeline.', titleComment: 'Medieval version' } },

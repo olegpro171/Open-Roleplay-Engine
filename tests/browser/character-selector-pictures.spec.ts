@@ -55,7 +55,7 @@ test('character selectors show saved portraits and fallbacks while preserving se
   const brokenPicture = saved.characterPictures.find(picture => picture.characterId === unavailable?.id);
   if (!portrait || !unavailable || !unpictured || !picture || !brokenPicture) throw new Error('Missing selector fixtures');
   await page.route(`**${brokenPicture.thumbnailUrl}`, route => route.abort());
-  const longLabel = `${unpictured.name} · ${comment}`;
+  const longLabel = `${unpictured.name} — ${comment}`;
   await page.reload();
 
   for (const width of [1280, 801, 800, 390, 320]) {

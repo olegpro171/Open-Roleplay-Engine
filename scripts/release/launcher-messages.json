@@ -48,8 +48,8 @@
     "ru": "ЛАУНЧЕР"
   },
   "menuNoSelection": {
-    "en": "Selected build unavailable · Open Manage versions",
-    "ru": "Выбранная сборка недоступна · Откройте управление версиями"
+    "en": "Selected build unavailable. Open Manage versions",
+    "ru": "Выбранная сборка недоступна. Откройте управление версиями"
   },
   "menuStart": {
     "en": "Start ORE",
@@ -68,20 +68,20 @@
     "ru": "↑ ↓  Выбор    Enter  Подтвердить    Esc  Назад / выход"
   },
   "menuFirst": {
-    "en": "Latest release · First installation",
-    "ru": "Последний выпуск · Первая установка"
+    "en": "Latest release (First installation)",
+    "ru": "Последний выпуск (первая установка)"
   },
   "menuLatest": {
-    "en": "Latest release · Automatic updates",
-    "ru": "Последний выпуск · Автообновление"
+    "en": "Latest release (Automatic updates)",
+    "ru": "Последний выпуск (автообновление)"
   },
   "menuLatestMode": {
     "en": "Latest release",
     "ru": "Последний выпуск"
   },
   "menuLatestPaused": {
-    "en": "Latest release · Updates paused (ORE_SKIP_UPDATE=1)",
-    "ru": "Последний выпуск · Обновления приостановлены (ORE_SKIP_UPDATE=1)"
+    "en": "Latest release (Updates paused by ORE_SKIP_UPDATE=1)",
+    "ru": "Последний выпуск (обновления приостановлены параметром ORE_SKIP_UPDATE=1)"
   },
   "menuCloseHint": {
     "en": "Press any key to close.",

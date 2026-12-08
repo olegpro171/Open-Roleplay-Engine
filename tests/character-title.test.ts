@@ -112,7 +112,7 @@ it.each(['legacy', 'chara_card_v2', 'chara_card_v3'])('excludes the local title 
 });
 
 it('validates bounded single-line metadata while allowing empty and multilingual labels', () => {
-  expect(characterLabel(libraryCharacterSchema.parse({ ...fields, titleComment: '  Средневековая версия  ' }))).toBe('Alice · Средневековая версия');
+  expect(characterLabel(libraryCharacterSchema.parse({ ...fields, titleComment: '  Средневековая версия  ' }))).toBe('Alice — Средневековая версия');
   expect(libraryCharacterSchema.parse({ ...fields, titleComment: '界'.repeat(200) }).titleComment).toHaveLength(200);
   for (const titleComment of ['x'.repeat(201), 'two\nlines', 42, null]) expect(libraryCharacterSchema.safeParse({ ...fields, titleComment }).success).toBe(false);
 });

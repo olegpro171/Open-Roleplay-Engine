@@ -961,7 +961,7 @@ test('keeps edits made after an uncertain Send when the reconnect reveals a comm
   expect(submissions).toBe(1);
 });
 
-test('keeps the offline composer editable after dismissal and waits for an explicit Send on recovery', async ({ page }, testInfo) => {
+test('keeps the offline composer editable without a notice and waits for an explicit Send on recovery', async ({ page }, testInfo) => {
   const [id] = await setup(page);
   const composer = page.getByLabel('Your next turn');
   const send = page.getByRole('button', { name: 'Send', exact: true });
@@ -972,9 +972,10 @@ test('keeps the offline composer editable after dismissal and waits for an expli
   await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
   const header = page.getByRole('banner');
   const outage = header.getByRole('status');
-  const notice = page.locator('.composer-notices').getByRole('status').filter({ hasText: 'You can keep editing your draft while sending is unavailable.' });
+  const notices = page.locator('.composer-notices').getByRole('status');
   const more = page.getByRole('button', { name: 'Composer actions', exact: true });
-  await expect(notice).toBeVisible();
+  await expect(notices).toHaveCount(0, { timeout: 1_000 });
+  await expect(composer).toBeEditable();
   await composer.fill('Keep the lantern lit.');
   await expect(send).toBeDisabled();
   await composer.press('Control+Enter');
@@ -982,13 +983,10 @@ test('keeps the offline composer editable after dismissal and waits for an expli
     await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 820 });
-      await expect(notice).toBeInViewport();
       await expect(composer).toBeInViewport();
       await expect(send).toBeInViewport();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.locator('.composer-notices').screenshot({ path: testInfo.outputPath(`${theme}-${width}.png`) });
-      await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
-      await expect(more).toHaveAccessibleDescription('Show composer notices');
+      await expect(more).not.toHaveAccessibleDescription('Show composer notices');
       await expect(outage).toHaveText('Server unreachable');
       await expect(outage).toBeInViewport({ ratio: 1 });
       if (width === 390) {
@@ -997,20 +995,13 @@ test('keeps the offline composer editable after dismissal and waits for an expli
         await title.click({ trial: true });
       }
       await header.screenshot({ path: testInfo.outputPath(`${theme}-${width}-offline-header.png`) });
-      await page.locator('.composer').screenshot({ path: testInfo.outputPath(`${theme}-${width}-notice-indicator.png`) });
-      await more.click();
-      await page.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
+      await page.locator('.composer').screenshot({ path: testInfo.outputPath(`${theme}-${width}-offline-composer.png`) });
     }
   }
-  await composer.focus();
-  await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await expect(notice).toHaveCount(0);
   await expect(send).toBeDisabled();
-  await expect(composer).toBeEditable();
-  await expect(composer).toBeFocused();
   await page.unroute('**/api/**');
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(notice).toHaveCount(0);
+  await expect(notices).toHaveCount(0);
   await expect(send).toBeEnabled();
   await expect(outage).toHaveCount(0);
   await expect(more).not.toHaveAccessibleDescription('Show composer notices');

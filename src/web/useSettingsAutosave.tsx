@@ -29,14 +29,7 @@ export function useSettingsState<Settings extends object, Status extends Setting
 export function SettingsSaveStatus({ saving, error, retry }: { saving: boolean; error: unknown; retry: () => Promise<void> }) {
   useLocale();
   const failure = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const row = failure.current?.closest('.settings-row');
-    const control = document.activeElement;
-    if (!control || !row?.contains(control)) return;
-    const rect = control.getBoundingClientRect();
-    const panel = row.closest('.document-panel')?.getBoundingClientRect();
-    if (panel && rect.bottom > panel.top && rect.top < panel.bottom) failure.current?.scrollIntoView({ block: 'nearest' });
-  }, [error]);
+  const progress = useRef<HTMLParagraphElement>(null);
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -44,8 +37,21 @@ export function SettingsSaveStatus({ saving, error, retry }: { saving: boolean; 
     const timer = window.setTimeout(() => setSlow(true), 1000);
     return () => window.clearTimeout(timer);
   }, [saving]);
+  const showProgress = error == null && saving && slow;
+  useLayoutEffect(() => {
+    const feedback = failure.current ?? progress.current;
+    const row = feedback?.closest('.settings-row');
+    const control = document.activeElement;
+    if (!feedback || !row || !control || !row.contains(control)) return;
+    const panel = row.closest('.document-panel')?.getBoundingClientRect();
+    const rect = control.getBoundingClientRect();
+    // Leave the scroll position alone if the user moved away while saving.
+    if (panel && rect.bottom > Math.max(0, panel.top) && rect.top < Math.min(window.innerHeight, panel.bottom)) {
+      feedback.scrollIntoView({ block: 'nearest' });
+    }
+  }, [error, showProgress]);
   if (error != null) return <div ref={failure}><InlineNotice title={t('settings.save_failed')} message={errorText(error)}>
     <button type="button" className="secondary" onClick={() => void retry()}>{t('settings.retry')}</button>
   </InlineNotice></div>;
-  return saving && slow ? <p className="small muted" role="status">{t('settings.save_slow')}</p> : null;
+  return showProgress ? <p ref={progress} className="small muted" role="status">{t('settings.save_slow')}</p> : null;
 }

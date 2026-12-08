@@ -16,15 +16,15 @@ $OreMessages = @{
     'menuSettingsSaveFailed' = @{en='Could not save this choice. Check the folder or choose an existing Windows shortcut.';ru='Не удалось сохранить выбор. Проверьте папку или выберите существующий ярлык Windows.'}
     'menuShortcutFailed' = @{en='Could not open the shortcut. Open the displayed ORE address or choose another shortcut in Launcher settings.';ru='Не удалось открыть ярлык. Откройте указанный адрес ORE или выберите другой ярлык в настройках лаунчера.'}
     'menuHome' = @{en='LAUNCHER';ru='ЛАУНЧЕР'}
-    'menuNoSelection' = @{en='Selected build unavailable · Open Manage versions';ru='Выбранная сборка недоступна · Откройте управление версиями'}
+    'menuNoSelection' = @{en='Selected build unavailable. Open Manage versions';ru='Выбранная сборка недоступна. Откройте управление версиями'}
     'menuStart' = @{en='Start ORE';ru='Запустить ORE'}
     'menuStartCountdown' = @{en='Start ORE ({seconds} s)';ru='Запустить ORE ({seconds} с)'}
     'menuManage' = @{en='Manage versions';ru='Управление версиями'}
     'menuKeys' = @{en='↑ ↓  Choose    Enter  Select    Esc  Back / exit';ru='↑ ↓  Выбор    Enter  Подтвердить    Esc  Назад / выход'}
-    'menuFirst' = @{en='Latest release · First installation';ru='Последний выпуск · Первая установка'}
-    'menuLatest' = @{en='Latest release · Automatic updates';ru='Последний выпуск · Автообновление'}
+    'menuFirst' = @{en='Latest release (First installation)';ru='Последний выпуск (первая установка)'}
+    'menuLatest' = @{en='Latest release (Automatic updates)';ru='Последний выпуск (автообновление)'}
     'menuLatestMode' = @{en='Latest release';ru='Последний выпуск'}
-    'menuLatestPaused' = @{en='Latest release · Updates paused (ORE_SKIP_UPDATE=1)';ru='Последний выпуск · Обновления приостановлены (ORE_SKIP_UPDATE=1)'}
+    'menuLatestPaused' = @{en='Latest release (Updates paused by ORE_SKIP_UPDATE=1)';ru='Последний выпуск (обновления приостановлены параметром ORE_SKIP_UPDATE=1)'}
     'menuCloseHint' = @{en='Press any key to close.';ru='Нажмите любую клавишу, чтобы закрыть окно.'}
     'menuFixed' = @{en='Fixed version';ru='Фиксированная версия'}
     'menuPin' = @{en='Use this version';ru='Использовать эту версию'}
@@ -1249,7 +1249,7 @@ function Format-OreTerminalText([string]$Text, [string]$Role) {
 
 function Show-OreGreeting([int]$Version) {
     $versionLine = Get-OreMessage 'launcherVersion' @{version=$Version}
-    if (!$script:OreTerminal) { [Console]::WriteLine("Open Roleplay Engine  ·  $versionLine"); return }
+    if (!$script:OreTerminal) { [Console]::WriteLine("Open Roleplay Engine — $versionLine"); return }
     $mark = @('█▀▀█ █▀▀█ █▀▀','█  █ █▄▄▀ █▀▀','▀▀▀▀ ▀  ▀ ▀▀▀')
     $labels = @('Open Roleplay Engine',(Format-OreTerminalText $versionLine 'muted'),'')
     $lines = if ([Console]::WindowWidth -lt 40) {

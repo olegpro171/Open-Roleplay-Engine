@@ -94,7 +94,7 @@ export function BackupInspection({ review, file, offset, loading, disabled, refr
         next={{ label: 'application_settings.next_review_page', disabled: disabled || page >= pages, run: () => refresh(offset + backupLimits.page) }} />}
       <div className="backup-change-list" data-paged={pages > 1 || undefined} aria-busy={loading} tabIndex={0} role="region" aria-label={t('backup.changes')} key={offset}>
         {review.units.map(unit => <div className="backup-change" key={`${unit.kind}:${unit.id}`}>
-          <div><strong>{unit.name}</strong><small>{t(unitKinds[unit.kind])} · <code>{unit.id}</code></small>
+          <div><strong>{unit.name}</strong><small>{t(unitKinds[unit.kind])} <code>{unit.id}</code></small>
             {unit.children > 0 && <small>{t('application_settings.current_dependent_records_in_the_replaced_chat', { children: unit.children })}</small>}
           </div>
           <span className={unit.overlap ? 'backup-overwrite' : ''}>{t(unit.deletion ? 'backup.delete_preset' : unit.overlap ? 'application_settings.overwrite' : 'application_settings.add')}</span>

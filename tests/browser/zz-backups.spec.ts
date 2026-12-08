@@ -312,7 +312,7 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
     for (const { name, scope, label, following } of [
       { name: 'text', scope: leaf, label: leaf.getByText(/^1–8192 of /),
         following: turns.getByText('Turn 2', { exact: true }).locator('..') },
-      { name: 'records', scope: turns, label: turns.getByText('85 records · page 1'),
+      { name: 'records', scope: turns, label: turns.getByText('85 records, page 1'),
         following: page.getByText('Saved requests and generations', { exact: true }).locator('..') },
     ]) {
       const previous = scope.getByRole('button', { name: `Previous ${name}`, exact: true });

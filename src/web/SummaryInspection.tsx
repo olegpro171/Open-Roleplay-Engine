@@ -75,7 +75,7 @@ export function SummaryInspection({ reportDirty, snapshot, node, historical, sel
     <label>{t("summary_inspection.summary_version")}<Dropdown aria-label={t("summary_inspection.summary_version")} value={refKey(node)} onChange={key => {
       const version = versions.find(version => refKey(version) === key);
       if (version) inspect(version);
-    }} options={versions.map(version => ({ value: refKey(version), label: t("summary_inspection.revision", { revision: version.revision, value: version.revision === versions[0]?.revision ? t("interface.current_approved") : t("interface.historical"), value2: version.manual ? t("interface.manually_corrected") : '' }) }))} /></label>
+    }} options={versions.map(version => ({ value: refKey(version), label: t("summary_inspection.revision", { revision: version.revision, value: version.revision === versions[0]?.revision ? t("interface.current_approved") : t("interface.historical"), value2: version.manual ? t("interface.manually_corrected_2") : '' }) }))} /></label>
     {count.value === undefined && !count.error ? <p className="small muted">{t('summary_inspection.counting_text_tokens')}</p>
       : count.error ? <ReadFailure message={count.error} retry={count.retry} />
       : <p className="small muted">{t("summary_inspection.source_turns_and_tokens", {

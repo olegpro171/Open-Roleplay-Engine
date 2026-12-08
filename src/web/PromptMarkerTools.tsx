@@ -39,7 +39,7 @@ export function MarkerOptionDescription({ source, currentBlockId }: { source: Ma
   if (!placements.length) return <span className="marker-status-warning">{t('marker_picker.missing')}</span>;
   return <span className={source.covered ? undefined : 'marker-status-warning'}>{placements.map((placement, index) => {
     const label = markerPlacementLabel(source.marker, placement);
-    return <Fragment key={placement.block.id}>{index > 0 && ' · '}{placement.block.id === currentBlockId
+    return <Fragment key={placement.block.id}>{index > 0 && ', '}{placement.block.id === currentBlockId
       ? t('marker_picker.this_block', { placement: label }) : label}</Fragment>;
   })}</span>;
 }

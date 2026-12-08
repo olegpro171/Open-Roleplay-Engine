@@ -30,8 +30,11 @@ export function LibraryImport({ label, dialogTitle = label, description, inputLa
     else setOpen(true);
   }
   return <>
-    {renderTrigger ? renderTrigger(chooseFile) : <button ref={triggerRef} type="button" className="secondary"
-      {...(libraryShortcut && actionShortcutProps('I'))} disabled={disabled} onClick={chooseFile}><Icon name="Import" />{label}</button>}
+    {renderTrigger ? renderTrigger(chooseFile) : <button ref={triggerRef} type="button" className={libraryShortcut ? 'quiet' : 'secondary'}
+      {...(libraryShortcut && actionShortcutProps('I'))} aria-label={libraryShortcut ? label : undefined} title={libraryShortcut ? label : undefined}
+      disabled={disabled} onClick={chooseFile}><Icon name="Import" />
+      {libraryShortcut ? <span>{t('libraries.import_short')}</span> : label}
+    </button>}
     <input ref={input} type="file" hidden accept={accept} aria-label={inputLabel} disabled={disabled} onChange={event => {
       if (!event.target.files?.length) return;
       setOpen(false);

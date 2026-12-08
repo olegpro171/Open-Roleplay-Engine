@@ -274,7 +274,7 @@ test('Lorebook replacement updates chat and Character defaults without altering 
   const overrideRevision = store.chatHeader(override).revision;
   const directRevision = store.chatHeader(direct).revision;
   const recorded = await f.review('lorebooks', book, replacement);
-  expect(recorded.dependencies.characters).toEqual([{ id: character, name: 'Keeper · Library comment' }]);
+  expect(recorded.dependencies.characters).toEqual([{ id: character, name: 'Keeper — Library comment' }]);
   expect(recorded.dependencies.chats.map(item => item.id)).toEqual([direct]);
   expect((await f.commit(book, command('lorebooks', recorded))).statusCode).toBe(200);
   expect(store.chatHeader(direct)).toMatchObject({ revision: directRevision + 1, settings: { characterId: character, lorebookId: replacement } });

@@ -133,8 +133,8 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
   const noConnection = t('story_home.no_connection_selected');
   function renderSelection(kind: 'connections' | 'prompts', selected: { id: string; name: string } | undefined, detail: string) {
     const records: readonly { id: string; name: string }[] = library[kind];
-    if (selected && records.length === 1) return <p role="status" title={compact ? `${selected.name} · ${detail}` : undefined}>
-      <strong>{selected.name}</strong>{compact ? ' · ' : <br />}<span className="muted">{detail}</span>
+    if (selected && records.length === 1) return <p role="status" title={compact ? `${selected.name} — ${detail}` : undefined}>
+      <strong>{selected.name}</strong>{compact ? ' ' : <br />}<span className="muted">{detail}</span>
     </p>;
     const isConnection = kind === 'connections';
     return <div className="story-home-picker">

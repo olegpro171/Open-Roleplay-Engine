@@ -1,4 +1,4 @@
-# ORE · Open Roleplay Engine
+# ORE — Open Roleplay Engine
 
 ORE is a local LLM frontend focused on story writing. It uses TypeScript, React, Fastify, and SQLite. For accepted product behavior, see the [product contract](CONCEPTS.md).
 

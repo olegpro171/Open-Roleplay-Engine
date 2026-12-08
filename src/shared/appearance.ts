@@ -17,10 +17,11 @@ export const appearanceSchema = z.object({
   chatTextScale: chatTextScaleSchema,
   chatColumnWidth: chatColumnWidthSchema,
   displayCharacterPicture: z.boolean(),
+  showSpeakerNames: z.boolean(),
   showReasoningDuringGeneration: z.boolean(),
   showTurnTokenUsage: z.boolean(),
 }).strict();
-export const defaultAppearance: Appearance = { theme: 'dark', appIconTheme: null, characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100, chatColumnWidth: chatColumnWidth.max, displayCharacterPicture: true, showReasoningDuringGeneration: false, showTurnTokenUsage: false };
+export const defaultAppearance: Appearance = { theme: 'dark', appIconTheme: null, characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100, chatColumnWidth: chatColumnWidth.max, displayCharacterPicture: true, showSpeakerNames: true, showReasoningDuringGeneration: false, showTurnTokenUsage: false };
 export const appearanceStatusSchema = z.object({ revision: z.number().int().nonnegative(), settings: appearanceSchema }).strict();
 export type Appearance = z.infer<typeof appearanceSchema>;
 export type AppearanceStatus = z.infer<typeof appearanceStatusSchema>;

@@ -1,6 +1,6 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { enterModel } from './model-picker-helpers';
-import { chooseNewMarker, confirmLeaveEditor, selectLibraryCategory } from './library-card-helpers';
+import { chooseNewMarker, confirmLeaveEditor, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
 import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
 import { expect, devices, type Page } from '@playwright/test';
 import { test as isolatedTest } from './isolated-app';
@@ -193,7 +193,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await selectLibraryCategory(phone, 'Connections');
   await phone.getByRole('article').getByRole('heading').getByRole('button').click();
   await expect(phone.getByLabel('API key', { exact: true })).toHaveValue('');
-  await expect(phone.getByLabel('API key', { exact: true })).toHaveAttribute('placeholder', 'Saved · leave blank to keep it');
+  await expect(phone.getByLabel('API key', { exact: true })).toHaveAttribute('placeholder', 'Saved. Leave blank to keep it');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -203,11 +203,11 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
   const persona = { personas: { 'visitor.png': 'Visitor' }, persona_descriptions: { 'visitor.png': { description: '{{user}} is visiting {{char}}.' } } };
-  await page.getByLabel('Import persona').setInputFiles({ name: 'personas.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(persona)) });
+  await libraryImportInput(page, 'Import persona').setInputFiles({ name: 'personas.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(persona)) });
   await expect(page.getByRole('heading', { name: 'Visitor', exact: true })).toBeVisible();
   await selectLibraryCategory(page, 'Characters');
   const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Moon', description: '{{char}} welcomes {{user}}.', personality: 'Kind', scenario: 'An observatory', first_mes: 'Hello, {{user}}. I am {{char}}.', alternate_greetings: ['Welcome back, {{user}}.'], mes_example: '', character_book: { extensions: {}, entries: [{ keys: [], content: 'INACTIVE LORE', enabled: false, insertion_order: 0, extensions: {} }] } } };
-  await page.getByLabel('Import character', { exact: true }).setInputFiles({ name: 'moon.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(card)) });
+  await libraryImportInput(page, 'Import character').setInputFiles({ name: 'moon.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(card)) });
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Moon', exact: true })).toBeVisible();
   await selectLibraryCategory(page, 'Prompts');
@@ -268,7 +268,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await expect(review).toHaveCount(0);
   await expect(importButton).toBeFocused();
   await browseTranscript('story.jsonl', Buffer.from(entries.map(e => JSON.stringify(e)).join('\n')));
-  await expect(review.getByText('5 messages · 4 turns')).toBeVisible();
+  await expect(review.getByText('5 messages across 4 turns')).toBeVisible();
   await expect(review.getByText('The final user turn will await a response.')).toBeVisible();
   await expect(review.getByText('1 separate turn', { exact: false })).toBeVisible();
   await expect(review.getByLabel('Chat title')).toHaveValue('story');

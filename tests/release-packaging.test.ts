@@ -293,7 +293,7 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
       child.once('exit', code => { clearTimeout(timer); resolve(code); });
     });
     expect(code, output).toBe(0);
-    expect(output).toContain(`Starting ORE · commit ${'a'.repeat(40)}`);
+    expect(output).toContain(`Starting ORE (commit ${'a'.repeat(40)})`);
     expect(output).not.toContain('roleplay-engine@');
   });
   it('refuses modified assets during startup and artifact export, before starting a database', () => {

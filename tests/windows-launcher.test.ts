@@ -97,7 +97,7 @@ it('reproduces the generated launchers and keeps external compatibility baseline
   expect(hash('tests/fixtures/windows-launcher/f553710121c8.bat')).toBe('36da2eba41f560881797eaf4cd042ec3f11769b60b2e6fbbdcc98a3dc2f357ef');
   expect(hash('tests/fixtures/windows-launcher/b6387180d351.bat')).toBe('000184cb43b98b3fcdf26cfbbc556d2bd699a7f86b9d1b951705a4fd2cdde5af');
   expect(hash('tests/fixtures/windows-launcher/db000ce0cc1c.bat')).toBe('f6614f6fb6739f68f298c1dc86941f4b57a74b3673169c40bccc8b0bb567b3d8');
-  expect(hash('ORE-launcher.bat')).toBe('f4b0e2e9b8c6cae6b306a86fa8b5a5cc011a2599014db2838aa7bc8c02f63caa');
+  expect(hash('ORE-launcher.bat')).toBe('af6b7fa0df6d4b946e038faa5924db769de05e78a24a4e45b5eddba2f9d45fae');
 });
 
 it.skipIf(process.platform !== 'win32')('returns the worker exit status after real Ctrl+C without another console keystroke', () => {

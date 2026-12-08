@@ -20,7 +20,7 @@ export function LibraryCard({ title, description, picture, tools, details, title
   useLocale();
   const Heading = heading;
   const titleText = <span className="library-card-title">{title.name}
-    {title.titleComment && <span className="character-comment"> · {title.titleComment}</span>}
+    {title.titleComment && <span className="character-comment"> — {title.titleComment}</span>}
   </span>;
   const label = titleAction ? <FadingLabel label={characterLabel(title)} className="preset-name" /> : titleText;
   const titleHeading = <Heading title={characterLabel(title)}>

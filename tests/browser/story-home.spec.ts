@@ -206,7 +206,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await expect(button(page, 'Personas')).toBeVisible();
   const personaPanel = home(page).getByRole('region', { name: 'Persona', exact: true });
   const personaCard = personaPanel.getByRole('article');
-  await expect(personaCard.getByRole('heading')).toHaveText('Visitor · Tower traveller');
+  await expect(personaCard.getByRole('heading')).toHaveText('Visitor — Tower traveller');
   await expect(personaCard).toContainText('A traveller visiting the tower.');
 
   await expect(home(page).getByText('None selected.', { exact: true })).toBeVisible();
@@ -253,7 +253,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
 
   const homePersona = personaPanel.getByRole('combobox', { name: 'Persona', exact: true });
   await homePersona.click();
-  await page.getByRole('option', { name: 'Visitor · Tower traveller', exact: true }).click();
+  await page.getByRole('option', { name: 'Visitor — Tower traveller', exact: true }).click();
 
   let rejectCreation = () => {};
   const pendingCreation = new Promise<void>(resolve => { rejectCreation = resolve; });
@@ -271,7 +271,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(button(page, 'Start chat')).toBeEnabled();
   await expect(characterCard.getByRole('heading')).toHaveText('Keeper');
-  await expect(personaCard.getByRole('heading')).toHaveText('Visitor · Tower traveller');
+  await expect(personaCard.getByRole('heading')).toHaveText('Visitor — Tower traveller');
   expect((await library(page)).chats).toHaveLength(0);
   await button(page, 'Start chat').dblclick();
   const conversation = page.getByRole('region', { name: 'Conversation' });
@@ -546,6 +546,8 @@ const compactActions = ['Create character', 'Characters', 'Create persona', 'Per
 const desktopActions = ['Create Connection', 'Connections', 'Prompts', 'Create character', 'Characters', 'Create persona', 'Personas'];
 
 test('New chat fits desktop and phone in each theme and updates when switched to Russian', async ({ page, browserApp }, testInfo) => {
+  // The full theme, viewport and screenshot matrix exceeded the default budget on Windows CI.
+  test.setTimeout(60_000);
   await signIn(page);
   const welcome = home(page).getByRole('heading', { level: 1 });
   const welcomeFont = await welcome.evaluate(element => getComputedStyle(element).fontFamily);

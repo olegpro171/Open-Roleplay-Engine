@@ -947,21 +947,28 @@ describe('durable imported-session preparation', () => {
   });
 
   it('replays compatible old batch and promotion boundaries after a size change', async () => {
-    const f = fixture();
+    // This transcript reaches promotion without the SQLite writes of the 48-turn fixture.
+    const targetInputTokens = 380;
+    const f = fixture(16, targetInputTokens);
     expect((await f.idle(f.start())).status).toBe('succeeded');
     const saved = f.state();
+    const selectedPromotion = saved.context.summaries.find(node =>
+      node.level === 2 && saved.context.selected.some(ref => refKey(ref) === refKey(node)));
+    expect(selectedPromotion).toMatchObject({ turns: saved.turns.slice(0, 4).map(sourceOf) });
+    expect(selectedPromotion?.children).toHaveLength(2);
     const { id: _id, revision: _revision, ...preset } = saved.context.preset!;
     const settings = { title: saved.settings.title, connectionId: saved.settings.connectionId!, promptId: 'default', characterId: null, personaId: null, contextPresetId: f.contextId };
     f.store.saveLibrary(f.store.libraries().revision, 'contexts', { ...preset, batchSize: 3, promotionGroup: 5 }, f.contextId);
-    f.store.updateChat(f.state().revision, f.chatId, { ...settings, targetInputTokens: 500 });
+    f.store.updateChat(f.state().revision, f.chatId, { ...settings, targetInputTokens });
     const calls = f.calls.length;
 
     const prepared = await f.idle(f.start());
-    expect(prepared).toMatchObject({ status: 'succeeded', generatedCount: 0 });
-    expect(prepared.reusedCount).toBeGreaterThan(0);
+    expect(prepared).toMatchObject({ status: 'succeeded', generatedCount: 0, reusedCount: saved.context.summaries.length });
     expect(f.calls).toHaveLength(calls);
     const current = f.state();
     expect(current.context.summaries).toEqual(saved.context.summaries);
+    expect(current.context.selected).toEqual(saved.context.selected);
+    expect(current.context.archivedTurnIds).toEqual(saved.context.archivedTurnIds);
     expect(contextPlan(current).ready).toBe(true);
     expect((await f.idle(f.start())).status).toBe('succeeded');
     await f.resume();

@@ -99,7 +99,7 @@ test('measures and sends exact grouped excerpts through the mock endpoint, prese
   await f.idle();
   const pinnedOpeningAndPromise = `${excerptIntro}\n\n[Turn 1]\n\nAssistant:\nThe opening bell rings.\n\n[Turn 2]\n\nUser:\nI promised the keeper a {{char}} key.\n\nAssistant:\nThe keeper agreed.`;
   expect(f.mock.requests[0]?.body.messages).toEqual([
-    { role: 'system', content: '[Memory L1 · turns 1–1]\nThe bell signaled the start of the crossing.' },
+    { role: 'system', content: '[Memory L1, turns 1–1]\nThe bell signaled the start of the crossing.' },
     { role: 'system', content: pinnedOpeningAndPromise },
     { role: 'user', content: fixtures[1].user },
     { role: 'assistant', content: 'The keeper agreed.' },

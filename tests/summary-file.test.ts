@@ -104,7 +104,7 @@ it('replaces all versions and accepts edited layered memory against the current 
   expect(selected[0].children.map(refKey)).toContain(refKey(currentChild!));
   expect(repairQueue(after.turns, after.context)).toEqual([]);
   const request = assembleRequest(after.connection!, after.settings, after.turns, after.sources, after.context, { validateLimits: false });
-  const memoryBlock = `[Memory L2 · turns 1–2]\n${edited}`;
+  const memoryBlock = `[Memory L2, turns 1–2]\n${edited}`;
   expect(request.body.messages.some(message => message.content === memoryBlock)).toBe(true);
   expect(f.store.contexts.exportSummaryText(f.chatId, after.revision).text).toBe(memoryBlock + '\n');
   for (const saved of [extraction, promotion]) {
@@ -138,7 +138,7 @@ it('exports only selected versions in coverage order, including literal edited t
   expect(file.summaries).toHaveLength(3);
   // Storage order can differ from the committed coverage order after an edit.
   expect(f.store.contexts.exportSummaryText(f.chatId, f.state().revision).text)
-    .toBe(`[Memory L1 · turns 1–1]\n${edited}\n\n[Memory L1 · turns 2–2]\n${secondSummary.text}\n`);
+    .toBe(`[Memory L1, turns 1–1]\n${edited}\n\n[Memory L1, turns 2–2]\n${secondSummary.text}\n`);
   expect(f.calls).toBe(2);
 });
 

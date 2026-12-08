@@ -70,7 +70,7 @@ test('compact card actions center on two lines and keep their insets as cards gr
   }
 });
 
-test('library action menus stack controls consistently across categories and viewport changes', async ({ page }, testInfo) => {
+test('library creation and import stay readable as category headers reflow', async ({ page }, testInfo) => {
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
@@ -93,22 +93,41 @@ test('library action menus stack controls consistently across categories and vie
     expect(response.ok(), await response.text()).toBe(true);
   }
   await navigateWorkspace(page, 'Libraries');
-  for (const width of [1280, 1024, 820, 800, 600, 390, 320]) {
+  for (const width of [1280, 1024, 820, 801, 800, 600, 570, 540, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    let creationSlot: { x: number; width: number } | undefined;
     for (const fixture of fixtures) {
       await selectLibraryCategory(page, fixture.category);
       const panel = page.getByRole('region', { name: fixture.category, exact: true });
       const toolbar = panel.getByRole('group', { name: 'Library actions', exact: true });
-      const create = await bounds(toolbar.getByRole('button').first());
-      const importControl = await bounds(toolbar.getByRole('button').nth(1));
-      expect(importControl.y).toBe(create.y);
-      expect(Math.abs(importControl.width - create.width)).toBeLessThanOrEqual(1);
-      if (creationSlot) {
-        expect(create.x).toBe(creationSlot.x);
-        expect(create.width).toBe(creationSlot.width);
+      const createButton = toolbar.getByRole('button').filter({ hasText: /^New$/ });
+      const importButton = toolbar.getByRole('button').filter({ hasText: /^Import$/ });
+      for (const [button, label] of [[createButton, 'New'], [importButton, 'Import']] as const) {
+        await expect(button).toBeInViewport({ ratio: 1 });
+        const text = button.getByText(label, { exact: true });
+        await expect(text).toBeVisible();
+        const fits = await text.evaluate(element => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const text = range.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return text.width > 0 && text.left >= box.left - 1 && text.right <= box.right + 1;
+        });
+        expect(fits, `${fixture.category} ${label} label at ${width}px`).toBe(true);
       }
-      creationSlot = { x: create.x, width: create.width };
+      const create = await bounds(createButton);
+      const importControl = await bounds(importButton);
+      const heading = await bounds(panel.getByRole('heading', { name: fixture.category, exact: true }));
+      const search = await bounds(panel.getByRole('searchbox'));
+      if (width === 1280 || create.y < heading.y + heading.height) {
+        expect(create.y + create.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0);
+        expect(create.x).toBeGreaterThan(heading.x + heading.width);
+      }
+      expect(importControl.y).toBe(create.y);
+      expect(importControl.x).toBeGreaterThan(create.x + create.width);
+      expect(importControl.width).toBeGreaterThanOrEqual(44);
+      expect(create.height).toBeGreaterThanOrEqual(44);
+      expect(importControl.height).toBeGreaterThanOrEqual(44);
+      expect(search.y).toBeGreaterThanOrEqual(create.y + create.height);
       const card = panel.getByRole('article').filter({ hasText: `Action layout ${fixture.kind} with` });
       await card.scrollIntoViewIfNeeded();
       const title = await bounds(card.getByRole('heading'));
@@ -187,7 +206,22 @@ test('creation controls stay reachable while browsing long lists at desktop and 
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
   const panel = page.getByRole('region', { name: 'Personas', exact: true });
-  await panel.getByRole('searchbox').fill('Pinned controls');
+  const search = panel.getByRole('searchbox');
+  const header = panel.locator('.library-list-header');
+  const firstCard = panel.getByRole('article').first();
+  await search.fill('Pinned controls');
+  for (const width of [1280, 801, 800, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const scroller = width > 800 ? panel : page.locator('main.library-layout');
+    await scroller.evaluate(node => { node.scrollTop = 0; });
+    const initialSearch = await bounds(search);
+    const initialCard = await bounds(firstCard);
+    await scroller.evaluate(node => { node.scrollTop = 5; });
+    expect(await bounds(search), `search position on first scroll at ${width}px`).toEqual(initialSearch);
+    expect((await bounds(firstCard)).y).toBe(initialCard.y - 5);
+    expect((await bounds(header)).y).toBe((await bounds(scroller)).y);
+  }
+
   for (const width of [1280, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const scroller = width > 800 ? panel : page.locator('main.library-layout');
@@ -200,8 +234,8 @@ test('creation controls stay reachable while browsing long lists at desktop and 
     const edit = panel.getByRole('article').last().getByRole('heading').getByRole('button');
     await edit.focus();
     const control = await bounds(edit);
-    const header = await bounds(panel.locator('header'));
-    expect(control.y).toBeGreaterThanOrEqual(header.y + header.height);
+    const headerBounds = await bounds(header);
+    expect(control.y).toBeGreaterThanOrEqual(headerBounds.y + headerBounds.height);
     await page.screenshot({ path: testInfo.outputPath(`scrolled-${width}.png`), animations: 'disabled' });
     await edit.press('Enter');
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Pinned controls 0');

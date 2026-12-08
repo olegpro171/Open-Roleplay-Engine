@@ -78,7 +78,7 @@ function Format-OreTerminalText([string]$Text, [string]$Role) {
 
 function Show-OreGreeting([int]$Version) {
     $versionLine = Get-OreMessage 'launcherVersion' @{version=$Version}
-    if (!$script:OreTerminal) { [Console]::WriteLine("Open Roleplay Engine  ·  $versionLine"); return }
+    if (!$script:OreTerminal) { [Console]::WriteLine("Open Roleplay Engine — $versionLine"); return }
     $mark = @('█▀▀█ █▀▀█ █▀▀','█  █ █▄▄▀ █▀▀','▀▀▀▀ ▀  ▀ ▀▀▀')
     $labels = @('Open Roleplay Engine',(Format-OreTerminalText $versionLine 'muted'),'')
     $lines = if ([Console]::WindowWidth -lt 40) {

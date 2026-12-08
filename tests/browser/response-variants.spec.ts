@@ -233,20 +233,19 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await expect(composerMenu.getByRole('menuitem', { name: 'Show composer notices', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.route('**/api/**', route => route.abort('internetdisconnected'));
+  const outage = page.getByRole('banner').getByRole('status').filter({ hasText: 'Server unreachable' });
   try {
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
     await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
-    const offline = page.getByRole('status').filter({ hasText: 'You can keep editing your draft while sending is unavailable.' });
-    await offline.getByRole('button', { name: 'Dismiss', exact: true }).click();
-    await expect(composerActions).toHaveAccessibleDescription('Show composer notices');
-    await composerActions.click();
-    await composerMenu.getByRole('menuitem', { name: 'Show composer notices', exact: true }).click();
-    await expect(offline).toBeVisible();
+    await expect(outage).toBeVisible();
+    await expect(composerActions).not.toHaveAccessibleDescription('Show composer notices');
     await expect(failedNotice).toHaveCount(0);
   } finally {
     await page.unroute('**/api/**');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
   }
+  await expect(outage).toHaveCount(0);
+  await expect(failedNotice).toHaveCount(0);
   await expect(composerActions).toBeEnabled();
   await expect(page.getByLabel('Your next turn')).toHaveValue('Unsent draft stays here');
   await turn.getByRole('button', { name: 'Regenerate…', exact: true }).click();

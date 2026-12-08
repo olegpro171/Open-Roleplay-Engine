@@ -153,7 +153,10 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
       <div className="import-review-body">
         {!preview && !error && <p className="import-review-loading" role="status">{t('transcript_import.reading')}</p>}
         {preview && <div className="budget transcript-import-counts">
-          <strong>{t('transcript_import.messages', { count: preview.messages })} · {t('counts.turns', { count: preview.turns.length })}</strong>
+          <strong>{t('transcript_import.preview_counts', {
+            messages: t('transcript_import.messages', { count: preview.messages }),
+            turns: t('counts.turns', { count: preview.turns.length }),
+          })}</strong>
           {preview.extraTurns > 0 && <span>{t('transcript_import.splits', { count: preview.extraTurns })}</span>}
           <span>{t(preview.turns.at(-1)?.complete ? 'interface.all_turns_are_complete' : 'interface.the_final_user_turn_will_await_a_response')}</span>
         </div>}
