@@ -546,6 +546,8 @@ const compactActions = ['Create character', 'Characters', 'Create persona', 'Per
 const desktopActions = ['Create Connection', 'Connections', 'Prompts', 'Create character', 'Characters', 'Create persona', 'Personas'];
 
 test('New chat fits desktop and phone in each theme and updates when switched to Russian', async ({ page, browserApp }, testInfo) => {
+  // The full theme, viewport and screenshot matrix exceeded the default budget on Windows CI.
+  test.setTimeout(60_000);
   await signIn(page);
   const welcome = home(page).getByRole('heading', { level: 1 });
   const welcomeFont = await welcome.evaluate(element => getComputedStyle(element).fontFamily);
