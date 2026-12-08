@@ -348,18 +348,31 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
     await heldImport;
     await route.abort('failed');
   }, { times: 1 });
+  const datasetChange = await page.evaluateHandle(() => {
+    const change = { observed: false };
+    window.addEventListener('ore-dataset-changed', () => { change.observed = true; }, { once: true });
+    return change;
+  });
   await page.getByRole('button',{ name: 'Import entire backup',exact: true }).click(); await page.getByRole('dialog').getByRole('button',{ name: 'Overwrite and import',exact: true }).click();
   const importing = page.getByRole('dialog', { name: 'Import entire backup', exact: true });
+  const datasetWarning = 'Application data was imported or wiped in another tab';
   try {
     await expect(importing.getByRole('progressbar', { name: 'Importing saved data…' })).toBeVisible();
     await expect(importing.getByRole('progressbar', { name: 'Progress' })).toHaveAttribute('aria-valuetext', 'Step 10 of 10');
+    // Let this tab reconcile the committed epoch while its import response is still held.
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect.poll(() => datasetChange.evaluate(change => change.observed)).toBe(true);
+    await expect(other.getByRole('alert').filter({ hasText: datasetWarning })).toBeVisible();
+    await expect(page.getByText(datasetWarning, { exact: false })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(importing).toBeVisible();
-  } finally { releaseImport?.(); }
+  } finally {
+    releaseImport?.();
+    await datasetChange.dispose();
+  }
   await expect(importing.getByRole('alert')).toBeVisible();
   await importing.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByRole('button',{ name: 'Retry data command',exact: true })).toBeVisible();
-  await expect(other.getByRole('alert').filter({ hasText: 'Application data was imported or wiped in another tab' })).toBeVisible();
+  await page.getByRole('button', { name: 'Retry data command', exact: true }).click({ trial: true });
   await other.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
   await expect(saveEdit).toBeDisabled();
   await expect(other.getByLabel('Edit assistant text')).toHaveValue('Recoverable stale editor text');

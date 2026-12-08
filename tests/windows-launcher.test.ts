@@ -102,12 +102,13 @@ it('reproduces the generated launchers and keeps external compatibility baseline
 
 it.skipIf(process.platform !== 'win32')('returns the worker exit status after real Ctrl+C without another console keystroke', () => {
   const root=realpathSync.native(mkdtempSync(join(tmpdir(),"ORE console ' &() ! % история-"))); roots.push(root);
-  const batch=join(root,'ORE-launcher.bat'), stopped=join(root,'stopped');
+  const batch=join(root,'ORE-launcher.bat'), stopped=join(root,'stopped'), failure=join(root,'worker-error.txt');
   const marker='# ORE_POWERSHELL_PAYLOAD';
   const generated=readFileSync(resolve('ORE-launcher.bat'),'utf8');
   const envelope=generated.slice(0,generated.indexOf('\r\n'+marker+'\r\n')+2+marker.length);
   const payload=`
 $ErrorActionPreference='Stop'
+trap { [IO.File]::WriteAllText($env:ORE_TEST_FAILURE, ($_ | Out-String)); exit 1 }
 if ($env:ORE_TEST_CTRL -ne 'off') {
  Add-Type -TypeDefinition @'
 using System;
@@ -156,10 +157,20 @@ public static class IsolatedConsole {
 exit ([int]$env:ORE_TEST_STATUS)
 `;
   writeFileSync(batch,(envelope+'\n'+payload).replaceAll(/\r?\n/gu,'\r\n'));
-  const env={...process.env,ORE_TEST_BATCH:batch,ORE_TEST_STOPPED:stopped};
+  const env={...process.env,ORE_TEST_BATCH:batch,ORE_TEST_STOPPED:stopped,ORE_TEST_FAILURE:failure};
   for (const [mode,status] of [['interactive',0], ['captured',42]] as const) {
     const stdout=join(root,'stdout.txt'), stderr=join(root,'stderr.txt');
     const result=spawnSync(ps,['-NoProfile','-Command',`
+$ErrorActionPreference='Stop'
+Add-Type -Name ConsoleControl -Namespace OreTest -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)]
+public static extern bool SetConsoleCtrlHandler(System.IntPtr handler, bool add);
+'@
+# A detached test runner can pass down a Ctrl+C ignore flag. Clear it before
+# spawning cmd so both cmd and its PowerShell child receive the real event.
+if (![OreTest.ConsoleControl]::SetConsoleCtrlHandler([IntPtr]::Zero, $false)) {
+ throw [ComponentModel.Win32Exception]::new([Runtime.InteropServices.Marshal]::GetLastWin32Error())
+}
 $env:ORE_TEST_DRIVER=[string]$PID
 $streams=@{}
 if ($env:ORE_TEST_CTRL -eq 'captured') { $streams=@{RedirectStandardOutput=$env:ORE_TEST_STDOUT;RedirectStandardError=$env:ORE_TEST_STDERR} }
@@ -174,7 +185,8 @@ try {
  exit $child.ExitCode
 } finally { if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() } }
 `],{env:{...env,ORE_TEST_CTRL:mode,ORE_TEST_STATUS:String(status),ORE_TEST_STDOUT:stdout,ORE_TEST_STDERR:stderr},encoding:'utf8',timeout:20000});
-    expect(existsSync(stopped),result.stderr).toBe(true);
+    const diagnostic = existsSync(failure) ? readFileSync(failure,'utf8') : result.stderr || result.stdout;
+    expect(existsSync(stopped),`${mode}: ${diagnostic}`).toBe(true);
     expect(result.status,result.stdout+result.stderr).toBe(status);
     expect(result.stdout.trim()).toBe('Batch exit code: '+status);
     if (mode === 'captured') {

@@ -208,6 +208,24 @@ export async function createApp(options: {
     store.ensureIdle();
   };
 
+  const sessionCookie = { httpOnly: true, secure, sameSite: 'strict', path: '/' } as const;
+  const setSession = (reply: FastifyReply, token: string, maxAge = sessionSeconds) => {
+    reply.header('Set-Cookie', app.serializeCookie('session', token, { ...sessionCookie, maxAge }));
+  };
+  const renewedSessions = new WeakMap<FastifyRequest, string>();
+  const sendRenewedSession = (request: FastifyRequest, reply: FastifyReply) => {
+    const token = renewedSessions.get(request);
+    if (!token) return;
+    renewedSessions.delete(request);
+    // A slow response can finish after sign-out or a wipe. Only reissue a live cookie,
+    // and use its remaining lifetime so a slow response cannot move the browser deadline past the server's.
+    const seconds = auth.remainingSessionSeconds(token);
+    if (seconds > 0) setSession(reply, token, seconds);
+  };
+  app.addHook('onSend', (request, reply, payload, done) => {
+    sendRenewedSession(request, reply);
+    done(null, payload);
+  });
   app.addHook('onRequest', async (request, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
@@ -218,15 +236,21 @@ export async function createApp(options: {
     }
     if (!request.url.startsWith('/api/')) return;
     reply.header('Cache-Control', 'no-store');
+    const path = request.url.split('?')[0];
     if (!['GET', 'HEAD'].includes(request.method)) {
       const expectedOrigin = `${secure ? 'https' : 'http'}://${request.host}`;
-      const allowsBinary = request.method === 'POST' && binaryRoutes.has(request.url.split('?')[0]);
+      const allowsBinary = request.method === 'POST' && binaryRoutes.has(path);
       if (request.headers.origin !== expectedOrigin || !(request.headers['content-type']?.startsWith('application/json') || (allowsBinary && isBinaryUpload(request)))) {
         throw new AppError(403, 'invalid_origin', message("errors.commands_must_come_from_this_application_with_a"));
       }
     }
-    const publicLanguageRead = request.method === 'GET' && /^\/api\/localization(?:\/[A-Za-z0-9-]+)?$/.test(request.url.split('?')[0]);
-    if (!publicLanguageRead && !['/api/session', '/api/setup', '/api/login'].includes(request.url.split('?')[0]) && !auth.authenticated(request.cookies.session)) {
+    const publicLanguageRead = request.method === 'GET' && /^\/api\/localization(?:\/[A-Za-z0-9-]+)?$/.test(path);
+    if (publicLanguageRead || path === '/api/setup' || path === '/api/login') return;
+    const token = request.cookies.session;
+    const logout = path === '/api/logout';
+    if (token && (logout ? auth.authenticated(token) : auth.renewSession(token))) {
+      if (!logout) renewedSessions.set(request, token);
+    } else if (path !== '/api/session') {
       throw new AppError(401, 'login_required', message("errors.sign_in_to_continue"));
     }
   });
@@ -243,9 +267,6 @@ export async function createApp(options: {
     }
     return reply.code(status && status < 500 ? status : 500).send({ code: 'request_failed', ...diagnosticMessage(message('errors.request_could_not_be_completed')) });
   });
-  const setSession = (reply: { setCookie: (name: string, token: string, options: object) => unknown }, token: string) => {
-    reply.setCookie('session', token, { httpOnly: true, secure, sameSite: 'strict', path: '/', maxAge: sessionSeconds });
-  };
   app.get('/api/about', async () => buildInfo());
   app.get('/api/localization', async (_request, reply) => { reply.header('Cache-Control', 'no-store'); return languages.status(); });
   app.get('/api/localization/:locale', async (request, reply) => {
@@ -298,7 +319,7 @@ export async function createApp(options: {
   });
   app.post('/api/logout', async (request, reply) => {
     auth.logout(request.cookies.session);
-    reply.clearCookie('session', { path: '/', secure, sameSite: 'strict' });
+    reply.clearCookie('session', sessionCookie);
     coordinator.changed();
     return { ok: true };
   });
@@ -1170,6 +1191,9 @@ export async function createApp(options: {
     coordinator.cancel(id); return { ok: true };
   });
   app.get('/api/events', (request, reply) => {
+    sendRenewedSession(request, reply);
+    const cookieHeader = reply.getHeader('Set-Cookie');
+    if (cookieHeader) reply.raw.setHeader('Set-Cookie', cookieHeader);
     reply.hijack();
     reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     const write = (frame: string) => {

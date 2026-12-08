@@ -15,7 +15,7 @@ import i18next from 'i18next';
 
 vi.mock('node:fs', async original => {
   const actual = await original<typeof import('node:fs')>();
-  return { ...actual, writeFileSync: vi.fn(actual.writeFileSync), renameSync: vi.fn(actual.renameSync) };
+  return { ...actual, lstatSync: vi.fn(actual.lstatSync), writeFileSync: vi.fn(actual.writeFileSync), renameSync: vi.fn(actual.renameSync) };
 });
 const directories: string[] = [];
 function directory() { const path = fs.mkdtempSync(join(tmpdir(), 'ore-languages-')); directories.push(path); return path; }
@@ -200,14 +200,34 @@ it('rejects unsafe filenames, invalid tags and unsupported formats while reporti
   expect(languagePackSchema.safeParse({ ...russian, formatVersion: 2 }).success).toBe(false);
   const languages = new Languages(directory());
   expect(() => languages.save({ ...russian, locale: 'en' }, null)).toThrow('fallback');
-  const target = join(directory(), 'private.json'); fs.writeFileSync(target, JSON.stringify(russian));
-  const path = directory(); fs.symlinkSync(target, join(path, 'ru.json'));
-  const linked = new Languages(path);
-  expect(linked.get('ru').messages).toEqual(russianPack.messages); expect(linked.status().issues).toHaveLength(1);
   // Unknown translation keys remain inert, allowing packs to survive application versions.
   expect(validateTranslations({ ...russian, messages: { 'future.feature': 'Later' } })).toEqual({ messages: {}, issues: [] });
   expect(validateTranslations(translationTemplate()).issues).toEqual([]);
   expect(validateTranslations({ ...russian, messages: { 'counts.turns_one': '{{count}} ход', 'counts.turns_other': '{{count}} ходов' } }).messages).toEqual({});
+});
+
+it('rejects a linked language file even if its contents are a valid pack', async () => {
+  const target = join(directory(), 'private.json');
+  fs.writeFileSync(target, JSON.stringify(russian));
+  const path = directory(), file = join(path, 'ru.json');
+  const check = () => {
+    const linked = new Languages(path);
+    expect(linked.get('ru').messages).toEqual(russianPack.messages);
+    expect(linked.status().issues).toMatchObject([{ file: 'ru.json' }]);
+  };
+  try {
+    fs.symlinkSync(target, file);
+  } catch (error) {
+    if (process.platform !== 'win32' || !(error instanceof Error) || !('code' in error) || error.code !== 'EPERM') throw error;
+    // Windows can deny file symlink creation. Simulate the link metadata while
+    // leaving a valid JSON file available if the loader bypasses that check.
+    fs.copyFileSync(target, file);
+    const { lstatSync } = await vi.importActual<typeof fs>('node:fs');
+    const entry = Object.assign(lstatSync(file), { isFile: () => false, isSymbolicLink: () => true });
+    vi.mocked(fs.lstatSync).withImplementation((candidate, options) => candidate === file ? entry : lstatSync(candidate, options), check);
+    return;
+  }
+  check();
 });
 
 it('preserves committed packs and cleans up temporary files after write and rename failures', () => {
