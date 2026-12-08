@@ -12,42 +12,11 @@ The user visually approved Dark, Light and Midnight Black on 2026-10-26. The app
 
 Dark pairs peach Character speech with pale blue Persona speech. Light pairs chestnut Character speech with slate blue Persona speech. Midnight Black uses pure-black ordinary surfaces and neutral decoration/controls/speech, preserving meaningful status/difference/category hues and explicit user colors. Theme speech defaults yield to explicit application overrides, then Character/Persona overrides. Seed each speaker’s override from its own role.
 
-Porcelain is Midnight Black's light counterpart. It uses flat warm-white surfaces
-(`#fcfaf8`) and a burgundy accent (`#903b40`). Character speech defaults to the
-accent and Persona speech defaults to neutral text. Porcelain reuses Light's status
-and allocation hues to keep those meanings distinct from the interface accent.
+Porcelain is Midnight Black’s light counterpart. Its burgundy accent and warm-white surfaces distinguish it from Light, while shared status and allocation hues retain their meanings.
 
 ## Ownership
 
-`src/web/palette.css` owns the interface's base colors and derived semantic roles.
-The approved Dark interface has 20 base colors; its existing speech default has now
-also moved into this stylesheet. Light overrides bases and selected derivations
-under `:root[data-theme="light"]`, retaining the same semantic roles.
-Midnight Black and Porcelain have their own root overrides. The `text-selection`
-role uses the information surface in Dark and Light and the selected accent tint
-in Midnight Black and Porcelain.
-`src/web/main.tsx` loads it before `style.css`, making the same roles
-available to portals, modal dialogs and the CodeMirror comparison editor. Component
-CSS and editor extensions use `var(--role)` rather than separate color literals.
-
-| Base group | Colors |
-| --- | --- |
-| Neutral | Black, white, page, inset, chrome, surface, raised, border, text, muted |
-| Accent | Orange |
-| Status | Success, danger, destructive button, information, warning |
-| Additional allocation hues | Purple, gold, teal, pink |
-
-Values live in the stylesheet; the original dark fixture records the visually
-approved definitions for the automated guard. The `theme-palettes.json` fixture
-records the Dark speech roles, the visually approved Light and Midnight Black
-overrides, and Porcelain's initial palette. Both fixtures prevent accidental
-changes to the recorded appearance.
-Different roles can share one base without becoming the same concept: an information indicator and a history allocation can diverge in a later
-approved theme. Reuse existing roles where the meaning matches. A new role may
-alias an approved role when it serves a distinct purpose; a new mix requires
-agreement because it introduces a shade. Avoid creating a
-separate role for each component or recreating the old collection of near-identical
-shades as individual mixes. Derivations also belong in `palette.css`.
+Define colors and derivations in the shared stylesheet. Component CSS and editors consume semantic roles. Use distinct roles for distinct meanings even when their current colors coincide. Aliasing an approved value for a new meaning is permitted. A new mix requires approval because it introduces a shade. The stylesheet and fixtures own the exact values. [Palette](../src/web/palette.css) · [Dark baseline](../tests/fixtures/approved-dark-palette.json) · [Theme baselines](../tests/fixtures/theme-palettes.json)
 
 Opaque `color-mix(in srgb, ...)` roles produce surfaces, borders and text shades;
 their contrast does not depend on what happens to be behind them. Alpha is reserved
@@ -64,13 +33,7 @@ disables the generic button brightness filter so the approved fill is displayed
 directly. In Light, brightening that fill would nearly match the page and removing
 the filter before the background transition ends would produce a dark flash.
 
-The consolidation keeps the dark page, header, primary button and principal text
-colors. Previously similar panel shades, borders, muted labels, accent highlights
-and status variants now share roles. Chart allocations share the matching Prompt
-peek colors. Memory state labels, border styles and deletion stripes remain in
-addition to color. The summary comparison uses the same addition/removal roles in
-both wide and unified phone layouts. Checkbox marks use a mask so their visible
-color comes from `--on-accent` rather than a color embedded inside an SVG URL.
+Use the same allocation and diff roles across views. Supplement memory states with labels, borders or patterns so their meaning survives a color change.
 
 ## Boundaries and exceptions
 
@@ -91,19 +54,13 @@ color comes from `--on-accent` rather than a color embedded inside an SVG URL.
   their dark fallback header/page values, checked by the guard. The server injects
   the saved theme into the HTML root before CSS loads, including at login; the
   browser updates theme-color from the active chrome role on startup and live
-  changes. The installed manifest’s launch background remains the static dark
-  fallback; actual phone/browser chrome behavior needs device review.
+  changes. The install manifest and touch icon follow the installation's icon preference. [Icon artwork](../artwork/README.md)
+
 - **System accessibility colors:** `Highlight`, `currentColor`, `transparent` and
   inherited colors retain their CSS meaning. Do not replace forced-colors support
   with a palette literal.
 
-Theme selection is server-wide in the appearance sidecar, using the existing
-revision-checked atomic save and notification paths. Older versions load without
-rewriting saved colors/revisions and upgrade on the next successful save. Failed
-saves retain the previous committed theme and the latest editable choice with Retry;
-competing saves rebase only locally edited fields. No dependency or SQLite migration
-is needed. Themes and app speech overrides stay outside content backups/import/wipe.
-Transcripts, request history, prompts and operation recovery remain unchanged.
+Theme selection and application speech overrides are installation preferences. Preserve previously saved overrides and revisions across upgrades. A failed save keeps the last committed settings and recoverable local edits.
 
 ## Verification and acceptance
 
@@ -115,12 +72,7 @@ whitespace changes do not change the approved values. This is an accidental-regr
 guard, not a general CSS parser or security boundary. Do not bypass it by encoding
 colors, using named colors or expanding exceptions without user agreement.
 
-For palette/stylesheet behavior changes shared across workflows, run `npm run check`. Keep
-before/after screenshots from the existing settings, library actions, Markdown and
-repair workflows. Inspect desktop and phone-sized rendering, including both sides
-of relevant breakpoints. Browser emulation does not establish actual phone behavior.
-
-For future approved appearance changes, the visual checklist is:
+Inspect affected surfaces in every shipped theme at desktop and phone sizes, including both sides of changed breakpoints. Apply the repository’s [verification rules](../AGENTS.md#verification-requirements). For a palette-wide change, cover the following surfaces and states.
 
 - Login; Story with ordinary prose, speech, links, code, tables and streaming text.
 - Header/sidebar navigation, Chat details, composer, turn controls and tooltips.
@@ -130,15 +82,4 @@ For future approved appearance changes, the visual checklist is:
   states; allocations and request inspection; additions/removals in repair review.
 - Hover, keyboard focus, selected, disabled, loading and error/retry states.
 
-`tests/browser/themes.spec.ts` checks theme save failures/retry, competing saves,
-cross-window updates, fresh-browser login, reload, Russian controls, theme speech
-defaults and custom overrides. It checks key text and status contrast pairs,
-Midnight Black's black surfaces and neutral decoration, and Porcelain's accent.
-It captures Story, settings, Library menus, Memory and editable repair at desktop,
-phone-sized and breakpoint-adjacent widths. A live theme change must retain the
-unapproved repair text and composer draft. Existing workflows also run in the full
-suite. These checks do not establish universal accessibility or actual phone support.
-
-Keep visual approval separate from the automated workflow results. The user's
-acceptance above establishes the current Dark, Light and Midnight Black baselines;
-actual phone verification remains separate.
+The [theme workflows](../tests/browser/themes.spec.ts) exercise saved preferences and rendering. Keep user visual approval and actual-device observations distinct from automated results.

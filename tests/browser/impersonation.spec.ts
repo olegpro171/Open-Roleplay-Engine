@@ -1,11 +1,20 @@
+import { expectComposerInk } from './composer-paint';
 import { navigateWorkspace } from './workspace-navigation';
-import { devices, expect } from '@playwright/test';
+import { devices, expect, type Page } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
+import type { EnterKeyBehavior } from '../../src/shared/chat-behavior';
 import { markdownReplyStart, markdownReplyEnd } from '../support/mock-provider';
 import { defaultPrompt } from '../../src/shared/library';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
 import { selectLibraryCategory } from './library-card-helpers';
+
+async function setSendMode(page: Page, f: Awaited<ReturnType<typeof setupScene>>, mode: EnterKeyBehavior) {
+  const url = '/api/application/chat-behavior';
+  const { revision } = await page.request.get(url).then(response => response.json());
+  await f.write(url, { revision, settings: { enterKeyBehavior: mode } }, 'PUT');
+  await page.reload();
+}
 
 test('drafts, retries with edited guidance, replaces the draft and sends exactly once', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits by the dock.');
@@ -173,6 +182,118 @@ test('both Send buttons submit the selected suggestion and clear guidance only o
   expect(await f.calls()).toHaveLength(3);
 });
 
+for (const { platform, modifier } of [
+  { platform: 'MacIntel', modifier: 'Meta' },
+  { platform: 'Win32', modifier: 'Control' },
+]) test(`sends suggestions and drafts off the composer on ${platform}`, async ({ page }) => {
+  const userAgent = devices['Desktop Chrome'].userAgent.replace(/\(.*?\)/, platform === 'MacIntel'
+    ? '(Macintosh; Intel Mac OS X 10_15_7)' : '(Windows NT 10.0; Win64; x64)');
+  await page.addInitScript(device => {
+    Object.defineProperty(navigator, 'platform', { value: device.platform });
+    Object.defineProperty(navigator, 'userAgent', { value: device.userAgent });
+  }, { platform, userAgent });
+  if (platform === 'Win32') await page.setViewportSize({ width: 390, height: 844 });
+  const f = await setupScene(page, 'Mira waits.');
+  await setSendMode(page, f, 'ctrl-enter');
+
+  const composer = page.getByLabel('Your next turn');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const version = panel.getByLabel('Suggestion version', { exact: true });
+  const previous = panel.getByRole('button', { name: 'Previous suggestion' });
+  const next = panel.getByRole('button', { name: 'Next suggestion' });
+  const send = panel.getByRole('button', { name: 'Send', exact: true });
+  const suggestion = 'The lantern flickers. 🕯';
+  await page.route('https://example.com/reply.png', route => route.fulfill({ status: 404 }));
+  await composer.fill('Draft used as guidance.');
+  await composer.press('Control+i');
+  await expect(send).toBeEnabled();
+  await expect(send).toHaveAttribute('title', 'Send');
+  await expect(send.locator('kbd')).toHaveCount(0);
+  await expect(send).not.toHaveAttribute('aria-keyshortcuts');
+  await f.setMode('markdown');
+  await next.click();
+  await expect(panel.getByText(/Mara says/)).toBeVisible();
+  await expect(send).toBeDisabled();
+  await page.keyboard.press(`${modifier}+Enter`);
+  await f.write('/__test/finish', {});
+  await expect(send).toBeEnabled();
+
+  await previous.press('Enter');
+  await expect(version).toHaveValue('1');
+  await expect(panel.getByText(suggestion, { exact: true })).toBeVisible();
+  await version.fill('2');
+  await version.press(`${modifier}+Enter`);
+  await expect(panel.getByText(/Mara says/)).toBeVisible();
+  await panel.getByText(/Mara says/).click();
+  await previous.click();
+  await expect(panel.getByText(suggestion, { exact: true })).toBeVisible();
+  await expect(send).toBeEnabled();
+  await expect(composer).not.toBeFocused();
+  expect((await f.state()).turns).toHaveLength(1);
+
+  await f.setMode('normal');
+  await page.keyboard.down(modifier);
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await page.keyboard.up(modifier);
+  await expect.poll(async () => (await f.state()).turns.at(-1)).toMatchObject({ user: { text: suggestion }, complete: true });
+  expect((await f.state()).turns.map(turn => turn.user.text)).toEqual(['', suggestion]);
+  expect(await f.calls()).toHaveLength(3);
+  await expect(panel).toBeHidden();
+
+  const message = 'I take the ferry.';
+  await composer.fill(message);
+  await page.getByLabel('Response version', { exact: true }).last().press(`${modifier}+Enter`);
+  expect((await f.state()).turns).toHaveLength(2);
+  const greeting = page.getByRole('region', { name: 'Conversation' }).getByText('Mira waits.', { exact: true });
+  await greeting.click();
+  await expect(composer).not.toBeFocused();
+  await page.keyboard.press(`${modifier}+Enter`);
+  await expect.poll(async () => (await f.state()).turns.at(-1)).toMatchObject({ user: { text: message }, complete: true });
+  expect((await f.state()).turns.map(turn => turn.user.text)).toEqual(['', suggestion, message]);
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+  await greeting.click();
+  await page.keyboard.press(`${modifier}+Enter`);
+  expect(await f.calls()).toHaveLength(4);
+});
+
+test('suggestion keyboard send respects the send setting, focus and open menus', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  await setSendMode(page, f, 'button-only');
+  const composer = page.getByLabel('Your next turn');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const send = panel.getByRole('button', { name: 'Send', exact: true });
+  const suggestion = 'The lantern flickers. 🕯';
+  await composer.fill('Draft used as guidance.');
+  await composer.press('Control+i');
+  await expect(send).toBeEnabled();
+  await panel.getByText(suggestion, { exact: true }).click();
+  await page.keyboard.press('Control+Enter');
+  expect((await f.state()).turns).toHaveLength(1);
+
+  await setSendMode(page, f, 'ctrl-enter');
+  await expect(send).toBeEnabled();
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  const menu = page.getByRole('menu', { name: 'Composer actions' });
+  await menu.focus();
+  await page.keyboard.press('Control+Enter');
+  await expect(menu).toBeVisible();
+  expect((await f.state()).turns).toHaveLength(1);
+  expect(await f.calls()).toHaveLength(1);
+
+  await setSendMode(page, f, 'enter');
+  await expect(send).toBeEnabled();
+  await panel.getByText(suggestion, { exact: true }).click();
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Enter');
+  expect((await f.state()).turns).toHaveLength(1);
+  await composer.press('Enter');
+  await expect.poll(async () => (await f.state()).turns.at(-1)).toMatchObject({ user: { text: suggestion }, complete: true });
+  await expect(panel).toBeHidden();
+  expect(await f.calls()).toHaveLength(2);
+});
+
 test('sending a suggestion leaves a newer draft from another device intact', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
@@ -226,9 +347,11 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(spoken).toHaveText('Stay close');
-      await expect(mirror.locator('.direct-speech')).toHaveText(['"Wait here."', '— Да,']);
       await expect(mirror).toHaveText(editable);
-      await expect(mirror.locator('.direct-speech').first()).toHaveCSS('color', await spoken.evaluate(el => getComputedStyle(el).color));
+      const speechColor = await spoken.evaluate(el => getComputedStyle(el).color);
+      await expectComposerInk(draft, '"Wait here."', speechColor);
+      await expectComposerInk(draft, '— Да,', speechColor);
+      await expectComposerInk(draft, 'сказала она.', await mirror.evaluate(el => getComputedStyle(el).color));
       await expect(draft).toHaveValue(editable);
       await page.screenshot({ path: info.outputPath(`speech-${theme}-${width}.png`) });
     }
@@ -248,11 +371,12 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
     field.scrollTop = field.scrollHeight;
   });
   await expect.poll(() => draft.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  await expect(mirror.locator('.direct-speech').last()).toBeInViewport();
+  const speechColor = await mirror.evaluate(el => getComputedStyle(el.querySelector('.composer-speech-text')!).color);
+  await expectComposerInk(draft, '"One more step."', speechColor);
   await draft.pressSequentially('"Done."');
-  await expect(mirror.locator('.direct-speech').last()).toHaveText('"Done."');
+  await expectComposerInk(draft, '"Done."', speechColor);
   await draft.press('Backspace');
-  await expect(mirror.locator('.direct-speech').last()).toHaveText('"One more step."');
+  await expectComposerInk(draft, '"Done.', await mirror.evaluate(el => getComputedStyle(el).color));
   await expect(draft).toHaveValue(long + '"Done.');
 });
 
@@ -688,7 +812,15 @@ test('opens a long suggestion at its editable end in one frame even when Story r
         requestAnimationFrame(sample);
       } else {
         const port = field.closest('.composer-scrollport') ?? field;
-        const quote = field.parentElement?.querySelector('.composer-speech .direct-speech:last-of-type')?.getBoundingClientRect();
+        const text = field.parentElement?.querySelector('.composer-speech-text')?.firstChild;
+        const phrase = '"Right this way."';
+        const start = text instanceof Text ? text.data.lastIndexOf(phrase) : -1;
+        const range = document.createRange();
+        if (text && start >= 0) {
+          range.setStart(text, start);
+          range.setEnd(text, start + phrase.length);
+        }
+        const quote = start >= 0 && range.getBoundingClientRect();
         const bounds = port.getBoundingClientRect();
         observed.lastQuoteVisible = Boolean(quote && quote.top >= bounds.top && quote.bottom <= bounds.bottom);
         observed.focused = document.activeElement === field;

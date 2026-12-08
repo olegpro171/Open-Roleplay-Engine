@@ -260,6 +260,11 @@ test('opens composer actions above the keyboard while editing a multiline draft'
   await expect(input).toBeFocused();
   await input.press('Escape');
   await expect(action).toBeHidden();
+  await expect(input).toBeFocused();
+  await input.press('Escape');
+  await expect(input).not.toBeFocused();
+  await expect(input).toHaveValue(draft);
+  await input.tap();
   await more.tap();
   await action.tap();
   await expect(page.getByRole('region', { name: 'Suggested turn' })).toBeVisible();

@@ -2,6 +2,10 @@ import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigatio
 import { expect, test, type Page } from '@playwright/test';
 import { languageStatusSchema } from '../../src/shared/localization';
 import { z } from 'zod';
+import { englishMessages } from '../../src/shared/localization-en';
+import { russianMessages } from '../../src/shared/localization-ru';
+import { pngChunk } from '../support/pictures';
+import { defaultContextPreset } from '../../src/shared/context';
 import { defaultPrompt } from '../../src/shared/library';
 import { selectLibraryCategory } from './library-card-helpers';
 
@@ -10,6 +14,91 @@ async function openTool(page: Page, name: string) {
   if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
   await page.getByRole('button', { name, exact: true }).click();
 }
+
+test('complete built-in languages omit the English fallback warning', async ({ page }) => {
+  const session = await page.request.get('/api/session').then(response => response.json());
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+  await navigateWorkspace(page, 'Settings');
+  const languageStatus = page.waitForResponse(response => response.ok() && response.url().endsWith('/api/localization/reload'));
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
+  await languageStatus;
+  const englishLanguage = page.getByRole('region', { name: 'Language', exact: true });
+  const selector = englishLanguage.getByRole('combobox', { name: 'Interface language', exact: true });
+  await expect(selector).toHaveText('English');
+  await expect(englishLanguage).not.toContainText('missing text uses English');
+  await selector.click();
+  await page.getByRole('option', { name: 'Русский', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+  await expect(page.getByRole('region', { name: 'Язык', exact: true })).not.toContainText('Переведено');
+});
+
+test('chat sorting fits every localized option and its checkmark without resizing on selection', async ({ page }) => {
+  const session = await page.request.get('/api/session').then(response => response.json());
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+
+  async function checkLayout(language: typeof englishMessages | typeof russianMessages) {
+    const sortName = language['libraryActions.sort.chats'];
+    const sort = page.getByRole('combobox', { name: sortName, exact: true });
+    const menu = page.getByRole('listbox', { name: sortName, exact: true });
+    const search = page.getByRole('searchbox', { name: language['libraryActions.search.chats'], exact: true });
+    const selectedLabel = sort.locator('.select-label');
+    let desktopWidth = 0;
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await sort.press('ArrowDown');
+      const options = menu.getByRole('option');
+      await expect(options).toHaveCount(8);
+      const labels = await options.allTextContents();
+      const initial = (await sort.boundingBox())!;
+      const searchBox = (await search.boundingBox())!;
+      const menuWidth = (await menu.boundingBox())!.width;
+      expect(initial.height).toBe(searchBox.height);
+      expect(initial.x + initial.width).toBeLessThanOrEqual(width);
+      if (width === 1440) desktopWidth = initial.width;
+      for (const label of labels) {
+        await menu.getByRole('option', { name: label, exact: true }).click();
+        await expect(selectedLabel).toHaveText(label);
+        const dimensions = await selectedLabel.evaluate(node => ({ available: node.clientWidth, text: node.scrollWidth }));
+        expect(dimensions.available, `${label} at ${width}px`).toBeGreaterThanOrEqual(dimensions.text);
+        expect((await sort.boundingBox())!.width).toBe(initial.width);
+        await sort.press('ArrowDown');
+        const checked = menu.getByRole('option', { name: label, exact: true, selected: true });
+        await expect(checked.locator('svg')).toBeVisible();
+        const lines = await checked.locator('.select-option-text').evaluate(node => {
+          const text = document.createRange();
+          text.selectNodeContents(node);
+          return text.getClientRects().length;
+        });
+        expect(lines, `Checked option “${label}” at ${width}px`).toBe(1);
+        const menuBox = (await menu.boundingBox())!;
+        expect(menuBox.width).toBe(menuWidth);
+        expect(menuBox.x).toBeGreaterThanOrEqual(0);
+        expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(width);
+        expect(menuBox.x + menuBox.width, `Menu right edge at ${width}px`).toBeCloseTo(initial.x + initial.width, 1);
+      }
+      await sort.press('Escape');
+    }
+    return desktopWidth;
+  }
+
+  await navigateWorkspace(page, 'Libraries');
+  await selectLibraryCategory(page, 'Chats');
+  const englishWidth = await checkLayout(englishMessages);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await navigateWorkspace(page, 'Settings');
+  await page.getByRole('button', { name: 'Interface', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
+  await page.getByRole('option', { name: 'Русский', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+  await navigateWorkspace(page, 'Библиотека');
+  expect(await checkLayout(russianMessages)).toBeGreaterThan(englishWidth);
+});
 
 for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and preserves chat input at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
@@ -74,11 +163,10 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await page.getByRole('option', { name: 'Русский', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.getByRole('heading', { name: 'Язык', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Язык', exact: true })).toContainText(`Переведено ${status.languages[0].total} из ${status.languages[0].total}`);
   await expect(page.getByRole('slider', { name: 'Размер текста чата', exact: true })).toHaveAttribute('aria-valuetext', '100%');
   const appearancePreview = page.getByRole('region', { name: 'Предпросмотр текста чата', exact: true });
-  await expect(appearancePreview.locator('.part.user .direct-speech')).toHaveText('— Куда дальше?');
-  await expect(appearancePreview.locator('.part.assistant .direct-speech')).toHaveText('— Наверх. Смотри под ноги.');
+  await expect(appearancePreview.locator('.part.user .direct-speech')).toHaveText('— Вы знаете девочку у вагона?');
+  await expect(appearancePreview.locator('.part.assistant .direct-speech')).toHaveText('— Моя сестра. Взяла с меня слово, что я выброшу этот снимок.');
   await page.screenshot({ path: testInfo.outputPath(`russian-settings-${width}.png`) });
   await appearancePreview.screenshot({ path: testInfo.outputPath(`russian-chat-preview-${width}.png`) });
   await page.getByRole('button', { name: 'Цвет речи персонажа по умолчанию', exact: true }).click();
@@ -122,7 +210,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await navigateWorkspace(page, 'Библиотека');
   for (const category of ['Чаты', 'Персонажи', 'Лорбуки', 'Промпты', 'Подключения', 'Пресеты памяти', 'Персоны']) {
     await selectLibraryCategory(page, category, 'Разделы библиотеки');
-    await expect(page.getByRole('searchbox')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Действия библиотеки', exact: true })).toBeVisible();
     if (category === 'Промпты') await page.screenshot({ path: testInfo.outputPath(`russian-library-prompts-${width}.png`) });
   }
   await page.getByRole('button', { name: 'Новая персона', exact: true }).click();
@@ -139,3 +227,62 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
     .getByRole('button', { name: 'Выйти из редактора', exact: true }).click();
   await expect(page.getByLabel('Ваш следующий ход')).toHaveValue(draft);
 });
+
+for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]] as const) {
+  test(`import warnings explain invalid files in ${locale}`, async ({ page }) => {
+    const session = await page.request.get('/api/session').then(response => response.json());
+    await page.goto('/');
+    await page.getByLabel('Owner password').fill('browser-synthetic-password');
+    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+    await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+    await page.evaluate(locale => localStorage.setItem('ore-interface-language', locale), locale);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await navigateWorkspace(page, labels['app.libraries']);
+    const library = () => page.request.get('/api/library').then(response => response.json());
+    const before = await library();
+    const prompt = labels['libraries.import'].replace('{{value}}', labels['interface.prompt_preset']);
+    const memory = labels['libraries.import'].replace('{{value}}', labels['interface.context_preset']);
+    const lorebook = labels['lorebook_editor.lorebook_json_file'];
+    const character = labels['character_import.import_character'];
+    const textError = labels['validation.type'].replace('{{expected}}', labels['validation.type_string']);
+    const numberError = labels['validation.type'].replace('{{expected}}', labels['validation.type_number']);
+    async function expectFileWarning(input: string, source: string, explanation: string) {
+      await page.getByLabel(input, { exact: true }).setInputFiles({
+        name: 'sample.json', mimeType: 'application/json', buffer: Buffer.from(source),
+      });
+      await expect(page.getByRole('alert')).toHaveText(explanation);
+      await expect(page.getByRole('dialog', { name: labels['warning.title'] })).toHaveCount(0);
+    }
+    for (const [category, input, source, explanation] of [
+      ['labels.library.prompts', prompt, '{"name":"Sample"}', labels['library_import.invalid_prompt_field'].replace('{{field}}', 'blocks')],
+      ['labels.library.prompts', prompt, 'null', labels['library_import.invalid_prompt']],
+      ['labels.library.prompts', prompt, '{"name":', labels['library_import.invalid_json']],
+      ['labels.library.contexts', memory, '{', labels['library_import.invalid_json']],
+      ['labels.library.contexts', memory, JSON.stringify({ ...defaultContextPreset, minTail: 'bad' }), `minTail: ${numberError}`],
+      ['labels.library.lorebooks', lorebook, '{"name":', labels['library_import.invalid_json']],
+      ['labels.library.lorebooks', lorebook, '{"name":"Sample"}', labels['importErrors.lorebook_entries']],
+      ['labels.library.lorebooks', lorebook, '{"spec":"lorebook_v3"}', labels['importErrors.lorebook_v3_data']],
+      ['labels.library.personas', labels['libraries.import_personas'], '{"name":4}', `name: ${textError}`],
+      ['labels.library.characters', character, '{"name":4}', `name: ${textError}`],
+    ] as const) {
+      await selectLibraryCategory(page, labels[category], labels['libraries.library_categories']);
+      await expectFileWarning(input, source, explanation);
+    }
+
+    // Intact card metadata, but no image pixels to decode.
+    const card = Buffer.from(JSON.stringify({ name: 'Artwork test' })).toString('base64');
+    const damaged = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), pngChunk('tEXt', Buffer.from(`chara\0${card}`))]);
+    await page.getByLabel(character, { exact: true }).setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: damaged });
+    await expect(page.getByRole('alert')).toHaveText(labels['character_import.cancel_and_select_a_card_with_valid']
+      .replace('{{message}}', labels['pictures.decode_failed']));
+    await expect(page.getByRole('button', { name: labels['character_import.import'], exact: true })).toBeDisabled();
+    expect(await library()).toEqual(before);
+
+    await navigateWorkspace(page, labels['app.settings']);
+    await page.getByRole('button', { name: labels['application_settings.interface'], exact: true }).click();
+    const pack = { formatVersion: 1, locale: 4, nativeName: 'Sample', direction: 'ltr', messages: {} };
+    await expectFileWarning(labels['language.import'], JSON.stringify(pack),
+      labels['language.invalidType'].replace('{{path}}', 'locale').replace('{{expected}}', labels['validation.type_string']));
+  });
+}

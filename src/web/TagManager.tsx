@@ -42,6 +42,7 @@ export function TagManager({ library, busy, run, committed, close }: Props) {
   const last = Math.max(0, Math.ceil(matches.length / tagLimits.page) - 1), shown = Math.min(page, last);
   const visible = matches.slice(shown * tagLimits.page, (shown + 1) * tagLimits.page);
   const chosen = sorted.filter(tag => selected.has(tag.id));
+  const selectedTag = chosen.length === 1 ? chosen[0] : undefined;
   const selectedHere = visible.filter(tag => selected.has(tag.id)).length, offPage = chosen.length - selectedHere;
   const pageChecked = visible.length > 0 && selectedHere === visible.length;
   const locked = busy || pending, editing = draft !== null, selectionLocked = locked || editing;
@@ -71,6 +72,10 @@ export function TagManager({ library, busy, run, committed, close }: Props) {
       }
       return next;
     });
+  }
+  function clearSelection() {
+    setSelected(new Set()); setReview(null); setStatus('');
+    if (popupInput() === 'keyboard') dialog.current?.querySelector('h2')?.focus({ preventScroll: true });
   }
   function edit(opener: HTMLButtonElement, tag?: Tag) {
     nameOpener.current = opener;
@@ -169,7 +174,8 @@ export function TagManager({ library, busy, run, committed, close }: Props) {
     <div className="tag-manager-page">
       <label className="checkbox"><input ref={pageCheckbox} type="checkbox" checked={pageChecked} disabled={selectionLocked || !visible.length}
         onChange={event => selectTags(visible, event.target.checked)} />{t('tags.select_page')}</label>
-      {pageChecked && matches.some(tag => !selected.has(tag.id)) && <button type="button" className="quiet" disabled={selectionLocked}
+      {last > 0 && <button type="button" className="quiet"
+        disabled={selectionLocked || !pageChecked || matches.every(tag => selected.has(tag.id))}
         onClick={() => {
           selectTags(matches, true);
           if (popupInput() === 'keyboard') pageCheckbox.current?.focus({ preventScroll: true });
@@ -187,14 +193,15 @@ export function TagManager({ library, busy, run, committed, close }: Props) {
     </div>
     <footer className="tag-manager-footer">
       <div className="tag-manager-selection">
-        <span className="small" role="status">{t('tags.selected', { count: chosen.length })}{offPage > 0 && <> · {t('tags.off_page', { count: offPage })}</>}</span>
-        {chosen.length > 0 && <button type="button" className="quiet" disabled={selectionLocked}
-          onClick={() => { setSelected(new Set()); setReview(null); setStatus(''); }}>{t('tags.clear')}</button>}
+        <span role="status">{t('tags.selected', { count: chosen.length })}{offPage > 0 && <> · {t('tags.off_page', { count: offPage })}</>}</span>
       </div>
-      {chosen.length > 0 && <div className="tag-manager-actions">
-        {chosen.length === 1 && <button type="button" className="secondary" disabled={selectionLocked} onClick={event => edit(event.currentTarget, chosen[0])}>{t('tags.rename_2')}</button>}
-        <button type="button" className="secondary tag-delete-action" disabled={selectionLocked} onClick={reviewDeletion}>
-          <Icon name="TrashOutline" />{t('tags.delete_count', { count: chosen.length })}
+      {sorted.length > 0 && <div className="tag-manager-actions">
+        <button type="button" className="quiet" disabled={selectionLocked || !chosen.length} onClick={clearSelection}>{t('tags.clear')}</button>
+        <button type="button" className="secondary" disabled={selectionLocked || !selectedTag}
+          onClick={event => { if (selectedTag) edit(event.currentTarget, selectedTag); }}>{t('tags.rename_2')}</button>
+        <button type="button" className="secondary tag-delete-action" disabled={selectionLocked || !chosen.length}
+          aria-label={chosen.length ? t('tags.delete_count', { count: chosen.length }) : undefined} onClick={reviewDeletion}>
+          <Icon name="TrashOutline" />{t('libraries.delete_2')}
         </button>
       </div>}
       {(query || usage !== 'all' || last > 0) && <div className="tag-manager-results">

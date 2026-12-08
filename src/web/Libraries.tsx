@@ -1,3 +1,5 @@
+import { InlineNotice } from './InlineNotice';
+import { ZodError } from 'zod';
 import { useWorkspaceReads } from './retained-reads';
 import { actionShortcutProps } from './action-shortcuts';
 import { cardShortcutProps, sectionKeys, useLibraryShortcuts } from './library-shortcuts';
@@ -6,6 +8,7 @@ import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { DisclosureSummary } from './DisclosureSummary';
 import { moveListItem, useListReorder } from './useListReorder';
+import { parseLibraryJson } from './library-import-json';
 import { LibraryImport } from './LibraryImport';
 import { ActionMenu } from './ActionMenu';
 import { LibrarySearchField } from './LibrarySearchField';
@@ -13,7 +16,7 @@ import type { MessageText } from './localization';
 import { libraryEditorTitle, newLibraryLabel, searchLibraryLabel, sortLibraryLabel } from './localization-labels';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale, currentPack } from './localization';
 import { libraryLabel, characterFieldLabel, markerLabel as localizedMarkerLabel, shortMarkerLabel, stateLabel } from './localization-labels';
-import { librarySortSchema, readLibrarySort, sortLibraryItems, sortLibraryRecords, sortOptions, type LibrarySort } from './library-sorting';
+import { librarySortSchema, readLibrarySort, sortLibraryItems, sortLibraryRecords, sortOptions } from './library-sorting';
 import { defaultRegenerationInstructions, defaultContinuationInstruction, defaultImpersonateInstruction, defaultOpeningInstruction } from '../shared/default-prompt';
 import { chatGroupId, preferredBranch } from './chat-selection';
 import { ChatCardActivity } from './ChatCardActivity';
@@ -62,6 +65,19 @@ import { LorebookEditor, LorebookImport, LoreDiagnostics, type LorebookView } fr
 import { CopyLibraryDraft, LibraryDraftNotice, StaleLibraryDraft, useLibraryEditorDraft } from './LibraryDraft';
 import { sameDraftValue, type DraftOf, type LibraryDraft, type LibraryEditorDraft, type SetupReturn } from './library-draft';
 
+function readImportedPrompt(value: unknown): PromptPreset {
+  try {
+    return upgradePrompt(value);
+  } catch (error) {
+    if (!(error instanceof ZodError)) throw error;
+    const issue = error.issues[0];
+    const field = issue?.path.join('.');
+    if (field) throw new LocalizedError(msg('library_import.invalid_prompt_field', { field }));
+    if (issue?.code === 'custom') throw new LocalizedError(validationMessage(issue));
+    throw new LocalizedError(msg('library_import.invalid_prompt'));
+  }
+}
+
 const ConnectionFields = lazy(() => import('./ConnectionFields').then(module => ({ default: module.ConnectionFields })));
 
 export const defaultConnection: Connection = { name: 'My Connection', endpoint: 'https://api.openai.com/v1', model: '', contextWindow: 128_000, maxOutputTokens: 8196, customParameters: {} };
@@ -80,6 +96,12 @@ function newPrompt(): PromptPreset {
 }
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
 type LibraryRecord = LibraryCharacter | LibraryPersona | PromptPreset | ConnectionRecord | ContextPreset | Lorebook;
+
+function libraryCardDescription(section: LibraryKind, item: LibraryRecord): string {
+  if ('model' in item) return item.model;
+  const description = 'description' in item ? item.description : '';
+  return section === 'personas' && !description.trim() ? t('libraries.no_description') : description;
+}
 
 function libraryCardDetails(item: LibraryRecord, promptTextTokens: number | undefined): string | undefined {
   if ('entries' in item) {
@@ -121,13 +143,6 @@ function matchesLibraryRecord(record: LibraryRecord, query: string): boolean {
   if ('description' in record && matches(record.description)) return true;
   if ('model' in record && matches(record.model)) return true;
   return 'entries' in record && record.entries.some(entry => matches(entry.name) || matches(entry.comment) || matches(entry.content) || entry.keys.some(matches) || entry.secondaryKeys.some(matches));
-}
-function LibrarySearch({ section, value, change, sort, changeSort, children }: { section: LibraryKind | 'chats'; value: string; change: (value: string) => void; sort: LibrarySort; changeSort: (value: string) => void; children?: ReactNode }) {
-  useLocale();
-  return <div className="library-browse-controls">
-    <LibrarySearchField label={searchLibraryLabel(section)} value={value} change={change} />
-    {children}<div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} /></div>
-  </div>;
 }
 const libraryIcons: Record<LibraryCategory, ReactNode> = {
   chats: <Icon name="ChatOutline" />,
@@ -338,6 +353,25 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     setSearches(browsing.searches);
   }
   const [warning, setWarning] = useState<{ message: MessageText; returnFocus?: HTMLElement | null } | null>(null);
+  const [importFailure, setImportFailure] = useState<{ section: LibraryCategory; message: MessageText } | null>(null);
+  async function importFile<T>(read: () => Promise<T>, commit: (value: T) => Promise<void>) {
+    setImportFailure(null);
+    let committed = false;
+    const refreshed = await run(async () => {
+      let value: T;
+      try { value = await read(); }
+      catch (error) { setImportFailure({ section, message: errorText(error) }); return; }
+      try {
+        await commit(value);
+        committed = true;
+      }
+      catch (error) {
+        if (!(error instanceof ApiError) || (error.status !== 400 && error.status !== 422)) throw error;
+        setImportFailure({ section, message: errorText(error) });
+      }
+    });
+    return committed && refreshed;
+  }
   const presetImportTrigger = useRef<HTMLButtonElement>(null);
   const [pendingBook, setPendingBook] = useState<string | null>(null);
   const [filters, setFilters] = useState(browsing.characterFilters);
@@ -345,6 +379,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
   function changeSection(kind: LibraryCategory, returnFocus?: HTMLElement) {
     leaveEditor(() => {
       setSection(kind);
+      setImportFailure(null);
       closeEditor();
       setDiagnostics([]);
     }, { returnFocus });
@@ -485,6 +520,9 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       description: hasUpdate ? t('builtin_presets.available') : undefined, trailing: hasUpdate ? <PresetUpdateDot /> : undefined };
   });
   const currentCategory = categoryOptions.find(option => option.value === section);
+  const emptyGuide = library[section].length === 0 &&
+    (section === 'characters' || section === 'personas' || section === 'lorebooks' || section === 'connections')
+    ? `libraries.empty_${section}` as const : null;
   return <EditorActionsTarget.Provider value={actionsTarget}><div className="library-workspace"><main ref={layout} className="library-layout">
     <aside className="library-sidebar">
       <div className="library-navigation">
@@ -518,6 +556,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
           }} />
       </h1>
       <Fragment key={section}>
+      {!editorOpen && emptyGuide && <p className="muted">{t(emptyGuide)}</p>}
       {section === 'chats' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button {...actionShortcutProps('N')} disabled={busy} onClick={openNewChat}><Icon name="AddToList" />{t("libraries.new_chat")}</button>
         <TranscriptImport libraryShortcut destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')} />
       </div>}
@@ -528,10 +567,12 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         }} />}
         {(section === 'personas') && <LibraryImport libraryShortcut label={t("libraries.import_personas")} description={t('library_import.persona_description')} accept=".json" disabled={busy} onChange={async e => {
           const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
-          await run(async () => {
+          await importFile(async () => {
             if (file.size > 2_000_000) throw new LocalizedError(msg("libraries.card_imports_are_limited_to_2_mb"));
             const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
-            const result = await api<{ diagnostics?: LoreDiagnostic[] }>('/library/import', 'POST', { revision: library.revision, requestId: newId(), kind: section, base64: btoa(binary) });
+            return btoa(binary);
+          }, async base64 => {
+            const result = await api<{ diagnostics?: LoreDiagnostic[] }>('/library/import', 'POST', { revision: library.revision, requestId: newId(), kind: section, base64 });
             setDiagnostics(result.diagnostics ?? []);
           });
         }} />}
@@ -544,11 +585,13 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             if (!file) return;
             const returnFocus = presetImportTrigger.current;
             let usedChatConnection = false;
-            const saved = await run(async () => {
+            const saved = await importFile(async () => {
               if (file.size > 1_000_000) throw new LocalizedError(msg("libraries.preset_file_is_too_large"));
-              const value: unknown = JSON.parse(await file.text());
+              const value = parseLibraryJson(await file.text());
+              return section === 'prompts' ? readImportedPrompt(value) : value;
+            }, async value => {
               if (section === 'prompts') {
-                await api('/library', 'POST', { kind: section, revision: library.revision, data: upgradePrompt(value) });
+                await api('/library', 'POST', { kind: section, revision: library.revision, data: value });
               } else {
                 const result = await api<{ usedChatConnection: boolean }>('/library/contexts/import', 'POST', { revision: library.revision, data: value });
                 usedChatConnection = result.usedChatConnection;
@@ -562,13 +605,16 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         if (missing) setWarning({ message: msg("libraries.the_original_import_was_saved_but_its") });
         setDiagnostics(result.diagnostics);
       }} />}
-      {!editorOpen && <LibrarySearch section={section} value={search} change={setSearch} sort={sort} changeSort={changeSort}>
+      {!editorOpen && (!emptyGuide || section === 'characters') && <div className="library-browse-controls">
+        {!emptyGuide && <LibrarySearchField label={searchLibraryLabel(section)} value={search} change={setSearch} />}
         {section === 'characters' && <TagFilterMenu library={library} busy={busy} run={run} selected={filters} change={setFilters} />}
-      </LibrarySearch>}
+        {!emptyGuide && <div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} fitOptionLabels /></div>}
+      </div>}
       </Fragment>
     </LibraryHeader>
     <Fragment key={section}>
     <FloatingWarningActions><LoreDiagnostics diagnostics={diagnostics} /></FloatingWarningActions>
+    {!editorOpen && importFailure?.section === section && <InlineNotice message={importFailure.message} />}
     {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}
     {section === 'chats' ? <>
       <div className="library-list chat-list">
@@ -611,7 +657,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       </div>
     </> : <>
       {staleRecovery ? <StaleLibraryDraft draft={staleRecovery} close={cancelEditor} /> : editing ? renderEditor(editing) : <>
-      {section === 'characters' && filters.length > 0 && <div className="character-active-filters" aria-label={t("libraries.active_tag_filters")} role="group">
+      {section === 'characters' && !emptyGuide && filters.length > 0 && <div className="character-active-filters" aria-label={t("libraries.active_tag_filters")} role="group">
         <TagChips tags={library.tags} catalog={tagCatalog} selected={filters} remove={id => setFilters(filters.filter(value => value !== id))} />
         <button type="button" className="quiet" onClick={() => setFilters([])}>{t("libraries.clear_filters")}</button>
         <span className="small muted" role="status">{t("libraries.of_characters", { length: visibleRecords.length, length2: library.characters.length })}</span>
@@ -620,7 +666,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
         {visibleRecords.map((item, index) => <LibraryCard shortcutIndex={index} key={item.id} title={item}
           picture={section === 'characters' ? <PictureSquare url={pictureIndex.get(item.id)?.thumbnailUrl} /> : undefined}
           disabled={busy} open={() => editRecord(item.id)}
-          description={'model' in item ? item.model : 'description' in item ? item.description : ''}
+          description={libraryCardDescription(section, item)}
           details={libraryCardDetails(item, library.promptTextTokens?.[item.id])}
           titleAction={library.builtinPresets?.[item.id]?.updateAvailable &&
             <button type="button" className="quiet" disabled={busy}
@@ -640,7 +686,10 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
                   <Icon name="TrashOutline" />{t('libraries.delete_2')}
               </button>
             </ActionMenu>
-          </>} />)}{library[section].length === 0 && <p className="muted">{t("libraries.empty_section")}</p>}{section !== 'characters' && query && visibleRecords.length === 0 && library[section].length > 0 && <p className="muted" role="status">{t("libraries.no_match_your_search", { value: libraryLabel(section).toLowerCase() })}</p>}</div>
+          </>} />)}
+        {!emptyGuide && library[section].length === 0 && <p className="muted">{t("libraries.empty_section")}</p>}
+        {section !== 'characters' && query && visibleRecords.length === 0 && library[section].length > 0 && <p className="muted" role="status">{t("libraries.no_match_your_search", { value: libraryLabel(section).toLowerCase() })}</p>}
+      </div>
       {section === 'characters' && library.characters.length > 0 && visibleRecords.length === 0 && <p role="status">{query ? filters.length ? t("libraries.no_characters_match_your_search_and_selected") : t("libraries.no_characters_match_your_search") : t("libraries.no_characters_match_all_selected_tags_clear")}</p>}
       </>}
     </>}
@@ -863,7 +912,7 @@ function ConnectionTools({ connection, parameters, connectionId, apiKey, disable
     <div className="actions"><button type="button" className="secondary" disabled={disabled || testing} onClick={event => void diagnose('check', event.currentTarget.form)}>{t("libraries.check_connection")}</button><button type="button" className="secondary" disabled={disabled || testing} onClick={event => void diagnose('test', event.currentTarget.form)}>{t("libraries.send_test_message")}</button></div>
     <p className="small muted connection-help">{t("libraries.enter_your_provider_s_api_key_above")}</p>
     {testing && <p className="small" role="status">{t("libraries.testing_connection")}</p>}
-    {error && <p className="small connection-error" role="alert">{error}</p>}
+    {error && <InlineNotice message={error} />}
     {result && <div className="connection-test-result" role="status"><p className="small connection-success">{formatMessage(result.localized ?? result.message)}</p>{result.request && <><p className="small">{result.usage ? t("libraries.token_usage_input_output", { value: result.usage.inputTokens.toLocaleString(locale()), value2: result.usage.outputTokens.toLocaleString(locale()) }) : t("libraries.token_usage_unavailable")}</p><details><DisclosureSummary>{t("libraries.test_request_and_response")}</DisclosureSummary><pre>{JSON.stringify({ request: result.request, response: result.response, usage: result.usage }, null, 2)}</pre></details></>}</div>}
   </section>;
 }

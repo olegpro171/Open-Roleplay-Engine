@@ -1,3 +1,4 @@
+import { InlineNotice, ReadFailure } from './InlineNotice';
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { RequestPreview } from '../shared/contracts';
 import { useBranchReads } from './retained-reads';
@@ -8,14 +9,14 @@ import { FadingLabel } from './Controls';
 import { DisclosureSummary } from './DisclosureSummary';
 import { EditorTabs } from './EditorTabs';
 import { Icon } from './Icon';
-import { formatMessage, locale, t, useLocale, type MessageText } from './localization';
+import { locale, t, useLocale, type MessageText } from './localization';
 import { RequestHistoryPicker, attemptLabel } from './RequestHistoryPicker';
 import { BudgetBreakdown, LoreInspection, RequestInputGauge, requestWarnings } from './PromptPeek';
 import { RequestMessages } from './RequestMessages';
 import { useRequestHistory } from './useRequestHistory';
 import type { InspectorAttempt, InspectorSavedUtility } from '../shared/request-history';
 import { RejectedSummary } from './RejectedSummary';
-import { ConditionWarning, WarningMessages } from './WarningDialog';
+import { WarningMessages } from './WarningDialog';
 
 const TextComparison = lazy(() => import('./TextComparison').then(module => ({ default: module.TextComparison })));
 const views = [['messages', 'marker_picker.messages'], ['context', 'app.context'], ['body', 'inspector.payload']] as const;
@@ -85,10 +86,10 @@ type InspectorProps = {
   chatId: string; historyChange: string; selectedId: string; select: (id: string) => void;
   view: InspectorView; setView: (view: InspectorView) => void;
   live: RequestPreview | null; liveError: MessageText; hasConnection: boolean; retryLive: () => void; openSettings: () => void;
-  liveWarnings: MessageText[]; warningActions: (close: () => void) => ReactNode;
+  liveWarnings: MessageText[]; budgetNotice: ReactNode;
 };
 
-export function RequestInspector({ chatId, historyChange, selectedId, select, view, setView, live, liveError, hasConnection, retryLive, openSettings, liveWarnings, warningActions }: InspectorProps) {
+export function RequestInspector({ chatId, historyChange, selectedId, select, view, setView, live, liveError, hasConnection, retryLive, openSettings, liveWarnings, budgetNotice }: InspectorProps) {
   useLocale();
   const history = useRequestHistory(chatId, historyChange, selectedId);
   const scrollPanel = useRef<HTMLElement>(null);
@@ -101,7 +102,7 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
   const utility = historical && !canCompare;
   const active = !canCompare && view === 'compare' ? 'messages' : view;
   const liveStatus = hasConnection && liveError
-    ? <ConditionWarning message={liveError} recovery={{ label: t('app.retry_preview'), run: retryLive }} />
+    ? <ReadFailure message={liveError} retry={retryLive} label={t('app.retry_preview')} />
     : <div className="inspector-notice" role="status">
       <p>{t(hasConnection ? 'app.counting_current_input' : 'app.select_a_connection_to_inspect_input')}</p>
       {!hasConnection && <button className="secondary" type="button" onClick={openSettings}>{t('app.chat_settings')}</button>}
@@ -118,21 +119,21 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
       </button></label>
     {pickerOpen && <RequestHistoryPicker history={history} selectedId={selectedId} close={() => setPickerOpen(false)}
       select={id => { select(id); setPickerOpen(false); }} />}
-    {!pickerOpen && history.error && <ConditionWarning message={history.error} recovery={{ label: t('app.retry_loading'), run: history.retry }} />}
-    {(selected?.errorMessage || selected?.error) && <p className="inspector-notice" role="status">{formatMessage(selected.errorMessage ?? selected.error)}</p>}
+    {!pickerOpen && history.error && <ReadFailure message={history.error} retry={history.retry} />}
+    {(selected?.errorMessage || selected?.error) && <InlineNotice role="status" tone="neutral" title={t('notice.saved_outcome')} message={selected.errorMessage ?? selected.error} />}
     {request && <div className="inspector-overview">
       <div className="inspector-identity"><span className="eyebrow">{t(historical ? 'inspector.saved' : 'inspector.preview')}</span>
         <strong>{request.body.model}</strong><span className="small muted">{t('transcript_import.messages', { count: request.body.messages.length })}</span></div>
-      <div className="inspector-budget"><RequestInputGauge budget={request.budget} /></div>
+      <div className="inspector-budget"><RequestInputGauge budget={request.budget} />{!historical && budgetNotice}</div>
     </div>}
     {saved.result?.saved?.rejectedText !== undefined && <RejectedSummary text={saved.result.saved.rejectedText} />}
     {selected && <p className="small muted inspector-usage">{selected.usage ? t('app.provider_reported_input_output_tokens', {
       value: selected.usage.inputTokens.toLocaleString(locale()), value2: selected.usage.outputTokens.toLocaleString(locale()),
     }) : t('inspector.no_usage')}</p>}
-    <WarningMessages key={selectedId} messages={[...(historical ? [] : liveWarnings), ...requestWarnings(request)]} actions={historical ? undefined : warningActions} />
+    <WarningMessages key={selectedId} messages={[...(historical ? [] : liveWarnings), ...requestWarnings(request)]} />
     {!historical && !live && liveStatus}
     {historical && !request && (saved.result?.error
-      ? <ConditionWarning key={selectedId} message={saved.result.error} recovery={{ label: t('app.retry_loading'), run: saved.retry }} />
+      ? <ReadFailure key={selectedId} message={saved.result.error} retry={saved.retry} />
       : (selected || !history.error) && <p className="inspector-notice" role="status">{savedStatus}</p>)}
     {request && <>
       <EditorTabs id="request-view" label={t('app.request_inspector')} tabs={canCompare ? savedViews : views} active={active} select={setView} className="tabs library-editor-tabs inspector-tabs" />

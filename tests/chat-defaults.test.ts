@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/server/app.js';
+import { Auth } from '../src/server/auth.js';
 import { ChatDefaultsSettings } from '../src/server/chat-defaults.js';
 import { Store } from '../src/persistence/store.js';
 import { defaultPrompt } from '../src/shared/library.js';
@@ -34,12 +35,17 @@ it('applies current authenticated defaults only to new chats, preserves override
     const url = '/api/application/chat-defaults';
     expect((await instance.app.inject({ method: 'GET', url, headers })).statusCode).toBe(401);
     expect((await instance.app.inject({ method: 'PUT', url, headers, payload: {} })).statusCode).toBe(401);
+    vi.mocked(fs.renameSync).mockImplementationOnce(() => { throw new Error('Synthetic rename failure'); });
+    const failedSetup = await instance.app.inject({ method: 'POST', url: '/api/setup', headers, payload: { password: 'synthetic-defaults-password' } });
+    expect(failedSetup.statusCode).toBe(500);
+    expect(failedSetup.json().code).toBe('chat_defaults_save_failed');
+    expect((await instance.app.inject({ url: '/api/session', headers })).json().setupRequired).toBe(true);
     const login = await instance.app.inject({ method: 'POST', url: '/api/setup', headers, payload: { password: 'synthetic-defaults-password' } });
     const cookie = login.headers['set-cookie']?.toString().split(';')[0];
     if (!cookie) throw new Error('Missing session cookie');
     const auth = { ...headers, cookie };
     expect((await instance.app.inject({ method: 'GET', url, headers: auth })).json()).toEqual({
-      revision: 0, settings: { connections: null, ...defaultChatPolicy },
+      revision: 0, settings: { connections: null, targetInputTokens: 32_000, memoryMode: 'maximum' },
     });
     const cmd = (kind: ChatDefaultKind, id: string | null, revision: number, libraryRevision = instance.store.libraryRevision()) =>
       instance.app.inject({ method: 'PUT', url, headers: auth, payload: { kind, id, revision, libraryRevision } });
@@ -53,17 +59,17 @@ it('applies current authenticated defaults only to new chats, preserves override
     const prompt = instance.store.saveLibrary(instance.store.libraryRevision(), 'prompts', { ...defaultPrompt, name: 'Chosen prompt' });
     const context = instance.store.saveLibrary(instance.store.libraryRevision(), 'contexts', { ...defaultContextPreset, name: 'Chosen context', connectionId: selected });
     const existing = await create();
-    expect(existing.settings).toMatchObject({ promptId: 'default', connectionId: first, contextPresetId: 'default-context' });
+    expect(existing.settings).toMatchObject({ promptId: 'default', connectionId: first, contextPresetId: 'default-context', memoryMode: 'maximum' });
     expect(existing.context.preset?.id).toBe('default-context');
     await instance.app.close();
     instance = await createApp({ database });
-    expect((await create()).settings).toMatchObject({ promptId: 'default', connectionId: first, contextPresetId: 'default-context' });
+    expect((await create()).settings).toMatchObject({ promptId: 'default', connectionId: first, contextPresetId: 'default-context', memoryMode: 'maximum' });
     const libraryBefore = instance.store.libraries();
     expect((await cmd('prompts', prompt, 0)).statusCode).toBe(200);
     expect((await cmd('connections', selected, 1)).statusCode).toBe(200);
     expect((await cmd('contexts', context, 2)).statusCode).toBe(200);
     expect(JSON.parse(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8'))).toEqual({
-      version: 1, revision: 3, settings: { prompts: prompt, connections: selected, contexts: context },
+      version: 2, revision: 3, settings: { prompts: prompt, connections: selected, contexts: context, ...defaultChatPolicy },
     });
     expect(instance.store.libraries()).toEqual(libraryBefore);
     expect(instance.store.snapshot(existing.id)).toEqual(existing);
@@ -116,10 +122,10 @@ it('applies saved input target and memory mode at creation without modifying exi
       return instance.store.snapshot(result.json().id);
     };
     const save = (revision: number, policy: unknown) => instance.app.inject({ method: 'PUT', url, headers, payload: { revision, policy } });
-    const settings = { targetInputTokens: 24576, memoryMode: 'maximum' };
+    const settings = { targetInputTokens: 24576, memoryMode: 'target' };
     const existing = await create();
     expect(existing.settings.targetInputTokens).toBe(defaultChatPolicy.targetInputTokens);
-    expect(existing.settings.memoryMode ?? 'target').toBe('target');
+    expect(existing.settings.memoryMode).toBe('maximum');
     expect((await save(0, { ...settings, targetInputTokens: 0 })).statusCode).toBe(400);
     expect((await save(0, { ...settings, targetInputTokens: 2.5 })).statusCode).toBe(400);
     expect((await save(0, { ...settings, memoryMode: 'invalid' })).statusCode).toBe(400);
@@ -137,9 +143,11 @@ it('applies saved input target and memory mode at creation without modifying exi
     await instance.app.close();
     instance = await createApp({ database });
     expect((await instance.app.inject({ url, headers })).json()).toEqual(bookmark.json());
-    expect((await create()).settings).toMatchObject({ ...settings, contextPresetId: null });
-    expect((await create({ targetInputTokens: 12000, memoryMode: 'target' })).settings).toMatchObject({
-      targetInputTokens: 12000, memoryMode: 'target',
+    const inherited = await create();
+    expect(inherited.settings).toMatchObject({ targetInputTokens: 24576, contextPresetId: null });
+    expect(inherited.settings.memoryMode ?? 'target').toBe('target');
+    expect((await create({ targetInputTokens: 12000, memoryMode: 'maximum' })).settings).toMatchObject({
+      targetInputTokens: 12000, memoryMode: 'maximum',
     });
     expect(instance.store.snapshot(existing.id)).toEqual(existing);
     expect((await save(2, defaultChatPolicy)).statusCode).toBe(200);
@@ -149,6 +157,30 @@ it('applies saved input target and memory mode at creation without modifying exi
   } finally { await instance.app.close(); }
 });
 
+it('retains the implicit target policy for an existing owner without a preferences file', async () => {
+  const database = join(directory(), 'test.sqlite');
+  const store = new Store(database);
+  const password = 'synthetic-defaults-password';
+  try { await new Auth(store).setup(password); }
+  finally { store.close(); }
+  const { app, store: reopened } = await createApp({ database });
+  const base = { host: 'localhost', origin: 'http://localhost' };
+  try {
+    const setup = await app.inject({ method: 'POST', url: '/api/setup', headers: base, payload: { password } });
+    expect(setup.statusCode).toBe(409);
+    const login = await app.inject({ method: 'POST', url: '/api/login', headers: base, payload: { password } });
+    expect(login.statusCode, login.body).toBe(200);
+    const headers = { ...base, cookie: login.headers['set-cookie']!.toString().split(';')[0] };
+    expect((await app.inject({ url: '/api/application/chat-defaults', headers })).json()).toEqual({
+      revision: 0, settings: { connections: null, targetInputTokens: 32_000, memoryMode: 'target' },
+    });
+    const created = await app.inject({ method: 'POST', url: '/api/chats', headers, payload: newChat });
+    expect(created.statusCode, created.body).toBe(200);
+    expect(reopened.snapshot(created.json().id).settings.memoryMode ?? 'target').toBe('target');
+    expect(fs.existsSync(`${database}.chat-defaults.json`)).toBe(false);
+  } finally { await app.close(); }
+});
+
 it('retains committed defaults on write failure and rejects malformed settings without overwriting them', () => {
   const folder = directory();
   const file = join(folder, 'defaults.json');
@@ -156,7 +188,7 @@ it('retains committed defaults on write failure and rejects malformed settings w
   const settings = new ChatDefaultsSettings(file);
   const save = () => settings.save({ revision: settings.status().revision, libraryRevision: store.libraryRevision(), kind: 'contexts', id: null }, store);
   try {
-    expect(settings.status()).toEqual(initialChatDefaults);
+    expect(settings.status()).toEqual({ revision: 0, settings: { connections: null, targetInputTokens: 32_000, memoryMode: 'target' } });
     fs.writeFileSync(file, JSON.stringify({
       version: 1, revision: 0, settings: { prompts: 'default', connections: null, contexts: 'default-context' },
     }));
@@ -186,8 +218,13 @@ it('preserves previously saved empty bookmarks rather than applying factory sele
   fs.writeFileSync(`${database}.chat-defaults.json`, saved);
   const instance = await createApp({ database });
   try {
+    const setup = await instance.app.inject({ method: 'POST', url: '/api/setup', headers: { host: 'localhost', origin: 'http://localhost' },
+      payload: { password: 'synthetic-defaults-password' } });
+    expect(setup.statusCode, setup.body).toBe(200);
     const settings = new ChatDefaultsSettings(`${database}.chat-defaults.json`);
-    expect(settings.status()).toEqual({ revision: 0, settings: { prompts: null, connections: null, contexts: null, ...defaultChatPolicy } });
+    expect(settings.status()).toEqual({
+      revision: 0, settings: { prompts: null, connections: null, contexts: null, targetInputTokens: 32_000, memoryMode: 'target' },
+    });
     expect(fs.readFileSync(`${database}.chat-defaults.json`, 'utf8')).toBe(saved);
   } finally { await instance.app.close(); }
 });
@@ -242,7 +279,7 @@ it('resolves language per category only on standalone creation, including transc
     const input = { title: 'Imported English', interfaceLocale: 'en', requestId: crypto.randomUUID(),
       turns: [{ user: 'Open the door.', assistant: 'The door opens.', complete: true }] };
     const imported = await post('/api/chats/import', input);
-    expect(imported.settings).toMatchObject(enPair);
+    expect(imported.settings).toMatchObject({ ...enPair, memoryMode: 'maximum' });
     const bookmark = await app.inject({ method: 'PUT', url: '/api/application/chat-defaults', headers,
       payload: { revision: 0, libraryRevision: store.libraryRevision(), kind: 'prompts', id: 'default' } });
     expect(bookmark.statusCode, bookmark.body).toBe(200);

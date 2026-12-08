@@ -13,14 +13,15 @@ export const chatDefaultPolicySchema = z.object({
   memoryMode: memoryModeSchema,
 }).strict();
 export type ChatDefaultPolicy = z.infer<typeof chatDefaultPolicySchema>;
-export const defaultChatPolicy: ChatDefaultPolicy = { targetInputTokens: defaultChatInputTarget, memoryMode: 'target' };
+export const defaultChatPolicy: ChatDefaultPolicy = { targetInputTokens: defaultChatInputTarget, memoryMode: 'maximum' };
+export const legacyChatPolicy: ChatDefaultPolicy = { targetInputTokens: defaultChatInputTarget, memoryMode: 'target' };
 
 // Legacy files and responses omit policy fields. Keep their saved bookmarks and
 // supply the original creation behavior until the policy is edited.
 export const chatDefaultsSchema = z.object({
   prompts: identity.optional(), connections: identity, contexts: identity.optional(),
-  targetInputTokens: chatDefaultPolicySchema.shape.targetInputTokens.default(defaultChatPolicy.targetInputTokens),
-  memoryMode: memoryModeSchema.default(defaultChatPolicy.memoryMode),
+  targetInputTokens: chatDefaultPolicySchema.shape.targetInputTokens.default(legacyChatPolicy.targetInputTokens),
+  memoryMode: memoryModeSchema.default(legacyChatPolicy.memoryMode),
 }).strict();
 export const chatDefaultsStatusSchema = z.object({ revision: revisionSchema, settings: chatDefaultsSchema }).strict();
 export const chatDefaultCommandSchema = z.union([

@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { connectionFileMaxBytes } from '../shared/connection-files';
@@ -82,7 +83,7 @@ export function ConnectionFileDialog({ action, cancel, complete }: {
       {warnAboutKey && <WarningDialog message={message('connection_files.key_warning')} returnFocus={keyOption.current}
         close={() => setWarnAboutKey(false)} />}
       {busy && <p role="status">{t('connection_files.working')}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <InlineNotice message={error} />}
       <div className="actions">
         <button type="submit" disabled={busy}>{t(exporting ? 'application_settings.save_backup_file' : 'application_settings.import_backup_file')}</button>
         <button type="button" className="secondary" disabled={busy} onClick={cancel}>{t('character_import.cancel')}</button>

@@ -33,13 +33,16 @@ try {
     $selection = Get-OreSelection $Installation
     if (!$selection) { throw 'No installed application. Build or recover ORE first.' }
     $tools = Join-Path $selection.Application 'scripts/release'
-    if (![IO.File]::Exists((Join-Path $tools 'application-start.mjs')) -or ![IO.File]::Exists((Join-Path $tools 'portable-launch.mjs'))) {
+    $sourceInstallation = $DevelopmentInstallation -or [IO.File]::Exists((Join-Path $Installation 'cache/local-development'))
+    if ($sourceInstallation -or ![IO.File]::Exists((Join-Path $tools 'application-start.mjs')) -or ![IO.File]::Exists((Join-Path $tools 'portable-launch.mjs'))) {
         $recovery = Get-OreSelection $Installation 'recovery/current'
         if (!$recovery) { throw 'No retained startup toolkit.' }
         $tools = Join-Path $Installation ('recovery/'+$recovery.Id)
     }
     $controller = Assert-OrePath $Installation (Join-Path $tools 'portable-launch.mjs')
-    Invoke-Native $selection.Node @($controller,$Installation,$selection.Application)
+    $arguments = @($controller,$Installation,$selection.Application)
+    if ($sourceInstallation) { $arguments += '--source-installation' }
+    Invoke-Native $selection.Node $arguments
     exit 0
 } catch { [Console]::Error.WriteLine('ORE: ' + $_.Exception.Message); exit 1 }
 finally { if ($packageLease) { $packageLease.Dispose() } }

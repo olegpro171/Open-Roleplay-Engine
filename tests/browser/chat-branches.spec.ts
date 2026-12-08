@@ -228,10 +228,12 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
   await confirmDelete.click();
   const deletedBranch = await deletion;
   expect(deletedBranch.ok(), await deletedBranch.text()).toBe(true);
-  const { id: remainingBranch } = await deletedBranch.json();
   expect(branchDeletes).toHaveLength(1);
   await expect(manager).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('roleplay-chat'))).toBe(remainingBranch);
+  await expect(page.getByRole('main', { name: 'New chat' })).toBeVisible();
+  await openChats();
+  await expect(sourceCard).not.toContainText('Current chat');
+  await openSource.click();
   await openBranches();
   await expect(duplicateButton).toHaveCount(0);
   await manager.getByRole('button', { name: 'Main', exact: true }).click();
@@ -297,7 +299,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   const { id: personaId } = await command('/api/library', {
     revision: (await library()).revision, kind: 'personas', data: { name: 'Traveler', titleComment: 'At sea', description: '' },
   });
-  const settings = { title: 'Lighthouse archive', targetInputTokens: 32_000, connectionId, promptId, contextPresetId, characterId, personaId };
+  const settings = { title: 'Lighthouse archive', targetInputTokens: 32_000, memoryMode: 'target', connectionId, promptId, contextPresetId, characterId, personaId };
   const { id: sourceId } = await command('/api/chats', settings);
   const turns = [
     { user: '', assistant: 'Привет, путешественник 🌙\r\n\r\nEnter the lighthouse.', complete: true },

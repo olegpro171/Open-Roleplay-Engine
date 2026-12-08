@@ -160,7 +160,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await expect(page.getByRole('combobox', { name: 'Lorebook', exact: true })).toContainText('Moon Gate atlas');
   await page.getByLabel('Chat title').fill('Lore browser story');
   await choose(page, 'Connection', 'Lore browser model');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByLabel('Your next turn').fill('I approach Silver Hall in the moonlight.');
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
@@ -217,7 +217,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await choose(page, 'Character', 'None selected');
   await expect(page.getByRole('combobox', { name: 'Lorebook', exact: true })).toContainText('Moon Gate atlas');
   await choose(page, 'Lorebook', 'None selected');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const unlinked: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
   expect(unlinked.settings.lorebookId).toBeNull();
   expect(unlinked.turns).toEqual(after.turns);

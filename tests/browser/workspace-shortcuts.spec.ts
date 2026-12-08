@@ -168,7 +168,7 @@ test('Impersonate shortcut works off the composer only on the active Story page'
 
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Chat title', { exact: true }).press('Meta+i');
-  await page.getByRole('button', { name: 'Return without saving' }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(input).toHaveValue('Let Mira go first.');
   expect(await f.calls()).toHaveLength(0);
 
@@ -243,7 +243,7 @@ test('save shortcut in Chat settings updates the baseline without leaving the ed
   await expect.poll(async () => (await f.state()).settings.title).toBe('First saved title');
   await expect(title).toBeVisible();
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Save and return' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
 
   await title.fill('Second saved title');
   await title.press('Enter');
@@ -251,7 +251,7 @@ test('save shortcut in Chat settings updates the baseline without leaving the ed
   await page.keyboard.press('Meta+s');
   await expect.poll(async () => (await f.state()).settings.title).toBe('Second saved title');
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeHidden();
-  await page.getByRole('button', { name: 'Return without saving' }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByLabel('Your next turn')).toBeVisible();
 });
@@ -362,7 +362,7 @@ test('Enter in Chat settings keeps the new title as an unsaved draft', async ({ 
   await expect(title).toHaveValue('Draft chat title');
   await title.focus();
   await page.keyboard.down('Control');
-  for (const [label, key] of [['Save and return', 'S'], ['Return without saving', 'Esc']]) {
+  for (const [label, key] of [['Save', 'S'], ['Cancel', 'Esc']]) {
     const button = page.getByRole('button', { name: label, exact: true });
     expect(await button.evaluate(b => getComputedStyle(b, '::after').content)).toContain(key);
   }

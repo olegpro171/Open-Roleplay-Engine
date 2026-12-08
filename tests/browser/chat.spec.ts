@@ -59,7 +59,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await choose(page, 'Connection', 'Tower model');
   await choose(page, 'Character', 'Keeper');
   await choose(page, 'Persona', 'Traveller');
-  await page.getByRole('button', { name: 'Save and return' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'The Lantern Tower' })).toBeVisible();
 
   await phone.goto('/');
@@ -109,8 +109,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await phone.getByRole('button', { name: 'Inspect request', exact: true }).click();
   await phone.getByRole('dialog').getByRole('button', { name: /succeeded/ }).first().click();
   const saved = JSON.parse((await phone.getByTestId('request-body').textContent())!);
-  await page.getByRole('article').first().locator('.turn-usage').waitFor();
-  await expect(page.locator('.turn-usage').first()).toHaveText('321 in · 17 out');
+  await expect(firstTurn.locator('.turn-usage')).toHaveCount(0);
   const captured = await request.get('/__test/requests').then((response) => response.json());
   expect(saved).toEqual(preview);
   expect(saved).toEqual(captured[0].body);
@@ -236,7 +235,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await page.getByLabel('Chat title').fill('The Observatory');
   await choose(page, 'Connection', 'Tower model');
   await choose(page, 'Prompt preset', 'Observatory prompt');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByLabel('Conversation')).toContainText('Hello, Visitor. I am Moon.');
   await expect(page.locator('.part.user')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit input', exact: true })).toHaveCount(0);
@@ -417,7 +416,7 @@ test('UI controls, prompt collapse and drop position, model completion, and repe
   await page.getByLabel('Target input tokens').fill('24000');
   const connection = page.getByRole('combobox', { name: 'Connection', exact: true });
   await connection.focus(); await connection.press('ArrowDown'); await connection.press('Home'); await connection.press('Enter');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Conversation', exact: true }).getByRole('button', { name: 'Open chat settings', exact: true })).toBeVisible();
   const header = await page.locator('.topbar').boundingBox();
   const tabs = await page.getByRole('navigation', { name: 'Workspace' }).boundingBox();

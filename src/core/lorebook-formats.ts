@@ -1,6 +1,4 @@
-import { MessageError } from '../shared/localization.js';
-import { message } from '../shared/localization.js';
-import { diagnosticMessage } from '../shared/localization.js';
+import { MessageError, message, diagnosticMessage, type MessageKey } from '../shared/localization.js';
 import { z } from 'zod';
 import {
   LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorebookSchema, newLoreEntry,
@@ -52,9 +50,9 @@ const worldEntrySchema = z.object({
   extensions: objectSchema.optional(),
 }).passthrough();
 
-function object(value: unknown, message = 'Expected a lorebook JSON object.'): JsonObject {
+function object(value: unknown, key: MessageKey = 'importErrors.lorebook_object'): JsonObject {
   const result = objectSchema.safeParse(value);
-  if (!result.success) throw new Error(message);
+  if (!result.success) throw new MessageError(message(key));
   return result.data;
 }
 
@@ -148,7 +146,7 @@ function worldBook(raw: JsonObject, createId: () => string): Lorebook {
   const settings = v2BookSchema.omit({ entries: true }).parse(raw);
   const entryPairs: [string | undefined, unknown][] = Array.isArray(raw.entries)
     ? raw.entries.map(entry => [undefined, entry])
-    : Object.entries(object(raw.entries, 'World Info entries must be an object map or a legacy entry array.'));
+    : Object.entries(object(raw.entries, 'importErrors.lorebook_world_entries'));
   if (entryPairs.length > LOREBOOK_ENTRY_LIMIT) throw new MessageError(message("importErrors.lorebooks_may_contain_at_most_2000_entries"));
   return {
     name: label(settings.name, 'Imported lorebook', 100), description: settings.description ?? '',
@@ -184,13 +182,13 @@ export function importLorebook(value: unknown, createId: () => string, embeddedF
     if (raw.spec !== 'lorebook_v3') throw new MessageError(message("importErrors.unsupported_lorebook_specification_expected_lorebook_v3"));
     if (present(raw, 'entries')) throw new MessageError(message("importErrors.ambiguous_lorebook_both_envelope_and_root_entries_are"));
     if (embeddedFormat === 'v2') throw new MessageError(message("importErrors.a_v3_envelope_cannot_be_imported_as_an"));
-    data = object(raw.data, 'The V3 lorebook envelope requires a data object.');
+    data = object(raw.data, 'importErrors.lorebook_v3_data');
     format = 'v3';
   } else if (embeddedFormat) {
     format = embeddedFormat;
   } else if (Array.isArray(raw.entries)) {
     const styles = new Set(raw.entries.map(value => {
-      const entry = object(value, 'Every lorebook entry must be an object.');
+      const entry = object(value, 'importErrors.lorebook_entry_object');
       const standard = present(entry, 'keys') || present(entry, 'insertion_order') || present(entry, 'enabled');
       const legacy = present(entry, 'key') || present(entry, 'uid') || present(entry, 'disable') || present(entry, 'order');
       if (standard && legacy) throw new MessageError(message("importErrors.ambiguous_entry_mixes_standard_and_world_info_field"));
@@ -200,7 +198,7 @@ export function importLorebook(value: unknown, createId: () => string, embeddedF
     if (styles.has('world_info') && styles.has('unknown')) throw new MessageError(message("importErrors.legacy_world_info_array_entries_must_identify_their"));
     format = styles.has('world_info') ? 'world_info' : 'v2';
   } else {
-    object(raw.entries, 'Lorebook entries must be an array or a World Info object map.');
+    object(raw.entries, 'importErrors.lorebook_entries');
     format = 'world_info';
   }
   if (present(raw, 'data') && objectSchema.safeParse(raw.data).success && present(object(raw.data), 'entries') && !present(raw, 'spec')) {

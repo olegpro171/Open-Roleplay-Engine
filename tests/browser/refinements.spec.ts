@@ -1,5 +1,4 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { dismissWarning } from './warning-dialog';
 import { openChatTool, openSidebarPromptPeek } from './chat-tools';
 import { expect, devices } from '@playwright/test';
 import { test } from './appearance-test';
@@ -19,7 +18,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await page.getByLabel('Owner password').fill(password);
   await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
-  await setAppearance({ theme: 'dark' });
+  await setAppearance({ theme: 'dark', showTurnTokenUsage: true });
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -30,17 +29,16 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   const preset = { ...defaultContextPreset, name: 'Refinement memory', connectionId, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 };
   const { id: contextId } = await command('/api/library', { revision: (await libraries()).revision, kind: 'contexts', data: preset });
   const promptId = await createCompactPrompt(page);
-  const { id: chatId } = await command('/api/chats', { title: 'Refinement proof', targetInputTokens: 35_000, connectionId, promptId, characterId: null, personaId: null, contextPresetId: contextId });
+  const { id: chatId } = await command('/api/chats', { title: 'Refinement proof', targetInputTokens: 35_000, memoryMode: 'target', connectionId, promptId, characterId: null, personaId: null, contextPresetId: contextId });
   const state = () => page.request.get(`/api/chats/${chatId}`).then(response => response.json() as Promise<ChatSnapshot>);
   await command(`/api/__test/transcripts/${chatId}`, { revision: (await state()).revision, turns: Array.from({ length: 8 }, (_, i) => ({ user: `Turn ${i + 1}. ${'Mira offers Leon her brass key. '.repeat(7)}`, assistant: 'Leon promises to stay out of the cellar. '.repeat(7), complete: true })) }, 'PUT');
   await navigateWorkspace(page, 'Libraries');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Refinement proof', exact: true }) }).click();
   const meta = page.locator('.story-meta');
-  await expect(meta.locator('dl div').filter({ hasText: 'Total turns' })).toHaveText('Total turns8');
-  await expect(meta.locator('dl div').filter({ hasText: 'Active turns' })).toHaveText('Active turns8');
+  await expect(meta.getByText('8 total · 8 active', { exact: true })).toBeVisible();
   await expect(page.getByText('Your transcript is saved on the Mac.', { exact: true })).toHaveCount(0);
   await expect(page.locator('.composer label')).toHaveCount(0);
-  const estimate = meta.locator('dl div').filter({ has: page.getByText('Input', { exact: true }) }).locator('dd');
+  const estimate = meta.locator('.sidebar-request dd');
   const before = await estimate.textContent();
   await page.getByLabel('Your next turn').fill('Mira keeps the key for herself.');
   await expect(estimate).not.toHaveText(before!);
@@ -98,9 +96,20 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   const targetWarning = 'Memory can’t make this chat fit. Raise the input target to continue.';
   const storyWarning = page.getByRole('status').filter({ hasText: targetWarning });
   await storyWarning.getByRole('button', { name: 'Inspect memory', exact: true }).click();
-  await dismissWarning(page, `Last preparation stopped: ${targetWarning}`);
+  const stopped = page.getByRole('status').filter({ hasText: 'Memory preparation stopped' });
+  await expect(stopped).toContainText(targetWarning);
+  await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
+  await stopped.getByRole('button', { name: 'Dismiss' }).press('Enter');
+  await expect(stopped).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeFocused();
   const memoryStatus = page.getByTestId('memory-status');
   await expect(memoryStatus).toHaveText(targetWarning);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Your next turn' })).toBeVisible();
+  await expect(storyWarning).toHaveCount(0);
+  await openChatTool(page, 'Inspect memory');
+  await expect(memoryStatus).toHaveText(targetWarning);
+  await expect(stopped).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
 
   await page.getByLabel('Input target', { exact: true }).fill('9999999');
@@ -120,8 +129,8 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Target input tokens').fill('45000');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
-  await expect(meta.locator('dl div').filter({ hasText: 'Active turns' })).toHaveText('Active turns7');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(meta.getByText(/^\d+ total · 7 active$/)).toBeVisible();
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('region', { name: 'Request inspector' }).getByRole('meter')).toHaveAttribute('aria-valuemax', '45000');
@@ -194,13 +203,14 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   await navigateWorkspace(page, 'Libraries');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).click();
   const transcript = page.locator('.transcript');
+  const composer = page.getByLabel('Your next turn');
+  await expect(composer).toBeVisible();
   await expect(page.getByRole('button', { name: 'Latest turn', exact: false })).toHaveCount(0);
   const composerPositions = () => page.locator('.composer').evaluate(node => {
     const input = node.querySelector('textarea')!.getBoundingClientRect(), send = node.querySelector('.send-turn')!.getBoundingClientRect();
     return { right: send.left >= input.right, centered: Math.abs(send.y + send.height / 2 - input.y - input.height / 2) < 1 };
   });
   expect((await composerPositions()).right).toBe(true);
-  const composer = page.getByLabel('Your next turn');
   const bottomGap = () => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
   for (const width of [1380, 390]) {
     await page.setViewportSize({ width, height: 900 });

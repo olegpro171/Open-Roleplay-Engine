@@ -1,4 +1,4 @@
-import { message } from './localization.js';
+import { message, type LocalizedMessage } from './localization.js';
 import { MessageError } from './localization.js';
 import { z } from 'zod';
 
@@ -37,6 +37,6 @@ export const pictureMutationSchema = z.discriminatedUnion('mode', [
 export type PictureMutation = z.infer<typeof pictureMutationSchema>;
 export type CharacterPicture = PictureDimensions & { characterId: string; key: string; revision: number; crop: PictureCrop; thumbnailUrl: string; previewUrl: string; originalUrl: string };
 export type PictureAnalysis = PictureDimensions & { crop: PictureCrop; preview: string; thumbnail: string; firstFrame: boolean };
-export type PictureReview = { status: 'none' } | { status: 'ready'; image: PictureAnalysis } | { status: 'error'; message: string };
+export type PictureReview = { status: 'none' } | { status: 'ready'; image: PictureAnalysis } | { status: 'error'; message: string; localized?: LocalizedMessage };
 export const pictureModeSchema = z.enum(['retain', 'none']);
 export type PictureImportIntent = { mode: z.infer<typeof pictureModeSchema>; digest: string | null };

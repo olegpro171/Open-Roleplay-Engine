@@ -972,7 +972,7 @@ test('keeps the offline composer editable after dismissal and waits for an expli
   await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
   const header = page.getByRole('banner');
   const outage = header.getByRole('status');
-  const notice = page.locator('.composer-notices').getByRole('status').filter({ hasText: 'Server unreachable.' });
+  const notice = page.locator('.composer-notices').getByRole('status').filter({ hasText: 'You can keep editing your draft while sending is unavailable.' });
   const more = page.getByRole('button', { name: 'Composer actions', exact: true });
   await expect(notice).toBeVisible();
   await composer.fill('Keep the lantern lit.');

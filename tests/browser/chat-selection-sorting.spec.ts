@@ -95,7 +95,7 @@ for (const width of [1440, 390]) {
         if (fixture.kind === 'contexts') await page.screenshot({ path: testInfo.outputPath(`${theme}-context-options.png`), animations: 'disabled' });
         await trigger.press('Escape');
       }
-      await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await openChatTool(page, 'Inspect memory');
       const closeMemory = page.getByRole('button', { name: 'Return to chat', exact: true });
       const controls = page.locator('.chat-page-actions').filter({ has: closeMemory });
@@ -139,7 +139,7 @@ for (const width of [1440, 390]) {
       await page.getByRole('option', { name: `Amber ${fixture.label}`, exact: true }).click();
       await expect(trigger).toHaveText(`Amber ${fixture.label}`);
     }
-    await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Chat settings', exact: true })).toHaveCount(0);
     const saved: ChatSnapshot = await page.request.get(`/api/chats/${id}`).then(response => response.json());
     expect(saved.settings).toMatchObject(selectedSettings);

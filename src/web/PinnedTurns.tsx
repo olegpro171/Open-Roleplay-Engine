@@ -1,3 +1,4 @@
+import { InlineNotice, ReadFailure } from './InlineNotice';
 import { useBranchReads } from './retained-reads';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,7 +9,7 @@ import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
 import { LibrarySearchField } from './LibrarySearchField';
-import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from './localization';
+import { errorText, locale, message, t, useLocale, type MessageText } from './localization';
 import { BudgetBreakdown, RequestInputGauge } from './PromptPeek';
 import { TurnActionButton } from './TurnActionButton';
 
@@ -44,7 +45,7 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
   const alive = useRef(false);
   const cache = useBranchReads().pins;
   const [list, setList] = useState<PinList | null>(() => cache.get(String(revision)) ?? null);
-  const [retained, setRetained] = useState<Row[]>([]);
+  const [retained, setRetained] = useState<{ revision: number; rows: Row[] } | null>(null);
   const [search, setSearch] = useState('');
   const [visibleRows, setVisibleRows] = useState(pageSize);
   const [reload, setReload] = useState(0);
@@ -104,8 +105,10 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
       const saved = await saveTurnPin(branch, change.row.id, list.revision, change.pinned);
       if (!alive.current || datasetChanged()) return;
       const row = change.row;
-      setRetained(current => saved.pinned ? current.filter(turn => turn.id !== row.id)
-        : [...current.filter(turn => turn.id !== row.id), row]);
+      setRetained(current => {
+        const rows = current?.revision === list.revision ? current.rows.filter(turn => turn.id !== row.id) : [];
+        return { revision: saved.revision, rows: saved.pinned ? rows : [...rows, row] };
+      });
       setList(current => current && current.revision <= saved.revision ? {
         ...current, revision: saved.revision,
         turns: [...current.turns.filter(turn => turn.id !== row.id), ...(saved.pinned ? [row] : [])],
@@ -116,10 +119,13 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
 
   const rows = useMemo(() => {
     const active = new Set(list?.turns.map(turn => turn.id));
-    return [...(list?.turns ?? []), ...retained.filter(turn => !active.has(turn.id))]
+    // A later branch edit can change the text or remove an unpinned turn.
+    const recent = retained && retained.revision === list?.revision && retained.revision >= revision ? retained.rows : [];
+    return [...(list?.turns ?? []), ...recent.filter(turn => !active.has(turn.id))]
       .sort((a, b) => a.ordinal - b.ordinal)
       .map(turn => ({ turn, pinned: active.has(turn.id), searchable: normalize(`${turn.ordinal}\n${turn.user}\n${turn.assistant}`) }));
-  }, [list, retained]);
+  }, [list, retained, revision]);
+  const retryRow = failure?.change && rows.find(row => row.turn.id === failure.change?.row.id && row.pinned !== failure.change.pinned);
   const query = normalize(search.trim());
   const matches = rows.filter(row => row.searchable.includes(query));
   const listCurrent = Boolean(list && list.revision >= revision && !readError);
@@ -144,18 +150,16 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
             <RequestInputGauge budget={estimate.budget} />
             <BudgetBreakdown request={estimate} />
           </div>}
-          {estimateError ? <p role="status">{formatMessage(estimateError)}{' '}
-            <button type="button" className="secondary" onClick={retryEstimate}>{t('app.retry_preview')}</button>
-          </p> : !estimate && <p role="status">{t('app.counting_current_input')}</p>}
+          {estimateError ? <ReadFailure message={estimateError} retry={retryEstimate} label={t('app.retry_preview')} /> : !estimate && <p role="status">{t('app.counting_current_input')}</p>}
         </>}
-        {readError ? <p role="alert">{formatMessage(readError)}{' '}
-          <button type="button" className="secondary" onClick={reloadList}>{t('app.retry_loading')}</button>
-        </p> : !list && <p role="status">{t('pins.loading')}</p>}
-        {failure && <p role="alert">{formatMessage(failure.message)}{' '}
-          {failure.change && <button type="button" className="secondary" disabled={locked || pending || !listCurrent}
-            onClick={() => { if (failure.change) changePin(failure.change); }}>{t('settings.retry')}</button>}
+        {readError ? <ReadFailure message={readError} retry={reloadList} /> : !list && <p role="status">{t('pins.loading')}</p>}
+        {failure && <InlineNotice message={failure.message}>
+          {failure.change && retryRow && <button type="button" className="secondary" disabled={locked || pending || !listCurrent}
+            onClick={() => { if (failure.change) changePin({ row: retryRow.turn, pinned: failure.change.pinned }); }}>{t('settings.retry')}</button>}
+        </InlineNotice>}
+        {list && matches.length === 0 && <p className={query ? undefined : 'pins-empty'} role="status">
+          {t(query ? 'pins.no_matches' : 'pins.empty')}
         </p>}
-        {list && matches.length === 0 && <p role="status">{t(query ? 'pins.no_matches' : 'pins.empty')}</p>}
         <div className="library-list branch-list">{matches.slice(0, visibleRows).map(({ turn, pinned }) => {
           const status = !pinned ? 'pins.unpinned' : !list?.markerEnabled ? 'pins.omitted'
             : !turn.hasModelText ? 'pins.no_text' : !list.hasConnection ? 'pins.no_connection' : null;

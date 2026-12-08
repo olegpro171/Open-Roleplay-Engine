@@ -1,9 +1,10 @@
+import { InlineNotice, NoticeDismiss, ReadFailure } from './InlineNotice';
 import { useBranchReads } from './retained-reads';
 import { useRetainedRead } from './useRetainedRead';
 import { useConfirmEditorLeave, useWarnOnEditorLeave, type useEditorLeaveGuard } from './EditorLeaveGuard';
 import { RangeSlider } from './RangeSlider';
 import { DisclosureSummary } from './DisclosureSummary';
-import { type MemoryMode, usesMaximumCompression } from '../shared/memory-mode';
+import { usesMaximumCompression } from '../shared/memory-mode';
 import { MemoryModeField } from './MemoryModeField';
 import { stateLabel } from './localization-labels';
 import { sortLibraryRecords } from './library-sorting';
@@ -31,7 +32,7 @@ import { inspectorKey } from '../shared/request-history';
 import { SummaryFiles } from './SummaryFiles';
 import { defaultChatBehavior, type ChatBehaviorStatus } from '../shared/chat-behavior';
 import type { SettingsAutosave } from './settings-autosave';
-import { ConditionWarning, FloatingWarningActions, WarningDialog, WarningDetails } from './WarningDialog';
+import { FloatingWarningActions, WarningDetails } from './WarningDialog';
 import type { OutcomeReceipts } from './ComposerNotices';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 const RepairReview = lazy(() => import('./RepairReview').then(module => ({ default: module.RepairReview })));
@@ -39,6 +40,13 @@ const RepairReview = lazy(() => import('./RepairReview').then(module => ({ defau
 // Older custom language packs included the decorative bullet in these labels.
 function legendText(value: string): string {
   return value.replace(/^●\s*/u, '');
+}
+
+// Keep each local choice until the saved value catches up or the owner reverts it.
+function useMemorySetting<T>(saved: T) {
+  const [override, setOverride] = useState<T>();
+  if (override !== undefined && override === saved) setOverride(undefined);
+  return [override ?? saved, (value: T) => setOverride(value === saved ? undefined : value)] as const;
 }
 
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
@@ -63,8 +71,9 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const leaveSummary = useConfirmEditorLeave(snapshot.id, () => summaryDirty);
   const savedPresetId = snapshot.settings.contextPresetId;
   const savedMode = snapshot.settings.memoryMode ?? 'target';
-  const [mode, setMode] = useState<MemoryMode>(savedMode);
-  const [presetId, setPresetId] = useState(savedPresetId ?? ''), [target, setTarget] = useState(snapshot.settings.targetInputTokens);
+  const [mode, setMode] = useMemorySetting(savedMode);
+  const [presetId, setPresetId] = useMemorySetting(savedPresetId ?? '');
+  const [target, setTarget] = useMemorySetting(snapshot.settings.targetInputTokens);
   const [historyId, setHistoryId] = useState('');
   const [selectedStep, setSelectedStep] = useState<{ key: string; step: number } | null>(null);
   const [repairSession, setRepairSession] = useState('');
@@ -110,7 +119,6 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const active = snapshot.context.jobs.find(job => job.status === 'running');
   const awaiting = snapshot.context.jobs.find(job => job.status === 'awaiting_review');
   const locked = busy || Boolean(active) || snapshot.generating;
-  useEffect(() => { setMode(savedMode); setPresetId(savedPresetId ?? ''); setTarget(snapshot.settings.targetInputTokens); }, [savedMode, savedPresetId, snapshot.settings.targetInputTokens]);
   const historyJob = snapshot.context.jobs.find(job => job.id === historyId);
   const finished = historyJob && historyJob.status !== 'running' && historyJob.status !== 'awaiting_review';
   const frameKey = historyJob ? JSON.stringify([historyId, historyJob.updatedAt, historyJob.status, snapshot.context.revision, finished ? null : refreshId]) : null;
@@ -179,9 +187,11 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const repairJob = snapshot.context.jobs.find(job => job.mode === 'repair' && (job.status === 'running' || job.status === 'awaiting_review' || job.id === repairSession && ['failed', 'interrupted'].includes(job.status)));
   const latestJob = snapshot.context.jobs[0];
   // An open repair review already presents its job's error and recovery actions.
+  const memoryHeading = useRef<HTMLHeadingElement>(null);
   const failedPreparation = latestJob?.error && latestJob.id !== repairJob?.id
     && latestJob.sourceRevision === snapshot.revision && planCurrent && !plan?.ready
     ? { id: 'preparation' as const, occurrence: latestJob.id } : null;
+  const stoppedMessage = failedPreparation && !outcomes.has(failedPreparation) ? formatMessage(latestJob.errorMessage ?? latestJob.error) : '';
   const start = (mode: Exclude<ContextJob['mode'], 'refresh'>) => run(async () => {
     if (mode !== 'repair' && (!retrySettings.draft || retrySettings.saving || retrySettings.error || autoRetry && !retryControls.current?.querySelector<HTMLInputElement>('input[required]')?.reportValidity())) return;
     const result = await api<{ jobId: string }>(`/chats/${snapshot.id}/context/prepare`, 'POST', { revision: snapshot.revision, requestId: newId(), mode, ...(autoRetry && mode !== 'repair' ? { retry: { maxRetries } } : {}) });
@@ -208,7 +218,7 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
     } else void run(() => commit());
   }
   return <section className="document-panel memory-panel chat-panel" aria-label={t("memory.memory")}>
-    <h1>{t("memory.memory")}</h1>
+    <h1 ref={memoryHeading} tabIndex={-1}>{t("memory.memory")}</h1>
     <RefusalReview snapshot={snapshot} locked={locked || Boolean(awaiting)} run={run} />
     {plan ? <div className="budget memory-overview">
       <div className="memory-measurements">
@@ -223,15 +233,21 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
           </>}
         </dl>
       </div>
-      {status && <p role="status" data-testid="memory-status">{status}</p>}
-      {replayBlocked && !active && replayBlocked !== blocked && <p role="status">{replayBlocked}</p>}
+      {status && status !== stoppedMessage && <p role="status" data-testid="memory-status">{status}</p>}
+      {replayBlocked && !active && replayBlocked !== blocked && replayBlocked !== stoppedMessage && <p role="status">{replayBlocked}</p>}
       {plan.overflowEstimate && <BudgetBreakdown request={plan.overflowEstimate} />}
       {(plan.blockedMessage?.key === 'pins.required_budget' || Boolean(plan.overflowEstimate?.allocations.pinned)) && <button type="button" className="secondary" onClick={openPins}>{t('pins.title')}</button>}
     </div> : status && <p role="status" data-testid="memory-status">{status}</p>}
     {!hasConnection && <FloatingWarningActions><WarningDetails message={t('errors.select_a_roleplay_connection_to_measure_the_complete')}
       actions={close => <button type="button" className="secondary" onClick={() => { close(); openSettings(); }}>{t('app.chat_settings')}</button>} /></FloatingWarningActions>}
-    {calculation.error && <ConditionWarning message={calculation.error} recovery={{ label: t('app.retry_loading'), run: calculation.retry }} />}
-    {failedPreparation && !outcomes.has(failedPreparation) && <WarningDialog key={latestJob.id} close={() => outcomes.acknowledge(failedPreparation)} message={latestJob.status === 'interrupted' ? formatMessage(latestJob.errorMessage ?? latestJob.error) : t("memory.last_preparation_stopped", { error: formatMessage(latestJob.errorMessage ?? latestJob.error) })} />}
+    {calculation.error && <ReadFailure message={calculation.error} retry={calculation.retry} />}
+    {failedPreparation && stoppedMessage && <InlineNotice key={latestJob.id} role="status"
+      title={t('app.memory_preparation_stopped')} message={stoppedMessage}
+      tone={latestJob.status === 'cancelled' ? 'neutral' : 'warning'}
+      dismissButton={<NoticeDismiss onClick={event => {
+        outcomes.acknowledge(failedPreparation);
+        if (event.detail === 0) memoryHeading.current?.focus({ preventScroll: true });
+      }} />} />}
     <div className="actions memory-actions">
       <button disabled={!summariesEnabled || locked || retrySettingsUnavailable || !planCurrent || !snapshot.context.preset || !plan || Boolean(plan.stale.length) || Boolean(awaiting) || unsavedSettings} onClick={() => void start('prepare')}>{t("memory.prepare_chat")}</button>
       <button className="secondary" disabled={!summariesEnabled || locked || retrySettingsUnavailable || !planCurrent || !plan?.next || Boolean(plan.blocked) || Boolean(awaiting) || unsavedSettings} onClick={() => void start('step')}>{t("memory.save_next_summary")}</button>
@@ -256,7 +272,7 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
         <label className="checkbox"><input type="checkbox" checked={zoom} onChange={e => setZoom(e.target.checked)} />{t("memory.zoom_timeline")}</label>
       </div>
       <label>{t("memory.saved_preparation")}<Dropdown aria-label={t("memory.saved_preparation")} disabled={Boolean(reviewToken)} value={historyId} onChange={id => leaveSummary(() => { setHistoryId(id); setSelectedStep(null); setInspected(null); })} options={[{ value: '', label: t("memory.current_committed_selection") }, ...snapshot.context.jobs.map(job => ({ value: job.id, label: `${new Date(job.createdAt).toLocaleString(locale())} · ${stateLabel(job.mode)} · ${stateLabel(job.status)}` }))]} /></label>
-      {frames.error && <ConditionWarning message={frames.error} recovery={{ label: t('app.retry_loading'), run: frames.retry }} />}
+      {frames.error && <ReadFailure message={frames.error} retry={frames.retry} />}
       {details && frameKey && <label className="snapshot-slider">{t("memory.saved_step", { frame: frame, frameCount: frameCount })}<RangeSlider aria-label={t("memory.saved_preparation_step")} min={0} max={frameCount} value={frame} onChange={e => { const next = Number(e.target.value); leaveSummary(() => { setSelectedStep({ key: frameKey, step: next }); setInspected(null); }); }} /><small>{t("memory.history_inspection_only_current_chat_memory_is")}</small></label>}
       <div className="memory-plot">
         <MemoryTimeline nodes={nodes} selected={selected} stale={stale} archived={archived} turnIds={viewTurnIds} operation={operation} reusable={reusable} levels={levels} zoom={zoom} inspectedId={inspected?.id ?? null} deleting={deletion?.deletedIds} restoring={restoring} inspect={inspectSummary} />
@@ -279,15 +295,18 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
           {awaiting && <p role="status">{t("memory.close_the_repair_review_before_deleting_summaries")}</p>}
           <ul>{nodes.filter(node => deletion.deletedIds.has(node.id)).map(node => <li key={node.id}>{summaryOptions.find(option => option.value === node.id)?.label}
             {reviewToken && node.manual && <p>{node.text}</p>}</li>)}</ul>
-          {reviewJobId && review ? <button type="button" disabled={busy} onClick={() => void run(() => api(`/context/jobs/${reviewJobId}/deletion`, 'POST', { token: review.token }))}>{t('memory.delete_and_continue_preparation')}</button>
-          : deletionTarget && <button type="button" disabled={locked || Boolean(awaiting)} onClick={() => void run(async () => {
-            await api(`/chats/${snapshot.id}/context/summaries/${deletionTarget.node.id}`, 'DELETE', { revision: deletionTarget.revision, summaryRevision: deletionTarget.node.revision });
-            setDeletionTarget(null); setInspected(null);
-          })}>{t("memory.delete_summaries", { size: deletion.deletedIds.size })}</button>}
-        </> : reviewError ? <><p role="alert">{formatMessage(reviewError)}</p><button type="button" className="secondary" onClick={() => { setReviewRead(undefined); setReviewRetry(value => value + 1); }}>{t('app.retry_loading')}</button></>
+        </> : reviewError ? <ReadFailure message={reviewError} retry={() => { setReviewRead(undefined); setReviewRetry(value => value + 1); }} />
           : <p role="status">{t(reviewToken ? 'memory.loading_preparation_deletion' : 'memory.the_chat_or_view_changed_cancel_this')}</p>}
-        {reviewJobId && preparation ? <button type="button" className="quiet" disabled={busy} onClick={() => void run(() => api(preparation.generationId ? `/generations/${preparation.generationId}/cancel` : `/context/jobs/${reviewJobId}/cancel`, 'POST', {}))}>{t('memory.decline_preparation_deletion')}</button>
-          : <button type="button" className="quiet" disabled={busy} onClick={() => setDeletionTarget(null)}>{t("memory.cancel_deletion")}</button>}
+        <div className="actions">
+          {deletion && (reviewJobId && review
+            ? <button type="button" disabled={busy} onClick={() => void run(() => api(`/context/jobs/${reviewJobId}/deletion`, 'POST', { token: review.token }))}>{t('memory.delete_and_continue_preparation')}</button>
+            : deletionTarget && <button type="button" disabled={locked || Boolean(awaiting)} onClick={() => void run(async () => {
+              await api(`/chats/${snapshot.id}/context/summaries/${deletionTarget.node.id}`, 'DELETE', { revision: deletionTarget.revision, summaryRevision: deletionTarget.node.revision });
+              setDeletionTarget(null); setInspected(null);
+            })}>{t("memory.delete_summaries", { size: deletion.deletedIds.size })}</button>)}
+          {reviewJobId && preparation ? <button type="button" className="quiet" disabled={busy} onClick={() => void run(() => api(preparation.generationId ? `/generations/${preparation.generationId}/cancel` : `/context/jobs/${reviewJobId}/cancel`, 'POST', {}))}>{t('memory.decline_preparation_deletion')}</button>
+            : <button type="button" className="quiet" disabled={busy} onClick={() => setDeletionTarget(null)}>{t("memory.cancel_deletion")}</button>}
+        </div>
       </section>}
     </section>
     {nodes.length > 0 && <label>{t("memory.inspect_saved_summary")}<Dropdown aria-label={t("memory.inspect_saved_summary")} value={inspected?.id ?? ''} onChange={id => inspectSummary(nodes.find(node => node.id === id) ?? null)} options={[{ value: '', label: t("memory.choose_an_identity_and_range") }, ...summaryOptions]} /></label>}

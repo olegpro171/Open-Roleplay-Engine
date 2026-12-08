@@ -345,16 +345,35 @@ describe('persistent chat and generation', () => {
     expect((await state()).generations[0].usage).toEqual(before.generations[0].usage);
   });
 
-  it('persists provider usage from the final empty-choice chunk across reload and later edits', async () => {
+  it('persists provider cache reads from the final empty-choice chunk across reload and later edits', async () => {
+    mock.setUsageDetails({ prompt_tokens_details: { cached_tokens: 128, cache_write_tokens: 64 } });
     await submit();
     const saved = await waitForIdle();
-    expect(saved.generations[0].usage).toEqual({ inputTokens: 321, outputTokens: 17, totalTokens: 338 });
+    expect(saved.generations[0].usage).toEqual({ inputTokens: 321, outputTokens: 17, totalTokens: 338, cachedInputTokens: 128 });
     expect(mock.requests[0].body.stream_options).toEqual({ include_usage: true });
     await command(`/api/turns/${saved.turns[0].id}/user`, { revision: saved.revision, text: 'A later edit.' }, 'PATCH');
     expect((await state()).generations[0].usage).toEqual(saved.generations[0].usage);
     await instance.app.close();
     instance = await createApp({ database: join(directory, 'chat.sqlite') });
     expect((await state()).generations[0].usage).toEqual(saved.generations[0].usage);
+  });
+
+  it.each([
+    { details: { prompt_cache_hit_tokens: 192 }, cached: 192 },
+    { details: { prompt_tokens_details: { cached_tokens: 0 }, prompt_cache_hit_tokens: 128 }, cached: 0 },
+    { details: { prompt_tokens_details: { cached_tokens: 322 } }, cached: undefined },
+    { details: { prompt_tokens_details: { cached_tokens: '128' }, prompt_cache_hit_tokens: -1 }, cached: undefined },
+    { details: { prompt_tokens_details: { cache_write_tokens: 128 } }, cached: undefined },
+    { details: { prompt_tokens_details: null }, cached: undefined },
+  ])('normalizes optional cache reads from $details', async ({ details, cached }) => {
+    mock.setUsageDetails(details);
+    await submit();
+    const saved = await waitForIdle();
+    expect(saved.generations[0].status).toBe('succeeded');
+    expect(saved.generations[0].usage).toEqual({
+      inputTokens: 321, outputTokens: 17, totalTokens: 338,
+      ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+    });
   });
 
   it.each(['no-usage', 'bad-usage'] as const)('accepts a valid response with %s without inventing token counts', async mode => {

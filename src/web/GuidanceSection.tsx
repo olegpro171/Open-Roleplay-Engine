@@ -1,3 +1,4 @@
+import { InlineNotice, ReadFailure } from './InlineNotice';
 import { useBranchReads } from './retained-reads';
 import { useRetainedRead } from './useRetainedRead';
 import { DisclosureSummary } from './DisclosureSummary';
@@ -5,7 +6,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { z } from 'zod';
 import { guideComparisonSchema, guideVersionSchema, type GuideVersion } from '../shared/guidance';
 import { api } from './api';
-import { formatMessage, locale, t, useLocale } from './localization';
+import { locale, t, useLocale } from './localization';
 import { newId } from './uuid';
 import { LiveEditorTokenCount } from './EditorTokenEstimate';
 
@@ -71,8 +72,7 @@ export function GuidanceSection({ chat, revision, initialVersion, value, automat
       <button className="quiet" type="button" disabled={locked || !value} onClick={() => { session.current = newId(); edit(''); }}>{t('guidance.clear')}</button>
       <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
         <DisclosureSummary>{t('guidance.history')}</DisclosureSummary>
-        {open && (failure ? <p role="alert">{formatMessage(failure)} <button type="button" className="secondary"
-          onClick={() => { if (versions.error) versions.retry(); if (comparison.error) comparison.retry(); }}>{t('app.retry_loading')}</button></p> : !versions.value
+        {open && (failure ? <ReadFailure message={failure} retry={() => { if (versions.error) versions.retry(); if (comparison.error) comparison.retry(); }} /> : !versions.value
           ? <p role="status">{t('app.loading_history')}</p> : <>
             <div className="guidance-versions">
               {versions.value.map(entry => <button key={entry.version} type="button" className="quiet" aria-pressed={selected === entry.version}
@@ -87,10 +87,12 @@ export function GuidanceSection({ chat, revision, initialVersion, value, automat
               <h3 ref={comparisonHeading} tabIndex={-1}>{t('guidance.selected')} #{selected}</h3>
               <Suspense fallback={<p role="status">{t('app.loading_history')}</p>}><TextComparison original={comparison.value.previous} value={comparison.value.text}
                 originalLabel={t('guidance.previous')} modifiedLabel={t('guidance.selected')} /></Suspense>
-              <button type="button" className="secondary" disabled={locked || pending}
-                onClick={() => { void restore(selected).then(saved => { setRestoreFailed(!saved); if (saved) { setBefore(null); select(null); } }); }}>
-                {t('guidance.restore')}</button>
-              {restoreFailed && <p role="alert">{t('guidance.restore_failed')}</p>}
+              <div className="actions">
+                <button type="button" className="secondary" disabled={locked || pending}
+                  onClick={() => { void restore(selected).then(saved => { setRestoreFailed(!saved); if (saved) { setBefore(null); select(null); } }); }}>
+                  {t('guidance.restore')}</button>
+              </div>
+              {restoreFailed && <InlineNotice message={t('guidance.restore_failed')} />}
             </>}
           </>)}
       </details>

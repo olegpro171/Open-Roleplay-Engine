@@ -3,17 +3,17 @@
 // Pencil from the turn edit artwork supplied for ORE.
 const editPencil = <path d="M16.17,8.31l-8.96,8.96c-.19.19-.34.42-.46.68l-1.85,3.4,3.61-1.64c.25-.11.47-.27.66-.45l8.96-8.96c-.25-.4-.54-.77-.87-1.09-.32-.33-.7-.63-1.09-.87,0,0,0-.02,0-.02ZM17.72,6.76c.35.26.72.56,1.06.9.35.35.65.71.91,1.06l1.58-1.58c.15-.15.2-.39.12-.58-.12-.28-.32-.58-.62-.88s-.6-.5-.88-.62c-.2-.09-.43-.03-.58.12l-1.58,1.58s-.01,0-.01,0ZM4.78,17.09c.21-.5.53-.95.91-1.34L17.78,3.66c.76-.76,1.91-1,2.9-.59.56.23,1.09.6,1.59,1.09s.87,1.03,1.09,1.59c.41,1,.17,2.14-.59,2.9l-12.09,12.09c-.39.39-.84.7-1.34.91l-3.69,1.59c-.95.41-2.06-.03-2.47-.99-.2-.47-.2-1.01,0-1.48,0,0,1.59-3.69,1.59-3.69Z" />;
 
-function sidebarIcon(chevron: string) {
+function sidebarIcon(filled: boolean) {
   return <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {filled && <path d="M9 4H5a2.5 2.5 0 0 0-2.5 2.5v11A2.5 2.5 0 0 0 5 20h4Z" fill="currentColor" stroke="none" />}
     <rect x="2.5" y="4" width="19" height="16" rx="2.5" />
     <path d="M9 4.5v15" />
-    <path d={chevron} />
   </g>;
 }
 
 const icons = {
-  SidebarHide: sidebarIcon('m17 9-3 3 3 3'),
-  SidebarShow: sidebarIcon('m14 9 3 3-3 3'),
+  SidebarHide: sidebarIcon(true),
+  SidebarShow: sidebarIcon(false),
   Plus: <path fillRule="evenodd" clipRule="evenodd" d="M12 3a1 1 0 0 0-1 1v7H4a1 1 0 1 0 0 2h7v7a1 1 0 1 0 2 0v-7h7a1 1 0 1 0 0-2h-7V4a1 1 0 0 0-1-1z" fill="currentColor" />,
   ErrorOutline: <path fillRule="evenodd" clipRule="evenodd" d="M22 12c0 5.523-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2s10 4.477 10 10zm-2 0a8 8 0 1 1-16 0 8 8 0 0 1 16 0zm-9.25 4.243c0-.723.55-1.243 1.243-1.243.708 0 1.257.52 1.257 1.243 0 .722-.55 1.257-1.257 1.257a1.228 1.228 0 0 1-1.243-1.257zM11.322 6a.5.5 0 0 0-.5.522l.307 7a.5.5 0 0 0 .5.478h.742a.5.5 0 0 0 .5-.478l.306-7a.5.5 0 0 0-.5-.522h-1.355z" fill="currentColor" />,
   EyeOutline: <><path fillRule="evenodd" clipRule="evenodd" d="M12 4.5C5.25 4.5 1.5 9.75 1.5 12s3.75 7.5 10.5 7.5 10.5-5.25 10.5-7.5S18.75 4.5 12 4.5zM5.552 15.103C4.282 13.966 3.5 12.583 3.5 12c0-.584.781-1.966 2.052-3.103C7.231 7.395 9.438 6.5 12 6.5c2.562 0 4.77.895 6.448 2.397 1.27 1.137 2.052 2.52 2.052 3.103 0 .584-.781 1.966-2.052 3.103C16.769 16.605 14.562 17.5 12 17.5c-2.562 0-4.77-.895-6.448-2.397zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm2-4a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="currentColor"/></>,

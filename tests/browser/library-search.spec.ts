@@ -25,12 +25,8 @@ async function command(page: Page, url: string, data: unknown) {
   return response.json();
 }
 
-test('searches every library, preserves the query through editing, and combines character search with tags', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await login(page);
-  const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
-  const tag: { id: string } = await command(page, '/api/library/tags', { revision: (await library(page)).revision, name: 'Library search tag' });
-  const fixtures: { kind: LibraryKind; data: object }[] = [
+function searchFixtures(endpoint: string): { kind: LibraryKind; data: object }[] {
+  return [
     { kind: 'personas', data: { description: 'A search-fixture-observatory keeper.' } },
     { kind: 'characters', data: { description: 'A search-fixture-observatory keeper.', personality: '', scenario: '', first_mes: '', mes_example: '' } },
     { kind: 'lorebooks', data: { ...newLorebook(), entries: [{ ...newLoreEntry('search-entry'), content: 'The search-fixture-observatory bell rings.' }] } },
@@ -38,6 +34,14 @@ test('searches every library, preserves the query through editing, and combines 
     { kind: 'connections', data: { endpoint, model: 'search-fixture-observatory-model', contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {} } },
     { kind: 'contexts', data: defaultContextPreset },
   ];
+}
+
+test('searches every library, preserves the query through editing, and combines character search with tags', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
+  const tag: { id: string } = await command(page, '/api/library/tags', { revision: (await library(page)).revision, name: 'Library search tag' });
+  const fixtures = searchFixtures(endpoint);
   for (const suffix of ['Café', 'Garden']) {
     await command(page, '/api/chats', { title: `Search Chats ${suffix}`, promptId: 'default', targetInputTokens: 32_000, connectionId: null, characterId: null, personaId: null });
     for (const { kind, data } of fixtures) {
@@ -53,7 +57,9 @@ test('searches every library, preserves the query through editing, and combines 
     await selectLibraryCategory(page, category);
     const content = page.getByRole('region', { name: category, exact: true });
     const search = content.getByRole('searchbox', { name: `Search ${category.toLowerCase()}`, exact: true });
+    const clear = content.getByRole('button', { name: 'Clear search', exact: true });
     await expect(search).toHaveValue('');
+    await expect(clear).toHaveCount(0);
     await search.fill('CAFE\u0301');
     await expect(content.getByRole('article')).toHaveCount(1);
     await expect(content.getByRole('article').getByRole('heading')).toContainText('Café');
@@ -66,7 +72,13 @@ test('searches every library, preserves the query through editing, and combines 
     await search.fill('no-such-library-item-778');
     await expect(content.getByRole('article')).toHaveCount(0);
     await expect(content.getByRole('status')).toContainText('match your search');
-    await search.fill('');
+    await content.getByRole('combobox', { name: `Sort ${category.toLowerCase()}` }).focus();
+    await expect(search).not.toBeFocused();
+    await expect(clear).toBeVisible({ timeout: 1500 });
+    await clear.click();
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(clear).toHaveCount(0);
     await expect(content.getByRole('article').filter({ hasText: 'Garden' })).toHaveCount(1);
     if (['Personas', 'Characters', 'Lorebooks', 'Connections'].includes(category)) {
       await search.fill('SEARCH-FIXTURE-OBSERVATORY');
@@ -80,6 +92,16 @@ test('searches every library, preserves the query through editing, and combines 
   await selectLibraryCategory(page, 'Characters');
   const characters = page.getByRole('region', { name: 'Characters', exact: true });
   await characters.getByRole('button', { name: 'Tags', exact: true }).click();
+  const filters = page.getByRole('group', { name: 'Filter characters by tags', exact: true });
+  const tagSearch = filters.getByRole('searchbox');
+  await tagSearch.fill('nonexistent tag');
+  await expect(filters.getByText('No tags match your search.')).toBeVisible();
+  await tagSearch.press('Tab');
+  const clearTags = filters.getByRole('button', { name: 'Clear search', exact: true });
+  await expect(clearTags).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(tagSearch).toBeFocused();
+  await expect(tagSearch).toHaveValue('');
   await page.getByRole('checkbox', { name: /Library search tag/ }).check();
   await page.getByRole('checkbox', { name: /Library search tag/ }).press('Escape');
   await expect(page.getByRole('group', { name: 'Filter characters by tags', exact: true })).toHaveCount(0);
@@ -95,6 +117,13 @@ test('searches every library, preserves the query through editing, and combines 
 
 test('keeps search close to the actions on narrow screens and opens reviewed lorebook import from its button', async ({ page }, testInfo) => {
   await login(page);
+  const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
+  for (const { kind, data } of searchFixtures(endpoint)) {
+    const snapshot = await library(page);
+    if (!snapshot[kind].length) await command(page, '/api/library', {
+      revision: snapshot.revision, kind, data: { ...data, name: 'Phone search fixture' },
+    });
+  }
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     for (const category of categories) {
@@ -148,13 +177,14 @@ test('keeps search close to the actions on narrow screens and opens reviewed lor
   const chooser = page.waitForEvent('filechooser');
   await importButton.press('Enter');
   await (await chooser).setFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
-  await expect(page.getByRole('alert')).toBeVisible();
-  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+  const importFailure = page.getByRole('alert').filter({ hasText: 'Lorebook entries must be an array or a World Info object map.' });
+  await expect(importFailure).toBeVisible();
   expect((await library(page)).lorebooks).toHaveLength(before);
   const retry = page.waitForEvent('filechooser');
   await importButton.click();
   await (await retry).setFiles({ name: 'review.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ name: 'Toolbar import book', entries: [] })) });
   await expect(page.getByRole('heading', { name: 'Review Toolbar import book', exact: true })).toBeVisible();
+  await expect(importFailure).toHaveCount(0);
   expect((await library(page)).lorebooks).toHaveLength(before);
   await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Review Toolbar import book', exact: true })).toHaveCount(0);

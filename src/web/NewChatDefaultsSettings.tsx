@@ -17,12 +17,10 @@ export function NewChatDefaultsSettings({ autosave }: {
     <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />
     <div className="settings-rows">
       <div className="settings-row">
-        <label>{t('libraries.target_input_tokens')}
-          <NumberInput className="settings-number" value={draft?.targetInputTokens ?? defaultChatPolicy.targetInputTokens}
-            disabled={!draft} required onChange={targetInputTokens => {
-              if (chatDefaultPolicySchema.shape.targetInputTokens.safeParse(targetInputTokens).success) autosave.update({ targetInputTokens });
-            }} />
-        </label>
+        <NumberInput autosaveLabel={t('libraries.target_input_tokens')} className="settings-number" value={draft?.targetInputTokens ?? defaultChatPolicy.targetInputTokens}
+          disabled={!draft} required onChange={targetInputTokens => {
+            if (chatDefaultPolicySchema.shape.targetInputTokens.safeParse(targetInputTokens).success) autosave.update({ targetInputTokens });
+          }} />
       </div>
       <div className="settings-row">
         <div className="settings-field">

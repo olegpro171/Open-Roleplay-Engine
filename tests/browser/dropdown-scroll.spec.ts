@@ -89,7 +89,8 @@ for (const width of [1280, 390]) {
         await selectLibraryCategory(page, 'Characters');
         const sort = page.getByRole('combobox', { name: 'Sort characters', exact: true });
         const sortMenu = page.getByRole('listbox', { name: 'Sort characters', exact: true });
-        const originalSort = await sort.textContent();
+        const selectedSort = sort.locator('.select-label');
+        const originalSort = await selectedSort.innerText();
         await sort.click();
         await expect(sortMenu).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('regular-open.png') });
@@ -98,7 +99,7 @@ for (const width of [1280, 390]) {
         await scroller.evaluate(node => { node.scrollTop += 80; });
         await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
         await expect(sortMenu).toHaveCount(0);
-        await expect(sort).toHaveText(originalSort ?? '');
+        await expect(selectedSort).toHaveText(originalSort);
         await sort.click();
         await sort.dispatchEvent('wheel', { deltaY: 80 });
         await expect(sortMenu).toHaveCount(0);
@@ -106,8 +107,9 @@ for (const width of [1280, 390]) {
         await sort.dispatchEvent('touchmove');
         await expect(sortMenu).toHaveCount(0);
         await sort.click();
-        await page.getByRole('option', { name: 'Name A–Z', exact: true }).click();
-        await expect(sort).toHaveText('Name A–Z');
+        await page.getByRole('option', { name: 'Name Z–A', exact: true }).click();
+        await expect(sortMenu).toHaveCount(0);
+        await expect(selectedSort).toHaveText('Name Z–A');
 
       });
     }

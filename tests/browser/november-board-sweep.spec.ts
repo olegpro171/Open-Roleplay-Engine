@@ -25,7 +25,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     page.on('request', request => { if (/\/api\/(setup|login)$/.test(request.url())) submissions++; });
     await expect(input).toHaveAttribute('type', 'password');
     await expect(input).toHaveAttribute('autocomplete', 'new-password');
-    await expect(input).toHaveAttribute('minlength', '12');
+    await expect(input).toHaveAttribute('minlength', '8');
     await expect(input).toHaveAttribute('maxlength', '256');
     await expect(input).toHaveAttribute('required', '');
     await show.press('Enter');
@@ -93,7 +93,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     const connectionId = await create('connections', { name: 'Sweep Connection', endpoint, model: 'synthetic', contextWindow: 100_000, maxOutputTokens: 1000, customParameters: {} });
     const contextPresetId = await create('contexts', { ...defaultContextPreset, name: 'Sweep context', minTail: 1, batchSize: 2, summaryTokens: 100 });
     await create('prompts', { ...defaultPrompt, name: 'Alternate sweep prompt' });
-    const response = await page.request.post('/api/chats', { headers, data: { title: 'Sweep chat', connectionId, contextPresetId, promptId: 'default', targetInputTokens: 600, characterId: null, personaId: null } });
+    const response = await page.request.post('/api/chats', { headers, data: { title: 'Sweep chat', connectionId, contextPresetId, promptId: 'default', memoryMode: 'target', targetInputTokens: 600, characterId: null, personaId: null } });
     expect(response.ok()).toBe(true);
     const id: string = (await response.json()).id;
     const state = async (): Promise<ChatSnapshot> => page.request.get(`/api/chats/${id}`).then(result => result.json());
@@ -107,11 +107,11 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await page.getByRole('combobox', { name: 'Prompt preset', exact: true }).click();
     await page.getByRole('option', { name: 'Alternate sweep prompt', exact: true }).click();
     const warnings = page.getByRole('region', { name: 'Prompt configuration warnings', exact: true });
-    await expect(warnings.getByRole('alert')).toHaveText('Synthetic diagnostic failure');
+    await expect(warnings.getByRole('alert')).toContainText('Synthetic diagnostic failure');
     await page.unroute('**/api/chats/*/prompt-diagnostics');
     await warnings.getByRole('button', { name: 'Check again', exact: true }).click();
     await expect(warnings).toHaveCount(0);
-    await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByRole('button', { name: 'Leave editor', exact: true }).click();
     expect((await page.request.put(`/api/__test/transcripts/${id}`, { headers, data: { revision: (await state()).revision, turns: Array.from({ length: 6 }, (_, i) => ({ user: `Turn ${i}. ` + 'Mira carries the silver key. '.repeat(20), assistant: 'Leon waits beside the tower. '.repeat(20), complete: true })) } })).ok()).toBe(true);
     await page.request.post('/__test/mode', { data: { mode: 'hold' } });

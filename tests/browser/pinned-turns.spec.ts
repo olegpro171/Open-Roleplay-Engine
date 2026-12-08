@@ -144,7 +144,7 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   expect((await story()).settings.promptId).toBe(enabled.id);
   await choose('Without Pinned messages');
   await checkPinWarning();
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await story()).settings.promptId).toBe(missing.id);
   await expect(page.getByRole('button', { name: 'Chat settings', exact: true })).toContainText('(1)');
   await page.getByRole('textbox', { name: 'Your next turn' }).fill('I return to the stairs.');
@@ -156,7 +156,7 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   await openChatTool(page, 'Chat settings');
   await checkPinWarning();
   await choose('With Pinned messages');
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await story()).settings.promptId).toBe(enabled.id);
 
   for (const theme of ['dark', 'light', 'midnight-black'] as const) {
@@ -189,8 +189,8 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   await older.getByRole('button', { name: 'Unpin', exact: true }).click();
   await expect(older.getByText('Unpinned', { exact: true })).toBeVisible();
   await command('DELETE', `/api/chats/${id}/turns/${oldTurnId}`, { revision: (await story()).revision });
-  await older.getByRole('button', { name: 'Turn 3', exact: true }).click();
-  await expect(manager.getByRole('alert')).toContainText('Could not open this turn');
+  await expect(older).toHaveCount(0);
+  await expect(manager.getByRole('article')).toHaveCount(1);
   await manager.getByRole('button', { name: 'Close Pinned turns' }).click();
   await open();
   await expect(older).toHaveCount(0);
@@ -229,7 +229,7 @@ test('an over-target managed request with pins prepares on Send without a Story 
   const prompt = await command('POST', '/api/library', { revision: await libraryRevision(), kind: 'prompts',
     data: { name: 'Managed pins', blocks: defaultPrompt.blocks.filter(block => block.kind === 'marker' && ['summary', 'pinned_messages', 'messages'].includes(block.marker)) },
   });
-  const { id } = await command('POST', '/api/chats', { title: 'Managed pinned story', targetInputTokens: 400, connectionId: storyModel.id,
+  const { id } = await command('POST', '/api/chats', { title: 'Managed pinned story', targetInputTokens: 400, memoryMode: 'target', connectionId: storyModel.id,
     promptId: prompt.id, contextPresetId: context.id, characterId: null, personaId: null,
   });
   const story = () => page.request.get(`/api/chats/${id}/story`).then(response => response.json() as Promise<StorySnapshot>);

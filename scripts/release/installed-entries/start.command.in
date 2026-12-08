@@ -54,4 +54,6 @@ fi
 . "$ore_tools/load-env.sh"
 ore_load_env "$ore_home/.env"
 unset NODE_OPTIONS NODE_PATH || true
-exec "$ore_home/runtime/$ore_runtime/bin/node" "$ore_tools/portable-launch.mjs" "$ore_home" "$ore_app"
+set --
+if [ -n "$ore_checkout" ] || [ -f "$ore_home/cache/local-development" ]; then set -- --source-installation; fi
+exec "$ore_home/runtime/$ore_runtime/bin/node" "$ore_tools/portable-launch.mjs" "$ore_home" "$ore_app" "$@"

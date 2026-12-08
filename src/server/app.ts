@@ -46,6 +46,7 @@ import { countNonblankText, countText, withRequestMessageTokens } from '../core/
 import type { SummaryTokenCount } from '../shared/context.js';
 import { continuationTarget } from '../core/continuation.js';
 import { isOpeningTurn } from '../core/opening.js';
+import { prunePreUpgradeSnapshots } from '../persistence/schema-backup.js';
 import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
@@ -75,7 +76,7 @@ import { validationMessage } from '../shared/localization-validation.js';
 import { summaryFileBytes, summaryFileSchema, summaryImportCommandSchema, summaryUploadBytes } from '../shared/summary-file.js';
 import { portableDownloadFilename } from '../shared/downloads.js';
 
-const contentSecurityPolicy = (styleNonce?: string) => `default-src 'self'; script-src 'self'; style-src 'self'${styleNonce ? ` 'nonce-${styleNonce}'` : ''}; connect-src 'self'; img-src 'self' data: https: http:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
+const contentSecurityPolicy = (styleNonce?: string, startupScriptHash?: string) => `default-src 'self'; script-src 'self'${startupScriptHash ? ` 'sha256-${startupScriptHash}'` : ''}; style-src 'self'${styleNonce ? ` 'nonce-${styleNonce}'` : ''}; connect-src 'self'; img-src 'self' data: https: http:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
 function loreImport<T>(parse: () => T): T {
   try { return parse(); }
   catch (error) {
@@ -231,7 +232,7 @@ export async function createApp(options: {
   });
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) return reply.code(error.status).send({ code: error.code, message: error.message, ...(error.localized ? { localized: error.localized } : {}), ...(error instanceof BackupValidationError ? { details: error.details } : {}) });
-    if (error instanceof ZodError) return reply.code(400).send({ code: 'invalid_input', message: error.issues.map((issue) => `${issue.path.join('.') || 'Input'}: ${issue.message}`).join('; '), issues: error.issues.slice(0, 100).map(issue => ({ path: issue.path.join('.') || 'Input', localized: validationMessage(issue) })) });
+    if (error instanceof ZodError) return reply.code(400).send({ code: 'invalid_input', message: error.issues.map((issue) => `${issue.path.join('.') || 'Input'}: ${issue.message}`).join('; '), issues: error.issues.slice(0, 100).map(issue => ({ path: issue.path.join('.'), localized: validationMessage(issue) })) });
     const status = (error as { statusCode?: number }).statusCode;
     if (status === 413 && request.routeOptions.bodyLimit === transcriptRequestLimit) {
       const localized = message('importErrors.upload_too_large');
@@ -285,6 +286,8 @@ export async function createApp(options: {
   app.post('/api/setup', async (request, reply) => {
     if (!isLoopback(request.ip) || lan.isLanRequest(request.raw)) throw new AppError(403, 'local_setup_only', message("errors.create_the_owner_account_from_the_server_computer"));
     const { password } = passwordSchema.parse(request.body);
+    // Save the initial policy before committing the owner so a failed write can be retried through setup.
+    if (options.database !== ':memory:' && auth.setupRequired()) chatDefaults.initialize();
     setSession(reply, await auth.setup(password));
     return { ok: true };
   });
@@ -492,8 +495,8 @@ export async function createApp(options: {
     const result = await saveLibrary(request, id); coordinator.changed({ kind: 'library' }); return { ...result, libraryRevision: store.libraryRevision() };
   });
   app.post('/api/library/contexts/import', { bodyLimit: librarySaveRequestLimit }, async request => {
-    const { revision, data } = z.object({ revision: revisionSchema, data: contextPresetSchema }).strict().parse(request.body);
-    const result = store.importContextPreset(revision, data);
+    const { revision, data } = z.object({ revision: revisionSchema, data: z.unknown() }).strict().parse(request.body);
+    const result = store.importContextPreset(revision, contextPresetSchema.parse(data));
     coordinator.changed({ kind: 'library' });
     return result;
   });
@@ -629,7 +632,7 @@ export async function createApp(options: {
     try { return { ...review, picture: { status: 'ready', image: await previewPicture(parsed.artwork, reply) } }; }
     catch (error) {
       if (!(error instanceof AppError) || error.status !== 422) throw error;
-      return { ...review, picture: { status: 'error', message: error.message } };
+      return { ...review, picture: { status: 'error', ...diagnosticMessage(error.localized ?? message('errors.picture_processing_failed_choose_another_picture')) } };
     }
   }
   app.post('/api/library/characters/preview', { bodyLimit: pictureBase64Limit + 1000 }, async (request, reply) => {
@@ -1188,11 +1191,14 @@ export async function createApp(options: {
   });
   if (options.staticDirectory && existsSync(options.staticDirectory)) {
     const index = readFileSync(join(options.staticDirectory, 'index.html'), 'utf8');
+    // Authorize only the fixed first-paint script shipped in the client document.
+    const startupScript = /<script id="story-startup-layout">([\s\S]*?)<\/script>/.exec(index)?.[1];
+    const startupScriptHash = startupScript && createHash('sha256').update(startupScript.replace(/\r\n?/g, '\n')).digest('base64');
     const defaultFavicon = faviconLinks('dark');
     const defaultInstall = installIconLinks('dark');
     const sendIndex = (reply: FastifyReply) => {
       const nonce = randomBytes(24).toString('base64');
-      reply.header('Content-Security-Policy', contentSecurityPolicy(nonce));
+      reply.header('Content-Security-Policy', contentSecurityPolicy(nonce, startupScriptHash));
       reply.header('Cache-Control', 'no-store');
       // Appearance failure must not prevent login or recovery; the authenticated read reports it.
       let settings = defaultAppearance;
@@ -1235,6 +1241,10 @@ export async function createApp(options: {
     throw error;
   }
   const { store, storyReader, auth, coordinator, backups } = services;
+  if (!options.listen?.signal.aborted) {
+    try { prunePreUpgradeSnapshots(options.database); }
+    catch (error) { console.warn('Pre-upgrade backup cleanup deferred.', error); }
+  }
   acceptingRequests = true;
   return { app, store, coordinator, lan };
 }

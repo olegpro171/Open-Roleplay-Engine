@@ -1,5 +1,4 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { dismissWarning } from './warning-dialog';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -57,7 +56,7 @@ async function memoryStory(page: Page, url: string, title: string, length: numbe
     data: { ...defaultContextPreset, name: `${title} preset`, minTail: 2, batchSize: 2, promotionGroup: 2 },
   });
   const { id } = await write<{ id: string }>('POST', '/api/chats', {
-    title, targetInputTokens: 200, connectionId: connection.id, contextPresetId: preset.id, promptId,
+    title, targetInputTokens: 200, memoryMode: 'target', connectionId: connection.id, contextPresetId: preset.id, promptId,
     characterId: null, personaId: null,
   });
   const path = `/api/chats/${id}`;
@@ -82,10 +81,11 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
   const calls = () => read<unknown[]>('/__test/requests');
   const initial = await plan();
   await openChatTool(page, 'Inspect memory');
-  const sidebarEstimate = page.locator('.chat-details dl > div').filter({ has: page.getByText('Input', { exact: true }) }).locator('dd');
+  const sidebarEstimate = page.locator('.chat-details .sidebar-request dd');
   const memoryEstimate = page.getByText(/^Estimated input: [\d,]+ \/ 200$/);
   const format = (input: number) => input.toLocaleString('en');
-  await expect(sidebarEstimate).toHaveText(`≈ ${format(initial.inputTokens)} / 200`);
+  await expect(page.locator('.chat-details .sidebar-limit')).toHaveText('Input target200');
+  await expect(sidebarEstimate).toHaveText(`≈ ${format(initial.inputTokens)} tokens`);
   await expect(memoryEstimate).toHaveText(`Estimated input: ${format(initial.inputTokens)} / 200`);
 
   await page.request.post('/__test/mode', { data: { mode: 'hold' } });
@@ -111,7 +111,7 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
       await expect(memoryEstimate).toHaveText(`Estimated input: ${format(progress.inputTokens)} / 200`);
       if (width === 390) await toggle.click();
       await expect(sidebarEstimate).toBeVisible();
-      await expect(sidebarEstimate).toHaveText(`≈ ${format(progress.inputTokens)} / 200`);
+      await expect(sidebarEstimate).toHaveText(`≈ ${format(progress.inputTokens)} tokens`);
       if (width === 390) await toggle.click();
     }
   }
@@ -412,7 +412,12 @@ test('Send pauses for deletion review, survives reload, and resumes only after c
   await expect(page.locator(`[data-summary-id="${summary.id}"]`)).toHaveClass(/deleting/);
   await inspectReview(page, review, testInfo, browserApp.url, 'Decline and stop');
   await review.getByRole('button', { name: 'Decline and stop', exact: true }).click();
-  await dismissWarning(page, 'Last preparation stopped: The owning response was cancelled. Committed memory remains selected.');
+  const stoppedNotice = page.getByRole('status').filter({ hasText: 'Memory preparation stopped' });
+  await expect(stoppedNotice).toContainText('The owning response was cancelled. Committed memory remains selected.');
+  await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
+  await stoppedNotice.getByRole('button', { name: 'Dismiss' }).press('Enter');
+  await expect(stoppedNotice).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeFocused();
   await expect(review).toHaveCount(0);
   expect((await state()).context.summaries.map(node => node.id)).toContain(summary.id);
   expect((await state()).turns.at(-1)?.complete).toBe(false);
@@ -681,7 +686,7 @@ test('saves maximum compression across both editors and gauges input against cap
   await expect(maximum).toBeFocused();
   await expect(maximum).toBeChecked();
   await expect(page.getByLabel('Target input tokens')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Save and return' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await state()).settings).toMatchObject({ memoryMode: 'maximum', targetInputTokens: 200 });
   await openChatTool(page, 'Inspect memory');
   const memory = page.getByRole('region', { name: 'Memory', exact: true });
@@ -714,14 +719,18 @@ test('saves maximum compression across both editors and gauges input against cap
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
   const sidebar = page.getByRole('complementary', { name: 'Current chat', exact: true });
-  const inputRow = sidebar.locator('dl > div').filter({ has: page.getByText('Input', { exact: true }) });
-  await expect(inputRow.locator('dt')).toHaveText('Input');
-  await expect(inputRow.locator('dd')).toHaveText(/^≈ [\d,]+ \/ 99,000$/);
-  await sidebar.locator('.context-dropdown summary').click();
-  await expect(sidebar.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
+  const inputRow = sidebar.locator('.sidebar-request');
+  await expect(sidebar.locator('.sidebar-limit')).toHaveText('Input capacity99,000');
+  await expect(inputRow.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
+  await expect(inputRow.locator('dd')).toHaveText(/^≈ [\d,]+ tokens$/);
+  const dropdown = sidebar.locator('.context-dropdown');
+  await expect(dropdown.locator('summary')).toHaveAccessibleName('Context 2 summaries');
+  await dropdown.locator('summary').click();
+  await expect(dropdown.getByRole('heading', { name: 'Input breakdown' })).toBeVisible();
   await sidebar.getByRole('button', { name: 'Prompt peek' }).click();
   const peek = page.getByRole('dialog', { name: 'Prompt peek' });
   await expect(peek.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
+  await expect(peek.getByRole('region', { name: 'Estimated input' })).toContainText('of input capacity (99,000)');
   await peek.getByRole('button', { name: 'Close peek' }).click();
   await openChatTool(page, 'Pinned turns');
   const pins = page.getByRole('dialog', { name: 'Pinned turns' });

@@ -11,12 +11,12 @@ const hint = (control: Locator) => control.evaluate(button => {
   return style.visibility === 'visible' && style.content !== 'none' ? style.content : '';
 });
 
-for (const windows of [false, true]) {
-  const platform = windows ? 'Win32' : 'MacIntel';
+for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
+  const alt = platform !== 'MacIntel';
+  const mod = alt ? 'Alt' : 'Control';
   test(`X cancels the running suggestion or response on ${platform}`, async ({ page }) => {
     await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { value }), platform);
     const f = await setupScene(page, 'Mira waits.');
-    const mod = windows ? 'Alt' : 'Control';
     const composer = page.getByLabel('Your next turn');
     const panel = page.getByRole('region', { name: 'Suggested turn' });
     const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
@@ -59,7 +59,6 @@ for (const windows of [false, true]) {
     const panel = page.getByRole('region', { name: 'Suggested turn' });
     const suggestionNext = panel.getByRole('button', { name: 'Next suggestion' });
     const storyNext = page.getByRole('button', { name: 'Next response' });
-    const mod = windows ? 'Alt' : 'Control';
     const regenerate = () => composer.press(mod + '+r');
     await composer.fill('Ask for the lantern.');
     await composer.press('Control+i');
@@ -101,8 +100,7 @@ for (const windows of [false, true]) {
     const f = await setupScene(page);
     await f.write('/api/__test/transcripts/' + f.chatId, { revision: (await f.state()).revision, turns }, 'PUT');
     await expect(page.getByText('Latest reply', { exact: true })).toBeVisible();
-    const mod = windows ? 'Alt' : 'Control';
-    const press = (mac: string, win = mac) => page.keyboard.press(mod + '+' + (windows ? win : mac));
+    const press = (controlKey: string, altKey = controlKey) => page.keyboard.press(mod + '+' + (alt ? altKey : controlKey));
     const input = page.getByLabel('Your next turn');
     await input.fill('My draft');
     const unfocus = () => input.evaluate(field => field.blur());
@@ -118,9 +116,16 @@ for (const windows of [false, true]) {
       await expect(dialog).toBeHidden();
     }
     await press('S');
-    await expect(page.getByLabel('Chat title', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Return without saving' }).click();
+    const title = page.getByLabel('Chat title', { exact: true });
+    await expect(title).toBeVisible();
+    await title.fill('Saved chat title');
+    await title.press(alt ? 'Control+s' : 'Meta+s');
+    await expect.poll(async () => (await f.state()).settings.title).toBe('Saved chat title');
+    await expect(title).toBeEnabled();
+    await title.fill('Revised chat title');
+    await title.press(mod + '+s');
     await expect(input).toBeVisible();
+    expect((await f.state()).settings.title).toBe('Revised chat title');
     await expect(input).not.toBeFocused();
     await press('M');
     await expect(page.getByRole('region', { name: 'Memory', exact: true })).toBeVisible();
@@ -134,7 +139,7 @@ for (const windows of [false, true]) {
     const first = page.getByRole('article', { name: 'Turn 1', exact: true });
     const edit = turn.getByRole('button', { name: 'Edit input' });
     await input.focus();
-    if (!windows) {
+    if (!alt) {
       await press('E');
       await expect(input).toBeFocused();
       await page.keyboard.down(mod);
@@ -143,8 +148,8 @@ for (const windows of [false, true]) {
     }
     await unfocus();
     // A Cyrillic character on the same physical key invokes the same action.
-    await page.locator('body').dispatchEvent('keydown', { key: windows ? 'ц' : 'у', code: windows ? 'KeyW' : 'KeyE',
-      altKey: windows, ctrlKey: !windows });
+    await page.locator('body').dispatchEvent('keydown', { key: alt ? 'ц' : 'у', code: alt ? 'KeyW' : 'KeyE',
+      altKey: alt, ctrlKey: !alt });
     await expect(page.getByLabel('Edit user text')).toHaveValue('Latest question');
     await press('Shift+X', 'C');
     await expect(page.getByRole('dialog', { name: 'Close chat' })).toBeVisible();
@@ -160,7 +165,7 @@ for (const windows of [false, true]) {
     expect(await f.calls()).toHaveLength(0);
 
     for (const ignored of [{ repeat: true }, { isComposing: true }, { keyCode: 229 }, { metaKey: true }]) {
-      await input.dispatchEvent('keydown', { key: 'r', code: 'KeyR', ctrlKey: !windows, altKey: windows, ...ignored });
+      await input.dispatchEvent('keydown', { key: 'r', code: 'KeyR', ctrlKey: !alt, altKey: alt, ...ignored });
     }
     await turn.getByLabel('Response version', { exact: true }).press(mod + '+r');
     expect(await f.calls()).toHaveLength(0);
@@ -169,7 +174,7 @@ for (const windows of [false, true]) {
     await press('R');
     await expect.poll(async () => (await f.calls()).length).toBe(1);
     // A held key must never cancel or delete through auto-repeat.
-    await input.dispatchEvent('keydown', { key: 'x', code: 'KeyX', altKey: windows, ctrlKey: !windows, repeat: true });
+    await input.dispatchEvent('keydown', { key: 'x', code: 'KeyX', altKey: alt, ctrlKey: !alt, repeat: true });
     await press('Shift+D');
     await press('R');
     await expect(page.getByRole('dialog')).toBeHidden();
@@ -184,7 +189,12 @@ for (const windows of [false, true]) {
     await page.keyboard.down(mod);
     expect(await hint(page.getByRole('menuitem', { name: 'Delete turn' }))).toContain('⇧D');
     await page.keyboard.up(mod);
-    await press('Shift+D');
+    const handledDelete = await page.getByRole('menuitem', { name: 'Delete turn' }).evaluate((item, altKey) => {
+      const event = new KeyboardEvent('keydown', { key: 'D', code: 'KeyD', shiftKey: true,
+        ctrlKey: !altKey, altKey, bubbles: true, cancelable: true });
+      return !item.dispatchEvent(event);
+    }, alt);
+    expect(handledDelete).toBe(true);
     const confirm = page.getByRole('dialog', { name: 'Delete turn?' });
     await expect(confirm).toBeVisible();
     await page.keyboard.press('Escape');
@@ -223,8 +233,9 @@ test('Ctrl+X stays available for Cut in the Linux composer during generation', a
   await page.keyboard.down('Control');
   expect(await hint(cancel)).toBe('');
   await page.keyboard.up('Control');
-  await cancel.focus();
-  await page.keyboard.press('Control+x');
+  await expect(cancel).toBeEnabled();
+  await expect(cancel).toHaveAttribute('aria-keyshortcuts', 'Alt+X');
+  await composer.press('Alt+x');
   await expect(page.getByRole('region', { name: 'Suggested turn' })).toBeHidden();
 });
 
@@ -297,7 +308,12 @@ test('Ctrl+E reopens the latest input after cancelling or saving a keyboard edit
   await expect(draft).toHaveValue('My next turn');
   await page.keyboard.press('Control+e');
   await expect(editor).toHaveValue('Latest question');
+  await expect(page.getByRole('button', { name: 'Cancel edit' })).toHaveAttribute('aria-keyshortcuts', 'Control+Escape');
+  await editor.fill('Keep this edit until I cancel');
   await editor.press('Escape');
+  await expect(editor).toHaveValue('Keep this edit until I cancel');
+  await expect(editor).not.toBeFocused();
+  await page.keyboard.press('Control+Escape');
   await expect(draft).toHaveValue('My next turn');
 
   const opener = page.getByRole('button', { name: 'Guidance', exact: true });
@@ -309,7 +325,7 @@ test('Ctrl+E reopens the latest input after cancelling or saving a keyboard edit
   await expect(opener).toBeFocused();
   await page.keyboard.press('Control+e');
   await expect(editor).toHaveValue('Revised question');
-  await editor.press('Escape');
+  await editor.press('Control+Escape');
   await expect(opener).toBeFocused();
 });
 
@@ -342,7 +358,8 @@ test('a context menu clears Story and workspace hints even when the page misses 
   await page.keyboard.up('Control');
 });
 
-test('Story hints stay aligned in every theme on desktop and compact layouts', async ({ page }, info) => {
+test('Linux Story hints stay aligned in every theme on desktop and compact layouts', async ({ page }, info) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Linux x86_64' }));
   const f = await setupScene(page);
   await f.write('/api/__test/transcripts/' + f.chatId, { revision: (await f.state()).revision, turns }, 'PUT');
   for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
@@ -353,23 +370,22 @@ test('Story hints stay aligned in every theme on desktop and compact layouts', a
       const edit = latest.getByRole('button', { name: 'Edit response' });
       await expect(edit).toBeVisible();
       const bounds = await edit.boundingBox();
-      const modifier = (await page.evaluate(() => navigator.platform.startsWith('Win'))) ? 'Alt' : 'Control';
-      await page.keyboard.down(modifier);
-      expect(await hint(edit)).toContain(modifier === 'Alt' ? 'A' : '⇧E');
+      await page.keyboard.down('Alt');
+      expect(await hint(edit)).toContain('A');
       await expect(edit).toHaveAccessibleName('Edit response');
       expect(await edit.boundingBox()).toEqual(bounds);
       expect(await hint(page.getByRole('article', { name: 'Turn 1', exact: true }).getByRole('button', { name: 'Edit response' }))).toBe('');
       await latest.locator('.turn-controls').screenshot({ path: info.outputPath(theme + '-' + width + '-turn.png') });
       if (width === 390) {
-        await page.keyboard.up(modifier);
+        await page.keyboard.up('Alt');
         await page.getByRole('button', { name: /Chat details$/ }).click();
-        await page.keyboard.down(modifier);
+        await page.keyboard.down('Alt');
       }
       const sidebar = page.locator('.chat-page-actions');
       expect(await hint(sidebar.getByRole('button', { name: 'Chat settings' }))).toContain('S');
       await sidebar.screenshot({ path: info.outputPath(theme + '-' + width + '-chat.png') });
       if (width === 390) await page.keyboard.press('Escape');
-      await page.keyboard.up(modifier);
+      await page.keyboard.up('Alt');
       expect(await hint(edit)).toBe('');
     }
   }

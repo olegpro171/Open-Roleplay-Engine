@@ -1,5 +1,7 @@
 import { expect, type Locator } from '@playwright/test';
+import { themeSchema } from '../../src/shared/appearance';
 import { test } from './isolated-app';
+import { selectLibraryCategory } from './library-card-helpers';
 import { setupScene } from './scene-fixture';
 import { navigateWorkspace } from './workspace-navigation';
 
@@ -15,9 +17,60 @@ async function hint(locator: Locator, pseudo = '::after') {
   }, pseudo);
 }
 
-for (const platform of ['MacIntel', 'Win32']) {
+test('compact Library cards align with the controls and show hints in the upper corner', async ({ page }, testInfo) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
+  const scene = await setupScene(page);
+  for (const theme of themeSchema.options) {
+    await scene.setTheme(theme);
+    await navigateWorkspace(page, 'Libraries');
+    for (const [section, title] of [['Connections', 'Opening connection'], ['Characters', 'Mira'], ['Chats', 'The overdue ferry']]) {
+      await selectLibraryCategory(page, section);
+      const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+      const opener = card.getByRole('button', { name: title, exact: true });
+      const controls = page.locator('.library-browse-controls');
+      for (const width of [320, 390, 800, 801]) {
+        await page.setViewportSize({ width, height: 844 });
+        const bounds = await card.boundingBox();
+        const controlBounds = await controls.boundingBox();
+        if (!bounds || !controlBounds) throw new Error('Missing card or browse controls');
+        expect(bounds.x, `${section} card left edge at ${width}px`).toBe(controlBounds.x);
+        expect(bounds.x + bounds.width).toBe(controlBounds.x + controlBounds.width);
+        expect(await hint(opener, '::before')).toBe('');
+        await page.keyboard.down('Shift');
+        try {
+          expect(await hint(opener, '::before')).toContain('⇧1');
+          expect(await card.boundingBox()).toEqual(bounds);
+          const hintBox = await opener.evaluate(button => {
+            const style = getComputedStyle(button, '::before');
+            const card = button.closest('article')!;
+            const rect = card.getBoundingClientRect();
+            const right = rect.left + card.clientLeft + card.clientWidth - parseFloat(style.right);
+            const top = rect.top + card.clientTop + parseFloat(style.top);
+            return { left: right - parseFloat(style.width), right, bottom: top + parseFloat(style.height) };
+          });
+          if (width <= 800) {
+            const actionIcon = await card.getByRole('button', { name: `Actions for ${title}`, exact: true }).locator('svg').boundingBox();
+            if (!actionIcon) throw new Error('Missing card action icon');
+            expect(hintBox.left).toBeGreaterThan(bounds.x + bounds.width / 2);
+            expect(hintBox.right).toBeLessThan(bounds.x + bounds.width);
+            expect(hintBox.bottom).toBeLessThanOrEqual(actionIcon.y);
+          } else {
+            expect(hintBox.right).toBeLessThan(bounds.x);
+          }
+          if ((section === 'Connections' && (width === 390 || width === 801)) || (theme === 'dark' && width === 390)) {
+            await page.screenshot({ path: testInfo.outputPath(`${section}-${theme}-${width}.png`) });
+          }
+        } finally {
+          await page.keyboard.up('Shift');
+        }
+      }
+    }
+  }
+});
+
+for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
   test(`library controls follow their shortcuts on ${platform}`, async ({ page }) => {
-    const mod = platform === 'Win32' ? 'Alt' : 'Control';
+    const mod = platform === 'MacIntel' ? 'Control' : 'Alt';
     await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { value }), platform);
     await setupScene(page);
     await navigateWorkspace(page, 'Libraries');
@@ -111,10 +164,10 @@ test('shift-digits open the filtered, sorted results and respect text, overlays 
   await expect(name).toHaveValue('Visitor 10');
 });
 
-for (const platform of ['MacIntel', 'Win32']) {
+for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
   test(`library editor shortcuts save, cancel and switch sections on ${platform}`, async ({ page }) => {
-    const mod = platform === 'Win32' ? 'Alt' : 'Control';
-    const inPlace = platform === 'Win32' ? 'Control' : 'Meta';
+    const mod = platform === 'MacIntel' ? 'Control' : 'Alt';
+    const inPlace = platform === 'MacIntel' ? 'Meta' : 'Control';
     await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { value }), platform);
     await setupScene(page);
     await navigateWorkspace(page, 'Libraries');

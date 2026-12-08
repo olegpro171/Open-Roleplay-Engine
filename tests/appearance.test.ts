@@ -37,7 +37,7 @@ it('validates app-wide defaults, preserves chat and library state, and reloads t
     expect(initial.json()).toEqual({ revision: 0, settings: defaultAppearance });
     const before = instance.store.snapshot();
     const libraryBefore = instance.store.libraries();
-    const settings = { theme: 'light', appIconTheme: null, characterSpeechColor: '#EEAA88', personaSpeechColor: '#88cc99', chatTextScale: 120, displayCharacterPicture: false, showReasoningDuringGeneration: true };
+    const settings = { chatColumnWidth: 700, theme: 'light', appIconTheme: null, characterSpeechColor: '#EEAA88', personaSpeechColor: '#88cc99', chatTextScale: 120, displayCharacterPicture: false, showReasoningDuringGeneration: true, showTurnTokenUsage: true };
     const saved = await instance.app.inject({ method: 'PUT', url: '/api/application/appearance', headers: auth, payload: { revision: 0, settings } });
     expect(saved.statusCode).toBe(200);
     expect(saved.json()).toEqual({ revision: 1, settings: { ...settings, characterSpeechColor: '#eeaa88' } });
@@ -101,12 +101,12 @@ it('reads version-1 colors with default text size and upgrades on save without l
   const legacy = JSON.stringify({ version: 1, revision: 7, settings: colors });
   fs.writeFileSync(file, legacy);
   const settings = new AppearanceSettings(file);
-  expect(settings.status()).toEqual({ revision: 7, settings: { ...colors, theme: 'dark', appIconTheme: null, chatTextScale: 100, displayCharacterPicture: true, showReasoningDuringGeneration: false } });
+  expect(settings.status()).toEqual({ revision: 7, settings: { ...colors, theme: 'dark', chatColumnWidth: 1050, appIconTheme: null, chatTextScale: 100, displayCharacterPicture: true, showReasoningDuringGeneration: false, showTurnTokenUsage: false } });
   expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
   settings.save({ revision: 7, settings: { ...colors, theme: 'dark', chatTextScale: 90 } });
-  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ version: 6, revision: 8, settings: { ...colors, theme: 'dark', appIconTheme: null, chatTextScale: 90, displayCharacterPicture: true, showReasoningDuringGeneration: false } });
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ version: 8, revision: 8, settings: { ...colors, theme: 'dark', chatColumnWidth: 1050, appIconTheme: null, chatTextScale: 90, displayCharacterPicture: true, showReasoningDuringGeneration: false, showTurnTokenUsage: false } });
   const reopened = new AppearanceSettings(file);
-  expect(reopened.save({ revision: 8, settings: { ...colors, theme: 'dark', personaSpeechColor: '#abcdef' } })).toEqual({ revision: 9, settings: { ...colors, theme: 'dark', appIconTheme: null, personaSpeechColor: '#abcdef', chatTextScale: 90, displayCharacterPicture: true, showReasoningDuringGeneration: false } });
+  expect(reopened.save({ revision: 8, settings: { ...colors, theme: 'dark', personaSpeechColor: '#abcdef' } })).toEqual({ revision: 9, settings: { ...colors, theme: 'dark', chatColumnWidth: 1050, appIconTheme: null, personaSpeechColor: '#abcdef', chatTextScale: 90, displayCharacterPicture: true, showReasoningDuringGeneration: false, showTurnTokenUsage: false } });
 });
 
 it('defaults version-2 pictures to visible and preserves a hidden preference across older-client saves', () => {
@@ -115,15 +115,15 @@ it('defaults version-2 pictures to visible and preserves a hidden preference acr
   const legacy = JSON.stringify({ version: 2, revision: 12, settings: previous });
   fs.writeFileSync(file, legacy);
   const settings = new AppearanceSettings(file);
-  expect(settings.status()).toEqual({ revision: 12, settings: { ...previous, theme: 'dark', appIconTheme: null, displayCharacterPicture: true, showReasoningDuringGeneration: false } });
+  expect(settings.status()).toEqual({ revision: 12, settings: { ...previous, theme: 'dark', chatColumnWidth: 1050, appIconTheme: null, displayCharacterPicture: true, showReasoningDuringGeneration: false, showTurnTokenUsage: false } });
   expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
   const hidden = settings.save({ revision: 12, settings: { ...previous, theme: 'dark', displayCharacterPicture: false, showReasoningDuringGeneration: false } });
   expect(hidden.settings.displayCharacterPicture).toBe(false);
-  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ version: 6, ...hidden });
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ version: 8, ...hidden });
   const reopened = new AppearanceSettings(file);
   expect(reopened.status()).toEqual(hidden);
-  expect(reopened.save({ revision: 13, settings: previous })).toEqual({ revision: 14, settings: { ...previous, theme: 'dark', appIconTheme: null, displayCharacterPicture: false, showReasoningDuringGeneration: false } });
-  expect(reopened.save({ revision: 14, settings: { characterSpeechColor: '#abcdef', personaSpeechColor: previous.personaSpeechColor } })).toEqual({ revision: 15, settings: { ...previous, theme: 'dark', appIconTheme: null, characterSpeechColor: '#abcdef', displayCharacterPicture: false, showReasoningDuringGeneration: false } });
+  expect(reopened.save({ revision: 13, settings: previous })).toEqual({ revision: 14, settings: { ...previous, theme: 'dark', chatColumnWidth: 1050, appIconTheme: null, displayCharacterPicture: false, showReasoningDuringGeneration: false, showTurnTokenUsage: false } });
+  expect(reopened.save({ revision: 14, settings: { characterSpeechColor: '#abcdef', personaSpeechColor: previous.personaSpeechColor } })).toEqual({ revision: 15, settings: { ...previous, theme: 'dark', chatColumnWidth: 1050, appIconTheme: null, characterSpeechColor: '#abcdef', displayCharacterPicture: false, showReasoningDuringGeneration: false, showTurnTokenUsage: false } });
 });
 
 it('preserves version-3 colors and revisions, then saves theme defaults and retains theme for older clients', () => {
@@ -132,13 +132,13 @@ it('preserves version-3 colors and revisions, then saves theme defaults and reta
   const legacy = JSON.stringify({ version: 3, revision: 12, settings: previous });
   fs.writeFileSync(file, legacy);
   const settings = new AppearanceSettings(file);
-  expect(settings.status()).toEqual({ revision: 12, settings: { ...previous, theme: 'dark', appIconTheme: null, showReasoningDuringGeneration: false } });
+  expect(settings.status()).toEqual({ revision: 12, settings: { ...previous, theme: 'dark', chatColumnWidth: 1050, appIconTheme: null, showReasoningDuringGeneration: false, showTurnTokenUsage: false } });
   expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
   const light = settings.save({ revision: 12, settings: { ...previous, theme: 'light', characterSpeechColor: null, showReasoningDuringGeneration: false } });
   expect(new AppearanceSettings(file).status()).toEqual(light);
-  expect(light.settings).toEqual({ ...previous, theme: 'light', appIconTheme: null, characterSpeechColor: null, showReasoningDuringGeneration: false });
+  expect(light.settings).toEqual({ ...previous, theme: 'light', chatColumnWidth: 1050, appIconTheme: null, characterSpeechColor: null, showReasoningDuringGeneration: false, showTurnTokenUsage: false });
   const next = settings.save({ revision: 13, settings: { ...previous, characterSpeechColor: '#112233' } });
-  expect(next.settings).toEqual({ ...previous, theme: 'light', appIconTheme: null, characterSpeechColor: '#112233', showReasoningDuringGeneration: false });
+  expect(next.settings).toEqual({ ...previous, theme: 'light', chatColumnWidth: 1050, appIconTheme: null, characterSpeechColor: '#112233', showReasoningDuringGeneration: false, showTurnTokenUsage: false });
   for (const theme of [null, 'system', '', 1]) {
     expect(() => settings.save({ revision: 14, settings: { ...next.settings, theme } })).toThrow();
     expect(settings.status()).toEqual(next);
@@ -174,9 +174,11 @@ it.each(themeSchema.options)('renders %s before login without exposing saved app
 
 it('upgrades version-4 preferences with reasoning hidden and preserves explicit visibility for older clients', () => {
   const file = join(directory(), 'settings.appearance.json');
-  const { showReasoningDuringGeneration: omitted, appIconTheme, ...previous } = defaultAppearance;
+  const { showReasoningDuringGeneration: omitted, appIconTheme, chatColumnWidth, showTurnTokenUsage, ...previous } = defaultAppearance;
+  expect(chatColumnWidth).toBe(1050);
   expect(omitted).toBe(false);
   expect(appIconTheme).toBeNull();
+  expect(showTurnTokenUsage).toBe(false);
   const legacy = JSON.stringify({ version: 4, revision: 12, settings: { ...previous, theme: 'light', characterSpeechColor: '#123456' } });
   fs.writeFileSync(file, legacy);
   const settings = new AppearanceSettings(file);
@@ -185,7 +187,7 @@ it('upgrades version-4 preferences with reasoning hidden and preserves explicit 
   expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
   const enabled = settings.save({ revision: 12, settings: { ...loaded.settings, showReasoningDuringGeneration: true } });
   expect(enabled.settings.showReasoningDuringGeneration).toBe(true);
-  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ version: 6, ...enabled });
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ version: 8, ...enabled });
   const reopened = new AppearanceSettings(file);
   expect(reopened.status()).toEqual(enabled);
   const olderSave = reopened.save({ revision: 13, settings: previous });
@@ -212,16 +214,16 @@ it('pins the install artwork across theme changes, older-client saves and server
   const appearance = new AppearanceSettings(appearanceFile);
   let instance = await createApp({ database, staticDirectory });
   try {
-    expect(appearance.status()).toEqual({ revision: 6, settings: { ...previous, appIconTheme: null } });
+    expect(appearance.status()).toEqual({ revision: 6, settings: { ...previous, chatColumnWidth: 1050, appIconTheme: null, showTurnTokenUsage: false } });
     expect(fs.readFileSync(appearanceFile, 'utf8')).toBe(legacy);
     const pinned = appearance.save({ revision: 6, settings: { ...previous, appIconTheme: 'light' } });
-    expect(pinned).toEqual({ revision: 7, settings: { ...previous, appIconTheme: 'light' } });
+    expect(pinned).toEqual({ revision: 7, settings: { ...previous, chatColumnWidth: 1050, appIconTheme: 'light', showTurnTokenUsage: false } });
     for (const invalid of ['system', false, 1]) {
       expect(() => appearance.save({ revision: 7, settings: { ...previous, appIconTheme: invalid } })).toThrow();
       expect(appearance.status()).toEqual(pinned);
     }
     const changed = appearance.save({ revision: 7, settings: { ...previous, theme: 'porcelain' } });
-    expect(changed).toEqual({ revision: 8, settings: { ...previous, theme: 'porcelain', appIconTheme: 'light' } });
+    expect(changed).toEqual({ revision: 8, settings: { ...previous, theme: 'porcelain', chatColumnWidth: 1050, appIconTheme: 'light', showTurnTokenUsage: false } });
     await instance.app.close();
     instance = await createApp({ database, staticDirectory });
     const html = await instance.app.inject({ method: 'GET', url: '/' });
@@ -236,4 +238,43 @@ it('pins the install artwork across theme changes, older-client saves and server
     expect(following.statusCode).toBe(200);
     expect(following.body).toContain('href="/site-porcelain.webmanifest"');
   } finally { await instance.app.close(); }
+});
+
+it('loads the original column width from version 6 and keeps a custom width across older-client saves', () => {
+  const file = join(directory(), 'settings.appearance.json');
+  const previous = { theme: 'porcelain', appIconTheme: 'light', characterSpeechColor: '#112233', personaSpeechColor: null,
+    chatTextScale: 120, displayCharacterPicture: false, showReasoningDuringGeneration: true };
+  const legacy = JSON.stringify({ version: 6, revision: 19, settings: previous });
+  fs.writeFileSync(file, legacy);
+  const settings = new AppearanceSettings(file);
+  expect(settings.status()).toEqual({ revision: 19, settings: { ...previous, chatColumnWidth: 1050, showTurnTokenUsage: false } });
+  expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
+  settings.save({ revision: 19, settings: { ...previous, chatColumnWidth: 550 } });
+  const reopened = new AppearanceSettings(file);
+  const saved = reopened.save({ revision: 20, settings: previous });
+  expect(saved).toEqual({ revision: 21, settings: { ...previous, chatColumnWidth: 550, showTurnTokenUsage: false } });
+  for (const invalid of [null, 500, 575, 1100, '550']) {
+    expect(() => reopened.save({ revision: 21, settings: { ...previous, chatColumnWidth: invalid } })).toThrow();
+    expect(reopened.status()).toEqual(saved);
+  }
+});
+
+it('loads version 7 with turn usage hidden and preserves an enabled preference across older-client saves', () => {
+  const file = join(directory(), 'settings.appearance.json');
+  const previous = { theme: 'porcelain', appIconTheme: null, characterSpeechColor: '#112233', personaSpeechColor: null,
+    chatColumnWidth: 700, chatTextScale: 120, displayCharacterPicture: false, showReasoningDuringGeneration: true };
+  const legacy = JSON.stringify({ version: 7, revision: 3, settings: previous });
+  fs.writeFileSync(file, legacy);
+  const settings = new AppearanceSettings(file);
+  expect(settings.status()).toEqual({ revision: 3, settings: { ...previous, showTurnTokenUsage: false } });
+  expect(fs.readFileSync(file, 'utf8')).toBe(legacy);
+  const enabled = settings.save({ revision: 3, settings: { ...previous, showTurnTokenUsage: true } });
+  expect(enabled).toEqual({ revision: 4, settings: { ...previous, showTurnTokenUsage: true } });
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ version: 8, ...enabled });
+  const reopened = new AppearanceSettings(file);
+  expect(reopened.status()).toEqual(enabled);
+  const olderSave = reopened.save({ revision: 4, settings: { ...previous, chatColumnWidth: 750 } });
+  expect(olderSave).toEqual({ revision: 5, settings: { ...enabled.settings, chatColumnWidth: 750 } });
+  expect(() => reopened.save({ revision: 5, settings: { ...olderSave.settings, showTurnTokenUsage: 'false' } })).toThrow();
+  expect(reopened.status()).toEqual(olderSave);
 });

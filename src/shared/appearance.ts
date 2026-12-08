@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+export const chatColumnWidth = { min: 550, max: 1050, step: 50 } as const;
+const chatColumnWidthSchema = z.number().int().min(chatColumnWidth.min).max(chatColumnWidth.max).multipleOf(chatColumnWidth.step);
+
 export const chatTextScales = [90, 100, 110, 120] as const;
 export const chatTextScaleSchema = z.union(chatTextScales.map(scale => z.literal(scale)));
 export type ChatTextScale = z.infer<typeof chatTextScaleSchema>;
@@ -12,10 +15,12 @@ export const appearanceSchema = z.object({
   theme: themeSchema,
   appIconTheme: themeSchema.nullable(),
   chatTextScale: chatTextScaleSchema,
+  chatColumnWidth: chatColumnWidthSchema,
   displayCharacterPicture: z.boolean(),
   showReasoningDuringGeneration: z.boolean(),
+  showTurnTokenUsage: z.boolean(),
 }).strict();
-export const defaultAppearance: Appearance = { theme: 'dark', appIconTheme: null, characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100, displayCharacterPicture: true, showReasoningDuringGeneration: false };
+export const defaultAppearance: Appearance = { theme: 'dark', appIconTheme: null, characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100, chatColumnWidth: chatColumnWidth.max, displayCharacterPicture: true, showReasoningDuringGeneration: false, showTurnTokenUsage: false };
 export const appearanceStatusSchema = z.object({ revision: z.number().int().nonnegative(), settings: appearanceSchema }).strict();
 export type Appearance = z.infer<typeof appearanceSchema>;
 export type AppearanceStatus = z.infer<typeof appearanceStatusSchema>;

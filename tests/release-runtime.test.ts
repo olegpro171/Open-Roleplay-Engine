@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import { execFileSync, fork, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -204,6 +205,28 @@ it('snapshots populated WAL data before upgrade and restores to a new filename',
   } finally { legacy.close(); }
 });
 
+it('rotates existing recovery snapshots by creation timestamp on a healthy start', async () => {
+  const directory = temporary(), path = join(directory, 'chat[1].sqlite');
+  oldDatabase(path).legacy.close();
+  new Store(path).close();
+  const original = readdirSync(directory).find(name => name.includes('.pre-schema-'))!;
+  const older = [1, 2, 3].map(n => `chat[1].sqlite.pre-schema-12-170000000000${n}-${randomUUID()}.sqlite`);
+  for (const name of older) cpSync(join(directory, original), join(directory, name));
+  const active = `chat[1].sqlite.pre-schema-12-1700000000000-${randomUUID()}.sqlite`;
+  cpSync(join(directory, original), join(directory, active));
+  writeFileSync(join(directory, active + '-wal'), 'synthetic companion');
+  const unrelated = `chat[1].sqlite.pre-schema-12-1699999999999-${randomUUID()}.sqlite`;
+  writeFileSync(join(directory, unrelated), 'user file');
+  const archive = 'archived-' + older[0];
+  cpSync(join(directory, original), join(directory, archive));
+  const { app } = await createApp({ database: path });
+  try {
+    expect(readdirSync(directory).filter(name => name.startsWith('chat[1].sqlite.pre-schema-') && name.endsWith('.sqlite')).sort())
+      .toEqual([older[2], original, active, unrelated].sort());
+    expect(existsSync(join(directory, archive))).toBe(true);
+  } finally { await app.close(); }
+});
+
 it('keeps data and releases ownership after a migration fails, retaining its pre-upgrade snapshot', () => {
   const directory = temporary(), path = join(directory, 'broken.sqlite');
   const { legacy, snapshot } = oldDatabase(path); legacy.close();
@@ -215,9 +238,69 @@ it('keeps data and releases ownership after a migration fails, retaining its pre
   expect(db.prepare('SELECT * FROM runtime_owner').all()).toEqual([]);
   db.close();
   expect(readdirSync(directory).filter(name => name.includes('.pre-schema-12-'))).toHaveLength(1);
+  expect(() => new Store(path, migrations)).toThrow();
   const recovered = new Store(path);
+  expect(readdirSync(directory).filter(name => name.includes('.pre-schema-'))).toHaveLength(1);
   expect(recovered.snapshot()).toEqual(snapshot);
   recovered.close();
+});
+
+it('resumes a partially committed upgrade and takes a fresh snapshot after intervening writes', () => {
+  const directory = temporary(), path = join(directory, 'partial.sqlite');
+  oldDatabase(path).legacy.close();
+  const migrations = join(directory, 'migrations');
+  cpSync(migrationsDirectory, migrations, { recursive: true });
+  writeFileSync(join(migrations, '0014_library_sorting.sql'), 'INVALID SQL;');
+  const backups = () => readdirSync(directory).filter(name => name.startsWith('partial.sqlite.pre-schema-'));
+  expect(() => new Store(path, migrations)).toThrow();
+  const original = backups();
+  expect(original).toHaveLength(1);
+  expect(original[0]).toContain('.pre-schema-12-');
+  expect(() => new Store(path, migrations)).toThrow();
+  expect(backups()).toEqual(original);
+
+  const changed = new Database(path);
+  expect(changed.pragma('user_version', { simple: true })).toBe(13);
+  changed.prepare('UPDATE turns SET user_text = ?').run('Changed after failed upgrade');
+  changed.close();
+  new Store(path).close();
+  const next = backups().find(name => name.includes('.pre-schema-13-'));
+  expect(next).toBeDefined();
+  const copy = new Database(join(directory, next!), { readonly: true });
+  try { expect(copy.prepare('SELECT user_text FROM turns').pluck().get()).toBe('Changed after failed upgrade'); }
+  finally { copy.close(); }
+  expect(existsSync(join(directory, original[0]))).toBe(true);
+});
+
+it('uses the original recovery point after a migrating process is killed', () => {
+  const directory = temporary(), path = join(directory, 'killed.sqlite');
+  oldDatabase(path).legacy.close();
+  const migrations = join(directory, 'migrations');
+  cpSync(migrationsDirectory, migrations, { recursive: true });
+  writeFileSync(join(migrations, '0014_library_sorting.sql'), 'KILL DURING MIGRATION');
+  const killed = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+    import Database from 'better-sqlite3';
+    import { Store } from './src/persistence/store.ts';
+    const execute = Database.prototype.exec;
+    Database.prototype.exec = function(sql) {
+      if (sql === 'KILL DURING MIGRATION') process.kill(process.pid, 'SIGKILL');
+      return execute.call(this, sql);
+    };
+    new Store(process.argv[1], process.argv[2]);
+  `, path, migrations], { timeout: 10000 });
+  expect(killed.error).toBeUndefined();
+  expect(killed.status).not.toBe(0);
+  const interrupted = new Database(path, { readonly: true });
+  try {
+    expect(interrupted.pragma('user_version', { simple: true })).toBe(13);
+    expect(interrupted.prepare('SELECT COUNT(*) FROM runtime_owner').pluck().get()).toBe(1);
+  } finally { interrupted.close(); }
+  const restarted = new Store(path);
+  try { expect(restarted.sqlite.prepare('SELECT user_text FROM turns').pluck().get()).toBe('Synthetic original input'); }
+  finally { restarted.close(); }
+  const snapshots = readdirSync(directory).filter(name => name.includes('.pre-schema-'));
+  expect(snapshots).toHaveLength(1);
+  expect(snapshots[0]).toContain('.pre-schema-12-');
 });
 
 it('publishes safe authenticated build identity and labels source builds honestly', async () => {

@@ -1,6 +1,7 @@
+import { InlineNotice } from './InlineNotice';
 import { ConditionWarning, WarningDialog } from './WarningDialog';
 import { LibraryImport } from './LibraryImport';
-import { LocalizedError, useTextState, errorText, t, message as msg, useLocale } from './localization';
+import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale } from './localization';
 import { newId } from './uuid';
 import { CroppedPicture, PictureSquare } from './Pictures';
 import { characterCardLimits } from '../shared/character-card-limits';
@@ -70,7 +71,7 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
         <div className="picture-editor-square">{pending.review.picture?.status === 'ready' ? <CroppedPicture image={pending.review.picture.image} /> : <PictureSquare />}</div>
         <p className="import-description small muted" aria-label={t("character_import.character_description_preview")}>{pending.review.description}</p>
       </div>
-      {pending.review.picture?.status === 'error' && <p role="alert">{t("character_import.cancel_and_select_a_card_with_valid", { message: pending.review.picture.message })}</p>}
+      {pending.review.picture?.status === 'error' && <p role="alert">{t("character_import.cancel_and_select_a_card_with_valid", { message: formatMessage(pending.review.picture.localized ?? pending.review.picture.message) })}</p>}
       <LoreDiagnostics diagnostics={pending.review.diagnostics} />
       <TagImportOptions review={pending.review.tags} policy={pending.policy} change={policy => setPending({ ...pending, policy, requestId: newId() })} disabled={working || pending.uncertain} />
       {pending.review.revision !== revision && !working && !pending.uncertain && <ConditionWarning message={t("character_import.the_library_changed_cancel_and_select_the")} />}
@@ -79,10 +80,11 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
         <button type="button" disabled={busy || working || (!pending.uncertain && pending.review.revision !== revision) || Boolean(pending.review.tags.modes[pending.policy].blocked) || pending.review.picture?.status === 'error'} onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
         {!pending.uncertain && <button type="button" className="quiet" disabled={working || busy} onClick={() => { attempt.current++; analysisAbort.current?.abort(); setPending(null); setError(''); }}>{t("character_import.cancel")}</button>}
       </TagImportActions>
-    </div>}{!hidden && error && <WarningDialog message={pending?.uncertain ? msg('character_import.the_acknowledgement_is_uncertain_the_import_may') : error} close={() => setError('')}
-      actions={pending?.uncertain ? () => <button type="button" className="secondary" disabled={working || busy}
-        onClick={() => void commit()}>{t("character_import.retry_reviewed_character_import")}</button> : undefined}>
-      {pending?.uncertain && <p>{error}</p>}
+    </div>}{!hidden && error && !pending?.uncertain && <InlineNotice message={error} />}
+    {!hidden && error && pending?.uncertain && <WarningDialog message={msg('character_import.the_acknowledgement_is_uncertain_the_import_may')} close={() => setError('')}
+      actions={() => <button type="button" className="secondary" disabled={working || busy}
+        onClick={() => void commit()}>{t("character_import.retry_reviewed_character_import")}</button>}>
+      <p>{error}</p>
     </WarningDialog>}
   </section>;
 }

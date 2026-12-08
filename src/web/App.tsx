@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { BranchReads, BranchReadsContext, SuggestionReads, WorkspaceReads, WorkspaceReadsContext } from './retained-reads';
 import { useRetainedRead } from './useRetainedRead';
 import { popupInput } from './popup-input';
@@ -10,14 +11,15 @@ import { ActionMenu } from './ActionMenu';
 import { impersonate, SuggestionPanel, type SendableSuggestion } from './Impersonation';
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
 import { ChatBranches } from './ChatBranches';
-import { chatGroupId, preferredBranch, readBranchSelections, storeBranchSelection } from './chat-selection';
-import { applyInstallIcon, applyTheme, brandMarkUrl, useTheme } from './theme';
+import { chatGroupId, readBranchSelections, storeBranchSelection } from './chat-selection';
+import { applyInstallIcon, applyTheme, useTheme } from './theme';
 import { faviconLinks } from '../shared/favicon';
 import { stateLabel } from './localization-labels';
 import type { MessageText } from './localization';
 import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from './localization';
 import { chatBehaviorStatusSchema, type ChatBehaviorStatus } from '../shared/chat-behavior';
-import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet, workspaceShortcut } from './composer-shortcuts';
+import { actionShortcut, shortcutFocusScope } from './action-shortcuts';
+import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet, shortcutPopupOpen, workspaceShortcut } from './composer-shortcuts';
 import { appearanceStatusSchema, defaultAppearance, type AppearanceStatus } from '../shared/appearance';
 import { roleplayConnectionId, chatDefaultsStatusSchema, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults';
 import { newId } from './uuid';
@@ -25,7 +27,7 @@ import { Icon } from './Icon';
 import { ApplicationSettings } from './ApplicationSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
-import type { MemorySnapshot } from '../shared/contracts';
+import { ownerPasswordMinLength, ownerPasswordMaxLength, type MemorySnapshot } from '../shared/contracts';
 import { api, ApiError, datasetChanged } from './api';
 import { changeSchema } from '../shared/changes';
 import { observeServerEvents } from './server-events';
@@ -60,6 +62,8 @@ import { ChatMarkdown } from './ChatMarkdown';
 import { ChatTextarea, focusComposerAtEnd, readComposerPosition, restoreComposerPosition } from './ChatTextarea';
 import { ChatDetailsTarget, ChatWorkspace, useEscapeAction } from './ChatWorkspace';
 import { ChatCharacterPortrait } from './Pictures';
+import { StorySkeleton, WorkspaceNavigationSkeleton } from './StorySkeleton';
+import { readStorySidebarLayout, StorySidebarIdentity } from './StorySidebarIdentity';
 import { useComposerKeyboard } from './useComposerKeyboard';
 import { useTouchScrollGuard } from './useTouchScrollGuard';
 import { useSettingsAutosave } from './useSettingsAutosave';
@@ -86,14 +90,18 @@ function keepComposerKeyboard(event: MouseEvent) {
     && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
 }
 function lastChat() {
-  try { return (localStorage.getItem('roleplay-chat') ?? 'main') || null; }
-  catch { return 'main'; }
+  try { return localStorage.getItem('roleplay-chat') || null; }
+  catch { return null; }
 }
 function rememberChat(id: string | null) {
   try {
     // An explicit close must survive reloads, even with saved chats available.
     localStorage.setItem('roleplay-chat', id ?? '');
   } catch { /* Selection is optional; the composer separately reports draft storage failures. */ }
+}
+function storyHasPicture(library: LibrarySnapshot | null, chatId: string | null) {
+  const characterId = library?.chats.find(chat => chat.id === chatId)?.characterId;
+  return Boolean(characterId && library?.characterPictures.some(picture => picture.characterId === characterId));
 }
 
 export function App() {
@@ -137,6 +145,7 @@ export function App() {
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
   const libraryCache = useRef<LibrarySnapshot | null>(null);
   const [liveStory, setSnapshot] = useState<StorySnapshot | null>(null);
+  const [loadingStoryPicture, setLoadingStoryPicture] = useState<{ requestedChat: string; hasPicture: boolean } | null>(null);
   const snapshotRef = useRef(liveStory);
   snapshotRef.current = liveStory;
   const [storyBeforeCommand, setStoryBeforeCommand] = useState<StorySnapshot | null>(null);
@@ -206,13 +215,17 @@ export function App() {
   const refreshReader = useRef<(request: RefreshRequest) => Promise<void>>(async () => {});
   const [refreshQueue] = useState(() => new RefreshQueue(request => refreshReader.current(request)));
   const refresh = useCallback((scope: RefreshScope = fullRefresh, resume?: ResumeRefresh) => refreshQueue.request(scope, resume), [refreshQueue]);
+  const usesComposerDraft = view === 'story' || view === 'request' || view === 'memory';
+  const draftChatId = usesComposerDraft && snapshot?.id === chatId ? chatId : null;
+  const observedDraftChat = useRef(draftChatId);
+  observedDraftChat.current = draftChatId;
   const refreshWithStory = useCallback((id: string, sent: boolean) => {
     const story = snapshotRef.current;
-    if (visibleView.current !== 'story' || story?.id !== id || (!story.suggestion && !sent)) return false;
+    if (observedDraftChat.current !== id || story?.id !== id || (!story.suggestion && !sent)) return false;
     void refresh({ story: true });
     return true;
   }, [refresh]);
-  const drafts = useChatDraft(chatId, view === 'story' && snapshot?.id === chatId ? chatId : null,
+  const drafts = useChatDraft(chatId, draftChatId,
     session?.authenticated === true && !dataChanged, refreshWithStory);
   const [sendableSuggestion, setSendableSuggestion] = useState<SendableSuggestion | null>(null);
   const [applyingSuggestion, setApplyingSuggestion] = useState<{ chatId: string; attempt: StorySuggestion; draft: string; localEditId: string } | null>(null);
@@ -222,6 +235,7 @@ export function App() {
   // Keep the previous display through acknowledgement, unless the player types a newer edit.
   const draft = savingSuggestion && savingSuggestion.localEditId === drafts.localEditId ? savingSuggestion.draft : drafts.text;
   const refreshDraft = drafts.refresh;
+  const notifyDraft = drafts.notify;
   const [busy, setBusy] = useState(false);
   const [awaitingSend, setAwaitingSend] = useState<{ chatId: string; showNotice: boolean } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -346,6 +360,7 @@ export function App() {
         libraryCache.current = null;
         setLibrary(null);
       }
+      if (!current.authenticated) setLoadingStoryPicture(null);
       setSession(current);
       clearServerError();
       return current.authenticated;
@@ -410,13 +425,15 @@ export function App() {
       };
       const cached = libraryCache.current;
       const scope = cached ? requested : fullRefresh;
+      // Creation and import can select a branch before a queued refresh sees it in the library.
+      const readLibrary = scope.library || (requestedChat && !cached?.chats.some(branch => branch.id === requestedChat));
       const libraryQuery = new URLSearchParams({ includeLorebookUses: 'false' });
       if (cached?.builtinPresetCatalog) {
         libraryQuery.set('knownRevision', String(cached.revision));
         libraryQuery.set('knownBuiltinCatalog', cached.builtinPresetCatalog);
       }
       const [update, appearanceResult, defaults, behaviorResult] = await Promise.all([
-        scope.library ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?${libraryQuery}`) : null,
+        readLibrary ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?${libraryQuery}`) : null,
         scope.appearance ? read<unknown>('/application/appearance')
           .then(value => ({ value: appearanceStatusSchema.parse(value), error: null }))
           .catch(error => ({ value: null, error: errorText(error, msg("app.chat_appearance_could_not_be_loaded")) })) : null,
@@ -426,7 +443,7 @@ export function App() {
           .catch(error => ({ value: null, error: errorText(error, msg('chat_behavior.read_failed')) })) : null,
       ]);
       // Keep existing editors/transcript available to copy after a dataset replacement.
-      if (datasetChanged()) return;
+      if (id !== loadId.current || requestedChat !== selectedChat.current || datasetChanged()) return;
       let items: LibrarySnapshot;
       if (!update) {
         if (!cached) throw new LocalizedError(msg('app.library_refresh_has_no_matching_saved_version'));
@@ -435,15 +452,15 @@ export function App() {
         if (!cached || cached.revision !== update.revision) throw new LocalizedError(msg("app.library_refresh_has_no_matching_saved_version"));
         items = { ...cached, chats: update.chats };
       } else items = update;
-      const previousGroup = snapshotRef.current?.groupId;
-      let selected = items.chats.find(branch => branch.id === requestedChat)?.id ?? null;
-      if (!selected && requestedChat !== null) {
-        const groupId = previousGroup && items.chats.some(branch => chatGroupId(branch) === previousGroup)
-          ? previousGroup : items.chats[0] && chatGroupId(items.chats[0]);
-        if (groupId) {
-          const branches = items.chats.filter(branch => chatGroupId(branch) === groupId);
-          selected = preferredBranch(branches, branchSelections.get(groupId))?.id ?? null;
-        }
+      const selected = items.chats.find(branch => branch.id === requestedChat)?.id ?? null;
+      // The loading layout can use confirmed appearance and branch metadata before the transcript arrives.
+      if (appearanceResult?.value) {
+        const nextAppearance = appearanceResult.value;
+        setAppearanceLoaded(true);
+        setAppearance(current => nextAppearance.revision >= current.revision ? nextAppearance : current);
+      }
+      if (requestedChat && snapshotRef.current?.id !== selected) {
+        setLoadingStoryPicture({ requestedChat, hasPicture: storyHasPicture(items, selected) });
       }
       // Reconcile streamed replies at the destination of a pending Send, even from an older page.
       const current = forceLatest.current || (selected && pendingDraftSend.current === selected) ? null : snapshotRef.current;
@@ -477,24 +494,18 @@ export function App() {
         if (readStory) {
           const selectionChanged = snapshotRef.current?.id !== state?.id;
           publishStory(state);
+          setLoadingStoryPicture(null);
           if (state && selectionChanged) {
             const groupId = state.groupId ?? state.id;
             if (branchSelections.get(groupId) !== state.id) {
               setBranchSelections(previous => new Map(previous).set(groupId, state.id));
             }
             storeBranchSelection(groupId, state.id);
-            rememberChat(state.id);
           }
         }
         if (update) setLibrary(items);
         if (scope.tools) setToolRefresh(value => value + 1);
         if (defaults) setChatDefaults(current => defaults.revision >= current.revision ? defaults : current);
-        // A settings save can commit while this refresh is waiting for chat state.
-        if (appearanceResult?.value) {
-          const nextAppearance = appearanceResult.value;
-          setAppearanceLoaded(true);
-          setAppearance(current => nextAppearance.revision >= current.revision ? nextAppearance : current);
-        }
         if (appearanceResult) setAppearanceError(appearanceResult.error);
         if (behaviorResult?.value) {
           const nextBehavior = behaviorResult.value;
@@ -503,7 +514,7 @@ export function App() {
         if (behaviorResult) setChatBehaviorError(behaviorResult.error);
         if (selected !== requestedChat) {
           setChatId(selected); setEdit(null); setPeek(false); setInspectorRequestId('');
-          if (!selected) rememberChat(null);
+          if (lastChat() === requestedChat) rememberChat(null);
         }
         if (!selected) setTab(current => current === 'library' || current === 'data' ? current : 'story');
         setFailure(current => {
@@ -516,17 +527,8 @@ export function App() {
     } catch (error) {
       if (id !== loadId.current || datasetChanged()) return;
       if (error instanceof ApiError && error.status === 401) void refreshSession();
-      else if (error instanceof ApiError && error.status === 404 && requestedChat !== null) {
-        // The branch can be removed after the library read. Resolve again from fresh membership.
-        if (!requested.library) void refresh({ library: true, story: true });
-        else {
-          rememberChat(null);
-          setChatId(null);
-          setSnapshot(null);
-          setEdit(null);
-          setTab(current => current === 'library' || current === 'data' ? current : 'story');
-        }
-      }
+      // The selected branch may have been deleted between the library and story reads.
+      else if (error instanceof ApiError && error.code === 'chat_not_found') void refresh(workspaceRefresh);
       else if (error instanceof ApiError) reportLoadFailure(errorText(error));
       else if (signal.aborted) {
         if (await refreshSession() && id === loadId.current && requestedChat === selectedChat.current && !datasetChanged()) {
@@ -548,7 +550,7 @@ export function App() {
   selectedChat.current = chatId;
   const recoverConnection = useCallback(async () => {
     if (await refreshSession()) {
-      if (selectedChat.current && visibleView.current === 'story') void refreshDraft(selectedChat.current);
+      if (observedDraftChat.current) void refreshDraft(observedDraftChat.current);
       await refresh();
     }
   }, [refreshSession, refresh, refreshDraft]);
@@ -568,7 +570,7 @@ export function App() {
     const opened = () => {
       setServerConnection(value => value + 1);
       setOnline(true); clearServerError(); void refresh();
-      if (selectedChat.current && visibleView.current === 'story') void refreshDraft(selectedChat.current);
+      if (observedDraftChat.current) void refreshDraft(observedDraftChat.current);
     };
     const changed = (event: MessageEvent) => {
       let scope: RefreshScope | null = fullRefresh;
@@ -576,8 +578,8 @@ export function App() {
         const parsed = changeSchema.safeParse(JSON.parse(event.data));
         if (parsed.success) {
           const change = parsed.data;
-          if (change.kind === 'draft' && selectedChat.current === change.chatId && visibleView.current === 'story') {
-            void refreshDraft(change.chatId, change.revision);
+          if (change.kind === 'draft' && selectedChat.current === change.chatId) {
+            notifyDraft(change.chatId, change.revision, observedDraftChat.current === change.chatId);
           }
           scope = scopeForChange(change, selectedChat.current, visibleView.current === 'story');
         }
@@ -593,7 +595,7 @@ export function App() {
     const resumed = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       void resume().then(authenticated => {
-        if (authenticated && selectedChat.current && visibleView.current === 'story') void refreshDraft(selectedChat.current);
+        if (authenticated && observedDraftChat.current) void refreshDraft(observedDraftChat.current);
       });
     };
     window.addEventListener('pageshow', resumed);
@@ -612,14 +614,9 @@ export function App() {
       window.removeEventListener('offline', offline);
       window.removeEventListener('online', online);
     };
-  }, [session?.authenticated, refresh, refreshDraft, refreshSession, clearServerError, reportServerError, recoverConnection]);
+  }, [session?.authenticated, refresh, refreshDraft, notifyDraft, refreshSession, clearServerError, reportServerError, recoverConnection]);
   useEffect(() => {
-    const cached = libraryCache.current;
-    if (session?.authenticated && cached) {
-      // Library already knows a normal destination. A new or imported branch
-      // may need fresh membership before it can be selected.
-      void refresh(chatId && !cached.chats.some(branch => branch.id === chatId) ? workspaceRefresh : { story: true });
-    }
+    if (session?.authenticated && libraryCache.current) void refresh({ story: true });
   }, [chatId, session?.authenticated, refresh]);
   useEffect(() => {
     // State notifications keep the saved window current while it is hidden.
@@ -785,8 +782,13 @@ export function App() {
       : openingPreview ? { kind: 'opening' }
       : continuationPreview ? { kind: 'continuation', turnId: continuationPreview } : undefined);
   const currentRequest = snapshot?.connection && (tab !== 'settings' || preview.estimateCurrent) ? preview.estimate : null;
-  const inspectionCurrent = preview.current;
-  const inspectionError = formatMessage(preview.error) || (!currentRequest && snapshot?.connection ? t('app.counting_current_input') : '');
+  const awaitingDraft = drafts.awaitingRevision && usesComposerDraft && !pending;
+  const inspectionCurrent = preview.current && !awaitingDraft;
+  const liveError = awaitingDraft ? (drafts.syncError ? msg('composer_draft.sync_failed') : '') : preview.error;
+  const retryLive = awaitingDraft ? drafts.retry : preview.retry;
+  const previewError = formatMessage(liveError);
+  const countingInput = !previewError && !currentRequest && Boolean(snapshot?.connection);
+  const inspectionError = previewError || (countingInput ? t('app.counting_current_input') : '');
   const savedConnection = library?.connections.find(item => item.id === roleplayConnectionId(snapshot?.settings.connectionId));
   const sidebarBudget = currentRequest?.budget ?? (snapshot && savedConnection ? {
     memoryMode: usesMaximumCompression(snapshot.settings.memoryMode, summariesEnabled, Boolean(snapshot.settings.contextPresetId)) ? 'maximum' as const : undefined,
@@ -868,6 +870,7 @@ export function App() {
   const enterKeyBehavior = chatBehaviorError ? 'button-only' : chatBehavior?.settings.enterKeyBehavior ?? 'button-only';
   const mobileKeyboard = isPhoneOrTablet(navigator);
   const macKeyboard = isMacKeyboard(navigator);
+  const storySendShortcut = enterKeyBehavior === 'ctrl-enter' && !composerEdit && !continuationTarget;
   const sendTitle = connectionWarning ? t('composer_draft.offline') : authorNote.pending ? t('author_note.pending') : busy ? t('app.saving_changes')
     : continuationTarget
       ? formatMessage(continuationBlocked) || (enterKeyBehavior === 'ctrl-enter' ? t(macKeyboard ? 'continue.shortcut_mac' : 'continue.shortcut_ctrl')
@@ -891,6 +894,13 @@ export function App() {
     if (!event.repeat && !compactChatDetailsOpen()) requestImpersonation();
   });
   const storyShortcutActive = view === 'story' && session?.authenticated === true && Boolean(snapshot && library);
+  const handleStorySendShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.defaultPrevented || !storyShortcutActive || !storySendShortcut
+      || !isComposerSendKey(event, 'ctrl-enter', mobileKeyboard, macKeyboard)) return;
+    if (!shortcutFocusScope(event.target) || shortcutPopupOpen() || compactChatDetailsOpen()) return;
+    event.preventDefault();
+    if (!event.repeat && canSubmit) void send();
+  });
   const cancelGenerationAvailable = Boolean(active && snapshot?.id === chatId && !busy && !dataChanged);
   function cancelGeneration() {
     if (active && cancelGenerationAvailable) void command(() => api(`/generations/${active.id}/cancel`, 'POST', {}));
@@ -911,13 +921,16 @@ export function App() {
     const focusOnTab = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Tab' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
         || event.isComposing || event.keyCode === 229) return;
-      if (compactChatDetailsOpen() || document.querySelector('dialog[open], [role="menu"], [role="listbox"]')) return;
+      if (compactChatDetailsOpen() || shortcutPopupOpen()) return;
       const field = composerForm.current?.elements.namedItem('turn-input');
       if (!(field instanceof HTMLTextAreaElement)) return;
       event.preventDefault();
       field.focus({ preventScroll: true });
     };
-    const onKeyDown = (event: globalThis.KeyboardEvent) => handleImpersonateShortcut(event);
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      handleStorySendShortcut(event);
+      handleImpersonateShortcut(event);
+    };
     // Check for open popups before their own Tab handler can dismiss them.
     window.addEventListener('keydown', focusOnTab, true);
     window.addEventListener('keydown', onKeyDown);
@@ -927,10 +940,20 @@ export function App() {
     };
   }, [storyShortcutActive]);
 
-  function submitWithChatShortcut(event: KeyboardEvent<HTMLTextAreaElement>, allowed: boolean) {
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Escape') {
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || shortcutPopupOpen() || compactChatDetailsOpen()) return;
+      event.preventDefault();
+      event.currentTarget.blur();
+      return;
+    }
+    // The Story handler owns modified Enter for sending. Continue and Save edit are composer actions.
+    if (storySendShortcut) return;
     if (!isComposerSendKey(event.nativeEvent, enterKeyBehavior, mobileKeyboard, macKeyboard)) return;
     event.preventDefault();
-    if (!event.repeat && allowed) event.currentTarget.form?.requestSubmit();
+    if (!event.repeat && (composerEdit ? canSaveEdit : canSubmit)) event.currentTarget.form?.requestSubmit();
   }
 
   async function send() {
@@ -1049,47 +1072,50 @@ export function App() {
     id: 'guidance', kind: 'outcome', occurrence: guidance.id, role: 'status',
     dismissShared: guidance.status === 'updated' ? () => void dismissGuidanceUpdate(snapshot.id, guidance.id) : undefined,
     message: t(`guidance.${guidance.status}`),
-    tone: guidance.status === 'failed' || guidance.status === 'stale' || guidance.status === 'interrupted' ? 'warning' : undefined,
-    action: automaticGuidanceEnabled && authorNote.draft?.automaticGuidanceEnabled !== false && guidance.resultVersion !== null && <span className="guidance-notice-action"><span aria-hidden="true">·</span> <button type="button" className="quiet" onClick={() => {
+    title: guidance.status !== 'updated' ? t('notice.edit_saved') : undefined,
+    tone: guidance.status === 'failed' || guidance.status === 'stale' || guidance.status === 'interrupted' ? 'warning' : 'neutral',
+    action: automaticGuidanceEnabled && authorNote.draft?.automaticGuidanceEnabled !== false && guidance.resultVersion !== null && <button type="button" className="text-link" onClick={() => {
       setViewGuideVersion(guidance.resultVersion); setAuthorNoteOpen(true);
-    }}>{t('guidance.view')}</button></span>,
+    }}>{t('guidance.view')}<Icon name="ArrowShortForward" /></button>,
   });
   if (recoveredEdit) notices.push({
-    id: 'turn-edit', occurrence: `${recoveredEdit.turnId}:${recoveredEdit.part}`, role: 'alert', kind: 'warning', message: t('app.the_edited_turn_was_removed_or_replaced'),
+    tone: 'neutral', title: t('app.unsaved_turn_edit'), id: 'turn-edit', occurrence: `${recoveredEdit.turnId}:${recoveredEdit.part}`, role: 'alert', kind: 'warning', message: t('app.the_edited_turn_was_removed_or_replaced'),
     detail: messageId => <>
       <ChatTextarea textScale={appearance.settings.chatTextScale}
         aria-label={t('app.unsaved_turn_edit')} aria-describedby={messageId}
         value={recoveredEdit.text} onValueChange={text => setEdit({ ...recoveredEdit, text })} />
-      <button type="button" className="secondary" onClick={cancelEdit}>{t('app.close_edit')}</button>
+      <button type="button" className="secondary" aria-keyshortcuts={busy ? undefined : actionShortcut('Escape')}
+        onClick={cancelEdit}>{t('app.close_edit')}</button>
     </>,
   });
   if (!working && preparation?.generationId === null && preparation.error && ['failed', 'interrupted'].includes(preparation.status)) notices.push({
     id: 'preparation', occurrence: preparation.id, role: 'status', kind: 'outcome',
+    title: t('app.memory_preparation_stopped'),
     message: formatMessage(preparation.errorMessage ?? preparation.error),
-    action: <button type="button" className="secondary" onClick={() => openStoryTool('memory')}>{t('app.inspect_memory')}</button>,
+    action: <button type="button" className="text-link" onClick={() => openStoryTool('memory')}>{t('app.inspect_memory')}<Icon name="ArrowShortForward" /></button>,
   });
   if (!active && latest?.kind === 'regeneration' && (latest.status === 'failed' || latest.status === 'interrupted')) notices.push({
-    id: 'regeneration', occurrence: latest.id, role: 'status', kind: 'outcome',
+    title: t('notice.regeneration'), id: 'regeneration', occurrence: latest.id, role: 'status', kind: 'outcome',
     message: formatMessage(latestError ?? msg('app.regeneration_did_not_finish_try_again')),
   });
   if (drafts.recovery) notices.push({
-    id: 'draft-review', occurrence: drafts.recovery.occurrence, role: 'alert', kind: 'warning',
+    tone: 'neutral', title: t('notice.draft_recovery'), id: 'draft-review', occurrence: drafts.recovery.occurrence, role: 'alert', kind: 'warning',
     message: t(drafts.recovery.reason === 'send' ? 'composer_draft.edited_after_send' : 'app.this_browser_draft_predates_a_backup_import'),
     action: <button type="button" onClick={drafts.review}>{t('app.use_recovered_draft')}</button>,
   });
-  if (drafts.storage === 'failed') notices.push({ id: 'draft-storage', role: 'alert', kind: 'warning', message: t('app.draft_could_not_be_saved_in_this') });
+  if (drafts.storage === 'failed') notices.push({ title: t('notice.draft_storage'), id: 'draft-storage', role: 'alert', kind: 'warning', message: t('app.draft_could_not_be_saved_in_this') });
   if (awaitingSend && awaitingSend.chatId === snapshot?.id) {
     if (awaitingSend.showNotice) notices.push({ id: 'awaiting-send', role: 'status', kind: 'progress', message: t('composer_draft.waiting') });
   } else {
-    if (connectionWarning) notices.push({ id: 'offline', role: 'status', kind: 'warning', message: t('composer_draft.offline') });
+    if (connectionWarning) notices.push({ id: 'offline', role: 'status', kind: 'warning', message: t('notice.offline_draft') });
     if (drafts.unconfirmedRequestId && !drafts.recovery) notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
   }
   if (drafts.syncError && !connectionWarning) notices.push({
-    id: 'draft-sync', role: 'alert', kind: 'warning', message: t('composer_draft.sync_failed'),
+    id: 'draft-sync', role: 'alert', kind: 'warning', title: t('composer_draft.sync_failed'), message: t('notice.draft_sync_detail'),
     action: <button type="button" onClick={drafts.retry}>{t('composer_draft.retry_sync')}</button>,
   });
   if (!authorNoteOpen && noteSaveNotice) notices.push({
-    ...noteSaveNotice, role: 'alert',
+    ...noteSaveNotice, role: noteSaveNotice.tone === 'error' ? 'alert' : 'status',
     ...(noteSaveNotice.tone === 'error'
       ? { kind: 'warning', id: 'author-note-save' } as const
       : { kind: 'progress', id: 'author-note-delay' } as const),
@@ -1097,7 +1123,7 @@ export function App() {
       onClick={() => void authorNote.editor.retry()}>{t('settings.retry')}</button>,
   });
   if (!authorNoteOpen && authorNote.storageError && authorNote.pending) notices.push({
-    id: 'author-note-storage', tone: 'error', role: 'alert', kind: 'warning', message: t('author_note.storage_failed'),
+    title: t('notice.guidance_storage'), id: 'author-note-storage', tone: 'error', role: 'alert', kind: 'warning', message: t('author_note.storage_failed'),
   });
   if (!composerEdit && continuationBlocked) notices.push({
     id: 'continuation', occurrence: `${continuationTarget.id}:${continuationBlocked.key}`, role: 'status', kind: 'warning', message: formatMessage(continuationBlocked),
@@ -1118,14 +1144,13 @@ export function App() {
   });
   const hasHiddenNotices = composerNotices.hidden.length > 0;
   const showComposerNotices = t('app.show_composer_notices');
-  useEscapeAction(view === 'story' && edit && !busy && !composerNotices.hidden.includes('turn-edit') ? cancelEdit : undefined);
+  useEscapeAction(view === 'story' && edit && !busy && !composerNotices.hidden.includes('turn-edit') ? cancelEdit : undefined, true);
   const datasetChangeNotice = dataChanged && <ConditionWarning message={msg('app.application_data_was_imported_or_wiped_in')}
     recovery={{ label: t('app.reload_current_data'), run: () => window.location.reload() }} />;
   const failureDialog = !dataChanged && !connectionWarning && error && (failure?.kind === 'loading'
     ? <ConditionWarning message={error} recovery={{ label: t('app.retry_loading'), run: () => { setFailure(null); void refresh(); } }} />
     : <WarningDialog message={error} close={() => setFailure(null)} />);
-  if (!session) return <main className="login"><p>{t("app.opening_ore")}</p>{failureDialog}{connectionDialog}</main>;
-  if (!session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
+  if (session && !session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
   function selectChat(id: string | null, destination: 'story' | 'settings') {
     loadId.current++;
     pageRequest.current?.controller.abort();
@@ -1136,6 +1161,7 @@ export function App() {
     if (deferred) void refresh(deferred.scope, deferred.resume);
     rememberChat(id);
     setChatId(id);
+    setLoadingStoryPicture(null);
     setNewChatRequested(false);
     setTab(destination);
     setStoryBeforeCommand(null);
@@ -1181,9 +1207,64 @@ export function App() {
   function chooseHomeSelection(key: keyof NewChatSelections, id: string | null) {
     setHomeSelections(current => ({ ...current, [key]: id }));
   }
-  if (!library) return <main className="login">{dataChanged ? datasetChangeNotice : <p>{t("app.loading_your_story")}</p>}
-    {failureDialog}
-    {connectionDialog}</main>;
+  const currentWorkspace = tab === 'library' || tab === 'data' ? tab : 'story';
+  const workspaceLabels = {
+    story: t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story'),
+    library: t('app.libraries'), data: t('app.settings'),
+  };
+  function navigateWorkspace(destination: WorkspaceDestination, returnFocus?: HTMLButtonElement) {
+    if (destination === 'library' && tab === 'library') return;
+    leaveEditor(() => {
+      if (destination === 'library') setLibraryTarget(null);
+      if (destination === 'story' && (tab === 'settings' || tab === 'memory' || tab === 'request')) returnToChat();
+      else setTab(destination);
+    }, { returnFocus });
+  }
+  const loading = !failure && !connectionWarning && !dataChanged;
+  const storyLoading = loading && view === 'story' && (!library || !snapshot);
+  const sidebarLayout = storyLoading ? readStorySidebarLayout(chatId) : undefined;
+  const hasPicture = loadingStoryPicture?.requestedChat === chatId ? loadingStoryPicture.hasPicture
+    : storyLoading && library ? storyHasPicture(library, chatId) : undefined;
+  const showCharacterPicture = hasPicture === undefined ? sidebarLayout?.hasPicture ?? false
+    : appearance.settings.displayCharacterPicture && hasPicture;
+  const storySkeleton = storyLoading && <StorySkeleton sidebarVisible={storySidebarVisible} ios={isIOS}
+    titleLines={sidebarLayout?.titleLines} connectionLines={sidebarLayout?.connectionLines} showCharacterPicture={showCharacterPicture}
+    contextHasSubtitle={sidebarLayout?.contextHasSubtitle} loadingLabel={t('app.loading_your_story')} />;
+  const appStyle = {
+    '--chat-column-width': `${appearance.settings.chatColumnWidth}px`,
+    ...(keyboardViewport && {
+      position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
+      '--composer-viewport-height': `${keyboardViewport.height}px`,
+    }),
+  } as CSSProperties;
+  const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
+  const header = <header className="topbar">
+    <div className="brand"><BrandMark /><span className="brand-name">{t('app.ore')}</span></div>
+    {library ? <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
+      presetUpdates={Object.values(library.builtinPresets ?? {}).some(preset => preset.updateAvailable)}
+      busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
+      : <WorkspaceNavigationSkeleton />}
+    {view === 'story' && library && snapshot ? <div className="story-sidebar-control">
+      <button type="button" className="quiet" title={sidebarToggleLabel} aria-label={sidebarToggleLabel}
+        aria-controls="story-sidebar" aria-expanded={storySidebarVisible} onClick={() => setStorySidebarVisible(!storySidebarVisible)}>
+        <Icon name={storySidebarVisible ? 'SidebarHide' : 'SidebarShow'} />
+      </button>
+    </div> : storyLoading && <div className="story-sidebar-control" aria-hidden="true"><span className="story-skeleton-line" /></div>}
+    <div className="chat-details-slot" ref={setChatDetailsTarget}>
+      {storyLoading && <span className="story-skeleton-line story-skeleton-chat-title" aria-hidden="true" />}
+    </div>
+    <FadingLabel className="workspace-title" label={workspaceLabels[currentWorkspace]} />
+    {connectionWarning === 'dismissed' && <div className="server-outage" role="status">
+      <Icon name="ErrorOutline" />{t('app.server_unreachable')}
+    </div>}
+  </header>;
+  if (!session || !library) return <div className="app" style={appStyle}>
+    {header}
+    {storySkeleton || <main className="document-panel">
+      {loading && <p role="status" className="sr-only">{t('app.opening_ore')}</p>}
+    </main>}
+    {datasetChangeNotice}{failureDialog}{connectionDialog}
+  </div>;
   const selectedCharacter = library.characters.find(character => character.id === snapshot?.settings.characterId);
   const selectedCharacterPicture = library.characterPictures.find(picture => picture.characterId === snapshot?.settings.characterId);
   const selectedPersona = library.personas.find(persona => persona.id === snapshot?.settings.personaId);
@@ -1199,48 +1280,54 @@ export function App() {
   }
   const activeBranch = library.chats.find(branch => branch.id === snapshot?.id);
   const chatBranches = activeBranch ? library.chats.filter(branch => chatGroupId(branch) === chatGroupId(activeBranch)) : [];
+  const displayPortrait = appearance.settings.displayCharacterPicture;
+  const contextCoverage = !summariesEnabled ? t('app.summaries_are_disabled')
+    : snapshot?.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history');
+  const coverageBesideTitle = sidebarBudget?.memoryMode === 'maximum' || (summariesEnabled && Boolean(snapshot?.memory.selectedCount));
+  const activeTurns = currentRequest?.history?.verbatimTurns ?? (snapshot ? snapshot.totalTurns - snapshot.memory.archivedCount : 0);
   const sidebar = snapshot && <>
     <p className="eyebrow">{t('app.current_chat')}</p>
-    {appearance.settings.displayCharacterPicture && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
-    <h1>{snapshot.settings.title}</h1>
-    <p>{snapshot.connection ? `${snapshot.connection.name} · ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}</p>
-    <dl>
-      <div><dt>{t('app.total_turns')}</dt><dd>{snapshot.totalTurns.toLocaleString(locale())}</dd></div>
-      <div title={t('app.saved_turns_kept_verbatim_in_the_current')}><dt>{t('app.active_turns')}</dt>
-        <dd>{(currentRequest?.history?.verbatimTurns ?? snapshot.totalTurns - snapshot.memory.archivedCount).toLocaleString(locale())}</dd></div>
-      <div><dt>{t('chat_workspace.input')}</dt>
-        <dd className={currentRequest && sidebarLimit && currentRequest.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : ''}>
-          {currentRequest && sidebarLimit ? t('chat_workspace.input_estimate_value', {
-            estimate: currentRequest.budget.inputTokens.toLocaleString(locale()),
-            target: sidebarLimit.limit.toLocaleString(locale()),
-          }) : sidebarLimit ? t('chat_workspace.input_estimate_unavailable', {
-            target: sidebarLimit.limit.toLocaleString(locale()),
-          }) : '—'}
-        </dd></div>
+    {displayPortrait && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
+    <StorySidebarIdentity title={snapshot.settings.title}
+      connection={snapshot.connection ? `${snapshot.connection.name} · ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}
+      hasPicture={displayPortrait && Boolean(selectedCharacterPicture)} contextHasSubtitle={!coverageBesideTitle}
+      rememberForChat={view === 'story' && !dataChanged ? snapshot.id : undefined} />
+    <dl className="sidebar-stats">
+      <div className="sidebar-stat-row">
+        <dt>{t('memory_timeline.turns')}</dt>
+        <dd title={t('app.saved_turns_kept_verbatim_in_the_current')}>{t('chat_workspace.turn_summary', {
+          count: activeTurns, active: activeTurns.toLocaleString(locale()), total: snapshot.totalTurns.toLocaleString(locale()),
+        })}</dd>
+      </div>
+      <div className="sidebar-request">
+        <dt>{t('app.current_request')}</dt>
+        <dd className={currentRequest && sidebarLimit && currentRequest.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : undefined}>
+          {currentRequest ? <><strong>≈ {currentRequest.budget.inputTokens.toLocaleString(locale())}</strong>{' '}
+            {t('prompt_peek.token_unit', { count: currentRequest.budget.inputTokens })}</> : <strong>—</strong>}
+          {currentRequest && sidebarLimit && <InputMeter input={currentRequest.budget.inputTokens} {...sidebarLimit} />}
+        </dd>
+      </div>
+      <div className="sidebar-stat-row sidebar-limit">
+        <dt>{t(sidebarLimit?.kind === 'target' ? 'chat_workspace.input_target' : 'chat_workspace.input_capacity')}</dt>
+        <dd>{sidebarLimit?.limit.toLocaleString(locale()) ?? '—'}</dd>
+      </div>
     </dl>
     <details className="context-dropdown" open={contextExpanded} onToggle={event => setContextExpanded(event.currentTarget.open)}>
-      <DisclosureSummary><span>{t('app.context')}<small>{!summariesEnabled ? t('app.summaries_are_disabled')
-        : snapshot.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history')}</small></span></DisclosureSummary>
-      {currentRequest && sidebarLimit ? <>
-        <InputMeter input={currentRequest.budget.inputTokens} {...sidebarLimit} />
-        <BudgetBreakdown request={currentRequest} />
-        <button type="button" className="secondary" disabled={!inspectionCurrent} onClick={() => setPeek(true)}>{t('app.prompt_peek')}</button>
-      </> : <p className="small muted">{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
+      <DisclosureSummary>
+        <span className="context-title">{t('app.context')}
+          {coverageBesideTitle && <small>{contextCoverage}</small>}
+        </span>
+        {!coverageBesideTitle && <small className="context-subtitle">{contextCoverage}</small>}
+      </DisclosureSummary>
+      <div className="context-dropdown-body">
+        {currentRequest && sidebarLimit ? <>
+          <h3>{t('chat_workspace.input_breakdown')}</h3>
+          <BudgetBreakdown request={currentRequest} compact />
+          <button type="button" className="secondary" disabled={!inspectionCurrent} onClick={() => setPeek(true)}>{t('app.prompt_peek')}</button>
+        </> : <p className={countingInput ? 'small muted context-dropdown-loading' : 'small muted'}>{inspectionError || t('app.select_a_connection_to_inspect_input')}</p>}
+      </div>
     </details>
   </>;
-  const currentWorkspace = tab === 'library' || tab === 'data' ? tab : 'story';
-  const workspaceLabels = {
-    story: t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story'),
-    library: t('app.libraries'), data: t('app.settings'),
-  };
-  function navigateWorkspace(destination: WorkspaceDestination, returnFocus?: HTMLButtonElement) {
-    if (destination === 'library' && tab === 'library') return;
-    leaveEditor(() => {
-      if (destination === 'library') setLibraryTarget(null);
-      if (destination === 'story' && (tab === 'settings' || tab === 'memory' || tab === 'request')) returnToChat();
-      else setTab(destination);
-    }, { returnFocus });
-  }
   function signOut() {
     void command(async () => {
       await api('/logout', 'POST', {});
@@ -1253,29 +1340,8 @@ export function App() {
     });
   }
 
-  const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
-  return <WorkspaceReadsContext.Provider value={workspaceReads}><BranchReadsContext.Provider value={branchReads}><ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app"
-    style={keyboardViewport ? {
-      position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
-      '--composer-viewport-height': `${keyboardViewport.height}px`,
-    } as CSSProperties : undefined}>
-    <header className="topbar">
-      <div className="brand"><BrandMark /><div><strong>{t("app.ore")}</strong><small>{t("app.your_stories_room_to_continue")}</small></div></div>
-      <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
-        presetUpdates={Object.values(library.builtinPresets ?? {}).some(preset => preset.updateAvailable)}
-        busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
-      {view === 'story' && snapshot && <div className="story-sidebar-control">
-        <button type="button" className="quiet" title={sidebarToggleLabel} aria-label={sidebarToggleLabel}
-          aria-controls="story-sidebar" aria-expanded={storySidebarVisible} onClick={() => setStorySidebarVisible(!storySidebarVisible)}>
-          <Icon name={storySidebarVisible ? 'SidebarHide' : 'SidebarShow'} />
-        </button>
-      </div>}
-      <div className="chat-details-slot" ref={setChatDetailsTarget} />
-      <FadingLabel className="workspace-title" label={workspaceLabels[currentWorkspace]} />
-      {connectionWarning === 'dismissed' && <div className="server-outage" role="status">
-        <Icon name="ErrorOutline" />{t('app.server_unreachable')}
-      </div>}
-    </header>
+  return <WorkspaceReadsContext.Provider value={workspaceReads}><BranchReadsContext.Provider value={branchReads}><ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app" style={appStyle} data-story-sidebar-hidden={!storySidebarVisible || undefined}>
+    {header}
     <FloatingWarningActions>
       <WarningMessages label={t('warning.application')} messages={[
         ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
@@ -1290,7 +1356,7 @@ export function App() {
     {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <ConditionWarning key={snapshot.id} message={toolError}
       recovery={{ label: t('app.retry_loading'), run: memoryRead.retry }} />}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
-    {view === 'story' && !snapshot && !failure && <main className="document-panel"><p role="status">{t('app.loading_your_story')}</p></main>}
+    {storySkeleton}
     {view === 'new-chat' && <NewChatPage library={library} defaults={chatDefaults} busy={busy || dataChanged} pendingTurnEdit={Boolean(edit)}
       run={command} openLibrary={openLibrary} openChat={(id, destination) => {
         setHomeSelections(emptyNewChatSelections);
@@ -1318,6 +1384,7 @@ export function App() {
             const generating = active?.turnId === turn.id;
             const continuing = generating && active.kind === 'continuation';
             const pendingAttempt = !turn.complete && latest?.turnId === turn.id ? latest : undefined;
+            const pendingFailure = pendingAttempt?.status === 'failed' || pendingAttempt?.status === 'interrupted';
             const pendingStatus = !turn.complete && !generating && (pendingAttempt?.status === 'cancelled'
               ? t('app.generation_cancelled')
               : formatMessage(pendingAttempt && latestError) || t('app.awaiting_response'));
@@ -1328,7 +1395,15 @@ export function App() {
               && (latest.status === 'failed' || latest.status === 'interrupted')
               ? formatMessage(latestError ?? msg('continue.failed')) : '';
             const selectedGeneration = selectedGenerations.get(turn.id);
-            const usage = selectedGeneration?.usage;
+            const usageGeneration = appearance.settings.showTurnTokenUsage && turn.complete && !generating ? selectedGeneration : undefined;
+            const usage = usageGeneration?.usage;
+            const tokenCounts = usage && {
+              value: usage.inputTokens.toLocaleString(locale()),
+              value2: usage.outputTokens.toLocaleString(locale()),
+            };
+            const usageLabel = !tokenCounts ? t('app.usage_unavailable')
+              : usage.cachedInputTokens === undefined ? t('app.in_out', tokenCounts)
+              : t('app.in_cached_out', { ...tokenCounts, cached: usage.cachedInputTokens.toLocaleString(locale()) });
             const reasoningGeneration = generating ? active : pendingAttempt ?? selectedGeneration;
             const reasoning = reasoningGeneration?.reasoningText?.trim() ? {
               text: reasoningGeneration.reasoningText, live: generating, chatId: snapshot.id,
@@ -1340,8 +1415,8 @@ export function App() {
             const inputVisible = !((turn.complete || turn.ordinal === 1) && turn.user.text === '' && turn.user.revision === 0);
             return <article className="turn" key={turn.id} data-turn-id={turn.id} aria-label={t("app.turn", { ordinal: turn.ordinal })}>
             <div className="turn-heading"><span className="turn-number">{turn.pinned && <span className="turn-pinned" title={t('pins.pinned')}><Icon name="Bookmark" /><span className="sr-only">{t('pins.pinned')}</span></span>}{t("app.turn_2", { ordinal: turn.ordinal, value: turn.complete ? summariesEnabled && turn.archived ? t("interface.archived") : '' : t("interface.pending") })}</span>
-              {turn.complete && !generating && selectedGeneration && <span className="turn-usage" title={t(selectedGeneration.kind === 'continuation' ? 'continue.usage' : "app.provider_reported_counts_for_the_saved_response")}>
-                {usage ? t("app.in_out", { value: usage.inputTokens.toLocaleString(locale()), value2: usage.outputTokens.toLocaleString(locale()) }) : t("app.usage_unavailable")}
+              {usageGeneration && <span className="turn-usage" title={t(usageGeneration.kind === 'continuation' ? 'continue.usage' : "app.provider_reported_counts_for_the_saved_response")}>
+                {usageLabel}
               </span>}
             </div>
             {(['user', 'assistant'] as const).filter(part => part !== 'user' || inputVisible).map((part) => <ChatMessage role={part} speaker={part === 'user' ? selectedPersonaName : selectedCharacterName} key={part}>
@@ -1354,11 +1429,12 @@ export function App() {
                       {progress}
                     </div>}</>
                   : part === 'assistant' && (!turn.complete || generating)
-                    ? <>{visibleResponse ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor} /> : pendingStatus && <span className="muted" role="status">{pendingStatus}</span>}{progress}</>
+                    ? <>{visibleResponse ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor} /> : !pendingFailure && pendingStatus && <span className="muted" role="status">{pendingStatus}</span>}{progress}</>
                     : turn[part].text ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={turn[part].text} speechColor={part === 'user' ? personaSpeechColor : characterSpeechColor} /> : <span className="muted blank">{t("app.blank")}</span>}
               </div>
-              {part === 'assistant' && visibleResponse && pendingStatus && <div className="muted small" role="status">{pendingStatus}</div>}
-              {part === 'assistant' && !edit && continuationError && <div className="continuation-progress muted small" role="status">{continuationError}</div>}
+              {part === 'assistant' && pendingFailure && !generating && <InlineNotice role="status" title={t('notice.reply')} message={latestError} />}
+              {part === 'assistant' && !pendingFailure && visibleResponse && pendingStatus && <div className="muted small" role="status">{pendingStatus}</div>}
+              {part === 'assistant' && !edit && continuationError && <InlineNotice role="status" title={t('notice.continuation')} message={continuationError} />}
             </ChatMessage>)}
             <TurnControls latest={turn.id === snapshot.latestTurn?.id} turn={turn} revision={snapshot.revision} transcriptFrame={transcriptFrame} locked={working || busy} editing={Boolean(edit)} inputVisible={inputVisible} reasoning={reasoning}
               regenerateShortcut={hasSuggestionPanel ? undefined : 'regenerate'} continuing={continuing}
@@ -1437,7 +1513,7 @@ export function App() {
             dismiss={() => void command(() => api(`/chats/${snapshot.id}/suggestions/${suggestion.id}/dismiss`, 'POST', {}, AbortSignal.timeout(8000)))}
             stop={cancelGenerationAvailable && active?.id === suggestion.id ? cancelGeneration : undefined}
             retry={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, suggestion.sessionId, suggestion.requestId))} />}
-          {learning && <div className="recovery composer-notice guidance-progress" role="status">
+          {learning && <div className="guidance-progress" role="status">
             <p>{t('guidance.running')}</p>
             <button type="button" className="secondary" disabled={busy || dataChanged} onClick={() => void command(() =>
               api(`/chats/${snapshot.id}/guidance/${guidance.id}/cancel`, 'POST', {}))}>
@@ -1480,7 +1556,7 @@ export function App() {
                   </div>
                   <span>{composerEdit.original.trim() || t('app.blank')}</span>
                 </div>
-                <button type="button" className="quiet" disabled={busy} onClick={cancelEdit}
+                <button type="button" className="quiet" disabled={busy} aria-keyshortcuts={actionShortcut('Escape')} onClick={cancelEdit}
                   aria-label={t("app.cancel_edit")} title={t("app.cancel_edit")}><Icon name="Close" /></button>
               </div>}
               <ChatTextarea textIdentity={composerEdit ? `${composerEdit.turnId}:${composerEdit.part}` : snapshot.id} autoSize textScale={appearance.settings.chatTextScale}
@@ -1488,7 +1564,7 @@ export function App() {
                 sharedScroll={isIOS} keyboardHeight={keyboardViewport?.height}
                 rows={1} id="turn-input" enterKeyHint="enter"
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
-                onKeyDown={event => submitWithChatShortcut(event, composerEdit ? canSaveEdit : canSubmit)}
+                onKeyDown={handleComposerKeyDown}
                 placeholder={composerEdit ? undefined : t("app.what_happens_next")} value={composerEdit?.text ?? draft}
                 readOnly={composerEdit ? busy : awaitingSend?.chatId === snapshot.id && Boolean(drafts.unconfirmedRequestId)}
                 onValueChange={text => {
@@ -1532,22 +1608,22 @@ export function App() {
       <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
         selectedId={inspectorRequestId} select={id => { setInspectorRequestId(id); if ((!id || !id.startsWith('generation:')) && inspectorView === 'compare') setInspectorView('messages'); }}
         view={inspectorView} setView={setInspectorView} live={snapshot.connection && inspectionCurrent ? preview.request : null}
-        liveError={preview.error} hasConnection={Boolean(snapshot.connection)} retryLive={preview.retry} openSettings={() => setTab('settings')}
-        liveWarnings={[...(memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []), ...(inspectionBudgetWarning ? [msg(inspectionBudgetWarning)] : [])]}
-        warningActions={close => inspectionBudgetWarning && <>
-          {pinsIncluded && <button type="button" className="secondary" onClick={() => { close(); openPins(); }}>{t('pins.title')}</button>}
+        liveError={liveError} hasConnection={Boolean(snapshot.connection)} retryLive={retryLive} openSettings={() => setTab('settings')}
+        liveWarnings={memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []}
+        budgetNotice={inspectionBudgetWarning && <InlineNotice role="status" message={msg(inspectionBudgetWarning)}>
+          {pinsIncluded && <button type="button" className="secondary" onClick={openPins}>{t('pins.title')}</button>}
           {summariesEnabled && <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>}
-        </>} />
+        </InlineNotice>} />
     </ChatWorkspace>}
     {branchDialog && activeBranch?.id === chatId && tab === 'story' && <ChatBranches key={activeBranch.id} current={{ ...activeBranch, revision: snapshot?.revision ?? activeBranch.revision }}
       branches={chatBranches} fork={branchDialog.through} locked={authorNote.pending} close={() => setBranchDialog(null)}
       open={id => openChat(id)} refresh={refresh} />}
     {snapshot && pinnedChat === snapshot.id && tab === 'story' && <PinnedTurns key={snapshot.id} branch={snapshot.id}
       revision={snapshot.revision} estimate={currentRequest} estimateCurrent={inspectionCurrent}
-      estimateError={preview.error} retryEstimate={preview.retry} locked={working || busy || dataChanged || snapshot.memory.awaitingReview}
+      estimateError={liveError} retryEstimate={retryLive} locked={working || busy || dataChanged || snapshot.memory.awaitingReview}
       close={() => setPinnedChat(null)} refresh={refresh}
       jump={(turnId, revision) => moveTranscript({ chatId: snapshot.id, turnId, revision })} />}
-    {peek && <PromptPeek stale={memoryStale} request={inspectionCurrent ? preview.request : null} error={inspectionError} retry={preview.retry} close={() => setPeek(false)} />}
+    {peek && <PromptPeek stale={memoryStale} request={inspectionCurrent ? preview.request : null} error={previewError} retry={retryLive} close={() => setPeek(false)} />}
     {authorNoteOpen && tab === 'story' && snapshot && authorNote.draft && <AuthorNoteDialog key={snapshot.id} note={authorNote.draft} editor={authorNote.editor}
       chat={snapshot.id} revision={snapshot.revision} viewVersion={viewGuideVersion} pending={authorNote.pending} learning={learning}
       restore={version => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/guidance/versions/${version}/restore`, 'POST', { revision: snapshot.revision }))}
@@ -1575,11 +1651,10 @@ function EmptyTranscript({ connected, canGenerate, generate, openSettings }: {
   </div>;
 }
 
-function BrandMark({ framed = false }: { framed?: boolean }) {
+function BrandMark() {
   const theme = useTheme();
-  const size = framed ? 40 : 60;
-  return <img className="brand-mark" src={framed ? brandMarkUrl[theme] : faviconLinks(theme).svg}
-    alt="" width={size} height={size} />;
+  return <img className="brand-mark" src={faviconLinks(theme).svg}
+    alt="" width={60} height={60} />;
 }
 
 function Login({ session, onLogin }: { session: Session; onLogin: () => Promise<void> }) {
@@ -1587,12 +1662,29 @@ function Login({ session, onLogin }: { session: Session; onLogin: () => Promise<
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const passwordId = useId();
+  const hintId = useId();
   useEffect(() => { setPasswordVisible(false); }, [session.setupRequired]);
   const [error, setError] = useTextState('');
   const [busy, setBusy] = useState(false);
-  return <main className="login"><div className="login-card"><BrandMark framed /><h1>{session.setupRequired ? t("app.your_stories_start_here") : t("app.welcome_back")}</h1>{session.setupRequired && <p>{t("app.create_the_owner_password_on_the_server")}</p>}<form onSubmit={async (event) => {
+  return <main className="login"><div className="login-card"><BrandMark /><h1>{session.setupRequired ? t("app.your_stories_start_here") : t("app.welcome_back")}</h1>{session.setupRequired && <p>{t("app.create_the_owner_password_on_the_server")}</p>}<form onSubmit={async (event) => {
     event.preventDefault(); setBusy(true); setError('');
     try { await api(session.setupRequired ? '/setup' : '/login', 'POST', { password }); setPassword(''); setPasswordVisible(false); await onLogin(); }
     catch (error) { setError(errorText(error, msg("app.could_not_sign_in"))); } finally { setBusy(false); }
-  }}><label htmlFor={passwordId}>{t("app.owner_password")}</label><div className="password-input-row"><input id={passwordId} type={passwordVisible ? 'text' : 'password'} required minLength={12} maxLength={256} autoComplete={session.setupRequired ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="secondary" aria-label={t(passwordVisible ? "app.hide_password" : "app.show_password")} title={t(passwordVisible ? "app.hide_password" : "app.show_password")} onClick={() => setPasswordVisible(value => !value)}><Icon name={passwordVisible ? "EyeOffOutline" : "EyeOutline"} /></button></div>{error && <p role="alert">{error}</p>}<button disabled={busy}>{busy ? t("app.opening") : session.setupRequired ? t("app.create_owner_account") : t("app.sign_in")}</button></form></div></main>;
+  }}>
+    <div className="owner-password-label">
+      <label htmlFor={passwordId}>{t("app.owner_password")}</label>
+      {session.setupRequired && <small id={hintId} className="muted">{t("app.owner_password_minimum", { minimum: ownerPasswordMinLength })}</small>}
+    </div>
+    <div className="password-input-row">
+      <input id={passwordId} type={passwordVisible ? 'text' : 'password'} required
+        aria-describedby={session.setupRequired ? hintId : undefined} minLength={ownerPasswordMinLength} maxLength={ownerPasswordMaxLength}
+        autoComplete={session.setupRequired ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} />
+      <button type="button" className="secondary" aria-label={t(passwordVisible ? "app.hide_password" : "app.show_password")}
+        title={t(passwordVisible ? "app.hide_password" : "app.show_password")} onClick={() => setPasswordVisible(value => !value)}>
+        <Icon name={passwordVisible ? "EyeOffOutline" : "EyeOutline"} />
+      </button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <button disabled={busy}>{busy ? t("app.opening") : session.setupRequired ? t("app.create_owner_account") : t("app.sign_in")}</button>
+  </form></div></main>;
 }

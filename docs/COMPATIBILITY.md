@@ -31,7 +31,7 @@ A nonblank card field replaces that marker's fallback. An absent/blank field, in
 
 Case-insensitive `{{original}}` in either card field inserts that marker's fallback. `{{user}}` and `{{char}}` resolve once in both sources. The substitution is nonrecursive: fallback text and inserted names cannot execute additional macros; `{{original}}` elsewhere remains literal. Other macros remain literal. No general template engine is enabled.
 
-The RU and EN factory presets and the blank starter layout are defined in [Prompt authority](../CONCEPTS.md#prompt-authority). These layouts leave the card marker fallbacks empty and permit character depth injection through Messages. The separate **Инструкции** or **Instructions** block in the factory presets remains active when a card supplies its own system prompt. Library JSON export carries the editable preset content. Import assigns a new library identity, including when its content matches a factory preset. Existing saved presets and older prompt imports keep their blocks and injection permissions; missing permission means off. New chats selecting an existing saved preset inherit that preset's behavior. Legacy chats using inline instructions retain their earlier layout and literal instructions. Editing unrelated chat or memory settings preserves these source fields, including after deletion of a standard preset. Selecting a library prompt explicitly switches the chat to that preset.
+Factory presets keep their own text blocks active when a card supplies a system prompt. Importing preset JSON creates a new Library identity. Older imports preserve their block order and permissions, including depth injection being off when unspecified. Legacy chats keep inline instructions when editing unrelated settings or deleting a standard preset. Selecting a library prompt explicitly switches the chat to it. [Shipped preset catalog](../src/shared/standard-presets.ts)
 
 ### Character depth note
 
@@ -41,7 +41,7 @@ Depth counts outgoing nonblank original history messages, including a pending us
 
 Lore and character notes use the same history insertion helper. At a shared insertion point, admitted lore retains its established order and the character note follows. All instruction/injection framing and content are counted before selecting a recent whole-turn suffix with Summary disabled. Managed mode uses the committed verbatim tail. Complete assembled input remains subject to target and physical limits; notes are never dropped to make it fit.
 
-Injection creates no stored turn, changes no coverage/cutoff, and never becomes a summary source. Extraction, promotion and repair continue to use their separate prompts. Editing card instructions changes future roleplay input without making existing narrative memories stale. Existing generation/preparation ownership and shared-library revision guards apply.
+Injection creates no stored turn, changes no coverage/cutoff, and never becomes a summary source. Extraction, promotion and repair continue to use their separate prompts. Editing card instructions changes future story input without making existing narrative memories stale. Existing generation/preparation ownership and shared-library revision guards apply.
 
 ### Editing and preservation
 
@@ -53,13 +53,7 @@ Malformed preserved fields remain intact on unrelated saves and exports. The edi
 
 ### Configuration warnings
 
-Chat Settings opens structural warnings for the selected character, preset and lorebook in a dialog, including warnings for unsaved selection changes. Story's Chat settings button shows the count for saved selections. Server diagnostics use the same field readers and lore destination/directive-fallback resolution as generation; they do not scan keywords, advance lore state or call models.
-
-Warnings identify nonempty card instructions whose markers are unavailable, depth notes whose Messages permission is unavailable, malformed card instruction data, and enabled nonempty lore entries without a usable destination. Lore warnings group unavailable entries and show up to three names. Each warning opens the relevant saved library editor; leaving changed settings requires an explicit discard choice. Failed diagnostic requests show an error and an explicit retry. Aborted/superseded responses cannot populate another selection's list.
-
-Deliberate omissions remain advisory and saveable. No keyword match, conditional activation timing and token-cap exclusion are request-specific outcomes shown in Prompt peek, rather than configuration warnings. Malformed actively consumed card data blocks generation with a correction message.
-
-Prompt peek retains the resolved source field and card/fallback attribution for the two markers, and depth/role for notes. These labels are local inspection metadata, excluded from provider bodies.
+Use the same field readers and lore destination rules for configuration diagnostics and generation. A structural check can surface an unavailable marker, a missing injection permission, malformed data or an unusable lore destination without advancing lore state or calling the model. Deliberate omissions remain advisory and saveable. Malformed actively consumed data blocks dispatch. Actual matching and budget exclusions belong to the assembled request. Keep field, fallback and placement attribution available in inspection and outside provider bodies. [Prompt diagnostics](../src/core/prompt-diagnostics.ts)
 
 ## Lorebooks
 
@@ -139,9 +133,9 @@ This is interoperability with explicit supported mappings, not complete SillyTav
 
 Generation and preparation persist the frozen resolution with their operation. Required-input checks, exact saved reuse and commit-time savings use it explicitly. Reassembly can remeasure placement and framing while keeping lore matched against the original request view. Admitted lore is required input. If a retained field placement can no longer be filled, a fresh preparation or repair resolves the current layout. If lore plus other required input cannot fit, fail and let the user change settings or content. Summary-off budgets lore before selecting a contiguous newest suffix of whole turns. Summary-enabled preparation follows the forward batching and tail rules in the [memory contract](CONTEXT.md).
 
-Live lore never enters extraction, promotion or repair model requests. Editing it changes future roleplay input/budgets without invalidating summaries or rewriting historical requests.
+Live lore never enters extraction, promotion or repair model requests. Editing it changes future story input/budgets without invalidating summaries or rewriting historical requests.
 
-Only successful roleplay completion commits admitted-entry match state, atomically with the response. Previews/plans/preparation, failures, cancellation, interruption and duplicate commands cannot advance it. Each branch/book retains independent state across switches. Semantic entry/settings edits advance affected entry activation revisions and clear their state immediately, including when later reverted; renames/human comments preserve it. Original transcript edits/deletion and selected character/persona/name changes reset the chat epoch. Prompt/Connection/target changes, Clear memory and summary edits preserve past-match state. No historical paid requests are replayed to manufacture matches.
+Only a successful story reply commits admitted-entry match state, atomically with the response. Previews/plans/preparation, failures, cancellation, interruption and duplicate commands cannot advance it. Each branch/book retains independent state across switches. Semantic entry/settings edits advance affected entry activation revisions and clear their state immediately, including when later reverted; renames/human comments preserve it. Original transcript edits/deletion and selected character/persona/name changes reset the chat epoch. Prompt/Connection/target changes, Clear memory and summary edits preserve past-match state. No historical paid requests are replayed to manufacture matches.
 
 Async commits recheck operation ownership, book revision/selection and captured epoch/state. Shared edits are blocked during response/preparation work and affected chats advance revisions. Late cancelled/superseded results cannot commit. Explicit repair regeneration captures current lore for the new attempt; approval continuing an untouched repair preserves its existing operation context. Shutdown cancels preflight work before it can create a new job. Restart marks interrupted paid work and never repeats it automatically.
 
@@ -149,9 +143,7 @@ An unfinished operation retaining an old lore-control resolution cannot assemble
 
 ### Bounds, inspection and verification
 
-Source JSON: 5 MB; normalized storage: 16 million UTF-16 code units (allows retained root/entry metadata plus editable fields). Standalone character cards have separate [file limits](#character-pictures). Books: 2,000 entries; content/comment: 100,000 characters; key groups: 64 keys of at most 2,000 characters; scan/depth controls: 0–1,000. Metadata nesting is at most 100. Parsing never truncates source text/fields.
-
-Per resolution: at most 20 million scanned original characters, 200 million literal character-by-key work units, 20 million regex work units, 4,096 regex tasks, 32 recursion rounds and 256 decorator lines per entry. Exceeding a work bound is actionable failure before transport. Regex workers use built-in Node isolation with two concurrent workers, 32 queued tasks, resource limits, 500 ms task execution and a shared five-second matcher deadline including queue wait. Cancellation/timeout terminates affected workers; the pool can accept later work. No external regex service/dependency is introduced.
+Reject inputs and resolutions that exceed a work bound before dispatch. Preserve source text without silent truncation. Isolate regex execution, bound its queue and terminate workers on timeout or cancellation so later requests can proceed. [Lorebook bounds](../src/shared/lorebook.ts) · [Resolution](../src/core/lorebook.ts) · [Regex workers](../src/server/lore-regex.ts)
 
 Compatibility previews bound detailed notices and report omitted counts. Lore inspection pages outcomes. Routine chat refreshes omit full books/state and detailed historical lore reports; selecting a saved request fetches immutable details on demand. Current previews include hypothetical drafts and are guarded against stale completion. Provider messages are the final authority; provenance stays outside the provider body. Credentials are excluded from all ordinary inspection/export paths.
 
@@ -203,15 +195,7 @@ Embedded analysis uses authoritative nested V2/V3 data, otherwise legacy root ar
 
 Character/book/link/new tags/assignments/pictures/command receipt save together after reviewed library revision and idle checks. Catalog changes require renewed review. Uncertain acknowledgements retain frozen source/policy/ID for exact explicit retry; no automatic resend. Legacy fingerprints remain readable: omitted/explicit None are equivalent, pre-tags fingerprints replay only None, and absent old reports mean unavailable. Revision is a precondition, not part of the payload fingerprint. Replay after deletion returns its recorded result without recreating data.
 
-Filters match all selected local tags (AND), include untagged items when none selected, survive edits/imports/refresh, and clear when leaving Characters. Renames retain selections; authoritative deletion prunes them. Popup outside clicks only dismiss, never activating/focusing controls beneath; outside scrolling stays available without dismissal. Mobile up to 800px detaches it to the workspace top-right. Search reserves current chooser/results height to prevent scroll clamping. Manage tags retains character drafts, blocks close while saving and advances a captured editor revision only when all dependencies (including picture) still match. Organization-only writes update cache/dates without prompt-source mutation; no-ops retain revisions.
-
-| Bound | Value |
-| --- | --- |
-| Local name | 100 UTF-16 units after trim/NFC |
-| Catalog / assignments per Character | 2,000 / 128 unique |
-| Raw embedded array / unique analyzed candidates | 4,096 / 1,024 |
-| Total embedded strings | 500,000 UTF-16 units |
-| Detailed notices / chooser pages | 50 plus omitted count / 50 items |
+Local tag filters use all selected identities. Renaming a tag preserves its selection. A catalog change can advance an open Character editor’s baseline only when every other dependency still matches. Organization-only changes preserve prompt-source revisions. [Tag normalization and limits](../src/shared/tags.ts)
 
 ## Character pictures
 
@@ -225,20 +209,7 @@ The browser sends the selected card directly as a binary request for review and 
 
 Pinned sharp validates signature/decoder, applies EXIF orientation, converts sRGB and produces alpha-preserving PNG previews/thumbnails from original pixels. Originals remain exact bytes privately. WebP uses frame zero; APNG uses the IDAT first frame and rejects containers whose default is outside the animation. At most 256 frames are accepted. Renditions strip metadata. Low resolution is a hint, not rejection.
 
-| Bound | Value |
-| --- | --- |
-| PNG card source and stored original | 100,000,000 bytes |
-| Standalone character JSON source | 20,000,000 bytes |
-| Saved character JSON including source metadata and editable fields | 48,000,000 UTF-8 bytes, backup-compatible nesting for new imports |
-| Decoded embedded JSON | 2,000,000 bytes |
-| Standalone picture upload or replacement | 10,000,000 bytes |
-| PNG metadata scan | 20,000 chunks; 79-byte keyword bound |
-| Relevant/expanded metadata before base64 decode | Independently 2,000,000 bytes |
-| Decoded first frame / oriented edge | 40,000,000 pixels / 16,384 pixels |
-| Thumbnail | 320×320 PNG, compression 6, at most 600,000 bytes |
-| Preview | At most 1,600px edge without enlargement; PNG at most 12,000,000 bytes |
-| Native processing | Two processes, eight queued; 15 seconds including wait |
-| Picture replacement base64 / combined character edit envelope | 13,333,336 characters / 61,433,336 bytes |
+Source, decoded metadata, stored character JSON, picture upload and derived raster limits are distinct. Backup reconstruction must accept the full storage range of a valid imported card. [Card limits](../src/shared/character-card-limits.ts) · [Picture contract](../src/shared/pictures.ts) · [Picture decoding](../src/server/picture-worker.ts)
 
 Each native task uses one libvips thread, no sharp cache, 256 MiB V8 heap; native memory is not capped by that heap. Cancellation/timeout kills the child and frees its slot only on exit. Preview disconnect cancels work; submitted saves may finish and need receipt reconciliation. Process decoding outside write transactions. Check picture/library/global-idle preconditions at commit and clean only proven unreferenced assets. Picture-only saves advance picture/cache metadata without changing prompt sources, lore or historical input. Auth precedes resource existence/304; versioned raster resources use private revalidation/ETags and nosniff, originals no-store/safe attachment names. No public upload directory or filesystem URL is created.
 

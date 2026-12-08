@@ -2,7 +2,7 @@
 
 ## Purpose and working agreement
 
-**ORE** (repository: Roleplay Engine) is a personal roleplay application for model Connections, prompt composition, persistent chats, and dependable context management. Predictable behavior, inspectable model input, and control over summaries take priority over feature breadth.
+**ORE** is a personal LLM frontend focused on story writing. It supports model Connections, prompt composition, persistent chats, and dependable context management. Predictable behavior, inspectable model input, and control over summaries take priority over feature breadth. The GitHub repository is `olegpro171/Open-Roleplay-Engine`.
 
 The user directs product decisions and manually tests features; they do not routinely review the code. **The implementing agent owns code quality, regression prevention, data safety, and technical verification.** Manual acceptance testing complements those responsibilities; it does not replace them. Deliver maintainable, complete changes and report verification honestly.
 
@@ -21,7 +21,7 @@ Use the sections relevant to the task:
 | How do memory selection, budgeting and repair work? | [Memory contract](docs/CONTEXT.md) |
 | What may enter a prompt or round-trip through an import? | [Compatibility contract](docs/COMPATIBILITY.md) |
 | How do backups, credentials and protected files work? | [Data contract](docs/DATA.md) |
-| How do I install, develop or qualify a release? | User setup in [Russian](README.md) or [English](README.en.md). [Development commands](IMPLEMENTATION.md#development-commands) and [npm scripts and supported runtime](package.json). For packaging and recovery use the [release guide](docs/RELEASES.md), including the [minimum launcher check before qualification](docs/RELEASES.md#windows-launcher-version-management). |
+| How do I install, develop or qualify a release? | Start with the [contributor README](README.md), [development commands](IMPLEMENTATION.md#development-commands), and [npm scripts and supported runtime](package.json). For installation, packaging, and recovery use the [release guide](docs/RELEASES.md), including the [minimum launcher check before qualification](docs/RELEASES.md#windows-launcher-version-management). |
 | How do I run the synthetic Python visualizer? | Follow the isolated [compaction lab workflow](experiments/compaction/README.md). |
 
 ## Before editing
@@ -30,6 +30,11 @@ Use the sections relevant to the task:
 2. Trace the workflow through callers, shared contracts, persistence and tests. Identify the owning module and sibling paths that enforce the same rule.
 3. State the risk and how you will check it. For nontrivial changes, include the user-visible outcome, affected modules and how saved or asynchronous work recovers.
 4. For a bug, establish the failing scenario and explain the broken invariant before editing. Reproduce it with a regression test when feasible. Distinguish confirmed evidence from hypotheses when reproduction is blocked.
+
+### Git branches and releases
+
+- Check the current Git branch before editing and again before committing. Do development work on `develop` or a task branch based on `develop`. If the checkout is on `main` or `staging`, move to an appropriate development checkout before editing. Preserve existing edits and unpublished commits. Use a separate checkout if switching would disturb them, and surface any unpublished `main` commits that the task needs before proceeding.
+- Reserve `staging` for release candidates and `main` for stable releases. Never create development commits on either branch. Before pushing, verify the destination ref and the exact commit being sent. Update `main` only through the [release promotion workflow](docs/RELEASES.md#automated-windows-releases), by fast-forwarding to the exact staging commit that passed qualification.
 
 ## Implementation and data safety
 
@@ -52,6 +57,7 @@ Use the sections relevant to the task:
 
 ### Design conventions for new or revised UI
 
+- **Dialogs that load or refresh content.** Keep the dialog’s size and position stable as it switches between loading and ready states. Center a standalone loading label in the content area and keep footer actions in place as results arrive or text wraps. Verify with a delayed read at desktop and phone widths, comparing the dialog and button positions before and after the content appears.
 - **Expandable sections.** Use native `<details>` with the shared `DisclosureSummary` heading and its trailing chevron. Never use the browser-default disclosure triangle or a text triangle as its replacement.
 - **Dropdowns.** Keep the selected label on one line and fade its trailing edge only when the text overflows. Keep portraits and arrows visible. Show the full label in the open menu.
 - **Underlined navigation tabs.** Use the underline to identify the selected tab. Omit the pointer-press outline and preserve a visible keyboard focus indicator.
@@ -94,6 +100,12 @@ Choose checks by the behavior at risk and the reach of the change, not by line c
 
 Before declaring completion, read the final diff as a reviewer. Review the chosen behavior as well as its implementation: could all added tests pass while another ordinary instance of the reported failure class remains unresolved? Trace the changed behavior through affected callers and error paths, not just new lines. Check for violated product invariants, data loss, stale writes, credential exposure, missing migration/compatibility handling, duplicated policy, dead code, and tests that would pass even if the feature were broken. Fix findings within scope and rerun affected checks. Do not treat passing tests or a review tool's approval as proof that no defects remain.
 
-Maintain only current product decisions, non-obvious implementation/safety/compatibility contracts, and installation/update/recovery instructions. Put product rules in CONCEPTS.md, architecture/development in IMPLEMENTATION.md, tester setup in README.md, and detailed rules in the existing owning document under `docs/`. Link instead of duplicating policy. Do not create per-feature documents, preserve completed implementation briefs, append test-result diaries, or add community-process files for the current small testing group. Record verification in the task/release handoff; Git history preserves superseded material. Keep this file focused on durable working rules. This guidance does not authorize unrelated cleanup or weakening verification.
-
 The final report should state the outcome, relevant checks actually run and their results, and any remaining limitations or unresolved risks. When using focused verification, state its scope and that the full suite was not run; this is a valid handoff under the policy above. Provide a short manual acceptance path when it helps the user assess the feature. Clearly distinguish implemented, automatically tested, manually observed, and unverified behavior. Do not claim real-provider quality from mock responses, actual phone support from emulation, or a clean test run when required checks were blocked.
+
+## What belongs in documentation
+
+Document a fact when a future maintainer needs it to make a product decision, preserve a user-visible or safety guarantee, or perform an installation, release or recovery procedure. Record the rationale when the implementation alone leaves it unclear. For example, “restart requires explicit retry before another paid model call” should survive a different implementation. The coordinator and its tests can answer how interruption is detected. A feature change can be complete with code and tests alone when the documented contract still holds.
+
+Give each rule one home. Use CONCEPTS.md for accepted behavior and open decisions, IMPLEMENTATION.md for module ownership and cross-module workflows, README.md for contributor setup, and the existing focused contract for detailed policy. If one module, schema or test answers the question, inspect it directly. Link to it when it would be hard to find. Keep current defaults, preset names, field inventories and screen layouts in their owning sources. Include an exact value or UI step when someone needs it for compatibility or to carry out a procedure.
+
+Update the owning passage when a decision changes. Use links for other audiences. Keep test results in the handoff and superseded decisions in Git history. Preserve third-party notices and keep feature briefs, task diaries and community-process files out of the maintained docs.

@@ -185,11 +185,11 @@ test('a stalled save becomes retryable and cannot leave Send permanently locked'
   const dialog = await openNote(page);
   await dialog.getByLabel('Author’s note').fill('Stalled note.');
   await page.clock.runFor(1100);
-  await expect(dialog.getByRole('alert')).toContainText('taking longer');
+  await expect(dialog.getByRole('status').filter({ hasText: 'taking longer' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Close Guidance' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.runFor(1100);
-  const slow = page.getByRole('alert').filter({ hasText: 'taking longer' });
+  const slow = page.getByRole('status').filter({ hasText: 'taking longer' });
   await slow.screenshot({ path: testInfo.outputPath('slow-note-save.png') });
   await slow.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(slow).toHaveCount(0);
@@ -298,7 +298,7 @@ test('an unresolved note never disables Stop for memory work started by another 
   const current = await state(page, id);
   const selection = await page.request.put(`/api/chats/${id}/selections`, { headers, data: { revision: current.revision, settings: {
     title: current.settings.title, connectionId: current.settings.connectionId, promptId: 'default', characterId: null, personaId: null,
-    contextPresetId, targetInputTokens: 600,
+    contextPresetId, targetInputTokens: 600, memoryMode: 'target',
   } } });
   expect(selection.ok()).toBe(true);
   const imported = await page.request.put(`/api/__test/transcripts/${id}`, { headers, data: { revision: (await state(page, id)).revision,
@@ -601,7 +601,10 @@ test.describe('Automatic guidance', () => {
       await page.setViewportSize({width,height:844});
       for (const theme of themeSchema.options) {
         await setTheme(theme);
-        await dialog.locator('.comparison-editors').scrollIntoViewIfNeeded();
+        const restore = dialog.getByRole('button', { name: 'Restore this version', exact: true });
+        await restore.scrollIntoViewIfNeeded();
+        const legend = (await dialog.locator('.comparison-legend').boundingBox())!;
+        expect((await restore.boundingBox())!.y - (legend.y + legend.height)).toBeGreaterThanOrEqual(8);
         expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
         await page.screenshot({path:testInfo.outputPath(`history-${theme}-${width}.png`)});
       }
@@ -791,7 +794,7 @@ test.describe('Automatic guidance', () => {
     await expect(page.locator('.composer-notices')).toBeEmpty();
     await page.request.post('/__test/mode',{data:{mode:'broken'}});
     await edit.click(); await page.locator('#turn-input').fill('It drifts.'); await learn.click();
-    await expect(page.getByText('Message edit saved. Automatic guidance could not be updated.')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Message edit saved' })).toContainText('Automatic guidance could not be updated.');
     expect((await state(page,id)).turns[0].assistant.text).toBe('It drifts.');
     expect((await note(page,id)).settings.guidance).toBe('Keep the river quiet.');
     expect(await calls()).toBe(baseline+2);

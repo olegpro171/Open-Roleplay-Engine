@@ -8,7 +8,46 @@
     <link rel="icon" type="image/svg+xml" sizes="any" href="/icons/favicon-peach-bold.svg?v=4" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/app-peach-bold-touch-180.png" />
     <link rel="manifest" href="/site.webmanifest" />
+    <!-- The initial Story shell uses the same styles as the running workspace. -->
+    <link rel="stylesheet" href="/src/web/palette.css" />
+    <link rel="stylesheet" href="/src/web/style.css" />
     <title>ORE</title>
   </head>
-  <body><div id="root"></div><div id="warning-recovery"></div><script type="module" src="/src/web/main.tsx"></script></body>
+  <body>
+    <div id="root"><!-- story-startup --></div>
+    <script id="story-startup-layout">
+      (() => {
+        const story = document.querySelector('#root .story-skeleton');
+        if (!story) return;
+        const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
+          || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        story.querySelector('.composer').classList.toggle('composer-ios', ios);
+        try {
+          // Read the same tab layout hints as App and StorySidebarIdentity.
+          const chatId = localStorage.getItem('roleplay-chat') ?? 'main';
+          if (!chatId) {
+            story.parentElement.querySelector('.story-sidebar-control').remove();
+            story.parentElement.querySelector('.chat-details-slot').remove();
+            story.remove();
+            return;
+          }
+          story.toggleAttribute('data-sidebar-hidden', localStorage.getItem('ore-story-sidebar-visible') === 'false');
+          const layout = JSON.parse(sessionStorage.getItem('ore-story-sidebar-layout') ?? 'null');
+          if (layout?.chatId !== chatId) return;
+          const sidebar = story.querySelector('.chat-details');
+          const portrait = sidebar.querySelector('.chat-character-portrait');
+          if (layout.hasPicture === true) portrait.hidden = false;
+          else portrait.remove();
+          if (layout.contextHasSubtitle === true) sidebar.querySelector('.context-subtitle').hidden = false;
+          for (const [selector, lines] of [['h1', layout.titleLines], ['h1 + p', layout.connectionLines]]) {
+            if (!Number.isInteger(lines) || lines < 2 || lines > 64) continue;
+            const text = sidebar.querySelector(selector);
+            for (let line = 1; line < lines; line++) text.append(text.firstElementChild.cloneNode(true));
+          }
+        } catch { /* The document's default geometry also works without storage. */ }
+      })();
+    </script>
+    <div id="warning-recovery"></div>
+    <script type="module" src="/src/web/main.tsx"></script>
+  </body>
 </html>

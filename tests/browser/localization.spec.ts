@@ -4,7 +4,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import { readFile } from 'node:fs/promises';
 import type { ChatSnapshot } from '../../src/shared/contracts';
-import { englishPack, languagePackSchema, languageStatusSchema, validateTranslations } from '../../src/shared/localization';
+import { englishPack, extendTranslation, languagePackSchema, languageStatusSchema, validateTranslations } from '../../src/shared/localization';
 import { selectLibraryCategory } from './library-card-helpers';
 
 const russian = { formatVersion: 1, locale: 'ru', nativeName: 'Русский', direction: 'ltr', messages: {
@@ -47,7 +47,9 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
   await expect(page.getByRole('heading', { name: 'Язык', exact: true })).toBeVisible();
   const actions = await openLanguageActions(page);
   await expect(actions.getByRole('menuitem', { name: 'Download translation template', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Язык', exact: true })).toContainText(`${Object.keys(russian.messages).length} of`);
+  const language = page.getByRole('region', { name: 'Язык', exact: true });
+  const fallbackWarning = language.getByText('missing text uses English', { exact: false });
+  await expect(fallbackWarning).toContainText(`${Object.keys(russian.messages).length} of ${Object.keys(englishPack.messages).length} translations`);
   const downloading = page.waitForEvent('download');
   await actions.getByRole('menuitem', { name: 'Download extended translation', exact: true }).click();
   const path = await (await downloading).path();
@@ -64,16 +66,17 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
   await expect(review).toBeVisible();
   await page.getByLabel('Import language file', { exact: true }).setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{bad JSON') });
   await expect(page.getByRole('alert')).toContainText('not valid JSON');
-  await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toHaveCount(0);
   expect(await page.request.get('/api/localization/ru').then(response => response.json())).toEqual(source);
   const fixed = { ...source, messages: { ...source.messages,
     [key]: englishPack.messages[key], 'language.template': 'Скачать шаблон',
     'counts.turns_few': '{{count}} хода', 'counts.turns_many': '{{count}} ходов',
   } };
-  await importRussianPack(page, Buffer.from(JSON.stringify(fixed)));
+  await importRussianPack(page, Buffer.from(JSON.stringify(extendTranslation(languagePackSchema.parse(fixed)))));
   await expect(review).toHaveCount(0);
   await openLanguageActions(page);
   await expect(page.getByRole('menuitem', { name: 'Скачать шаблон', exact: true })).toBeVisible();
+  await expect(fallbackWarning).toHaveCount(0);
   await page.keyboard.press('Escape');
   await chooseLanguage(page, 'Язык интерфейса', 'English');
 });
@@ -146,7 +149,7 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   await navigateWorkspace(page, 'Libraries');
   await openBlankChatFixture(page);
   await openNewChatSettings(page);
-  await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByLabel('Your next turn').fill('Keep this composer draft exactly.');
   const chatId = await page.evaluate(() => localStorage.getItem('roleplay-chat'));
   const savedBefore = await page.request.get(`/api/chats/${chatId}`).then(response => response.json() as Promise<ChatSnapshot>);
@@ -198,9 +201,9 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   expect(await page.request.get(`/api/chats/${chatId}`).then(response => response.json())).toEqual(savedBefore);
   expect(await preview()).toEqual(inputBefore);
   await navigateWorkspace(page, 'Библиотеки');
-  await selectLibraryCategory(page, 'Characters');
-  const sorting = page.getByRole('combobox', { name: 'Sort characters', exact: true });
-  await expect(sorting).toHaveText('Добавлены: сначала самые новые записи');
+  await selectLibraryCategory(page, 'Connections');
+  const sorting = page.getByRole('combobox', { name: 'Sort connections', exact: true });
+  await expect(sorting.locator('.select-label')).toHaveText('Добавлены: сначала самые новые записи');
   expect(await sorting.evaluate(button => {
     const arrow = button.querySelector('svg');
     return arrow !== null && arrow.getBoundingClientRect().right <= button.getBoundingClientRect().right;

@@ -12,14 +12,14 @@ import { removeRetiredStartBatch, windowsRootEntries, windowsRootHelpers } from 
 import { pruneDevelopmentBuilds } from './build-retention.mjs';
 
 const recoveryFiles = [
-  'load-env.sh', 'recover.mjs', 'database-location.mjs', 'selection.mjs', 'startup-smoke.mjs',
+  'load-env.sh', 'build-retention.mjs', 'recover.mjs', 'database-location.mjs', 'selection.mjs', 'startup-smoke.mjs',
   'check-database.mjs', 'database-owner.cjs', 'database-identity.sql', 'portable-launch.mjs', 'application-start.mjs', 'application-assets.mjs',
   'launcher-messages.mjs', 'launcher-messages.json', 'launcher-lock.mjs',
 ];
 const windowsRecoveryFiles = [
   'windows-install-verify.mjs', 'windows-package-launcher.ps1', 'windows-package-protocol',
   'windows-package-install.mjs', 'stage.mjs', 'windows-package-files.mjs', 'windows-launcher-version.mjs',
-  'build-retention.mjs', 'build-timing.mjs',
+  'build-timing.mjs',
 ];
 const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex');
 export function inventory(root, directory = root, developmentModules = null) {
@@ -106,7 +106,7 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
       if (release && windows) omitDependencyDeclarations(join(staging, 'node_modules'));
     });
     mkdirSync(join(staging, 'scripts/release'), { recursive: true });
-    const applicationFiles = new Set(['native-smoke.mjs', 'package-portable.mjs', 'stage.mjs', 'windows-package-files.mjs', 'build-timing.mjs', 'build-retention.mjs', ...toolkitFiles]);
+    const applicationFiles = new Set(['native-smoke.mjs', 'package-portable.mjs', 'stage.mjs', 'windows-package-files.mjs', 'build-timing.mjs', ...toolkitFiles]);
     for (const name of applicationFiles) cpSync(join(work, 'scripts/release', name), join(staging, 'scripts/release', name));
     cpSync(noticeDirectory, join(staging, 'notices'), { recursive: true, verbatimSymlinks: true });
     cpSync(join(work, 'docs/RELEASES.md'), join(staging, 'README.md'));
@@ -135,7 +135,7 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
     console.log('[Verify] Starting the new app with a temporary test database and checking that its interface loads...');
     await buildPhase('verify-application-startup', () => verifyStartup(staging, process.execPath, join(home, 'cache')));
     console.log('[Verify] New app passed its startup check. Preparing activation...');
-    let previous = localDevelopment && windows ? null : readSelection(home, 'working');
+    let previous = readSelection(home, 'working');
     if (previous && !existsSync(join(home, 'app', previous.id, 'scripts/release/portable-launch.mjs'))) previous = null;
     if (!localDevelopment && !previous) {
       const current = readSelection(home);
@@ -158,7 +158,7 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
     for (const name of toolkitFiles) cpSync(join(application, 'scripts/release', name), join(toolkit, name));
     writeSelection(join(home, 'recovery'), 'current', { id, runtime });
     // Root launcher contract is stable; all evolving logic belongs to the versioned app.
-    if (localDevelopment && !windows) {
+    if (localDevelopment) {
       const marker = join(home, 'cache/local-development');
       try { writeFileSync(marker, '', { flag: 'wx', mode: 0o600 }); }
       catch (error) { if (error.code !== 'EEXIST' || !lstatSync(marker).isFile()) throw error; }
@@ -178,12 +178,12 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
     if (windows) {
       for (const name of windowsRootHelpers) publishTool(name, join(tools, name));
     }
-    if (previous) writeSelection(home, 'previous', previous);
+    if (previous && (!localDevelopment || !readSelection(home, 'previous'))) writeSelection(home, 'previous', previous);
     const selected = { id, runtime };
     writeSelection(home, 'current', selected);
     if (windows) removeRetiredStartBatch(home);
     if (localDevelopment) {
-      try { pruneDevelopmentBuilds(home, selected, dependencyCache?.directory); }
+      try { pruneDevelopmentBuilds(home, selected); }
       catch (error) { console.warn(`Development build cleanup: ${error.message}`); }
     }
     console.log('[Build] New app activated successfully.');

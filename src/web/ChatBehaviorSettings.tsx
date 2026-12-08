@@ -32,9 +32,9 @@ export function ChatBehaviorSettings({ autosave }: { autosave: SettingsAutosave<
         <h4 id="input-target-heading">{t('chat_behavior.input_target')}</h4>
         <label className="checkbox"><input type="checkbox" checked={draft?.allowInputOvershoot ?? true}
           onChange={event => autosave.update({ allowInputOvershoot: event.target.checked })} />{t('chat_behavior.allow_input_overshoot')}</label>
-        <label>{t('chat_behavior.maximum_overshoot_tokens')}<NumberInput className="settings-number" required min={0} max={Number.MAX_SAFE_INTEGER}
+        <NumberInput autosaveLabel={t('chat_behavior.maximum_overshoot_tokens')} className="settings-number" required min={0} max={Number.MAX_SAFE_INTEGER}
           disabled={!draft?.allowInputOvershoot} value={draft?.maximumOvershootTokens ?? 100}
-          onChange={value => { if (Number.isSafeInteger(value) && value >= 0) autosave.update({ maximumOvershootTokens: value }); }} /></label>
+          onChange={value => { if (Number.isSafeInteger(value) && value >= 0) autosave.update({ maximumOvershootTokens: value }); }} />
         <p className="field-help small muted">{t('chat_behavior.overshoot_help')}</p>
       </fieldset>
     </div>

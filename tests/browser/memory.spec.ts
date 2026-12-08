@@ -1,6 +1,8 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { openChatTool } from './chat-tools';
-import { test, expect, devices, type Page } from '@playwright/test';
+import { expect, devices, type Page } from '@playwright/test';
+import { test } from './appearance-test';
+import { themeSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import type { ContextJobDetails, ContextHistory } from '../../src/shared/context';
 import type { InspectorHistoryPage } from '../../src/shared/request-history';
@@ -12,7 +14,7 @@ async function choose(page: Page, label: string, option: string) {
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
-test('prepares an imported chat, rejects a placeholder, inspects layers and reviews a targeted repair on desktop and phone', async ({ page, browser, request }) => {
+test('prepares an imported chat, rejects a placeholder, inspects layers and reviews a targeted repair on desktop and phone', async ({ page, browser, request, setAppearance }, testInfo) => {
   const password = 'browser-synthetic-password';
   const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
@@ -60,7 +62,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const contextId = (await libraries()).contexts.find(preset => preset.name === 'Imported story memory')!.id;
   expect((await libraries()).contexts.find(preset => preset.id === contextId)?.repairPrompt).toContain('Keep unaffected wording exactly');
   const promptId = await createCompactPrompt(page);
-  const original = await post('/api/chats', { title: 'Imported compaction proof', targetInputTokens: 700, connectionId: roleplay.id, promptId, characterId: null, personaId: null, contextPresetId: contextId });
+  const original = await post('/api/chats', { title: 'Imported compaction proof', targetInputTokens: 700, memoryMode: 'target', connectionId: roleplay.id, promptId, characterId: null, personaId: null, contextPresetId: contextId });
   await page.getByRole('button', { name: 'Chats', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Imported compaction proof', exact: true }) }).click();
   await navigateWorkspace(page, 'Story');
@@ -89,7 +91,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await page.getByLabel('Maximum retries', { exact: true }).fill('1');
   await request.post('/__test/mode', { data: { mode: 'placeholder' } });
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Warning' })).toContainText('placeholder');
+  await expect(page.getByRole('status').filter({ hasText: 'Memory preparation stopped' })).toContainText('placeholder');
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(page.getByText('Archived turns', { exact: true }).locator('..').getByRole('definition')).toHaveText('2');
   const failedState: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
@@ -100,7 +102,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(page.getByLabel('Maximum retries', { exact: true })).toHaveCount(0);
   await request.post('/__test/mode', { data: { mode: 429 } });
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Warning' })).toContainText('429');
+  await expect(page.getByRole('status').filter({ hasText: 'Memory preparation stopped' })).toContainText('429');
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   const beforeInspect = await request.get('/__test/requests').then(r => r.json());
   await page.getByRole('button', { name: 'Return to chat', exact: true }).first().click();
@@ -291,13 +293,28 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await page.locator(`[data-summary-id="${deleteTarget.id}"]`).click();
   await page.getByRole('button', { name: 'Delete summary…', exact: true }).click();
   await expect(desktopPreview).toBeVisible();
-  await page.getByRole('button', { name: 'Cancel deletion', exact: true }).click();
-  await expect(desktopPreview).toHaveCount(0);
-  expect((await state()).context).toEqual(beforeDelete.context);
   await phone.locator(`[data-summary-id="${deleteTarget.id}"]`).click();
   await phone.getByRole('button', { name: 'Delete summary…', exact: true }).click();
-  await expect(phone.getByRole('region', { name: 'Summary deletion preview' })).toBeVisible();
-  await phone.locator('.memory-chart').screenshot({ path: 'test-results/phone-summary-deletion.png' });
+  const phonePreview = phone.getByRole('region', { name: 'Summary deletion preview' });
+  await expect(phonePreview).toBeVisible();
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const [client, preview] of [[page, desktopPreview], [phone, phonePreview]] as const) {
+      await expect(client.locator('html')).toHaveAttribute('data-theme', theme);
+      const confirm = preview.getByRole('button', { name: /^Delete \d+ summaries$/ });
+      const cancel = preview.getByRole('button', { name: 'Cancel deletion', exact: true });
+      await cancel.scrollIntoViewIfNeeded();
+      const primary = (await confirm.boundingBox())!;
+      const secondary = (await cancel.boundingBox())!;
+      const gap = secondary.y >= primary.y + primary.height
+        ? secondary.y - (primary.y + primary.height) : secondary.x - (primary.x + primary.width);
+      expect(gap).toBeGreaterThanOrEqual(8);
+      await client.screenshot({ path: testInfo.outputPath(`summary-deletion-${theme}-${client.viewportSize()?.width}.png`) });
+    }
+  }
+  await desktopPreview.getByRole('button', { name: 'Cancel deletion', exact: true }).click();
+  await expect(desktopPreview).toHaveCount(0);
+  expect((await state()).context).toEqual(beforeDelete.context);
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await phone.getByRole('button', { name: /^Delete \d+ summaries$/ }).click();
   await expect(phone.getByRole('region', { name: 'Summary deletion preview' })).toHaveCount(0);

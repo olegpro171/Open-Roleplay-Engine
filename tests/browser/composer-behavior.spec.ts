@@ -163,7 +163,7 @@ for (const width of [1440, 390]) test(`keeps the transcript anchored when switch
     await edit.click();
     await expect(editor).toHaveValue(longText.trimEnd());
     await expect.poll(bottomGap).toBeLessThan(2);
-    await editor.press('Escape');
+    await editor.press((await cancel.getAttribute('aria-keyshortcuts'))!);
     await expect(draft).toHaveValue('');
     await expect.poll(bottomGap).toBeLessThan(2);
 
@@ -290,13 +290,14 @@ for (const width of [1440, 390]) test(`saves keyboard modes, retains failed draf
     await page.route(`**${url}`, route => route.request().method() === 'PUT'
       ? route.fulfill({ status: 500, json: { message: 'Synthetic behavior save failure.' } }) : route.continue());
     await region.getByRole('radio', { name: /^Use Send button only/ }).check();
-    await expect(page.getByRole('alert')).toContainText('Your changes are retained. Synthetic behavior save failure.');
-    await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+    const saveFailure = region.getByRole('alert').filter({ hasText: 'Synthetic behavior save failure.' });
+    await expect(saveFailure).toBeVisible();
     await expect(region.getByRole('radio', { name: /^Use Send button only/ })).toBeChecked();
     expect((await status(page)).settings.enterKeyBehavior).toBe('ctrl-enter');
     await page.unroute(`**${url}`);
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await saveFailure.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(async () => (await status(page)).settings.enterKeyBehavior).toBe('button-only');
+    await expect(saveFailure).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('chat-behavior.png') });
     expect(await region.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

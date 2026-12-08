@@ -170,7 +170,7 @@ for (const width of [1440, 390]) {
     await selectFile();
     await dialog.getByRole('button', { name: 'Import', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(button(page, 'Return without saving')).toBeVisible();
+    await expect(button(page, 'Cancel')).toBeVisible();
     await expect(page.getByLabel('Chat title')).toHaveValue('Harbor');
     await expect(page.getByRole('combobox', { name: 'Prompt preset', exact: true })).toContainText(englishPrompt.name);
     await expect(page.getByRole('combobox', { name: 'Memory preset', exact: true })).toContainText(englishContextPreset.name);

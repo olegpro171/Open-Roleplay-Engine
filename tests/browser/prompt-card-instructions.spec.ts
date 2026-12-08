@@ -94,7 +94,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await review.click();
   await expect(warnings.getByRole('listitem')).toHaveCount(1);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Instruction Mira', exact: true }) }).getByRole('button', { name: 'Instruction Mira', exact: true }).click();

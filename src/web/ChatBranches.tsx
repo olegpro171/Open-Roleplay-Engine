@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ChatSummary } from '../shared/library';
@@ -9,7 +10,7 @@ import { startDownload } from './downloads';
 import { Icon } from './Icon';
 import { ActionMenu } from './ActionMenu';
 import { LibrarySearchField } from './LibrarySearchField';
-import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from './localization';
+import { errorText, locale, message, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
 import { chatGroupId } from './chat-selection';
 import { TranscriptImport } from './TranscriptImport';
@@ -78,12 +79,8 @@ export function ChatBranches({ current, branches, fork, locked, close, open, ref
       message: t('branches.delete_prompt', { name: branchName(branch) }),
       actionLabel: t('branches.delete'),
       onConfirm: () => { void perform(async () => {
-        const result = await api<{ id: string }>(`/chats/${encodeURIComponent(id)}/branch`, 'DELETE', { revision });
+        await api(`/chats/${encodeURIComponent(id)}/branch`, 'DELETE', { revision });
         if (!dialog.current) return;
-        if (id === current.id) {
-          open(result.id);
-          return;
-        }
         setEdit(null);
         await refresh();
       }); },
@@ -99,7 +96,7 @@ export function ChatBranches({ current, branches, fork, locked, close, open, ref
         <button type="button" className={fork ? 'secondary' : 'quiet'} aria-label={t('reasoning.close')} disabled={pending} onClick={dismiss}><Icon name="Close" /></button>
       </header>
       <div className={fork ? undefined : 'branch-manager-controls'}>
-        {failure && <p className="error-banner" role="alert">{formatMessage(failure)}</p>}
+        {failure && <InlineNotice message={failure} />}
         {edit && <form onSubmit={event => { event.preventDefault(); void perform(save); }}>
           <label>{t('branches.name')}<input required maxLength={100} disabled={pending} value={edit.name} onChange={event => {
             const name = event.target.value;

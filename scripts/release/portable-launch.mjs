@@ -4,6 +4,7 @@ import { openSync, writeFileSync, writeSync, closeSync, existsSync, mkdirSync, a
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { finished } from 'node:stream/promises';
+import { pruneDevelopmentBuilds } from './build-retention.mjs';
 import { markWorking } from './selection.mjs';
 import { verifyApplication } from './application-assets.mjs';
 import { launcherMessage } from './launcher-messages.mjs';
@@ -169,7 +170,14 @@ try {
       if (legacyDatabase) {
         recordLegacyReady();
       }
-      if (!workingTree) markWorking(home, application);
+      if (!workingTree) {
+        const development = process.argv[4] === '--source-installation';
+        const selected = markWorking(home, application, development);
+        if (selected && development) {
+          try { pruneDevelopmentBuilds(home, selected); }
+          catch (error) { diagnostic(`Development build cleanup: ${error.message}\n`); }
+        }
+      }
       if (!diagnostic(`Ready ${value.url}\n`)) return;
       ready = true;
       process.send?.({ type: 'ready', url: value.url }, error => { if (error) stop(); });

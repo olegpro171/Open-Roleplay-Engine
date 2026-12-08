@@ -37,6 +37,8 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     if (request.url().endsWith('/api/application/lan') && request.method() === 'PUT') portWrites.push(request.postDataJSON().port);
   });
   await port.fill('80');
+  await port.press('Tab');
+  await expect(port).toHaveAccessibleDescription(/Enter a whole number/);
   await expect(port).toHaveValue('80');
   expect(await port.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(false);
   await port.fill('');
@@ -269,6 +271,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue(`http://127.0.0.1:${port}`);
       const subnet = settings.getByRole('textbox', { name: 'Local subnet', exact: true });
       await expect(subnet).toHaveValue('127.0.0.0/8');
+      await expect(settings).toContainText(`TCP connections from 127.0.0.0/8 to port ${port}.`);
       await expect(subnet).toHaveAttribute('readonly', '');
       await expect(settings).toContainText('Wherever a VPN is active, add this subnet to its exclusions (split tunneling).');
       await subnet.focus();
@@ -293,6 +296,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await expect(settings).toContainText('Сетевое имя — рекомендуется');
       await expect(settings).toContainText('попробуйте, если адрес по имени не работает');
       await expect(settings.getByRole('textbox', { name: 'Локальная подсеть', exact: true })).toHaveValue('127.0.0.0/8');
+      await expect(settings).toContainText(`TCP-подключения из подсети 127.0.0.0/8 на порт ${port}.`);
       await expect(settings).toContainText('На каждом устройстве с активным VPN добавьте эту подсеть в исключения');
       await settings.getByRole('textbox', { name: 'Адрес локального IPv4', exact: true }).focus();
       expect(await settings.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -304,6 +308,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       const fallbackPort = await freeLanPort();
       await save(true, fallbackPort);
       await expect(settings.getByRole('textbox', { name: 'Адрес локального IPv4', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`, { timeout: 8000 });
+      await expect(settings).toContainText(`TCP-подключения из подсети 127.0.0.0/8 на порт ${fallbackPort}.`);
       await expect(settings.getByRole('textbox', { name: 'Адрес по сетевому имени', exact: true })).toHaveCount(0);
       await expect(page.getByRole('alert')).toHaveCount(0);
       await settings.getByRole('button', { name: 'Посмотреть предупреждения', exact: true }).click();

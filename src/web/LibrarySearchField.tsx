@@ -1,12 +1,30 @@
+import { useId, useRef } from 'react';
 import { Icon } from './Icon';
+import { t, useLocale } from './localization';
 
-export function LibrarySearchField({ label, value, change }: {
+export function LibrarySearchField({ label, value, change, disabled = false, showLabel = false }: {
   label: string;
   value: string;
   change: (value: string) => void;
+  disabled?: boolean;
+  showLabel?: boolean;
 }) {
-  return <div className="library-search">
-    <Icon name="Search" />
-    <input type="search" aria-label={label} placeholder={label} value={value} onChange={event => change(event.target.value)} />
-  </div>;
+  useLocale();
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const clearLabel = t('interface.clear_search');
+  return <>
+    {showLabel && <label htmlFor={id}>{label}</label>}
+    <div className="library-search">
+      <Icon name="Search" />
+      <input id={id} ref={input} type="search" aria-label={showLabel ? undefined : label}
+        placeholder={showLabel ? undefined : label} value={value} disabled={disabled}
+        onChange={event => change(event.target.value)} />
+      {value !== '' && <button type="button" className="quiet search-clear" aria-label={clearLabel} title={clearLabel}
+        disabled={disabled} onClick={() => {
+          input.current?.focus({ preventScroll: true });
+          change('');
+        }}><Icon name="Close" /></button>}
+    </div>
+  </>;
 }

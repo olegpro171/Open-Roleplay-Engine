@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
@@ -18,6 +19,13 @@ it('serves the built scripts and styles as gzip or plain bytes at the same URL',
     expect(new Set(files.map(name => extname(name)))).toEqual(new Set(['.js', '.css']));
     const { app } = await createApp({ staticDirectory, database: join(directory, 'test.sqlite') });
     try {
+      const document = await app.inject({ url: '/' });
+      expect(document.statusCode).toBe(200);
+      const script = /<script id="story-startup-layout">([\s\S]*?)<\/script>/.exec(document.body)?.[1];
+      if (!script) throw new Error('Missing built Story layout script');
+      const hash = createHash('sha256').update(script).digest('base64');
+      expect(document.headers['content-security-policy']).toContain(`script-src 'self' 'sha256-${hash}';`);
+
       for (const name of files) {
         const original = readFileSync(join(assets, name));
         const url = `/assets/${name}`;

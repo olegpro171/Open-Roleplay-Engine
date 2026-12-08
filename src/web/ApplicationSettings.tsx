@@ -1,3 +1,4 @@
+import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { DisclosureSummary } from './DisclosureSummary';
 import { LocalizedError, useTextState, errorText, t, message as msg, useLocale } from './localization';
 import { LibraryImport } from './LibraryImport';
@@ -17,8 +18,9 @@ import { ChatBehaviorSettings } from './ChatBehaviorSettings';
 import { NewChatDefaultsSettings } from './NewChatDefaultsSettings';
 import type { ChatDefaultsStatus } from '../shared/chat-defaults';
 import type { ChatBehaviorStatus } from '../shared/chat-behavior';
-import type { Appearance, AppearanceStatus } from '../shared/appearance';
+import { appearanceSchema, type Appearance, type AppearanceStatus } from '../shared/appearance';
 import type { SettingsAutosave } from './settings-autosave';
+import { useSettingsState } from './useSettingsAutosave';
 import type { LanSettings as LanConfiguration, LanStatus } from '../shared/lan';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { backupReviewSchema, dataCommandSchema, type BackupReview, type DataOutcome } from '../shared/backups';
@@ -30,11 +32,12 @@ import { useConfirmation } from './Confirmation';
 const commandSchema = z.object({ path: z.string().regex(/^\/data\/(wipe|stages\/[0-9a-f-]+\/import)$/), body: dataCommandSchema });
 type Command = z.infer<typeof commandSchema>;
 const commandKey = 'ore-data-management-command';
+const appearanceFields = appearanceSchema.keyof().options;
 const settingsCategories = [
   { id: 'interface-heading', label: 'application_settings.interface' },
   { id: 'chats_presets-heading', label: 'application_settings.chats_presets' },
-  { id: 'data-heading', label: 'application_settings.data' },
   { id: 'access-heading', label: 'application_settings.access' },
+  { id: 'data-heading', label: 'application_settings.data' },
 ] as const satisfies readonly { id: string; label: MessageKey }[];
 type SettingsCategory = (typeof settingsCategories)[number]['id'];
 
@@ -77,6 +80,15 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
   const settingsContent = useRef<HTMLDivElement>(null);
   const categoryNav = useRef<HTMLElement>(null);
   const jumpPosition = useRef<number | null>(null);
+  const [editedAppearanceField, setEditedAppearanceField] = useState<keyof Appearance>();
+  const { pendingChanges: pendingAppearance } = useSettingsState(appearance);
+  const appearanceField = editedAppearanceField
+    ?? appearanceFields.find(field => field in pendingAppearance)
+    ?? 'theme';
+  function updateAppearance<K extends keyof Appearance>(field: K, value: Appearance[K]) {
+    setEditedAppearanceField(field);
+    appearance.update({ [field]: value });
+  }
   const [currentCategory, setCurrentCategory] = useState<SettingsCategory>(settingsCategories[0].id);
 
   const syncCurrentCategory = useCallback(() => {
@@ -239,7 +251,7 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
       </nav>
     </aside>
     <div className="document-panel library-panel settings-panel" ref={scrollPanel} onScroll={syncCurrentCategory} aria-labelledby="application-settings-heading">
-    <div className="settings-content" ref={settingsContent}>
+    <div className="settings-content" ref={settingsContent} onKeyDown={finishEditorFieldOnEnter}>
     {recovery}
     {error && !uncertain && !restoreOpen && !fileAction && <WarningDialog message={error} close={() => setError('')}>
       {errorDetails && <details className="backup-error-details"><DisclosureSummary>{t("application_settings.details")}</DisclosureSummary><pre>{errorDetails}</pre></details>}
@@ -247,11 +259,11 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
     <section className="settings-group" aria-labelledby="interface-heading">
       <h2 id="interface-heading" tabIndex={-1}>{t('application_settings.interface')}</h2>
       <LanguageSettings serverUnavailable={serverUnavailable} />
-      <InterfaceAppearanceSettings autosave={appearance} />
+      <InterfaceAppearanceSettings autosave={appearance} feedbackField={appearanceField} update={updateAppearance} />
     </section>
     <section className="settings-group" aria-labelledby="chats_presets-heading">
       <h2 id="chats_presets-heading" tabIndex={-1}>{t('application_settings.chats_presets')}</h2>
-      <ChatAppearanceSettings autosave={appearance} />
+      <ChatAppearanceSettings autosave={appearance} feedbackField={appearanceField} update={updateAppearance} />
       <ChatBehaviorSettings autosave={chatBehavior} />
       <NewChatDefaultsSettings autosave={chatDefaults} />
       <div className="settings-row preset-restore">
@@ -267,6 +279,14 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
           }}>{t('builtin_presets.restore')}</button>
         <p id="preset-restore-help" className="small muted">{t('builtin_presets.restore_help')}</p>
       </div>
+    </section>
+    <section className="settings-group" aria-labelledby="access-heading">
+      <h2 id="access-heading" tabIndex={-1}>{t('application_settings.access')}</h2>
+      <LanSettings autosave={lan} serverUnavailable={serverUnavailable} />
+      <section className="settings-section settings-session" aria-labelledby="session-heading">
+        <h3 id="session-heading">{t('application_settings.session')}</h3>
+        <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>
+      </section>
     </section>
     <section className="settings-group" aria-labelledby="data-heading">
       <h2 id="data-heading" tabIndex={-1}>{t('application_settings.data')}</h2>
@@ -312,14 +332,6 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
           const preview = await api<{ token: string; digest: string }>('/data/wipe-preview');
           confirm({ title: t("application_settings.wipe_application_data_2"),message: t("application_settings.all_saved_story_content_libraries_api_keys"),actionLabel: t("application_settings.wipe_application_data"),onConfirm: () => void run(() => execute({ path: '/data/wipe',body: { ...preview,requestId: newId(),overwrite: true } })) });
         })}>{t("application_settings.wipe_application_data")}</button>
-      </section>
-    </section>
-    <section className="settings-group" aria-labelledby="access-heading">
-      <h2 id="access-heading" tabIndex={-1}>{t('application_settings.access')}</h2>
-      <LanSettings autosave={lan} serverUnavailable={serverUnavailable} />
-      <section className="settings-section settings-session" aria-labelledby="session-heading">
-        <h3 id="session-heading">{t('application_settings.session')}</h3>
-        <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>
       </section>
     </section>
     <About serverConnection={serverConnection} /></div></div>

@@ -81,6 +81,26 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
     if (width > 800) await page.getByRole('button', { name: 'Drop file here or click to browse' }).click();
     await (await chooser).setFiles({ name: 'edited-summaries.json', mimeType: 'application/json', buffer: Buffer.from(contents) });
   };
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/context/summaries/import', async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  await page.setViewportSize({ width: 390, height: 850 });
+  await choose(JSON.stringify(file), 390);
+  const cancel = review.getByRole('button', { name: 'Cancel' });
+  let loadingBounds, cancelPosition;
+  try {
+    await expect(review.getByText('Checking summary file…')).toBeVisible();
+    loadingBounds = await review.boundingBox();
+    cancelPosition = (await cancel.boundingBox())?.y;
+  } finally { release(); }
+  await expect(review.getByRole('button', { name: 'Replace summaries' })).toBeEnabled();
+  expect(await review.boundingBox()).toEqual(loadingBounds);
+  expect((await cancel.boundingBox())?.y).toBe(cancelPosition);
+  await cancel.click();
+
   const appearancePath = '/api/application/appearance';
   for (const theme of ['dark', 'light', 'midnight-black']) {
     const appearance = await page.request.get(appearancePath).then(response => response.json());

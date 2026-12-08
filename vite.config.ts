@@ -2,10 +2,19 @@ import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { InitialStoryShell } from './src/web/StorySkeleton.js';
 
 export default defineConfig({
   plugins: [
     react(),
+    {
+      name: 'render-initial-story-shell',
+      transformIndexHtml(html) {
+        return html.replace('<!-- story-startup -->', () => renderToStaticMarkup(createElement(InitialStoryShell)));
+      },
+    },
     {
       name: 'distribute-icon-source',
       generateBundle() {

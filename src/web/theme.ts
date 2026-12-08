@@ -2,13 +2,6 @@ import { useSyncExternalStore } from 'react';
 import { themeSchema, type Theme } from '../shared/appearance';
 import { faviconLinks, installIconLinks } from '../shared/favicon';
 
-export const brandMarkUrl: Record<Theme, string> = {
-  dark: '/icons/ore-mark-dark.svg',
-  light: '/icons/ore-mark-light.svg',
-  'midnight-black': '/icons/ore-mark-midnight-black.svg',
-  porcelain: '/icons/ore-mark-porcelain.svg',
-};
-
 const listeners = new Set<() => void>();
 
 export function useTheme(): Theme {

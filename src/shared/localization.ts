@@ -120,7 +120,8 @@ export function languageFileProblem(error: unknown): LocalizedMessage {
   if (error instanceof z.ZodError) {
     const issue = error.issues[0];
     if (issue) {
-      const path = issue.path.map(String).join('.') || 'root';
+      if (!issue.path.length) return message('language.invalid');
+      const path = issue.path.map(String).join('.');
       if (issue.path[0] === 'formatVersion') return message('language.invalidVersion');
       if (issue.code === 'invalid_type') return message('language.invalidType', { path, expected: issue.expected });
       return message('language.invalidField', { path });

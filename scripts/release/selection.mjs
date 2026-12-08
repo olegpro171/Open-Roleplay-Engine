@@ -29,7 +29,13 @@ export function writeSelection(home, name, value) {
   writeFileSync(temporary, selectionText(value), { flag: 'wx', mode: 0o600 });
   publishRename(temporary, join(home, name));
 }
-export function markWorking(home, application) {
+export function markWorking(home, application, rotatePrevious = false) {
   const selected = readSelection(home);
-  if (selected && resolve(home, 'app', selected.id) === resolve(application)) writeSelection(home, 'working', selected);
+  if (!selected || resolve(home, 'app', selected.id) !== resolve(application)) return null;
+  if (rotatePrevious) {
+    const working = readSelection(home, 'working');
+    if (working && working.id !== selected.id) writeSelection(home, 'previous', working);
+  }
+  writeSelection(home, 'working', selected);
+  return selected;
 }

@@ -82,7 +82,7 @@ test('saves an open message edit after switching the chat Connection', async ({ 
   await openChatTool(page, 'Chat settings');
   await page.getByRole('combobox', { name: 'Connection', exact: true }).click();
   await page.getByRole('option', { name: 'Chat fixture model', exact: true }).click();
-  await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toHaveValue('Greeting with a corrected detail.');
   const switched = await f.state();
   expect(switched.settings.connectionId).not.toBe(before.settings.connectionId);

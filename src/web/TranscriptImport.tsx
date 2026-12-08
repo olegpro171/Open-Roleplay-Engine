@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { importChat, matchTranscriptParticipant } from '../core/chat-import';
@@ -8,7 +9,7 @@ import { ChatParticipants, type ChatParticipantsValue } from './ChatParticipants
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { LibraryImport } from './LibraryImport';
-import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from './localization';
+import { errorText, locale, message, t, useLocale, type MessageText } from './localization';
 import { newId } from './uuid';
 
 type Destination = { kind: 'chat'; library: LibrarySnapshot } | { kind: 'branch'; groupId: string; title: string };
@@ -148,28 +149,30 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
     <h2 id={heading}>{importTitle(destination)}</h2>
     {destination.kind === 'branch' && <p>{t('transcript_import.branch_destination', { title: destination.title })}</p>}
     <p>{file.name}</p>
-    {!preview && !error && <p role="status">{t('transcript_import.reading')}</p>}
-    {preview && <div className="budget transcript-import-counts">
-      <strong>{t('transcript_import.messages', { count: preview.messages })} · {t('counts.turns', { count: preview.turns.length })}</strong>
-      {preview.extraTurns > 0 && <span>{t('transcript_import.splits', { count: preview.extraTurns })}</span>}
-      <span>{t(preview.turns.at(-1)?.complete ? 'interface.all_turns_are_complete' : 'interface.the_final_user_turn_will_await_a_response')}</span>
-    </div>}
-    {error && <div className="error-banner" role="alert">{formatMessage(error)}</div>}
     <form onSubmit={save}>
-      {preview && <>
-        <label>{t(destination.kind === 'chat' ? 'libraries.chat_title' : 'branches.name')}
-          <input required maxLength={100} disabled={locked} value={confirmedName} onChange={event => {
-            setName(event.target.value);
-            requestId.current = newId();
-          }} />
-        </label>
-        {destination.kind === 'chat' && <ChatParticipants library={destination.library} value={participants} disabled={locked}
-          change={value => { setParticipants(value); requestId.current = newId(); }} />}
-      </>}
-      {saving && <p role="status">{t('transcript_import.saving')}</p>}
+      <div className="import-review-body">
+        {!preview && !error && <p className="import-review-loading" role="status">{t('transcript_import.reading')}</p>}
+        {preview && <div className="budget transcript-import-counts">
+          <strong>{t('transcript_import.messages', { count: preview.messages })} · {t('counts.turns', { count: preview.turns.length })}</strong>
+          {preview.extraTurns > 0 && <span>{t('transcript_import.splits', { count: preview.extraTurns })}</span>}
+          <span>{t(preview.turns.at(-1)?.complete ? 'interface.all_turns_are_complete' : 'interface.the_final_user_turn_will_await_a_response')}</span>
+        </div>}
+        {error && <InlineNotice message={error} />}
+        {preview && <>
+          <label>{t(destination.kind === 'chat' ? 'libraries.chat_title' : 'branches.name')}
+            <input required maxLength={100} disabled={locked} value={confirmedName} onChange={event => {
+              setName(event.target.value);
+              requestId.current = newId();
+            }} />
+          </label>
+          {destination.kind === 'chat' && <ChatParticipants library={destination.library} value={participants} disabled={locked}
+            change={value => { setParticipants(value); requestId.current = newId(); }} />}
+        </>}
+        {saving && <p role="status">{t('transcript_import.saving')}</p>}
+      </div>
       <div className="actions">
         <button type="button" className="secondary" disabled={saving} onClick={close}>{t('character_import.cancel')}</button>
-        {preview && <button type="submit" disabled={saving || !confirmedName.trim()}>
+        {(preview || !error) && <button type="submit" disabled={!preview || saving || !confirmedName.trim()}>
           {t(uncertainName === null ? 'character_import.import' : 'transcript_import.retry')}
         </button>}
       </div>

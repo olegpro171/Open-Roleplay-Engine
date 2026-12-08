@@ -1,15 +1,74 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { openLibraryActions, selectLibraryCategory } from './library-card-helpers';
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
+import { themeSchema } from '../../src/shared/appearance';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { defaultContextPreset } from '../../src/shared/context';
 import { newLorebook } from '../../src/shared/lorebook';
+import { test } from './appearance-test';
 
 async function bounds(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error('Control has no bounds');
   return box;
 }
+
+test('compact card actions center on two lines and keep their insets as cards grow', async ({ page, setAppearance }, testInfo) => {
+  const session = await page.request.get('/api/session').then(response => response.json());
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
+
+  const connection = { endpoint: 'http://127.0.0.1:9999/v1', contextWindow: 10000, maxOutputTokens: 1000, customParameters: {} };
+  const groups = [
+    { category: 'Connections', kind: 'connections', records: [
+      { ...connection, name: 'Short model', model: 'synthetic-model' },
+      { ...connection, name: 'Long model', model: 'synthetic-model-'.repeat(12) },
+    ], actions: [/^Actions for /, /^Set .* default/] },
+    { category: 'Lorebooks', kind: 'lorebooks', records: [
+      { ...newLorebook(), name: 'Short lore' },
+      { ...newLorebook(), name: 'Long lore', description: 'The ferry arrives at dawn.\nThe captain guards the key.' },
+    ], actions: [/^Actions for /] },
+  ];
+  for (const { kind, records } of groups) {
+    for (const data of records) {
+      const { revision }: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
+      const response = await page.request.post('/api/library', {
+        headers: { Origin: 'http://127.0.0.1:4173' }, data: { kind, revision, data },
+      });
+      expect(response.ok(), await response.text()).toBe(true);
+    }
+  }
+
+  await navigateWorkspace(page, 'Libraries');
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1280, 801, 800, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const { category, kind, records, actions } of groups) {
+        await selectLibraryCategory(page, category);
+        const panel = page.getByRole('region', { name: category, exact: true });
+        const cards = records.map(({ name }) => panel.getByRole('article').filter({
+          has: page.getByRole('heading', { name, exact: true }),
+        }));
+        const [short, tall] = await Promise.all(cards.map(bounds));
+        expect(tall.height).toBeGreaterThan(short.height);
+        for (const name of actions) {
+          const [shortButton, tallButton] = await Promise.all(cards.map(card => bounds(card.getByRole('button', { name }))));
+          const shortTop = shortButton.y - short.y;
+          expect(shortTop, `${category} action center at ${width}px`).toBeCloseTo((short.height - shortButton.height) / 2, 0);
+          expect(tallButton.y - tall.y).toBeCloseTo(shortTop, 0);
+          expect(tall.x + tall.width - tallButton.x - tallButton.width)
+            .toBeCloseTo(short.x + short.width - shortButton.x - shortButton.width, 0);
+        }
+        if ([1280, 390].includes(width)) {
+          await panel.locator('.library-list').screenshot({ path: testInfo.outputPath(`${kind}-${theme}-${width}.png`) });
+        }
+      }
+    }
+  }
+});
 
 test('library action menus stack controls consistently across categories and viewport changes', async ({ page }, testInfo) => {
   const session = await page.request.get('/api/session').then(response => response.json());

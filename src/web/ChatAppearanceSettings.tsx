@@ -1,7 +1,7 @@
 import { RangeSlider, RangeTicks } from './RangeSlider';
-import { useId, useRef } from 'react';
+import { useId, useRef, type CSSProperties } from 'react';
 import { t, useLocale } from './localization';
-import { chatTextScales, chatTextScaleSchema, defaultAppearance, themeSchema, type Appearance, type AppearanceStatus, type Theme } from '../shared/appearance';
+import { chatColumnWidth, chatTextScales, chatTextScaleSchema, defaultAppearance, themeSchema, type Appearance, type AppearanceStatus, type Theme } from '../shared/appearance';
 import type { MessageKey } from '../shared/localization';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 import { ChatTextPreview, type ChatPreviewAppearance } from './ChatTextPreview';
@@ -58,31 +58,36 @@ function DefaultSpeechColor({ speaker, appearance, onChange }: {
   </div>;
 }
 
-type AppearanceProps = { autosave: SettingsAutosave<Appearance, AppearanceStatus> };
+type AppearanceProps = {
+  autosave: SettingsAutosave<Appearance, AppearanceStatus>;
+  update: <K extends keyof Appearance>(field: K, value: Appearance[K]) => void;
+  feedbackField: keyof Appearance;
+};
 
-export function InterfaceAppearanceSettings({ autosave }: AppearanceProps) {
+export function InterfaceAppearanceSettings({ autosave, update, feedbackField }: AppearanceProps) {
   useLocale();
   const theme = useTheme();
   const { draft, status, saving, error } = useSettingsState(autosave);
   if (!draft) return null;
   return <>
-    <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />
     <div className="settings-row">
-      <label className="settings-field">{t('appearance.theme')}<Dropdown aria-label={t('appearance.theme')} value={draft.theme} onChange={value => autosave.update({ theme: themeSchema.parse(value) })}
+      <label className="settings-field">{t('appearance.theme')}<Dropdown aria-label={t('appearance.theme')} value={draft.theme} onChange={value => update('theme', themeSchema.parse(value))}
         options={themeSchema.options.map(value => ({ value, label: t(themeLabels[value]) }))} /></label>
       <p className="field-help small muted">{t('appearance.theme_help')}</p>
       <label className="checkbox"><input type="checkbox" checked={draft.appIconTheme === null} onChange={event => {
-        autosave.update({ appIconTheme: event.target.checked ? null : (status?.settings.appIconTheme ?? theme) });
+        update('appIconTheme', event.target.checked ? null : (status?.settings.appIconTheme ?? theme));
       }} />{t('appearance.update_app_icon_with_theme')}</label>
+      {(feedbackField === 'theme' || feedbackField === 'appIconTheme') && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
     </div>
   </>;
 }
 
-export function ChatAppearanceSettings({ autosave }: AppearanceProps) {
+export function ChatAppearanceSettings({ autosave, update, feedbackField }: AppearanceProps) {
   useLocale();
-  const { draft } = useSettingsState(autosave);
+  const { draft, saving, error } = useSettingsState(autosave);
   if (!draft) return null;
 
+  const feedback = <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />;
   return <section className="settings-section" aria-labelledby="chat-appearance-heading">
     <h3 id="chat-appearance-heading">{t("application_settings.chat_appearance")}</h3>
     <div className="settings-rows">
@@ -94,34 +99,61 @@ export function ChatAppearanceSettings({ autosave }: AppearanceProps) {
             aria-describedby="chat-text-scale-help chat-text-scale-default" aria-valuetext={`${draft.chatTextScale}%`}
             onChange={event => {
               const chatTextScale = chatTextScaleSchema.parse(Number(event.target.value));
-              autosave.update({ chatTextScale });
+              update('chatTextScale', chatTextScale);
             }} />
           <RangeTicks stops={chatTextScales} label={stop => `${stop}%`} defaultStop={{
             id: 'chat-text-scale-default', value: defaultAppearance.chatTextScale,
             label: t('controls.range_default_percent', { value: defaultAppearance.chatTextScale }),
           }} />
         </div>
-        <ChatTextPreview {...draft} />
+        {feedbackField === 'chatTextScale' && feedback}
+      </div>
+      <div className="settings-row">
+        <label htmlFor="chat-column-width"><span>{t('chat_appearance_settings.column_width')}<span aria-hidden="true"> · {t('chat_appearance_settings.width_px', { value: draft.chatColumnWidth })}</span></span></label>
+        <p className="small muted" id="chat-column-width-help">{t('chat_appearance_settings.column_width_help')}</p>
+        <div className="range-field">
+          <RangeSlider id="chat-column-width" {...chatColumnWidth} value={draft.chatColumnWidth}
+            aria-describedby="chat-column-width-help chat-column-width-default"
+            aria-valuetext={t('chat_appearance_settings.width_px', { value: draft.chatColumnWidth })}
+            onChange={event => update('chatColumnWidth', event.target.valueAsNumber)} />
+          <RangeTicks stops={[chatColumnWidth.min, (chatColumnWidth.min + chatColumnWidth.max) / 2, chatColumnWidth.max]}
+            label={value => value === chatColumnWidth.min ? t('chat_appearance_settings.width_px', { value }) : undefined}
+            defaultStop={{ id: 'chat-column-width-default', value: defaultAppearance.chatColumnWidth,
+              label: t('chat_appearance_settings.width_default', { value: defaultAppearance.chatColumnWidth }) }} />
+        </div>
+        {feedbackField === 'chatColumnWidth' && feedback}
+        <div className="chat-column-preview" style={{ '--preview-column-width': `${draft.chatColumnWidth}px` } as CSSProperties}>
+          <ChatTextPreview {...draft} readingSample />
+        </div>
       </div>
       <div className="settings-row">
         <label className="checkbox"><input type="checkbox" checked={draft.displayCharacterPicture} onChange={event => {
-          autosave.update({ displayCharacterPicture: event.target.checked });
+          update('displayCharacterPicture', event.target.checked);
         }} />{t("chat_appearance_settings.display_character_picture")}</label>
+        {feedbackField === 'displayCharacterPicture' && feedback}
       </div>
       <div className="settings-row">
         <label className="checkbox"><input type="checkbox" checked={draft.showReasoningDuringGeneration} aria-describedby="show-reasoning-help" onChange={event => {
-          autosave.update({ showReasoningDuringGeneration: event.target.checked });
+          update('showReasoningDuringGeneration', event.target.checked);
         }} />{t("chat_appearance_settings.show_reasoning_during_generation")}</label>
         <p className="field-help small muted" id="show-reasoning-help">{t("chat_appearance_settings.show_reasoning_help")}</p>
+        {feedbackField === 'showReasoningDuringGeneration' && feedback}
+      </div>
+      <div className="settings-row">
+        <label className="checkbox"><input type="checkbox" checked={draft.showTurnTokenUsage} onChange={event => {
+          update('showTurnTokenUsage', event.target.checked);
+        }} />{t('chat_appearance_settings.show_turn_token_usage')}</label>
+        {feedbackField === 'showTurnTokenUsage' && feedback}
       </div>
       <fieldset className="settings-row" aria-labelledby="default-speech-colors-heading">
         <h4 id="default-speech-colors-heading">{t("chat_appearance_settings.default_speech_colors")}</h4>
         <div className="speech-color-defaults">
           <DefaultSpeechColor speaker="character" appearance={draft}
-            onChange={characterSpeechColor => autosave.update({ characterSpeechColor })} />
+            onChange={characterSpeechColor => update('characterSpeechColor', characterSpeechColor)} />
           <DefaultSpeechColor speaker="persona" appearance={draft}
-            onChange={personaSpeechColor => autosave.update({ personaSpeechColor })} />
+            onChange={personaSpeechColor => update('personaSpeechColor', personaSpeechColor)} />
         </div>
+        {(feedbackField === 'characterSpeechColor' || feedbackField === 'personaSpeechColor') && feedback}
       </fieldset>
     </div>
   </section>;

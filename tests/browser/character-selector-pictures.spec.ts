@@ -119,7 +119,7 @@ test('character selectors show saved portraits and fallbacks while preserving se
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     // Changes remain drafts until Save, then survive reopening the settings.
     expect((await state()).settings.characterId).toBe(portrait.id);
-    await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByLabel('Your next turn')).toBeVisible();
     expect((await state()).settings.characterId).toBe(unpictured.id);
     await openChatTool(page, 'Chat settings');
@@ -129,7 +129,7 @@ test('character selectors show saved portraits and fallbacks while preserving se
     await selector.press('Home');
     await selector.press('Enter');
     await expect(selector.locator('.character-avatar')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Return without saving', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByRole('dialog', { name: 'Leave editor?', exact: true }).getByRole('button', { name: 'Leave editor', exact: true }).click();
     expect((await state()).settings.characterId).toBe(unpictured.id);
   }

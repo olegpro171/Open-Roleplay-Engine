@@ -33,6 +33,7 @@
   --surface-footer: var(--surface);
   --surface-raised: var(--palette-raised);
   --surface-hover: color-mix(in srgb, var(--surface-raised) 90%, var(--surface));
+  --skeleton-fill: var(--surface-hover);
   --text: var(--palette-text);
   --text-secondary: color-mix(in srgb, var(--text) 50%, var(--muted));
   --muted: var(--palette-muted);

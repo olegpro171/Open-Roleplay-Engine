@@ -1,3 +1,4 @@
+import { ReadFailure } from './InlineNotice';
 import { MemoryModeField } from './MemoryModeField';
 import { hasPromptMarker } from '../shared/library';
 import { roleplayConnectionId } from '../shared/chat-defaults';
@@ -74,6 +75,11 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   const diagnosticsKey = JSON.stringify([snapshot.id, snapshot.revision, library.revision, value.promptId, value.characterId, value.personaId, value.lorebookId, diagnosticsRetry]);
   const [draftDiagnostics, setDiagnostics] = useState<{ key: string; warnings: PromptDiagnostic[]; error?: MessageText } | null>(null);
   const saved = selection(snapshot);
+  if (!dirty && snapshot.revision > revision) {
+    setBaseline(saved);
+    setValue(saved);
+    setRevision(snapshot.revision);
+  }
   const useSavedDiagnostics = saved.promptId === value.promptId
     && saved.characterId === value.characterId && saved.personaId === value.personaId && saved.lorebookId === value.lorebookId;
   const diagnostics = useSavedDiagnostics ? { key: diagnosticsKey, warnings: snapshot.promptDiagnostics } : draftDiagnostics;
@@ -146,10 +152,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   const diagnosticsLabel = t('libraries.prompt_configuration_warnings');
   const promptWarnings = diagnostics?.key !== diagnosticsKey || diagnostics.error
     ? <section className="chat-settings-diagnostics" aria-label={diagnosticsLabel}>
-        {diagnostics?.key !== diagnosticsKey ? <p className="muted" role="status">{t('libraries.checking_prompt_configuration')}</p> : <>
-          <p role="alert">{formatMessage(diagnostics.error)}</p>
-          <button type="button" className="secondary" onClick={() => setDiagnosticsRetry(value => value + 1)}>{t('libraries.check_again')}</button>
-        </>}
+        {diagnostics?.key !== diagnosticsKey ? <p className="muted" role="status">{t('libraries.checking_prompt_configuration')}</p> : <ReadFailure message={diagnostics.error ?? ''} label={t('libraries.check_again')}
+          retry={() => setDiagnosticsRetry(value => value + 1)} />}
       </section>
     : diagnostics.warnings.length > 0 && <WarningDetails key={diagnosticsKey} quiet triggerRef={warningTrigger}
         label={t('counts.warnings', { count: diagnostics.warnings.length })} title={diagnosticsLabel}>{close => (
@@ -165,8 +169,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
       )}</WarningDetails>;
 
   return <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={leavingDisabled ? undefined : () => leaveForStory()} actions={<>
-    <button ref={saveButton} {...actionShortcutProps('S')} type="submit" form={formId} disabled={saveDisabled} aria-label={t('libraries.save_and_return')} title={t('libraries.save_and_return')}><Icon name="SaveOutline" /><span>{t('libraries.save_and_return')}</span></button>
-    <button type="button" aria-keyshortcuts="Escape" data-shortcut-hint="Esc" className="secondary" disabled={leavingDisabled} onClick={event => leaveForStory(event.currentTarget)} aria-label={t('libraries.return_without_saving')} title={t('libraries.return_without_saving')}><Icon name="Close" /><span>{t('libraries.return_without_saving')}</span></button>
+    <button ref={saveButton} {...actionShortcutProps('S')} type="submit" form={formId} disabled={saveDisabled} aria-label={t('editor_actions.save')} title={t('editor_actions.save')}><Icon name="SaveOutline" /><span>{t('editor_actions.save')}</span></button>
+    <button type="button" aria-keyshortcuts="Escape" data-shortcut-hint="Esc" className="secondary" disabled={leavingDisabled} onClick={event => leaveForStory(event.currentTarget)} aria-label={t('character_import.cancel')} title={t('character_import.cancel')}><Icon name="Close" /><span>{t('character_import.cancel')}</span></button>
   </>}>
     <section className="document-panel chat-panel chat-settings-panel" aria-labelledby={`${formId}-heading`}>
       <h1 id={`${formId}-heading`}>{t('app.chat_settings')}</h1>

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../core/errors.js';
 import { message } from '../shared/localization.js';
-import { chatDefaultCommandSchema, chatDefaultsSchema, chatDefaultsStatusSchema, defaultChatPolicy, initialChatDefaults, type ChatDefaultsStatus } from '../shared/chat-defaults.js';
+import { chatDefaultCommandSchema, chatDefaultsSchema, chatDefaultsStatusSchema, initialChatDefaults, legacyChatPolicy, type ChatDefaultsStatus } from '../shared/chat-defaults.js';
 import type { Store } from '../persistence/store.js';
 
 const savedSchema = z.discriminatedUnion('version', [
@@ -16,6 +16,10 @@ const savedSchema = z.discriminatedUnion('version', [
 
 export class ChatDefaultsSettings {
   constructor(private file: string) {}
+
+  initialize() {
+    if (!existsSync(this.file)) this.persist(initialChatDefaults);
+  }
 
   private pending = false;
   private get journal() { return this.file + '.pending-deletion'; }
@@ -43,9 +47,11 @@ export class ChatDefaultsSettings {
   status(): ChatDefaultsStatus {
     try {
       const saved = savedSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
-      return { revision: saved.revision, settings: saved.version === 1 ? { ...defaultChatPolicy, ...saved.settings } : saved.settings };
+      return { revision: saved.revision, settings: saved.settings };
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return structuredClone(initialChatDefaults);
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        return { revision: 0, settings: { connections: null, ...legacyChatPolicy } };
+      }
       const failure = new AppError(500, 'chat_defaults_unavailable', message('errors.chat_defaults_unavailable'));
       failure.cause = error;
       throw failure;
@@ -80,7 +86,7 @@ export class ChatDefaultsSettings {
     const { memoryMode, targetInputTokens, ...bookmarks } = settings;
     // The original policy needs no new storage fields. Bookmark-only changes
     // should remain readable by an installation rolling back to version 1.
-    const saveLegacy = memoryMode === defaultChatPolicy.memoryMode && targetInputTokens === defaultChatPolicy.targetInputTokens;
+    const saveLegacy = memoryMode === legacyChatPolicy.memoryMode && targetInputTokens === legacyChatPolicy.targetInputTokens;
     const automatic = bookmarks.prompts === undefined || bookmarks.contexts === undefined;
     const saved = automatic ? { version: 3, ...next } : saveLegacy
       ? { version: 1, revision: next.revision, settings: bookmarks } : { version: 2, ...next };

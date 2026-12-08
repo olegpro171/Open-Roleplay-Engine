@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { formatMessage, LocalizedError, t, message as msg, useLocale } from './localization';
@@ -67,8 +68,7 @@ export function ConfirmationDialog({ request, cancel, confirm }: { request: Omit
     else next = event.shiftKey ? confirmButton.current : cancelButton.current;
     next?.focus();
   }}>
-    <span className="confirmation-symbol" aria-hidden="true">!</span>
-    <h2 id={title}>{formatMessage(request.title)}</h2>
+    <h2 id={title} className="dialog-notice-title"><Icon name="ErrorOutline" />{formatMessage(request.title)}</h2>
     <p id={description}>{formatMessage(request.message)}</p>
     {request.details}
     <div className="actions"><button type="button" ref={cancelButton} className="secondary" onClick={cancel}>{request.cancelLabel ? formatMessage(request.cancelLabel) : t("character_import.cancel")}</button><button type="button" ref={confirmButton} className={request.tone ?? 'danger'} onClick={confirm} aria-keyshortcuts={request.confirmOnEnter ? 'Enter' : undefined}>{formatMessage(request.actionLabel)}</button></div>

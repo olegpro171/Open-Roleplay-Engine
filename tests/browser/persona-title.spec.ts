@@ -74,7 +74,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('combobox', { name: 'Persona', exact: true })).toContainText(university);
     await page.getByRole('combobox', { name: 'Connection', exact: true }).click();
     await page.getByRole('option', { name: `Persona mock ${width}`, exact: true }).click();
-    await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByLabel('Your next turn').fill('Hello.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.locator('.part.user .part-heading strong')).toHaveText(name);

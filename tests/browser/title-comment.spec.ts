@@ -104,7 +104,7 @@ for (const width of [1440, 390]) {
     await choose(page, medieval);
     await expect(page.getByRole('combobox', { name: 'Character', exact: true })).toContainText(medieval);
     await choose(page, university);
-    await page.getByRole('button', { name: 'Save and return', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await navigateWorkspace(page, 'Story');
     await expect(page.locator('.part.assistant .part-heading strong')).toHaveText(name);
     await expect(page.locator('.part.assistant .prose')).toHaveText(`I am ${name}.`);

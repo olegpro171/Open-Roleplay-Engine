@@ -5,7 +5,7 @@ import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { openChatTool } from './chat-tools';
 
-for (const width of [1280, 390]) for (const keepOpen of [true, false]) test(`Chat settings stays still while a committed ${keepOpen ? 'shortcut' : 'Save and return'} awaits acknowledgement at ${width}px`, async ({ page }) => {
+for (const width of [1280, 390]) for (const keepOpen of [true, false]) test(`Chat settings stays still while a committed ${keepOpen ? 'shortcut' : 'Save'} awaits acknowledgement at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   const scene = await setupScene(page);
   await openChatTool(page, 'Chat settings');
@@ -21,7 +21,7 @@ for (const width of [1280, 390]) for (const keepOpen of [true, false]) test(`Cha
   }, { times: 1 });
   try {
     if (keepOpen) await title.press('Meta+s');
-    else await page.getByRole('button', { name: 'Save and return' }).click();
+    else await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('.chat-settings-meta')).toContainText('Confirmed title');
     expect(await title.boundingBox()).toEqual(before);
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -30,7 +30,7 @@ for (const width of [1280, 390]) for (const keepOpen of [true, false]) test(`Cha
     await expect(page.getByLabel('Your next turn')).toBeVisible();
     return;
   }
-  await expect(page.getByRole('button', { name: 'Save and return' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   expect(await title.boundingBox()).toEqual(before);
   await title.fill('Keep this draft');
   const snapshot = await scene.state();
@@ -41,7 +41,7 @@ for (const width of [1280, 390]) for (const keepOpen of [true, false]) test(`Cha
   await expect(conflict).toContainText('This chat changed.');
   await conflict.getByRole('button', { name: 'Dismiss' }).click();
   await expect(title).toHaveValue('Keep this draft');
-  await expect(page.getByRole('button', { name: 'Save and return' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   expect(await title.boundingBox()).toEqual(before);
 });
 

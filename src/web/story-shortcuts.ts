@@ -2,7 +2,7 @@ import { actionModifierHeld, actionShortcutProps, shortcutFocusScope, usesAlt } 
 import { isMacKeyboard } from './composer-shortcuts';
 import { useEffect, useEffectEvent } from 'react';
 
-// Each pair is the physical key on Mac and Windows respectively.
+// Each pair is the physical key for the Control and Alt layouts, respectively.
 const bindings = {
   close: ['Shift+X', 'C'], settings: ['S', 'S'], memory: ['M', 'M'],
   branches: ['B', 'B'], pins: ['P', 'P'], guidance: ['G', 'G'], inspector: ['Shift+I', 'I'],

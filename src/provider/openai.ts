@@ -24,6 +24,26 @@ const choicesSchema = z.array(z.object({
   }).nullish(),
 }));
 
+const tokenCount = z.number().int().nonnegative();
+const optionalTokenCount = tokenCount.optional().catch(undefined);
+const reportedUsageSchema = z.object({
+  prompt_tokens: tokenCount,
+  completion_tokens: tokenCount,
+  total_tokens: tokenCount,
+  prompt_tokens_details: z.object({ cached_tokens: optionalTokenCount }).optional().catch(undefined),
+  prompt_cache_hit_tokens: optionalTokenCount,
+});
+
+function reportedUsage(raw: unknown): TokenUsage | undefined {
+  const parsed = reportedUsageSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const { prompt_tokens: inputTokens, completion_tokens: outputTokens, total_tokens: totalTokens,
+    prompt_tokens_details, prompt_cache_hit_tokens } = parsed.data;
+  const cachedInputTokens = [prompt_tokens_details?.cached_tokens, prompt_cache_hit_tokens]
+    .find(count => count !== undefined && count <= inputTokens);
+  return { inputTokens, outputTokens, totalTokens, ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }) };
+}
+
 function httpFailureMessage(status: number, hasApiKey: boolean, action: 'models' | 'generation'): LocalizedMessage {
   if (status === 401) {
     if (action === 'models') {
@@ -125,10 +145,7 @@ export class OpenAICompatibleProvider implements Provider {
       if (data === '[DONE]') { done = true; return; }
       const chunk: unknown = JSON.parse(data);
       if (!chunk || typeof chunk !== 'object' || 'error' in chunk) throw new Error('Invalid provider event.');
-      const reported = (chunk as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; total_tokens?: unknown } }).usage;
-      if (reported && [reported.prompt_tokens, reported.completion_tokens, reported.total_tokens].every(value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)) {
-        usage = { inputTokens: reported.prompt_tokens as number, outputTokens: reported.completion_tokens as number, totalTokens: reported.total_tokens as number };
-      }
+      if ('usage' in chunk && chunk.usage != null) usage = reportedUsage(chunk.usage) ?? usage;
       const rawChoices = (chunk as { choices?: unknown }).choices;
       if (rawChoices == null) return;
       const choice = choicesSchema.parse(rawChoices).find(item => item.index === 0);

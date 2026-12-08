@@ -1,3 +1,4 @@
+import { InlineNotice } from './InlineNotice';
 import { currentPack, errorText, formatMessage, loadLanguages, locale, message, publishLanguages, selectLanguage, t, useLanguages, useLocale, useTextState } from './localization';
 import { useEffect, useRef, useState } from 'react';
 import { extendTranslation, languageFileProblem, languageLimits, languagePackSchema, languageStatusSchema, translationTemplate, type LanguagePack, type LanguageStatus } from '../shared/localization';
@@ -32,6 +33,7 @@ export function LanguageSettings({ serverUnavailable }: { serverUnavailable: boo
   const status = useLanguages();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useTextState('');
+  const [fileError, setFileError] = useTextState('');
   const [refreshError, setRefreshError] = useTextState('');
   const [importWarning, setImportWarning] = useState(false);
   const pending = useRef(false);
@@ -41,7 +43,7 @@ export function LanguageSettings({ serverUnavailable }: { serverUnavailable: boo
   const selected = status?.languages.find(item => item.locale === locale());
   async function run(action: () => Promise<void>) {
     if (pending.current) return;
-    pending.current = true; setBusy(true); setError('');
+    pending.current = true; setBusy(true); setError(''); setFileError('');
     try { await action(); } catch (error) { if (mounted.current) setError(errorText(error, message('language.unavailable'))); }
     finally { pending.current = false; if (mounted.current) setBusy(false); }
   }
@@ -70,10 +72,10 @@ export function LanguageSettings({ serverUnavailable }: { serverUnavailable: boo
   }
   async function inspect(file: File) {
     await run(async () => {
-      if (file.size > languageLimits.bytes) throw new Error(t('language.limit'));
+      if (file.size > languageLimits.bytes) { setFileError(message('language.limit')); return; }
       let pack: LanguagePack;
       try { pack = languagePackSchema.parse(JSON.parse(await file.text())); }
-      catch (cause) { setError(languageFileProblem(cause)); return; }
+      catch (cause) { setFileError(languageFileProblem(cause)); return; }
       const current = await loadLanguages();
       if (!mounted.current) return;
       const installed = current.languages.find(item => item.locale === pack.locale);
@@ -106,8 +108,9 @@ export function LanguageSettings({ serverUnavailable }: { serverUnavailable: boo
           <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={locale() === 'en'} onClick={() => download(extendTranslation(currentPack()), `${locale()}.json`)}><Icon name="Upload" />{t('language.extend')}</button>
         </ActionMenu>} />
     </div>
-    {selected && <p className="field-help small muted">{t('language.coverage', { translated: selected.translated, total: selected.total })}</p>}
+    {selected && selected.translated < selected.total && <p className="field-help small muted">{t('language.coverage', { translated: selected.translated, total: selected.total })}</p>}
     {!serverUnavailable && refreshError && <ConditionWarning message={refreshError} />}
+    {fileError && <InlineNotice message={fileError} />}
     {error && <WarningDialog message={error} close={() => setError('')} />}
     {status?.languages.filter(language => language.translationIssues.length).map(language => <TranslationReport key={`${language.locale}:${language.revision}`} language={language} />)}
     {Boolean(status?.issues.length) && <WarningDetails>

@@ -80,7 +80,7 @@ export function json(row: BackupRow, key = 'data'): unknown {
 const diagnosticFields = new Set(['id','revision','name','title','text','level','turns','children','prior','corrections','basedOn',
   'approved','manual','createdAt','connectionId','promptId','characterId','personaId','contextPresetId','lorebookId',
   'endpoint','model','contextWindow','maxOutputTokens','customParameters','api_key','blocks','role','content',
-  'messages','body','request','usage','inputTokens','outputTokens','totalTokens','status','jobId','chatId','result',
+  'messages','body','request','usage','inputTokens','outputTokens','totalTokens','cachedInputTokens','status','jobId','chatId','result',
   'selected','archivedTurnIds','complete','turnId','settings','data','scanDepth','tokenBudget','entries','key',
   'description','personality','scenario','greeting','width','height','x','y']);
 export function parseRecord<T>(schema: z.ZodType<T>, row: BackupRow, table: BackupTable, field = 'data'): T {
@@ -112,7 +112,8 @@ const loreResolution = z.object({
     destination: z.object({ controlId: z.string().optional(), placement: z.enum(lorePlacements), role: loreRoleSchema, depth: integer, anchorId: z.string().optional() }).nullable() })),
   diagnostics: z.array(diagnostic), tokens: integer, pressure: z.boolean(), stateBefore: z.record(z.string(),entryState), stateDelta: z.record(z.string(),entryState),
 });
-const usageSchema = z.object({ inputTokens: integer, outputTokens: integer, totalTokens: integer });
+const usageSchema = z.object({ inputTokens: integer, outputTokens: integer, totalTokens: integer, cachedInputTokens: integer.optional() })
+  .refine(usage => usage.cachedInputTokens === undefined || usage.cachedInputTokens <= usage.inputTokens, { path: ['cachedInputTokens'] });
 export const requestSchema = z.object({
   recordedAt: z.iso.datetime().optional(),
   messageTokens: z.array(integer).optional(),

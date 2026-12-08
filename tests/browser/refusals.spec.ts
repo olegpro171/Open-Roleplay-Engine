@@ -1,11 +1,13 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './appearance-test';
+import { themeSchema } from '../../src/shared/appearance';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import { defaultContextPreset } from '../../src/shared/context';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { createCompactPrompt } from './compact-prompt';
 
-test('discovers saved refusals, keeps false positives, regenerates without refusal input, and previews suffix deletion on desktop and phone', async ({ page, request }) => {
+test('discovers saved refusals, keeps false positives, regenerates without refusal input, and previews suffix deletion on desktop and phone', async ({ page, request, setAppearance }, testInfo) => {
   test.setTimeout(60_000);
   const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
@@ -23,7 +25,7 @@ test('discovers saved refusals, keeps false positives, regenerates without refus
   const connection = await command('/api/library', { revision: (await library()).revision, kind: 'connections', data: { name: 'Refusal recovery model', model: 'synthetic-summary', endpoint, contextWindow: 100_000, maxOutputTokens: 1_000, customParameters: {} } });
   const preset = await command('/api/library', { revision: (await library()).revision, kind: 'contexts', data: { ...defaultContextPreset, name: 'Refusal recovery context', connectionId: connection.id, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 } });
   const promptId = await createCompactPrompt(page);
-  const chat = await command('/api/chats', { title: 'Saved refusal recovery', targetInputTokens: 500, connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
+  const chat = await command('/api/chats', { title: 'Saved refusal recovery', targetInputTokens: 500, memoryMode: 'target', connectionId: connection.id, promptId, characterId: null, personaId: null, contextPresetId: preset.id });
   const state = () => page.request.get(`/api/chats/${chat.id}`).then(response => response.json() as Promise<ChatSnapshot>);
   const requests = () => request.get('/__test/requests').then(response => response.json() as Promise<{ body: unknown }[]>);
   await command(`/api/__test/transcripts/${chat.id}`, { revision: (await state()).revision, turns: Array.from({ length: 8 }, (_, index) => ({ user: `Turn ${index + 1}. Mira gives Leon a brass key. ${'The quiet room. '.repeat(14)}`, assistant: `Leon promises to return it. ${'The cellar remains closed. '.repeat(12)}`, complete: true })) }, 'PUT');
@@ -75,13 +77,24 @@ test('discovers saved refusals, keeps false positives, regenerates without refus
   const deletion = page.getByRole('region', { name: 'Delete memory from this point onward?', exact: true });
   await expect(deletion.getByRole('heading')).toBeFocused();
   await expect(deletion).toContainText('Original turns and saved requests are kept.');
-  await review.screenshot({ path: 'test-results/refusals-desktop.png' });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await deletion.getByRole('button', { name: 'Delete this memory suffix', exact: true }).scrollIntoViewIfNeeded();
-  await expect(deletion.getByRole('button', { name: 'Delete this memory suffix', exact: true })).toBeVisible();
+  const confirmDeletion = deletion.getByRole('button', { name: 'Delete this memory suffix', exact: true });
+  const cancelDeletion = deletion.getByRole('button', { name: 'Cancel deletion', exact: true });
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await cancelDeletion.scrollIntoViewIfNeeded();
+      const confirm = (await confirmDeletion.boundingBox())!;
+      const cancel = (await cancelDeletion.boundingBox())!;
+      const gap = cancel.y >= confirm.y + confirm.height ? cancel.y - (confirm.y + confirm.height) : cancel.x - (confirm.x + confirm.width);
+      expect(gap).toBeGreaterThanOrEqual(8);
+      await confirmDeletion.press('Tab');
+      await expect(cancelDeletion).toBeFocused();
+      await page.screenshot({ path: testInfo.outputPath(`refusal-actions-${theme}-${width}.png`) });
+    }
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: 'test-results/refusals-phone.png' });
-  await deletion.getByRole('button', { name: 'Cancel deletion', exact: true }).click();
+  await cancelDeletion.press('Enter');
   expect((await state()).context.selected.length).toBe(1);
   await review.getByRole('button', { name: 'Delete from here onward…', exact: true }).click();
   const beforeDeletion = await state(), callsBeforeDeletion = (await requests()).length;

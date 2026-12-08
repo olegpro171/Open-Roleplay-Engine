@@ -1,5 +1,5 @@
-import { lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, lstatSync, openSync, readSync, realpathSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { readSelection } from './selection.mjs';
 
 const buildId = /^(release|dev)-[a-f0-9]{12}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
@@ -24,21 +24,47 @@ function selection(home, name) {
   return readSelection(home, name);
 }
 
-// Earlier installed entries could resolve a relative database override inside
-// the application. Its filename is arbitrary, and copied metadata can still
-// point at the old checkout. Only remove a payload whose files we installed.
-function containsOnlyInstalledFiles(application) {
+function finderMetadata(path) {
+  const descriptor = openSync(path, 'r');
+  try {
+    const header = Buffer.alloc(8);
+    return readSync(descriptor, header, 0, 8, 0) === 8 && header.toString('hex') === '0000000142756431';
+  } finally { closeSync(descriptor); }
+}
+
+// Legacy relative database overrides can have any filename inside a payload.
+export function unexpectedBuildFile(application) {
   const manifest = JSON.parse(readFileSync(join(application, 'manifest.json'), 'utf8'));
   const installed = new Set(manifest.files.map(file => file.path));
   installed.add('manifest.json');
   function check(relative) {
     for (const item of readdirSync(join(application, relative), { withFileTypes: true })) {
       const path = relative ? `${relative}/${item.name}` : item.name;
-      if (item.isDirectory() ? !check(path) : !installed.has(path)) return false;
+      if (item.isDirectory()) {
+        const unexpected = check(path);
+        if (unexpected) return unexpected;
+      } else if (!installed.has(path)) {
+        if (item.name === '.DS_Store' && item.isFile() && finderMetadata(join(application, path))) continue;
+        if (path === 'node_modules' && item.isSymbolicLink() && manifest.localDevelopmentDependencies &&
+            dependencyGeneration(application)) {
+          const unexpected = check(path);
+          if (unexpected) return unexpected;
+          continue;
+        }
+        return path;
+      }
     }
-    return true;
   }
   return check('');
+}
+
+function dependencyGeneration(application) {
+  const modules = join(application, 'node_modules');
+  if (!entry(modules)?.isSymbolicLink()) return null;
+  const target = realpathSync(modules);
+  const generation = basename(dirname(target));
+  const cache = join(dirname(dirname(application)), 'cache/development-dependencies');
+  return dependencyId.test(generation) && target === join(realpathSync(cache), generation, 'node_modules') ? generation : null;
 }
 
 function prune(directory, pattern, keep, checkApplication = false) {
@@ -46,8 +72,16 @@ function prune(directory, pattern, keep, checkApplication = false) {
   for (const item of readdirSync(directory, { withFileTypes: true })) {
     if (item.isDirectory() && pattern.test(item.name) && !keep.has(item.name)) {
       const path = join(directory, item.name);
-      if (checkApplication && !containsOnlyInstalledFiles(path)) {
-        console.warn(`Keeping ${path}: it contains files outside its build manifest. Check for saved data before removing it.`);
+      let unexpected;
+      if (checkApplication) {
+        try { unexpected = unexpectedBuildFile(path); }
+        catch (error) {
+          console.warn(`Keeping ${path}: could not check its installed files: ${error.message}`);
+          continue;
+        }
+      }
+      if (unexpected) {
+        console.warn(`Keeping ${path}: unexpected file ${JSON.stringify(unexpected)}. Check for saved data before removing it.`);
         continue;
       }
       rmSync(path, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 });
@@ -79,19 +113,23 @@ export function pruneWindowsBuilds(home) {
   prunePayloads(home, applications, [...applications, recovery].filter(Boolean));
 }
 
-// The development builder holds the installation lock and has committed current.
-export function pruneDevelopmentBuilds(home, current, dependencies) {
-  if (process.platform !== 'win32') {
-    const previous = selection(home, 'previous');
-    const working = selection(home, 'working');
-    prunePayloads(home, [current, previous, working].filter(Boolean), [current], true);
-    return;
-  }
-  for (const name of ['previous', 'working']) {
-    if (selection(home, name)?.id !== current.id) rmSync(join(home, name), { force: true });
-  }
-  prunePayloads(home, [current], [current]);
-  if (dependencies) {
-    prune(join(home, 'cache/development-dependencies'), dependencyId, new Set([dependencies]));
+// Activation may leave three applications until the candidate reaches live readiness.
+export function pruneDevelopmentBuilds(home, current) {
+  const working = selection(home, 'working');
+  const previous = selection(home, 'previous');
+  const apps = [current, working, previous].filter(Boolean);
+  const recovery = selection(home, 'recovery/current');
+  prunePayloads(home, apps, [...apps, recovery].filter(Boolean), true);
+  const cache = join(home, 'cache/development-dependencies');
+  if (isManagedDirectory(cache)) {
+    // Includes preserved builds containing unrecognized user files.
+    const generations = new Set();
+    for (const item of readdirSync(join(home, 'app'), { withFileTypes: true })) {
+      if (item.isDirectory() && buildId.test(item.name)) {
+        const generation = dependencyGeneration(join(home, 'app', item.name));
+        if (generation) generations.add(generation);
+      }
+    }
+    prune(cache, dependencyId, generations);
   }
 }

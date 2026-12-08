@@ -81,6 +81,7 @@ if(process.argv.includes('ci')||process.argv.includes('build')){
     writeFileSync(join(source,'scripts/release/runtime.conf'),`ORE_NODE_VERSION=${process.versions.node}\n`);
     writeFileSync(join(source,'scripts/release/node-SHASUMS256.txt'),`${digest}  node-v${process.versions.node}-win-x64.zip\n`);
     for(const path of ['src','public','migrations','docs'])mkdirSync(join(source,path));
+    cpSync(resolve('tests/support/starter-chat-storage.ts'), join(source, 'tests/support/starter-chat-storage.ts'));
     for(const path of ['tsconfig.json','tsconfig.server.json','vite.config.ts','vitest.config.ts','playwright.config.ts','index.html','LICENSE','docs/RELEASES.md','package-lock.json','migrations/0014_library_sorting.sql'])writeFileSync(join(source,path),'');
     writeFileSync(join(source,'package.json'),'{"type":"module"}');
     edit?.(source);

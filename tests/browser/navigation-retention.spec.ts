@@ -104,8 +104,9 @@ test('Library searches survive navigation and stay specific to their category', 
 
 test('Story and Memory reuse their own input estimates on return', async ({ page }) => {
   await setupScene(page, 'Mira waits.');
-  const estimate = page.locator('.story-meta dl div').filter({ has: page.getByText('Input', { exact: true }) }).locator('dd');
-  await expect(estimate).toHaveText(/^≈ [\d,]+ \/ 20,000$/);
+  const estimate = page.locator('.chat-details .sidebar-request dd');
+  await expect(estimate).toHaveText(/^≈ [\d,]+ tokens$/);
+  await expect(page.locator('.chat-details .sidebar-limit')).toHaveText('Input target20,000');
   const continuation = await estimate.innerText();
   const reads: unknown[] = [];
   page.on('request', request => {
@@ -114,7 +115,7 @@ test('Story and Memory reuse their own input estimates on return', async ({ page
   const nextEstimate = page.waitForResponse(response => response.ok() && new URL(response.url()).pathname.endsWith('/preview'));
   await openChatTool(page, 'Inspect memory');
   const { budget } = await (await nextEstimate).json();
-  const memory = `≈ ${budget.inputTokens.toLocaleString('en-US')} / 20,000`;
+  const memory = `≈ ${budget.inputTokens.toLocaleString('en-US')} tokens`;
   await expect(estimate).toHaveText(memory);
   await page.keyboard.press('Escape');
   await expect(estimate).toHaveText(continuation);

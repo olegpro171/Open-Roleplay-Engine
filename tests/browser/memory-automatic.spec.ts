@@ -42,7 +42,12 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       await expect(region.getByRole('checkbox', { name: 'Allow input size to overshoot target' })).toBeChecked();
       const threshold = region.getByLabel('Overshoot threshold (tokens)', { exact: true });
       await expect(threshold).toHaveValue('100');
+      await threshold.fill('-1');
+      await threshold.press('Tab');
+      await expect(region.getByRole('alert')).toBeVisible();
+      expect((await preferences(page)).settings.maximumOvershootTokens).toBe(100);
       await threshold.fill('200');
+      await expect(region.getByRole('alert')).toHaveCount(0);
       await expect.poll(async () => (await preferences(page)).settings.maximumOvershootTokens).toBe(200);
       await region.getByRole('checkbox', { name: 'Allow input size to overshoot target' }).uncheck();
       await expect(threshold).toBeDisabled();
@@ -56,7 +61,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       const story = await post('/api/library', { revision: await libraryRevision(), kind: 'connections', data: connection });
       const summary = await post('/api/library', { revision: await libraryRevision(), kind: 'connections', data: { ...connection, name: `Auto summaries ${device}`, model: 'synthetic-summary' } });
       const preset = await post('/api/library', { revision: await libraryRevision(), kind: 'contexts', data: { ...defaultContextPreset, name: `Automatic ${device}`, connectionId: summary.id, minTail: 2, batchSize: 2, promotionGroup: 2, retainedPerLevel: 1 } });
-      const selections = { title: `Automatic memory ${device}`, targetInputTokens: 20_000, connectionId: story.id, contextPresetId: preset.id, promptId: 'default', characterId: null, personaId: null };
+      const selections = { title: `Automatic memory ${device}`, targetInputTokens: 20_000, memoryMode: 'target', connectionId: story.id, contextPresetId: preset.id, promptId: 'default', characterId: null, personaId: null };
       const chat = await post('/api/chats', selections);
       chatId = chat.id;
       const state = () => page.request.get(`/api/chats/${chat.id}`).then(response => response.json() as Promise<ChatSnapshot>);
