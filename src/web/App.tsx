@@ -107,6 +107,7 @@ function storyHasPicture(library: LibrarySnapshot | null, chatId: string | null)
 export function App() {
   useLocale();
   const [dataChanged, setDataChanged] = useState(false);
+  const [dataCommandRecovery, setDataCommandRecovery] = useState(false);
   useEffect(() => { const changed = () => setDataChanged(true); window.addEventListener('ore-dataset-changed', changed); return () => window.removeEventListener('ore-dataset-changed', changed); }, []);
   const [session, setSession] = useState<Session | null>(null);
   const libraryLeave = useLibraryLeaveGuard(session?.authenticated === true);
@@ -1143,7 +1144,7 @@ export function App() {
   const hasHiddenNotices = composerNotices.hidden.length > 0;
   const showComposerNotices = t('app.show_composer_notices');
   useEscapeAction(view === 'story' && edit && !busy && !composerNotices.hidden.includes('turn-edit') ? cancelEdit : undefined, true);
-  const datasetChangeNotice = dataChanged && <ConditionWarning message={msg('app.application_data_was_imported_or_wiped_in')}
+  const datasetChangeNotice = dataChanged && <ConditionWarning deferred={dataCommandRecovery} message={msg('app.application_data_was_imported_or_wiped_in')}
     recovery={{ label: t('app.reload_current_data'), run: () => window.location.reload() }} />;
   const failureDialog = !dataChanged && !connectionWarning && error && (failure?.kind === 'loading'
     ? <ConditionWarning message={error} recovery={{ label: t('app.retry_loading'), run: () => { setFailure(null); void refresh(); } }} />
@@ -1353,6 +1354,7 @@ export function App() {
     {failureDialog}
     {tab === 'data' && <ApplicationSettings serverConnection={serverConnection} serverUnavailable={Boolean(connectionWarning)} signOut={signOut} signingOutDisabled={busy}
       presetRevision={library.revision} presetCatalog={library.builtinPresetCatalog} runCommand={command}
+      onDataCommandRecoveryChange={setDataCommandRecovery}
       chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
     {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <ConditionWarning key={snapshot.id} message={toolError}
       recovery={{ label: t('app.retry_loading'), run: memoryRead.retry }} />}

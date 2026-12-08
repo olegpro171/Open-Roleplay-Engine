@@ -1182,14 +1182,18 @@ describe('durable imported-session preparation', () => {
   });
 
   it('clears all layers and review candidates while retaining turns, selected preset and immutable roleplay requests', async () => {
-    const f = fixture();
-    f.coordinator.start(f.state().revision, randomUUID(), 'Leon waits.', f.chatId);
-    await expect.poll(() => f.state().generations[0].status).toBe('succeeded');
+    // A short transcript can still reach promotion with a smaller input target.
+    const f = fixture(16, 380);
+    const { generationId } = f.coordinator.start(f.state().revision, randomUUID(), 'Leon waits.', f.chatId);
+    // Saving the reply can start a separate preparation job before edits are allowed again.
+    await expect.poll(() => f.coordinator.hasActiveWork(), { timeout: 5_000 }).toBe(false);
+    expect(f.store.generation(generationId)?.status).toBe('succeeded');
     f.store.editPart(f.state().revision, f.state().turns[0].id, 'user', 'Mira kept the key.', f.chatId);
-    const id = f.start('repair'); await f.idle(id);
+    expect((await f.idle(f.start('repair'))).status).toBe('awaiting_review');
     const saved = f.state();
     expect(saved.context.summaries.some(node => node.level > 1)).toBe(true);
     expect(saved.context.summaries.some(node => !node.approved)).toBe(true);
+    expect(saved.generations[0].request?.body.model).toBe('story-model');
     f.store.contexts.clearMemory(f.chatId, saved.revision);
     const cleared = f.state();
     expect(cleared.context.selected).toEqual([]); expect(cleared.context.archivedTurnIds).toEqual([]);

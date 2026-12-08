@@ -49,7 +49,7 @@ function recoveredCommand(): Command | null {
   try { const saved = localStorage.getItem(commandKey); return saved ? commandSchema.parse(JSON.parse(saved)) : null; }
   catch { return null; }
 }
-export function ApplicationSettings({ serverConnection, serverUnavailable, openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled, presetRevision, presetCatalog, runCommand }: {
+export function ApplicationSettings({ serverConnection, serverUnavailable, openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled, presetRevision, presetCatalog, runCommand, onDataCommandRecoveryChange }: {
   serverConnection: number;
   serverUnavailable: boolean;
   openLibraries: () => void;
@@ -58,6 +58,7 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
   presetRevision: number;
   presetCatalog?: string;
   runCommand: (action: () => Promise<unknown>) => Promise<boolean>;
+  onDataCommandRecoveryChange: (recovering: boolean) => void;
   appearance: SettingsAutosave<Appearance, AppearanceStatus>;
   chatBehavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>;
   chatDefaults: SettingsAutosave<ChatDefaultsStatus['settings'], ChatDefaultsStatus>;
@@ -74,6 +75,13 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
   const [loading,setLoading] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [fileAction, setFileAction] = useState<BackupFileAction | null>(null);
+  const recoveringDataCommand = restoreOpen || uncertain !== null;
+  useLayoutEffect(() => {
+    // The epoch can change before this tab receives its command response.
+    // Keep the command's dialog and receipt recovery ahead of the generic reload warning.
+    onDataCommandRecoveryChange(recoveringDataCommand);
+    return () => onDataCommandRecoveryChange(false);
+  }, [onDataCommandRecoveryChange, recoveringDataCommand]);
   const mounted = useRef(true), pending = useRef(false), stage = useRef<string|null>(null);
   const confirm = useConfirmation();
   const scrollPanel = useRef<HTMLDivElement>(null);
