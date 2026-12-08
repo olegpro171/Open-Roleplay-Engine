@@ -83,7 +83,21 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     await numeric.getByLabel('Owner password').fill('browser-synthetic-password');
     await numeric.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(numeric.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
-    const created = await numeric.evaluate(async () => {
+    await numeric.close();
+    const numericUrl = status.runtime.ipv4Url;
+    const sessionCookie = (await numericContext.cookies(numericUrl)).find(cookie => cookie.name === 'session');
+    if (!sessionCookie) throw new Error('Missing LAN session cookie');
+    const tomorrow = Math.floor(Date.now() / 1000) + 86_400;
+    await numericContext.addCookies([{ ...sessionCookie, expires: tomorrow }]);
+    const reopened = await numericContext.newPage();
+    await reopened.goto(numericUrl);
+    await expect(reopened.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+    const renewed = (await numericContext.cookies(numericUrl)).find(cookie => cookie.name === 'session');
+    expect(renewed, 'Reopening renews the stored cookie without signing in again').toMatchObject({
+      value: sessionCookie.value, httpOnly: true, secure: false, sameSite: 'Strict',
+    });
+    expect(renewed?.expires).toBeGreaterThan(tomorrow + 28 * 86_400);
+    const created = await reopened.evaluate(async () => {
       const response = await fetch('/api/chats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         title: 'Direct IPv4 browser story', targetInputTokens: 10000, connectionId: null, promptId: 'default', characterId: null, personaId: null,
       }) });

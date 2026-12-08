@@ -1,23 +1,31 @@
 import { message } from '../shared/localization.js';
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { eq, lt } from 'drizzle-orm';
+import { and, eq, gt, lte } from 'drizzle-orm';
 import type { Store } from '../persistence/store.js';
 import { owners, sessions } from '../persistence/schema.js';
 import { AppError } from '../core/errors.js';
 
 const derive = promisify(scrypt);
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
-export const sessionSeconds = 7 * 24 * 60 * 60;
+export const sessionSeconds = 30 * 24 * 60 * 60;
 
 export class Auth {
   private attempts = new Map<string, { count: number; until: number }>();
   constructor(private store: Store) {}
   setupRequired() { return !this.store.db.select().from(owners).get(); }
   authenticated(token?: string) {
-    if (!token) return false;
-    const session = this.store.db.select().from(sessions).where(eq(sessions.hash, digest(token))).get();
-    return Boolean(session && session.expiresAt > Date.now());
+    return Boolean(token && this.remainingSessionSeconds(token) > 0);
+  }
+  remainingSessionSeconds(token: string) {
+    const session = this.store.db.select({ expiresAt: sessions.expiresAt }).from(sessions).where(eq(sessions.hash, digest(token))).get();
+    return session ? Math.max(0, Math.ceil((session.expiresAt - Date.now()) / 1000)) : 0;
+  }
+  renewSession(token: string) {
+    const now = Date.now();
+    const result = this.store.db.update(sessions).set({ expiresAt: now + sessionSeconds * 1000 })
+      .where(and(eq(sessions.hash, digest(token)), gt(sessions.expiresAt, now))).run();
+    return result.changes > 0;
   }
   async setup(password: string) {
     if (!this.setupRequired()) throw new AppError(409, 'owner_exists', message("errors.an_owner_account_already_exists"));
@@ -41,8 +49,9 @@ export class Auth {
   }
   private createSession() {
     const token = randomBytes(32).toString('base64url');
-    this.store.db.delete(sessions).where(lt(sessions.expiresAt, Date.now())).run();
-    this.store.db.insert(sessions).values({ hash: digest(token), expiresAt: Date.now() + sessionSeconds * 1000 }).run();
+    const now = Date.now();
+    this.store.db.delete(sessions).where(lte(sessions.expiresAt, now)).run();
+    this.store.db.insert(sessions).values({ hash: digest(token), expiresAt: now + sessionSeconds * 1000 }).run();
     return token;
   }
   logout(token?: string) { if (token) this.store.db.delete(sessions).where(eq(sessions.hash, digest(token))).run(); }
