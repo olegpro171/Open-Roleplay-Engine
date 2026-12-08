@@ -2325,3 +2325,6 @@ button.text-link>.ui-icon{width:14px;height:14px}
   .inspector-messages .prompt-message summary { gap:8px; padding:10px 8px; }
   .inspector-filters { grid-template-columns:minmax(0,1fr) minmax(98px,32%); }
 }
+.story-search-match { background:var(--accent); color:var(--on-accent); border-radius:2px; }
+.story-search-match .direct-speech { color:inherit; }
+.search-source-block { white-space:pre-wrap; }

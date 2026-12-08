@@ -121,6 +121,7 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
     }
     if (pictured) sections.push('.chat-character-portrait');
     const loadedSections = sidebarVisible ? await Promise.all(sections.map(selector => sidebar.locator(selector).boundingBox())) : [];
+    const loadedActions = await sidebar.locator('.chat-page-actions > button').count();
     if (sidebarVisible) expect(loadedSections[1]?.height).toBeGreaterThan(34);
     const checkSidebar = async () => {
       const loadingSidebar = skeleton.locator('.chat-details');
@@ -128,7 +129,7 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
         await expect(loadingSidebar).toBeHidden();
         return;
       }
-      await expect(loadingSidebar.locator('.chat-page-actions > *')).toHaveCount(7);
+      await expect(loadingSidebar.locator('.chat-page-actions > *')).toHaveCount(loadedActions);
       if (!pictured) await expect(loadingSidebar.locator('.chat-character-portrait')).toHaveCount(0);
       for (const [index, selector] of sections.entries()) {
         const expected = loadedSections[index];

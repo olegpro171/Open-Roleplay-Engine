@@ -57,7 +57,7 @@ export class ComposerViewportScroll extends Component<Props, object, Anchor | nu
 }
 
 /** Textarea text is not in the DOM. Measure character lines without disturbing selection or Undo. */
-function withTextLines<T>(field: HTMLTextAreaElement, read: (lineAt: (offset: number) => number, halfLine: number) => T): T {
+export function withTextLines<T>(field: HTMLTextAreaElement, read: (lineAt: (offset: number) => number, halfLine: number, top: number) => T): T {
   const box = document.createElement('div');
   const css = getComputedStyle(field);
   Object.assign(box.style, {
@@ -82,6 +82,6 @@ function withTextLines<T>(field: HTMLTextAreaElement, read: (lineAt: (offset: nu
       range.setEnd(text, start + ((text.data.codePointAt(start) ?? 0) > 0xffff ? 2 : 1));
       const rect = range.getBoundingClientRect();
       return rect.top + rect.height / 2;
-    }, halfLine);
+    }, halfLine, box.getBoundingClientRect().top);
   } finally { box.remove(); }
 }

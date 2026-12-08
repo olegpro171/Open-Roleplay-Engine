@@ -109,6 +109,10 @@ function retainGuidanceSetting(next: boolean | undefined, previous: boolean | un
   return automaticGuidanceEnabled === undefined ? {} : { automaticGuidanceEnabled };
 }
 
+export function checkSelectedReply(complete: boolean, text: string, selected: string | null | undefined) {
+  if (complete && selected !== text) throw new AppError(500, 'invalid_response_variant', message('errors.the_saved_response_selection_is_inconsistent_the_transcript'));
+}
+
 export class Store {
   readonly sqlite: Database.Database;
   readonly db;
@@ -536,7 +540,7 @@ export class Store {
     return this.db.select().from(schema.turns).where(condition).orderBy(asc(schema.turns.position)).all().map(row => {
       const responses = variants.get(row.id) ?? [];
       const selected = responses.find(variant => variant.id === row.selectedVariantId);
-      if (row.complete && (!selected || selected.text !== row.assistantText)) throw new AppError(500, 'invalid_response_variant', message("errors.the_saved_response_selection_is_inconsistent_the_transcript"));
+      checkSelectedReply(row.complete, row.assistantText, selected?.text);
       return {
         id: row.id, position: row.position, complete: row.complete,
         ...(row.pinned ? { pinned: true } : {}),

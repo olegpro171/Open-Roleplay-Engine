@@ -5,6 +5,13 @@ import type { PinList } from '../shared/transcript';
 import type { InspectorHistoryPage, InspectorSavedUtility } from '../shared/request-history';
 import type { GuideVersion } from '../shared/guidance';
 import type { BuildInfo } from '../shared/build-info';
+import type { BranchSearchQuery } from '../shared/branch-search';
+
+export type BranchSearchView = Pick<BranchSearchQuery, 'query' | 'matchCase' | 'includeHistorical' | 'scope' | 'status'> & {
+  offset: number;
+  selected: number | null;
+  revision: number | null;
+};
 
 // Values are JSON from the server. Stop measuring as soon as the retention
 // budget is exceeded, without serializing a second copy of a large payload.
@@ -41,6 +48,8 @@ export class SuggestionReads {
 // App replaces this object on branch, authenticated-session and dataset changes.
 // Streams, failed reads, and full live prompt previews have no retained slot.
 export class BranchReads {
+  search: BranchSearchView = { query: '', includeHistorical: false, matchCase: false, scope: 'all', status: 'all', offset: 0, selected: null, revision: null };
+  searchScrollTop = 0;
   estimates = new RecentReads<RequestEstimate>(3);
   memory = new RecentReads<{ snapshot: MemorySnapshot; refreshId: number }>(1, 1_000_000);
   plan = new RecentReads<ContextInspection>();

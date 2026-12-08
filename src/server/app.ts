@@ -49,6 +49,8 @@ import { isOpeningTurn } from '../core/opening.js';
 import { prunePreUpgradeSnapshots } from '../persistence/schema-backup.js';
 import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
+import { searchBranch } from '../persistence/branch-search.js';
+import { branchSearchQuerySchema } from '../shared/branch-search.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
 import { fetchModels, OpenAICompatibleProvider, type Provider } from '../provider/openai.js';
 import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
@@ -900,6 +902,7 @@ export async function createApp(options: {
       page: { ...snapshot.page, generations: snapshot.page.generations.map(generation => live(generation)) } };
   }
   app.get('/api/chats/:chatId/story', async request => readStory(chatId(request.params), request.query));
+  app.post('/api/chats/:chatId/search', async request => searchBranch(store, chatId(request.params), branchSearchQuerySchema.parse(request.body)));
   app.get('/api/chats/:chatId/suggestions/:sessionId', async request => {
     const { sessionId } = z.object({ sessionId: z.string().uuid() }).parse(request.params);
     const { selected, version } = z.object({

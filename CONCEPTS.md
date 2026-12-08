@@ -77,6 +77,8 @@ Duplicate copies committed story state, including memory, requests, pins, lore a
 
 ## Interface and recovery behavior
 
+- **Branch search** finds literal occurrences in saved player input, selected replies and the latest approved revision of each summary on the open branch. Users can include earlier approved revisions. Results show turns first, then summaries by ascending level, in source order within each group. The map locates each occurrence by turn or summary coverage. Earlier summary revisions open read-only. Editing a turn or the latest approved version of a summary uses its existing editor.
+
 - **Request inspection** exposes the messages and roles assembled for the next request, and the retained input, estimates, outcome and available usage for earlier attempts. Story, memory and automatic guidance requests are inspectable independently of whether a result was applied. Local reuse adds no model request. Reasoning stays separate from story text, lore scans and summary sources.
 - **Turn usage** is hidden by default. Chat appearance can show it in turn headings across all chats. The counts follow the selected response and include provider-reported cache reads, including a reported zero.
 - **Speaker names** are shown above messages by default. Chat appearance can hide both character and persona names in the transcript across all chats.

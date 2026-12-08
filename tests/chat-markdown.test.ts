@@ -9,6 +9,22 @@ function render(text: string, speech?: Parameters<typeof ChatMarkdown>[0]['speec
 }
 
 describe('chat Markdown presentation', () => {
+  it('marks the requested occurrence while preserving the surrounding story formatting', () => {
+    const text = 'Gate 🗝. Mara pointed to the **Gate**.';
+    const start = text.lastIndexOf('Gate');
+    const html = renderToStaticMarkup(createElement(ChatMarkdown, { text, match: { start, end: start + 4 } }));
+    expect(html).toMatch(/Gate 🗝\. Mara pointed to the <strong><mark[^>]*>Gate<\/mark><\/strong>\./u);
+  });
+
+  it('reveals literal Markdown matches as escaped source within the affected blocks', () => {
+    const text = '*Keep this formatting.*\n\n[Look here](https://example.com/hidden) <button>inert</button>';
+    const start = text.indexOf('hidden');
+    const html = renderToStaticMarkup(createElement(ChatMarkdown, { text, match: { start, end: start + 6 } }));
+    expect(html).toContain('<em>Keep this formatting.</em>');
+    expect(html).toMatch(/\[Look here\]\(https:\/\/example\.com\/<mark[^>]*>hidden<\/mark>\)/u);
+    expect(html).toContain('&lt;button&gt;inert&lt;/button&gt;');
+  });
+
   it('highlights complete double-quoted speech containing a leading apostrophe', () => {
     const html = render(`"You say that like they sell 'em at the gas station."`);
     expect(html).toContain('<strong class="direct-speech">&quot;You say that like they sell &#x27;em at the gas station.&quot;</strong>');

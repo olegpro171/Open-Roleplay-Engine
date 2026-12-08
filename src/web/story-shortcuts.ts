@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent } from 'react';
 
 // Each pair is the physical key for the Control and Alt layouts, respectively.
 const bindings = {
-  close: ['Shift+X', 'C'], settings: ['S', 'S'], memory: ['M', 'M'],
+  close: ['Shift+X', 'C'], settings: ['S', 'S'], memory: ['M', 'M'], search: ['F', 'F'],
   branches: ['B', 'B'], pins: ['P', 'P'], guidance: ['G', 'G'], inspector: ['Shift+I', 'I'],
   cancel: ['X', 'X'], regenerate: ['R', 'R'], guided: ['Shift+R', 'T'], input: ['E', 'W'],
   response: ['Shift+E', 'A'], remove: ['Shift+D', 'Shift+D'],
@@ -13,7 +13,7 @@ const bindings = {
 export type StoryAction = keyof typeof bindings;
 type Commands = Partial<Record<StoryAction, (() => void) | undefined>>;
 
-const composerEditingKeys = new Set<string>(['E', 'B', 'P', 'M']);
+const composerEditingKeys = new Set<string>(['E', 'B', 'P', 'M', 'F']);
 
 function reservedInComposer(keys: string) {
   return !usesAlt() && (composerEditingKeys.has(keys) || (keys === 'X' && !isMacKeyboard(navigator)));

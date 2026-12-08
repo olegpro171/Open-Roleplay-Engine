@@ -1,7 +1,8 @@
 import type { ChatTextScale } from '../shared/appearance';
 import { useLocale } from './localization';
 import { directSpeechRanges } from './direct-speech';
-import { ComposerViewportScroll } from './ComposerViewportScroll';
+import { ComposerViewportScroll, withTextLines } from './ComposerViewportScroll';
+import type { SearchRange } from './remark-search-match';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type TextareaHTMLAttributes } from 'react';
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'defaultValue' | 'onChange'> & {
@@ -163,6 +164,19 @@ export function focusComposerAtEnd(field: HTMLTextAreaElement) {
   field.focus({ preventScroll: true });
   field.setSelectionRange(field.value.length, field.value.length);
   scrollComposer(field, 'end');
+}
+
+export function focusSearchRange(field: HTMLTextAreaElement, source: string, match: SearchRange) {
+  // The textarea API counts LF where an imported source can contain CRLF.
+  const start = source.slice(0, match.start).replace(/\r\n/g, '\n').length;
+  const end = start + source.slice(match.start, match.end).replace(/\r\n/g, '\n').length;
+  field.focus({ preventScroll: true });
+  field.setSelectionRange(start, end);
+  const port = field.closest('.composer-scrollport') ?? field;
+  withTextLines(field, (lineAt, _halfLine, top) => {
+    const goal = lineAt(start) - top - port.clientHeight / 2;
+    scrollComposer(field, Math.max(0, goal));
+  });
 }
 
 export function readComposerPosition(field: HTMLTextAreaElement) {

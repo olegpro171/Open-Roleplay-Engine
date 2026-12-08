@@ -25,7 +25,7 @@ import { api } from './api';
 import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from './Controls';
 import { Icon } from './Icon';
 import { BudgetBreakdown, EstimatedInput } from './PromptPeek';
-import { SummaryInspection } from './SummaryInspection';
+import { SummaryInspection, type SummarySearchTarget } from './SummaryInspection';
 import { MemoryTimeline } from './MemoryTimeline';
 import { RefusalReview } from './RefusalReview';
 import { inspectorKey } from '../shared/request-history';
@@ -50,7 +50,7 @@ function useMemorySetting<T>(saved: T) {
 }
 
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
-export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, editPreset, behavior, outcomes, hasConnection, openSettings, openPins, preparation, inspectRequest }: { leaveGuard: ReturnType<typeof useEditorLeaveGuard>; refreshId: number; snapshot: MemorySnapshot; library: LibrarySnapshot; busy: boolean; run: Run; editPreset: (id: string) => void; openPins: () => void; outcomes: OutcomeReceipts; hasConnection: boolean; openSettings: () => void; behavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>; preparation?: StoryPreparation; inspectRequest: (id: string) => void }) {
+export function Memory({ initialSearch, reopenSearch, leaveGuard, refreshId, snapshot, library, busy, run, editPreset, behavior, outcomes, hasConnection, openSettings, openPins, preparation, inspectRequest }: { initialSearch: SummarySearchTarget | null; reopenSearch: () => void; leaveGuard: ReturnType<typeof useEditorLeaveGuard>; refreshId: number; snapshot: MemorySnapshot; library: LibrarySnapshot; busy: boolean; run: Run; editPreset: (id: string) => void; openPins: () => void; outcomes: OutcomeReceipts; hasConnection: boolean; openSettings: () => void; behavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>; preparation?: StoryPreparation; inspectRequest: (id: string) => void }) {
   useLocale();
   const confirmAction = useConfirmation(snapshot.id);
   const reviewMemoryCleanup = useMemoryCleanup(run, snapshot.id);
@@ -77,8 +77,15 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const [historyId, setHistoryId] = useState('');
   const [selectedStep, setSelectedStep] = useState<{ key: string; step: number } | null>(null);
   const [repairSession, setRepairSession] = useState('');
-  const [zoom, setZoom] = useState(false), [inspectedKey, setInspected] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(false);
+  const [inspectedKey, setInspected] = useState<string | null>(() => {
+    if (!initialSearch || initialSearch.branchRevision !== snapshot.revision) return null;
+    const hit = initialSearch.hit;
+    const node = snapshot.context.summaries.find(node => node.id === hit.id && node.revision === hit.revision);
+    return node?.approved && node.text.slice(hit.start, hit.end) === hit.match ? refKey(node) : null;
+  });
   const inspected = inspectedKey ? snapshot.context.summaries.find(node => refKey(node) === inspectedKey) : undefined;
+  const [searchOrigin, setSearchOrigin] = useState(initialSearch ? (inspectedKey ? 'results' : 'stale') : null);
   const [deletionTarget, setDeletionTarget] = useState<{ node: SummaryNode; revision: number } | null>(null);
   const reviewToken = preparation?.deletionReviewToken;
   const reviewJobId = reviewToken ? preparation?.id : undefined;
@@ -111,6 +118,7 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   const inspectSummary = (node: SummaryNode | null) => {
     if ((node ? refKey(node) : null) === inspectedKey) return;
     leaveSummary(() => {
+      if (searchOrigin === 'stale') setSearchOrigin('results');
       setInspected(node ? refKey(node) : null);
       setDeletionTarget(null);
     });
@@ -219,6 +227,9 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
   }
   return <section className="document-panel memory-panel chat-panel" aria-label={t("memory.memory")}>
     <h1 ref={memoryHeading} tabIndex={-1}>{t("memory.memory")}</h1>
+    {searchOrigin === 'stale' && <InlineNotice message={t('search.open_failed')}>
+      <button type="button" className="secondary" onClick={reopenSearch}>{t('search.title')}</button>
+    </InlineNotice>}
     <RefusalReview snapshot={snapshot} locked={locked || Boolean(awaiting)} run={run} />
     {plan ? <div className="budget memory-overview">
       <div className="memory-measurements">
@@ -310,7 +321,10 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
       </section>}
     </section>
     {nodes.length > 0 && <label>{t("memory.inspect_saved_summary")}<Dropdown aria-label={t("memory.inspect_saved_summary")} value={inspected?.id ?? ''} onChange={id => inspectSummary(nodes.find(node => node.id === id) ?? null)} options={[{ value: '', label: t("memory.choose_an_identity_and_range") }, ...summaryOptions]} /></label>}
-    {inspected && <SummaryInspection reportDirty={setSummaryDirty} snapshot={snapshot} node={inspected} historical={Boolean(historyId)} selected={selected} locked={locked} inspect={inspectSummary} saved={() => setInspected(null)} run={run} previewDelete={node => setDeletionTarget({ node, revision: snapshot.revision })} />}
+    {searchOrigin === 'results' && <button type="button" className="quiet text-link" onClick={reopenSearch}>
+      <Icon name="ArrowShortBack" />{t('search.back_to_results')}
+    </button>}
+    {inspected && <SummaryInspection initialSearch={initialSearch} reportDirty={setSummaryDirty} snapshot={snapshot} node={inspected} historical={Boolean(historyId)} selected={selected} locked={locked} inspect={inspectSummary} saved={() => setInspected(null)} run={run} previewDelete={node => setDeletionTarget({ node, revision: snapshot.revision })} />}
     {details && <section className="settings-section" aria-label={t('memory.saved_run_summary')}>
       <h2>{t('memory.saved_run_summary')}</h2>
       <p className="small muted">{t('memory.saved_run_counts', {
