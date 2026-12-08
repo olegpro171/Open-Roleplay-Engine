@@ -191,7 +191,22 @@ test('creation controls stay reachable while browsing long lists at desktop and 
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
   const panel = page.getByRole('region', { name: 'Personas', exact: true });
-  await panel.getByRole('searchbox').fill('Pinned controls');
+  const search = panel.getByRole('searchbox');
+  const header = panel.locator('.library-list-header');
+  const firstCard = panel.getByRole('article').first();
+  await search.fill('Pinned controls');
+  for (const width of [1280, 801, 800, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const scroller = width > 800 ? panel : page.locator('main.library-layout');
+    await scroller.evaluate(node => { node.scrollTop = 0; });
+    const initialSearch = await bounds(search);
+    const initialCard = await bounds(firstCard);
+    await scroller.evaluate(node => { node.scrollTop = 5; });
+    expect(await bounds(search), `search position on first scroll at ${width}px`).toEqual(initialSearch);
+    expect((await bounds(firstCard)).y).toBe(initialCard.y - 5);
+    expect((await bounds(header)).y).toBe((await bounds(scroller)).y);
+  }
+
   for (const width of [1280, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const scroller = width > 800 ? panel : page.locator('main.library-layout');
@@ -204,8 +219,8 @@ test('creation controls stay reachable while browsing long lists at desktop and 
     const edit = panel.getByRole('article').last().getByRole('heading').getByRole('button');
     await edit.focus();
     const control = await bounds(edit);
-    const header = await bounds(panel.locator('header'));
-    expect(control.y).toBeGreaterThanOrEqual(header.y + header.height);
+    const headerBounds = await bounds(header);
+    expect(control.y).toBeGreaterThanOrEqual(headerBounds.y + headerBounds.height);
     await page.screenshot({ path: testInfo.outputPath(`scrolled-${width}.png`), animations: 'disabled' });
     await edit.press('Enter');
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Pinned controls 0');
