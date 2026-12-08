@@ -151,7 +151,7 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   await page.getByRole('textbox', { name: 'Your next turn' }).clear();
   await open();
-  await expect(older).toContainText('Omitted · marker unavailable');
+  await expect(older).toContainText('Omitted because the marker is unavailable');
   await manager.getByRole('button', { name: 'Close Pinned turns' }).click();
   await openChatTool(page, 'Chat settings');
   await checkPinWarning();

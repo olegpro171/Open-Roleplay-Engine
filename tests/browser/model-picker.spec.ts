@@ -346,7 +346,7 @@ test('fills the total window for new selections and preserves a manual edit when
   await expect(reserved).toHaveValue('8196');
   await chooseModel(page, 'synthetic-roleplay');
   await expect(window).toHaveValue('128000');
-  await expect(window).toHaveAccessibleDescription('Default · provider limit unknown');
+  await expect(window).toHaveAccessibleDescription('Default (provider limit unknown)');
   await chooseModel(page, 'another-model');
   await expect(window).toHaveValue('16384');
   await window.fill('128000');
@@ -487,7 +487,7 @@ test('ignores a delayed window after the model or endpoint changes', async ({ pa
 
   await endpointField.fill(endpoint);
   await expect(window).toHaveValue('128000');
-  await expect(window).toHaveAccessibleDescription('Default · provider limit unknown');
+  await expect(window).toHaveAccessibleDescription('Default (provider limit unknown)');
   await expect(page.getByTitle('Use reported window', { exact: true })).toBeHidden();
 });
 

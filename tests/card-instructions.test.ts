@@ -124,7 +124,7 @@ describe('automatic character depth injection', () => {
     const context: ContextState = { revision: 1, selected: [saved], archivedTurnIds: ['t1'], summaries: [saved] };
     const before = structuredClone(context);
     const input = sources({ ...character, depth_prompt: { prompt: 'Note', depth: 1000, role: 'system' } }, [summary, messages]);
-    expect(request(input, turns, context).body.messages.map(message => message.content)).toEqual(['[Memory L1 · turns 1–1]\nMEMORY', 'Note', 'User 2', 'Response 2']);
+    expect(request(input, turns, context).body.messages.map(message => message.content)).toEqual(['[Memory L1, turns 1–1]\nMEMORY', 'Note', 'User 2', 'Response 2']);
     expect(context).toEqual(before);
   });
 

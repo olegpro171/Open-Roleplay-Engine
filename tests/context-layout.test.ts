@@ -172,7 +172,7 @@ it('promotes a corrected leaf through L2 and L3 and blocks replay when that reta
   expect(saved.context.archivedTurnIds).toEqual(context.archivedTurnIds);
   expect(f.calls).toHaveLength(13);
   expect(assembleRequest(saved.connection, saved.settings, saved.turns, saved.sources, saved.context).body.messages
-    .filter(part => part.content.startsWith('[Memory')).map(part => part.content)).toEqual([`[Memory L3 · turns 1–27]\n${output}`]);
+    .filter(part => part.content.startsWith('[Memory')).map(part => part.content)).toEqual([`[Memory L3, turns 1–27]\n${output}`]);
 
   const editedAgain = f.store.contexts.editSummary(f.chatId, saved.revision, corrected, 'Ada keeps the silver duplicate with Mira’s permission.');
   const edited = f.state();

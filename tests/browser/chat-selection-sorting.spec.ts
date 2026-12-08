@@ -115,7 +115,7 @@ for (const width of [1440, 390]) {
       await navigateWorkspace(page, 'Libraries');
       await selectLibraryCategory(page, 'Memory presets');
       await page.getByRole('button', { name: 'Amber Memory preset', exact: true }).click();
-      await checkOptions('Summarization Connection', ['Same as current chat connection', 'Amber Connection · mock', 'Echo Connection · mock']);
+      await checkOptions('Summarization Connection', ['Same as current chat connection', 'Amber Connection — mock', 'Echo Connection — mock']);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await selectLibraryCategory(page, 'Characters');
       await page.getByRole('button', { name: 'Sorting witness', exact: true }).click();

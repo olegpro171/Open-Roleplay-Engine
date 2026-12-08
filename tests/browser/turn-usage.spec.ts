@@ -34,22 +34,22 @@ test('shows cache reads for the selected response across reload, languages and t
   const settings = await openChatAppearance(page);
   await settings.getByRole('checkbox', { name: 'Show token usage next to turn numbers', exact: true }).check();
   await navigateWorkspace(page, 'Story');
-  await expect(usage).toHaveText('321 in · 0 cached · 17 out');
+  await expect(usage).toHaveText('321 in, 0 cached, 17 out');
 
   browserApp.setUsageDetails({ prompt_tokens: 4_321, completion_tokens: 1_700, total_tokens: 6_021,
     prompt_tokens_details: { cached_tokens: 1_280 } });
   await turn.getByRole('button', { name: 'Next response', exact: true }).click();
-  await expect(usage).toHaveText('4,321 in · 1,280 cached · 1,700 out');
+  await expect(usage).toHaveText('4,321 in, 1,280 cached, 1,700 out');
   await turn.getByRole('button', { name: 'Previous response', exact: true }).click();
-  await expect(usage).toHaveText('321 in · 0 cached · 17 out');
+  await expect(usage).toHaveText('321 in, 0 cached, 17 out');
   await turn.getByRole('button', { name: 'Next response', exact: true }).click();
-  await expect(usage).toHaveText('4,321 in · 1,280 cached · 1,700 out');
+  await expect(usage).toHaveText('4,321 in, 1,280 cached, 1,700 out');
 
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.reload();
   const heading = page.getByRole('article', { name: 'Ход 1', exact: true }).locator('.turn-heading');
   const savedUsage = heading.locator('.turn-usage');
-  await expect(savedUsage).toHaveText('4 321 вход · 1 280 из кэша · 1 700 выход');
+  await expect(savedUsage).toHaveText('4 321 вход, 1 280 из кэша, 1 700 выход');
 
   const appearancePath = '/api/application/appearance';
   for (const theme of themeSchema.options) {
@@ -100,7 +100,7 @@ test('keeps turn usage hidden by default and applies visibility changes after co
   await expect(settings.getByRole('alert')).toContainText('Synthetic appearance save failure');
   expect((await readAppearance()).settings.showTurnTokenUsage).toBe(true);
   await navigateWorkspace(page, 'Story');
-  await expect(usage).toHaveText('321 in · 0 cached · 17 out');
+  await expect(usage).toHaveText('321 in, 0 cached, 17 out');
 
   await page.unroute(`**${appearancePath}`);
   await openChatAppearance(page);
@@ -121,5 +121,5 @@ test('keeps turn usage hidden by default and applies visibility changes after co
   await showUsage.check();
   await expect.poll(async () => (await readAppearance()).settings.showTurnTokenUsage).toBe(true);
   await navigateWorkspace(page, 'Story');
-  await expect(usage).toHaveText('321 in · 0 cached · 17 out');
+  await expect(usage).toHaveText('321 in, 0 cached, 17 out');
 });

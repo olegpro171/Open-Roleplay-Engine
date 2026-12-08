@@ -7,7 +7,7 @@ import { russianMessages } from '../../src/shared/localization-ru';
 import { pngChunk } from '../support/pictures';
 import { defaultContextPreset } from '../../src/shared/context';
 import { defaultPrompt } from '../../src/shared/library';
-import { selectLibraryCategory } from './library-card-helpers';
+import { libraryImportInput, selectLibraryCategory } from './library-card-helpers';
 
 async function openTool(page: Page, name: string) {
   const toggle = page.getByRole('button', { name: /О чате$/ });
@@ -154,7 +154,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await page.getByRole('button', { name: 'Prompt peek', exact: true }).click();
   await expect(page.locator('.prompt-message.draft > summary')).toContainText('Unsent input');
   await expect(page.locator('.prompt-message.history > summary')).toHaveText([
-    /Turn 1 · response/, /Turn 2 · input/, /Turn 2 · response/,
+    /Turn 1 response/, /Turn 2 input/, /Turn 2 response/,
   ]);
   await page.getByRole('button', { name: 'Close peek', exact: true }).click();
   await navigateWorkspace(page, 'Settings');
@@ -184,7 +184,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
   await page.getByRole('button', { name: 'Просмотр промпта', exact: true }).click();
   const peek = page.getByRole('dialog', { name: 'Просмотр промпта', exact: true });
   await expect(peek.locator('.prompt-message.history > summary')).toHaveText([
-    /Ход 1 · ответ/, /Ход 2 · ввод/, /Ход 2 · ответ/,
+    /Ответ хода 1/, /Ввод хода 2/, /Ответ хода 2/,
   ]);
   await expect(peek.locator('.prompt-message.draft > summary')).toContainText('Неотправленный текст');
   const profile = peek.locator('.prompt-message.character');
@@ -248,7 +248,7 @@ for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]
     const textError = labels['validation.type'].replace('{{expected}}', labels['validation.type_string']);
     const numberError = labels['validation.type'].replace('{{expected}}', labels['validation.type_number']);
     async function expectFileWarning(input: string, source: string, explanation: string) {
-      await page.getByLabel(input, { exact: true }).setInputFiles({
+      await libraryImportInput(page, input).setInputFiles({
         name: 'sample.json', mimeType: 'application/json', buffer: Buffer.from(source),
       });
       await expect(page.getByRole('alert')).toHaveText(explanation);
@@ -273,7 +273,7 @@ for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]
     // Intact card metadata, but no image pixels to decode.
     const card = Buffer.from(JSON.stringify({ name: 'Artwork test' })).toString('base64');
     const damaged = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), pngChunk('tEXt', Buffer.from(`chara\0${card}`))]);
-    await page.getByLabel(character, { exact: true }).setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: damaged });
+    await libraryImportInput(page, character).setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: damaged });
     await expect(page.getByRole('alert')).toHaveText(labels['character_import.cancel_and_select_a_card_with_valid']
       .replace('{{message}}', labels['pictures.decode_failed']));
     await expect(page.getByRole('button', { name: labels['character_import.import'], exact: true })).toBeDisabled();

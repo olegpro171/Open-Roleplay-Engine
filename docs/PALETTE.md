@@ -16,7 +16,7 @@ Porcelain is Midnight Black’s light counterpart. Its burgundy accent and warm-
 
 ## Ownership
 
-Define colors and derivations in the shared stylesheet. Component CSS and editors consume semantic roles. Use distinct roles for distinct meanings even when their current colors coincide. Aliasing an approved value for a new meaning is permitted. A new mix requires approval because it introduces a shade. The stylesheet and fixtures own the exact values. [Palette](../src/web/palette.css) · [Dark baseline](../tests/fixtures/approved-dark-palette.json) · [Theme baselines](../tests/fixtures/theme-palettes.json)
+Define colors and derivations in the shared stylesheet. Component CSS and editors consume semantic roles. Use distinct roles for distinct meanings even when their current colors coincide. Aliasing an approved value for a new meaning is permitted. A new mix requires approval because it introduces a shade. The stylesheet and fixtures own the exact values. [Palette](../src/web/palette.css), [Dark baseline](../tests/fixtures/approved-dark-palette.json), [Theme baselines](../tests/fixtures/theme-palettes.json)
 
 Opaque `color-mix(in srgb, ...)` roles produce surfaces, borders and text shades;
 their contrast does not depend on what happens to be behind them. Alpha is reserved

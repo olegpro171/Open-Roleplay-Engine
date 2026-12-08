@@ -121,30 +121,30 @@ ore_update_checkout() {
   before=$(git rev-parse --verify HEAD)
   case "$branch" in
     main|develop) ;;
-    *) ore_update_status 'Local checkout · automatic updates paused.' 'Локальная версия · автообновление приостановлено.'; return ;;
+    *) ore_update_status 'Local checkout. Automatic updates paused.' 'Локальная версия. Автообновление приостановлено.'; return ;;
   esac
   if ore_git_busy; then
-    ore_update_status 'Git operation in progress · using local source.' 'Выполняется операция Git · используются локальные исходники.'
+    ore_update_status 'Git operation in progress. Using local source.' 'Выполняется операция Git. Используются локальные исходники.'
     return
   fi
   if ! remote=$(ore_channel_remote "$branch"); then
-    ore_update_status 'No matching upstream branch · using local source.' 'Нет соответствующей отслеживаемой ветки · используются локальные исходники.'
+    ore_update_status 'No matching upstream branch. Using local source.' 'Нет соответствующей отслеживаемой ветки. Используются локальные исходники.'
     return
   fi
   fetch_url=$(git remote get-url -- "$remote") || fetch_url=''
   if ! ore_official_url "$fetch_url"; then
-    ore_update_status 'Upstream points to a different repository · automatic updates paused.' 'Отслеживается другой репозиторий · автообновление приостановлено.'
+    ore_update_status 'Upstream points to a different repository. Automatic updates paused.' 'Отслеживается другой репозиторий. Автообновление приостановлено.'
     return
   fi
   ore_progress 'Checking for updates…' 'Проверяем обновления…'
   if ! ore_fetch_channel "$remote" "$branch"; then
-    ore_update_status 'Update check unavailable · using local source.' 'Проверка обновлений недоступна · используются локальные исходники.'
+    ore_update_status 'Update check unavailable. Using local source.' 'Проверка обновлений недоступна. Используются локальные исходники.'
     return
   fi
   target=$(git rev-parse --verify "refs/remotes/$remote/$branch^{commit}")
   [ "$target" != "$before" ] || return 0
   if ! git merge-base --is-ancestor "$before" "$target"; then
-    ore_update_status 'Local commits · automatic update skipped.' 'Есть локальные коммиты · обновление пропущено.'
+    ore_update_status 'Local commits. Automatic update skipped.' 'Есть локальные коммиты. Обновление пропущено.'
     return
   fi
   if ! ore_check_launcher_files "$target" >&2; then
@@ -160,7 +160,7 @@ ore_update_checkout() {
      [ "$(git config --get "branch.$branch.remote")" != "$remote" ] ||
      [ "$(git config --get-all "branch.$branch.merge")" != "refs/heads/$branch" ] ||
      [ "$(git remote get-url -- "$remote")" != "$fetch_url" ] || ore_git_busy; then
-    ore_update_status 'Checkout changed during update · restart the launcher.' 'Рабочая копия изменилась во время обновления · перезапустите лаунчер.'
+    ore_update_status 'Checkout changed during update. Restart the launcher.' 'Рабочая копия изменилась во время обновления. Перезапустите лаунчер.'
     return 1
   fi
   ore_change_checkout "$before" -c merge.autoStash=false merge --quiet --ff-only --no-autostash --no-overwrite-ignore "$target"
@@ -303,7 +303,7 @@ ore_source_session() {
     if [ "$status" = 0 ] || [ "$status" -ge 128 ] || [ "$installed" = 1 ]; then
       if [ "$ore_vt" = 1 ]; then printf '\033[?25h\033[?1049l'; ore_source_screen=0; fi
       if [ "$status" = 0 ]; then printf '  ○ %s\n' "$ore_msg_sessionEnded"
-      else printf '  × %s  ·  %s\n' "$ore_msg_launchStopped" "$menu_log" >&2; fi
+      else printf '  × %s — %s\n' "$ore_msg_launchStopped" "$menu_log" >&2; fi
       return "$status"
     fi
     local failure="$ore_msg_launchStopped"
@@ -311,7 +311,7 @@ ore_source_session() {
       IFS= read -r failure < "$lock/failure"
       rm -f -- "$lock/failure"
     fi
-    notice="$failure  ·  $ore_msg_menuRecoveryHint"$'\n'"  $menu_log"
+    notice="$failure — $ore_msg_menuRecoveryHint"$'\n'"  $menu_log"
     focus=1
   done
 }
@@ -321,7 +321,7 @@ ore_source_start() {
   if [ ! -f "$ore_home/current" ]; then ore_stage=$ore_msg_firstInstall; fi
   if [ "${ORE_SKIP_UPDATE:-0}" = 1 ]; then installed=1; fi
   if [ -f "$ore_home/updates-paused" ]; then
-    ore_update_status 'Recovery paused updates · starting the selected build.' 'Обновления приостановлены при восстановлении · запускается выбранная сборка.'
+    ore_update_status 'Recovery paused updates. Starting the selected build.' 'Обновления приостановлены при восстановлении. Запускается выбранная сборка.'
     installed=1
   fi
   if [ "$installed" = 0 ]; then
@@ -329,7 +329,7 @@ ore_source_start() {
       ore_say 'Start this launcher from an ORE Git clone with Git installed.' 'Для запуска нужна рабочая копия ORE и установленный Git.' >&2; return 1
     }
     branch=$(git symbolic-ref --quiet --short HEAD) || branch=$(git rev-parse --short HEAD)
-    if [ "$ore_interactive" = 0 ]; then printf 'ORE · %s\n' "$branch"; fi
+    if [ "$ore_interactive" = 0 ]; then printf 'ORE — %s\n' "$branch"; fi
     changes=$(git status --porcelain --untracked-files=normal --ignore-submodules=none)
     if [ -n "$changes" ]; then
       ore_update_status 'Uncommitted changes. Updates are paused and ORE rebuilds on every launch.' 'Есть незакоммиченные изменения. Обновления приостановлены, ORE собирается при каждом запуске.'
@@ -344,7 +344,7 @@ ore_source_start() {
       if [ -z "$report" ]; then report=$(mktemp "$ore_home/logs/source-build.XXXXXXXX"); fi
       mode=--source-clean
       [ -z "$changes" ] || mode=--source-local
-      ore_progress "Building ORE · ${commit:0:12}…" "Собираем ORE · ${commit:0:12}…"
+      ore_progress "Building ORE — ${commit:0:12}…" "Собираем ORE — ${commit:0:12}…"
       status=0
       /bin/bash "$source_root/scripts/release/build-portable.sh" "$mode" "$ore_home" 2>&1 | tee -a "$report" | ore_build_progress || status=$?
       if [ "$status" != 0 ]; then

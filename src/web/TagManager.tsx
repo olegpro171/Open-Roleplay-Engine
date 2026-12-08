@@ -193,7 +193,7 @@ export function TagManager({ library, busy, run, committed, close }: Props) {
     </div>
     <footer className="tag-manager-footer">
       <div className="tag-manager-selection">
-        <span role="status">{t('tags.selected', { count: chosen.length })}{offPage > 0 && <> · {t('tags.off_page', { count: offPage })}</>}</span>
+        <span role="status">{t('tags.selected', { count: chosen.length })}{offPage > 0 && <> ({t('tags.off_page', { count: offPage })})</>}</span>
       </div>
       {sorted.length > 0 && <div className="tag-manager-actions">
         <button type="button" className="quiet" disabled={selectionLocked || !chosen.length} onClick={clearSelection}>{t('tags.clear')}</button>

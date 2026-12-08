@@ -76,7 +76,7 @@ export function GuidanceSection({ chat, revision, initialVersion, value, automat
           ? <p role="status">{t('app.loading_history')}</p> : <>
             <div className="guidance-versions">
               {versions.value.map(entry => <button key={entry.version} type="button" className="quiet" aria-pressed={selected === entry.version}
-                onClick={() => { setRestoreFailed(false); select(entry.version); }}>#{entry.version} · {sourceLabel(entry)} · <time dateTime={entry.updatedAt}>
+                onClick={() => { setRestoreFailed(false); select(entry.version); }}>#{entry.version}, {sourceLabel(entry)}, <time dateTime={entry.updatedAt}>
                   {new Date(entry.updatedAt).toLocaleString(locale())}</time></button>)}
               {older <= 1 && <button type="button" className="quiet" aria-pressed={selected === 0} onClick={() => { setRestoreFailed(false); select(0); }}>{t('guidance.initial')}</button>}
               {older > 1 && <button type="button" className="secondary" onClick={() => setBefore(older)}>{t('guidance.older')}</button>}

@@ -524,7 +524,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await list.getByRole('option').nth(1).click();
   const authority = page.getByTestId('summary-authority');
   await expect(authority).toHaveText('Represented directly in the saved model input.');
-  const tokenCount = page.getByText(/source turns? · [\d,]+ estimated text tokens/);
+  const tokenCount = page.getByText(/source turns?, [\d,]+ estimated text tokens/);
   await expect(tokenCount).toBeVisible();
   await page.getByRole('button', { name: 'Edit summary', exact: true }).click();
   const edit = page.getByRole('textbox', { name: 'Summary text', exact: true });
@@ -556,9 +556,9 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   });
   await page.getByText('Source turns and dependencies', { exact: true }).click();
   expect(sourceReads).toBe(0);
-  const firstSource = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Turn 1 · current source text$/ }) });
+  const firstSource = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Turn 1 — current source text$/ }) });
   const source = firstSource.filter({ hasNot: page.locator('details') });
-  await source.getByText('Turn 1 · current source text', { exact: true }).click();
+  await source.getByText('Turn 1 — current source text', { exact: true }).click();
   await expect(source.getByRole('alert')).toContainText('Synthetic source read failure');
   await source.getByRole('button', { name: 'Retry loading', exact: true }).click();
   await expect(source).toContainText('Mira carries the silver key.');
@@ -693,10 +693,10 @@ test('saves maximum compression across both editors and gauges input against cap
   await expect(maximum).toBeChecked();
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input capacity/);
-  await expect(memory).toContainText('Next batch available · turns 1–2');
+  await expect(memory).toContainText('Next batch available (turns 1–2)');
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
   await memory.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(memory).toContainText('Fully compacted · Verbatim turns: 2');
+  await expect(memory).toContainText('Fully compacted. Verbatim turns: 2');
   expect((await state()).context.archivedTurnIds).toHaveLength(4);
 
   const setTheme = async (theme: (typeof themeSchema.options)[number]) => {
@@ -751,7 +751,7 @@ test('saves maximum compression across both editors and gauges input against cap
   const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '200');
   await inspector.getByRole('button', { name: 'Inspect request' }).click();
-  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7 · Reply.*succeeded$/ }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7, Reply.*succeeded$/ }).click();
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input capacity/);
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
 

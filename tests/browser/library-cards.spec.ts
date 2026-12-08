@@ -184,7 +184,7 @@ test('Character and Persona cards keep estimates on the title row and update aft
   const description = Array.from({ length: 10 }, () => 'The ferry arrived before dawn.').join('\n');
   const characterName = 'Mara Vale';
   const titleComment = 'Harbor archivist keeping the ferry records';
-  const characterLabel = `${characterName} · ${titleComment}`;
+  const characterLabel = `${characterName} — ${titleComment}`;
   const personaName = 'Rowan Finch';
   for (const [kind, data] of [
     ['characters', {

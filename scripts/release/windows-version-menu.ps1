@@ -18,7 +18,7 @@ function Format-OreVersionRows([array]$Choices) {
             if ($i -eq $last) { $row.Columns[$i] }
             elseif ($widths[$i]) { ([string]$row.Columns[$i])+(' '*($widths[$i]-(Get-OreCellWidth $row.Columns[$i]))) }
         }
-        $row.Label = $fields -join '  ·  '
+        $row.Label = $fields -join '   '
     }
 }
 function Read-OreMenuKey { return [Console]::ReadKey($true).Key }
@@ -38,7 +38,7 @@ function Read-OreChoice([string]$Title, [string]$Primary, [array]$Choices, [stri
             $first = [Math]::Max(0,$Focus-8)
             $labels = @($Choices | Select-Object -Skip $first -First 9 | ForEach-Object {
                 if ($_.Columns -and $width -gt 0 -and (Get-OreCellWidth $_.Label) -gt $width-5) {
-                    ($_.Columns | Where-Object { $_ }) -join '  ·  '
+                    ($_.Columns | Where-Object { $_ }) -join ', '
                 } else { $_.Label }
             })
             if ($seconds) { $labels[0] = Get-OreMessage 'menuStartCountdown' @{seconds=$seconds} }
@@ -142,7 +142,7 @@ function Get-OreVersionSummary {
             elseif (!$skip -or $skip -eq '0') { $mode = 'menuLatest' }
         } catch { if ($script:OreReport) { Write-OreDiagnostic $_.Exception.Message } }
     }
-    return ((Get-OreMessage $mode)+'  ·  '+$version)
+    return ((Get-OreMessage $mode)+' — '+$version)
 }
 
 function Get-OreLocalVersions {

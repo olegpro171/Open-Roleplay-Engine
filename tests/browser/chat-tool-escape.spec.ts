@@ -30,7 +30,7 @@ for (const width of [1280, 390]) {
       settings: { title, targetInputTokens, promptId, contextPresetId, characterId: null, personaId: null, connectionId: (await connection.json()).id },
     } });
     expect(selected.ok(), await selected.text()).toBe(true);
-    await expect(page.getByText('Escape test model · synthetic', { exact: true })).toBeAttached();
+    await expect(page.getByText('Escape test model — synthetic', { exact: true })).toBeAttached();
 
     await openChatTool(page, 'Chat settings');
     const settings = page.getByRole('region', { name: 'Chat settings', exact: true });

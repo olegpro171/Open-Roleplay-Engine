@@ -43,7 +43,7 @@ export function repairInputs(snapshot: EngineSnapshot, operation: ContextOperati
       const after = snapshot.turns.find(turn => turn.id === source.turnId);
       if (!before) known = false;
       for (const kind of ['user', 'assistant'] as const) add({ kind, id: source.turnId,
-        label: `Turn ${after ? snapshot.turns.indexOf(after) + 1 : 'deleted'} · ${kind}`,
+        label: `Turn ${after ? snapshot.turns.indexOf(after) + 1 : 'deleted'}, ${kind}`,
         before: before?.[kind] ?? null, after: after?.[kind].text ?? null,
         beforeRevision: kind === 'user' ? source.userRevision : source.assistantRevision,
         afterRevision: after ? kind === 'user' ? after.user.revision : sourceOf(after).assistantRevision : null });
@@ -63,7 +63,7 @@ export function repairInputs(snapshot: EngineSnapshot, operation: ContextOperati
       if (omitted) known = false;
       const coverageChanged = !same(before?.turns.map(source => source.turnId) ?? [], after?.turns.map(source => source.turnId) ?? []);
       if (coverageChanged) structureUnchanged = false;
-      add({ kind, id, label: `${kind === 'prior' ? 'Earlier memory' : kind === 'correction' ? 'Manual correction requiring reconciliation' : 'Source summary'} · level ${(after ?? before)!.level} · ${id}${coverageChanged ? ' · coverage changed' : ''}`,
+      add({ kind, id, label: `${kind === 'prior' ? 'Earlier memory' : kind === 'correction' ? 'Manual correction requiring reconciliation' : 'Source summary'}, level ${(after ?? before)!.level}, ${id}${coverageChanged ? ', coverage changed' : ''}`,
         before: omitted ? null : before?.text ?? null, after: after?.text ?? null, beforeRevision: beforeRef?.revision ?? null, afterRevision: afterRef?.revision ?? null, ...(coverageChanged ? { coverageChanged: true } : {}), ...(omitted ? { beforeOmitted: 'unusable_summary' as const } : {}) });
     }
   }

@@ -297,15 +297,15 @@ export class BackupService {
       const params = where ? [chat] : [];
       const total = z.object({ n: z.number() }).parse(db.prepare(`SELECT count(*) n FROM "${table}"${where}`).get(...params)).n;
       const labelExpression = table === 'chat_groups' ? "json_extract(settings,'$.title')"
-        : table === 'chats' ? "(SELECT json_extract(settings,'$.title') FROM chat_groups WHERE id = chats.group_id) || coalesce(' · ' || branch_name, '')"
+        : table === 'chats' ? "(SELECT json_extract(settings,'$.title') FROM chat_groups WHERE id = chats.group_id) || coalesce(' — ' || branch_name, '')"
         : table === 'library' ? "json_extract(data,'$.name')"
         : table === 'connections' ? "json_extract(settings,'$.name')"
         : table === 'tags' ? 'name'
-        : table === 'turns' ? "'Turn ' || position || CASE WHEN complete = 0 THEN ' · pending' ELSE '' END"
-        : table === 'guidance_versions' ? "chat_id || ' · ' || version"
-        : table === 'summaries' ? "id || ' · revision ' || revision"
-        : table === 'character_tags' ? "character_id || ' · ' || tag_id"
-        : table === 'lore_states' ? "chat_id || ' · ' || book_id"
+        : table === 'turns' ? "'Turn ' || position || CASE WHEN complete = 0 THEN ' (pending)' ELSE '' END"
+        : table === 'guidance_versions' ? "chat_id || ' — ' || version"
+        : table === 'summaries' ? "id || ', revision ' || revision"
+        : table === 'character_tags' ? "character_id || ' — ' || tag_id"
+        : table === 'lore_states' ? "chat_id || ' — ' || book_id"
         : table === 'character_pictures' ? 'character_id'
         : table === 'context_states' || table === 'lore_epochs' ? 'chat_id'
         : table === 'lore_operations' ? 'operation_id' : 'id';

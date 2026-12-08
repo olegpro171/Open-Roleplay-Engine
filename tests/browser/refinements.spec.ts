@@ -35,7 +35,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await navigateWorkspace(page, 'Libraries');
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Refinement proof', exact: true }) }).click();
   const meta = page.locator('.story-meta');
-  await expect(meta.getByText('8 total · 8 active', { exact: true })).toBeVisible();
+  await expect(meta.getByText('8 total, 8 active', { exact: true })).toBeVisible();
   await expect(page.getByText('Your transcript is saved on the Mac.', { exact: true })).toHaveCount(0);
   await expect(page.locator('.composer label')).toHaveCount(0);
   const estimate = meta.locator('.sidebar-request dd');
@@ -72,7 +72,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByLabel('Your next turn')).toBeEnabled();
-  await expect(page.locator('.turn-usage').last()).toHaveText('321 in · 17 out');
+  await expect(page.locator('.turn-usage').last()).toHaveText('321 in, 17 out');
   const originalRequest = (await state()).generations[0].request;
   expect(originalRequest?.budget.targetInputTokens).toBe(35_000);
 
@@ -130,12 +130,12 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Target input tokens').fill('45000');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(meta.getByText(/^\d+ total · 7 active$/)).toBeVisible();
+  await expect(meta.getByText(/^\d+ total, 7 active$/)).toBeVisible();
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('region', { name: 'Request inspector' }).getByRole('meter')).toHaveAttribute('aria-valuemax', '45000');
   await page.getByRole('button', { name: 'Inspect request', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 9 · Reply.*succeeded$/ }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 9, Reply.*succeeded$/ }).click();
   await expect(page.getByRole('region', { name: 'Request inspector' }).getByRole('meter')).toHaveAttribute('aria-valuemax', '35000');
   await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
   expect(JSON.parse((await page.getByTestId('request-body').textContent())!)).toEqual(originalRequest!.body);
@@ -321,10 +321,10 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByRole('heading', { name: 'Summary layers' })).toBeVisible();
-  const recent = page.getByRole('button', { name: 'Level 1 summary, turns 200 to 203, active · fresh, revision 0', exact: true });
+  const recent = page.getByRole('button', { name: 'Level 1 summary, turns 200 to 203, active, fresh, revision 0', exact: true });
   await expect(recent).toHaveText('');
   await recent.hover();
-  await expect(page.getByRole('tooltip')).toHaveText('L1 · turns 200–203 · active · fresh · revision 0', { timeout: 300 });
+  await expect(page.getByRole('tooltip')).toHaveText('L1, turns 200–203, active, fresh, revision 0', { timeout: 300 });
   await expect(page.locator('.turn-band')).toHaveCount(2);
   const widths = await page.locator('.turn-band').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
   expect(widths[0] / widths[1]).toBeCloseTo(203 / 17, 1);
@@ -351,8 +351,8 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
       const pairs = [
         { band: timeline.locator('.summary-band.active').first(), block: timeline.locator('[data-summary-id="short-memory"]') },
         { band: timeline.locator('.summary-band.retained').first(), block: timeline.locator('[data-summary-id="retained-l1"]') },
-        { band: timeline.locator('.turn-band.active'), block: timeline.getByRole('img', { name: 'Turn 204 · verbatim', exact: true }) },
-        { band: timeline.locator('.turn-band.retained'), block: timeline.getByRole('img', { name: 'Turn 1 · archived', exact: true }) },
+        { band: timeline.locator('.turn-band.active'), block: timeline.getByRole('img', { name: 'Turn 204, verbatim', exact: true }) },
+        { band: timeline.locator('.turn-band.retained'), block: timeline.getByRole('img', { name: 'Turn 1, archived', exact: true }) },
       ];
       const colors = await Promise.all(pairs.map(({ band }) => band.evaluate(element => {
         const style = getComputedStyle(element);

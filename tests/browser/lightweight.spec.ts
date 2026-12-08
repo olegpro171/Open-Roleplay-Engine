@@ -187,7 +187,7 @@ test('pages saved requests and retains inspection after a failed page across vie
   await expect.poll(async () => (await f.state()).latestGeneration?.status).toBe('succeeded');
   await selector.click();
   await expect(attempts).toHaveCount(20);
-  await expect(attempts.filter({ hasText: 'Turn 23 ·' })).toHaveCount(0);
+  await expect(attempts.filter({ hasText: 'Turn 23,' })).toHaveCount(0);
   await expect(selector).toContainText('Turn 23');
   const historyPath = `/api/chats/${f.id}/requests`;
   const failedPage = (url: URL) => url.pathname === historyPath && url.searchParams.get('page') === '3';

@@ -156,7 +156,7 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
       return position === undefined ? [] : [position];
     });
     const range = surviving.length ? t("memory.turns", { value: surviving[0], value2: surviving.at(-1) ?? '' }) : t("memory.deleted_coverage");
-    return { value: node.id, label: t("memory.l", { level: node.level, range: range, value: selected.has(refKey(node)) ? t("interface.selected") : t("labels.state.retained"), value2: stale.has(refKey(node)) ? t("memory_timeline.stale") : t("memory_timeline.fresh"), value3: node.manual ? t("interface.manually_corrected") : '', id: node.id }) };
+    return { value: node.id, label: t("memory.l", { level: node.level, range: range, value: selected.has(refKey(node)) ? t("interface.selected") : t("labels.state.retained"), value2: stale.has(refKey(node)) ? t("memory_timeline.stale") : t("memory_timeline.fresh"), value3: node.manual ? t("interface.manually_corrected_2") : '', id: node.id }) };
   });
   const currentPlan = planCurrent ? plan : null;
   const replay = currentPlan?.preparation;
@@ -271,7 +271,7 @@ export function Memory({ leaveGuard, refreshId, snapshot, library, busy, run, ed
         <h2>{t("memory.summary_layers")}</h2>
         <label className="checkbox"><input type="checkbox" checked={zoom} onChange={e => setZoom(e.target.checked)} />{t("memory.zoom_timeline")}</label>
       </div>
-      <label>{t("memory.saved_preparation")}<Dropdown aria-label={t("memory.saved_preparation")} disabled={Boolean(reviewToken)} value={historyId} onChange={id => leaveSummary(() => { setHistoryId(id); setSelectedStep(null); setInspected(null); })} options={[{ value: '', label: t("memory.current_committed_selection") }, ...snapshot.context.jobs.map(job => ({ value: job.id, label: `${new Date(job.createdAt).toLocaleString(locale())} · ${stateLabel(job.mode)} · ${stateLabel(job.status)}` }))]} /></label>
+      <label>{t("memory.saved_preparation")}<Dropdown aria-label={t("memory.saved_preparation")} disabled={Boolean(reviewToken)} value={historyId} onChange={id => leaveSummary(() => { setHistoryId(id); setSelectedStep(null); setInspected(null); })} options={[{ value: '', label: t("memory.current_committed_selection") }, ...snapshot.context.jobs.map(job => ({ value: job.id, label: `${new Date(job.createdAt).toLocaleString(locale())}, ${stateLabel(job.mode)}, ${stateLabel(job.status)}` }))]} /></label>
       {frames.error && <ReadFailure message={frames.error} retry={frames.retry} />}
       {details && frameKey && <label className="snapshot-slider">{t("memory.saved_step", { frame: frame, frameCount: frameCount })}<RangeSlider aria-label={t("memory.saved_preparation_step")} min={0} max={frameCount} value={frame} onChange={e => { const next = Number(e.target.value); leaveSummary(() => { setSelectedStep({ key: frameKey, step: next }); setInspected(null); }); }} /><small>{t("memory.history_inspection_only_current_chat_memory_is")}</small></label>}
       <div className="memory-plot">

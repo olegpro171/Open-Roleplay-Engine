@@ -1,5 +1,9 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+export function libraryImportInput(page: Page, label: string): Locator {
+  return page.locator('input[type="file"]').and(page.getByLabel(label, { exact: true }));
+}
+
 export async function selectLibraryCategory(page: Page, name: string, label = 'Library categories'): Promise<Locator> {
   const sidebar = page.getByRole('navigation', { name: label, exact: true });
   const picker = page.getByRole('combobox', { name: label, exact: true });

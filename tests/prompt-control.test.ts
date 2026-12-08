@@ -25,8 +25,8 @@ describe('explicit prompt control', () => {
     const resolved = request([block, messages], 5000, [turns[0], draft]);
     expect(resolved.layout?.map(part => part.labelMessage)).toEqual([
       undefined,
-      { key: 'diagnostics.turn_input', fallback: 'Turn 1 · input', params: { value: '1' } },
-      { key: 'diagnostics.turn_response', fallback: 'Turn 1 · response', params: { value: '1' } },
+      { key: 'diagnostics.turn_input', fallback: 'Turn 1 input', params: { value: '1' } },
+      { key: 'diagnostics.turn_response', fallback: 'Turn 1 response', params: { value: '1' } },
       { key: 'prompt_peek.unsent_input', fallback: 'Unsent input' },
     ]);
     expect(resolved.layout?.[0].label).toBe(block.name);
@@ -59,7 +59,7 @@ describe('explicit prompt control', () => {
     const costs = managedInputCosts(connection, settings, history, input, undefined, instruction);
     const saved = assembleRequest(connection, settings, history, input, context, { turnInstruction: instruction });
     expect(saved.body.messages.filter(part => part.role === 'user').map(part => part.content)).toEqual([
-      role === 'user' ? '[Memory L1 · turns 1–4]\nSAVED MEMORY' : '.',
+      role === 'user' ? '[Memory L1, turns 1–4]\nSAVED MEMORY' : '.',
     ]);
     const memory = saved.layout!.find(entry => entry.kind === 'memory')!;
     expect(costs.tailInput[4] + costs.summaryFrame + memory.tokens).toBe(saved.budget.inputTokens);
@@ -120,7 +120,7 @@ describe('explicit prompt control', () => {
   it('inserts only explicitly selected sources, preserving Summary position and role', () => {
     const marker = { ...defaultPrompt.blocks.find(block => block.id === 'summary')!, role: 'assistant' as const };
     const resolved = request([messages, marker]);
-    expect(resolved.body.messages.at(-1)).toEqual({ role: 'assistant', content: '[Memory L1 · turns 1–4]\nSAVED MEMORY' });
+    expect(resolved.body.messages.at(-1)).toEqual({ role: 'assistant', content: '[Memory L1, turns 1–4]\nSAVED MEMORY' });
     expect(resolved.body.messages.filter(message => message.content.includes(summary.text))).toHaveLength(1);
     expect(resolved.history?.verbatimTurnIds).toEqual(['t4', 't5']);
     const onlyMemory = request([marker]);

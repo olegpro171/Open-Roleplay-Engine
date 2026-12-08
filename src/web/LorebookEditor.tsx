@@ -45,7 +45,7 @@ export function LoreDiagnostics({ diagnostics }: { diagnostics: LoreDiagnostic[]
   return <WarningDetails label={label} title={label}>
     <p>{t("lorebook_editor.unsupported_behavior_is_preserved_for_export_and")}</p>
     <ul className="warning-messages">{diagnostics.slice(shown * pageSize, (shown + 1) * pageSize).map((item, index) => (
-      <li key={index}>{formatMessage(item.localized ?? item.message)}{item.field && <small> · {item.field}</small>}</li>
+      <li key={index}>{formatMessage(item.localized ?? item.message)}{item.field && <small> ({item.field})</small>}</li>
     ))}</ul>
     {last > 0 && <LorePagination page={shown} last={last} change={setPage} />}
   </WarningDetails>;

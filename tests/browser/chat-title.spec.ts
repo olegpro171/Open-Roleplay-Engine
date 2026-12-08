@@ -40,7 +40,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
         if (locale === 'en') await selectLibraryCategory(page, 'Chats');
         else await selectLibraryCategory(page, 'Чаты', 'Разделы библиотеки');
         await openChatCreation(page, locale);
-        await chooseNewChatCharacter(page, `${name} · Local display comment`, locale);
+        await chooseNewChatCharacter(page, `${name} — Local display comment`, locale);
         await page.getByRole('button', { name: locale === 'en' ? 'Start chat' : 'Начать чат', exact: true }).click();
         await openNewChatSettings(page, locale);
         const title = page.getByLabel(locale === 'en' ? 'Chat title' : 'Название чата', { exact: true });

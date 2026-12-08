@@ -84,7 +84,7 @@ export function ContextPresetFields({ value, change, connections }: {
         <Dropdown aria-label={t('libraries.summarization_connection')} value={value.connectionId ?? ''}
           onChange={connectionId => change({ ...value, connectionId: connectionId || null })}
           options={[{ value: '', label: t('libraries.same_as_current_chat_connection') },
-            ...connections.map(connection => ({ value: connection.id, label: `${connection.name} · ${connection.model}` }))]} />
+            ...connections.map(connection => ({ value: connection.id, label: `${connection.name} — ${connection.model}` }))]} />
       </label>
     </div>
     <EditorTabs id={id} label={t('libraries.context_editor_sections')} tabs={tabs} active={active} select={select} className="tabs library-editor-tabs" />

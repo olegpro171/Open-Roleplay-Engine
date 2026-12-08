@@ -270,7 +270,7 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
         await page.getByText('Enter extra fields as a JSON object.', { exact: false }).scrollIntoViewIfNeeded();
         await page.screenshot({ path: testInfo.outputPath(`custom-${theme}-${width}.png`) });
         await custom.fill('{\n    "top_k": 50,\n}');
-        await expect(problem).toContainText('Line 2, column 16 · Remove the trailing comma.');
+        await expect(problem).toContainText('Line 2, column 16: Remove the trailing comma.');
         await problem.scrollIntoViewIfNeeded();
         await page.screenshot({ path: testInfo.outputPath(`error-${theme}-${width}.png`) });
         await custom.fill(JSON.stringify(extras, null, 4));

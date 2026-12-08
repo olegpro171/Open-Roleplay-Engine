@@ -42,7 +42,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(page.getByRole('option', { name: 'Select a Connection', exact: true })).toHaveCount(0);
   await page.getByRole('option', { name: 'Same as current chat connection', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Imported story memory');
-  await choose(page, 'Summarization Connection', 'Memory summaries · synthetic-summary');
+  await choose(page, 'Summarization Connection', 'Memory summaries — synthetic-summary');
   await page.getByRole('checkbox', { name: 'Measure verbatim history in tokens' }).uncheck();
   await page.getByLabel('Minimum verbatim turns').fill('2'); await page.getByLabel('Turns per batch').fill('2');
   await page.getByLabel('Summaries per promotion').fill('2'); await page.getByLabel('Retain summaries per level').fill('1');
@@ -76,7 +76,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const chooser = page.waitForEvent('filechooser');
   await review.getByRole('button', { name: 'Drop file here or click to browse' }).click();
   await (await chooser).setFiles({ name: 'synthetic-roleplay.jsonl', mimeType: 'application/jsonl', buffer: Buffer.from(messages.map(message => JSON.stringify(message)).join('\n')) });
-  await expect(review.getByText('96 messages · 48 turns')).toBeVisible();
+  await expect(review.getByText('96 messages across 48 turns')).toBeVisible();
   const response = page.waitForResponse(`**/api/chat-groups/${original.id}/branches/import`);
   await review.getByRole('button', { name: 'Import', exact: true }).click();
   const chat = await (await response).json();
@@ -125,7 +125,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const tooltipText = await page.getByRole('tooltip').textContent();
   expect((await state()).context.summaries.some(summary => tooltipText?.includes(summary.id))).toBe(false);
   await page.locator('.summary-span.active').first().click();
-  await expect(page.getByRole('heading', { name: /Level \d+ summary · revision/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Level \d+ summary, revision/ })).toBeVisible();
   const saved = await state();
   expect(saved.context.summaries.some(node => node.level > 1)).toBe(true);
   expect(saved.turns).toHaveLength(48);
@@ -135,11 +135,11 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   let frameReads = 0;
   page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/frames')) frameReads++; });
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
-  await page.getByRole('option', { name: /prepare · succeeded/ }).first().click();
+  await page.getByRole('option', { name: /prepare, succeeded/ }).first().click();
   await expect(page.getByLabel('Saved preparation step', { exact: true })).toBeVisible();
   await choose(page, 'Saved preparation', 'Current committed selection');
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
-  await page.getByRole('option', { name: /prepare · succeeded/ }).first().click();
+  await page.getByRole('option', { name: /prepare, succeeded/ }).first().click();
   await page.getByLabel('Saved preparation step', { exact: true }).focus();
   expect(frameReads).toBe(1);
   await page.getByLabel('Saved preparation step', { exact: true }).press('Home');
@@ -225,7 +225,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect(afterReuse.items.map(item => item.id)).toEqual(savedRequests.items.map(item => item.id));
   await phone.screenshot({ path: 'test-results/phone-memory-prepare.png', fullPage: true });
   await phone.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
-  await phone.getByRole('option', { name: /prepare · succeeded/ }).last().click();
+  await phone.getByRole('option', { name: /prepare, succeeded/ }).last().click();
   await phone.getByLabel('Saved preparation step', { exact: true }).press('Home');
   expect((await state()).context.selected).toEqual(saved.context.selected);
   await choose(phone, 'Saved preparation', 'Current committed selection');
@@ -260,14 +260,14 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await phone.getByLabel('Summary text', { exact: true }).fill('Manual note: Mira kept the brass key.');
   await expect(phone.getByLabel('Summary text', { exact: true })).toHaveAccessibleDescription('≈ 9 tok.');
   await phone.getByRole('button', { name: 'Save summary edit', exact: true }).click();
-  await expect(phone.getByRole('heading', { name: /Level \d+ summary · revision/ })).toHaveCount(0);
+  await expect(phone.getByRole('heading', { name: /Level \d+ summary, revision/ })).toHaveCount(0);
   expect((await state()).context.summaries.some(node => node.approved && node.manual && node.text === 'Manual note: Mira kept the brass key.')).toBe(true);
   const manualBox = phone.getByRole('button', { name: /summary, turns .*active, manually edited/ }).last();
   await expect(manualBox).toBeVisible();
   await manualBox.focus();
-  await expect(phone.getByRole('tooltip')).toContainText('Manually edited');
+  await expect(phone.getByRole('tooltip')).toContainText('manually edited');
   await manualBox.click();
-  await expect(phone.locator('.summary-inspection')).toContainText('Manually corrected');
+  await expect(phone.locator('.summary-inspection')).toContainText('manually corrected');
   await phone.locator('.memory-chart').scrollIntoViewIfNeeded();
   await phone.screenshot({ path: 'test-results/phone-memory-manual.png', fullPage: true });
   await page.reload();

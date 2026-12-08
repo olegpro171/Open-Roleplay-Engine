@@ -115,7 +115,7 @@ describe('Author’s note request composition', () => {
     const request = assembleRequest(connection, { ...settings, authorNote: { ...note, depth: 1000 } }, turns, sources([
       { id: 'summary', name: 'Memory', kind: 'marker', marker: 'summary', role: 'system', enabled: true }, messages,
     ]), context);
-    expect(request.body.messages.map(part => part.content)).toEqual(['[Memory L1 · turns 1–1]\nSaved facts', note.prompt, 'Recent user', 'Recent reply']);
+    expect(request.body.messages.map(part => part.content)).toEqual(['[Memory L1, turns 1–1]\nSaved facts', note.prompt, 'Recent user', 'Recent reply']);
     expect(request.context).toEqual({ selected: [{ id: 'saved', revision: 0 }], archivedTurnIds: ['t1'] });
     expect(request.coverage).toEqual(turns.map(sourceOf));
   });

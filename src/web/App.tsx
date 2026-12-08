@@ -1290,7 +1290,7 @@ export function App() {
     <p className="eyebrow">{t('app.current_chat')}</p>
     {displayPortrait && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
     <StorySidebarIdentity title={snapshot.settings.title}
-      connection={snapshot.connection ? `${snapshot.connection.name} · ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}
+      connection={snapshot.connection ? `${snapshot.connection.name} — ${snapshot.connection.model}` : t('app.set_up_a_connection_to_begin')}
       hasPicture={displayPortrait && Boolean(selectedCharacterPicture)} contextHasSubtitle={!coverageBesideTitle}
       rememberForChat={view === 'story' && !dataChanged ? snapshot.id : undefined} />
     <dl className="sidebar-stats">

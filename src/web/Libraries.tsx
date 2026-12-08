@@ -1101,8 +1101,8 @@ function PromptBlocks({ value, change, sources, revealId, finishReveal }: {
       if (active.length) {
         confirm({
           tone: 'warning',
-          title: msg('marker_picker.switch_title', { target: `#${index + 1} · ${next.name}`, source: shortMarkerLabel(next.marker) }),
-          message: msg('marker_picker.switch_detail', { current: active.map(p => `#${p.position} · ${p.block.name}`).join(', ') }),
+          title: msg('marker_picker.switch_title', { target: `#${index + 1} ${next.name}`, source: shortMarkerLabel(next.marker) }),
+          message: msg('marker_picker.switch_detail', { current: active.map(p => `#${p.position} ${p.block.name}`).join(', ') }),
           actionLabel: msg('marker_picker.switch_action'),
           onConfirm: () => change({ ...value, blocks: blocks.map(block => active.some(p => p.block.id === block.id)
             ? { ...block, enabled: false } : block) }),

@@ -45,7 +45,7 @@ export function withDraftInput(turns: Turn[], text: string): Turn[] {
 }
 
 export function summaryHeader(node: SummaryNode, positions: ReadonlyMap<string, number>): string {
-  return `[Memory L${node.level} · turns ${positions.get(node.turns[0]?.turnId) ?? '?'}–${positions.get(node.turns.at(-1)?.turnId ?? '') ?? '?'}]`;
+  return `[Memory L${node.level}, turns ${positions.get(node.turns[0]?.turnId) ?? '?'}–${positions.get(node.turns.at(-1)?.turnId ?? '') ?? '?'}]`;
 }
 
 export function summaryText(node: SummaryNode, positions: ReadonlyMap<string, number>): string {

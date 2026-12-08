@@ -117,7 +117,7 @@ let legacyDatabase;
 let recordLegacyReady = () => {};
 try {
   const info = workingTree ? (await import('../../dist/server/server/installation.js')).buildInfo() : verifyApplication(application);
-  if (!concise) line(`Starting ORE · commit ${info.commit}`);
+  if (!concise) line(`Starting ORE (commit ${info.commit})`);
   diagnostic(`Commit ${info.commit}; schema ${info.schema}; runtime ${info.node}\n`);
   // Retained old payloads lack application-start. This explicit compatibility
   // path preserves their recovery guards; new payloads own them at startup.

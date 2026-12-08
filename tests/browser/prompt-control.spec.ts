@@ -65,7 +65,7 @@ test('edits explicit markers, uses recent history, and enables preparation again
   await page.getByRole('button', { name: 'Prompt peek', exact: true }).click();
   const peek = page.getByRole('dialog', { name: 'Prompt peek' });
   await expect(peek).toContainText('Turn 14');
-  await expect(peek).not.toContainText('Turn 1 ·');
+  await expect(peek).not.toContainText(/Turn 1 (input|response)/);
   await expect(peek).not.toContainText('[Memory L');
   const peekReview = peek.getByRole('button', { name: 'Review warnings', exact: true });
   await peekReview.click();
@@ -223,11 +223,11 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
       await page.setViewportSize({ width, height: 820 });
       await add.click();
       const pinsRow = picker.getByRole('region', { name: pins });
-      const uncovered = pinsRow.getByText('Disabled at #1 · Keepsakes');
+      const uncovered = pinsRow.getByText('Disabled at #1 Keepsakes');
       await expect(uncovered).toBeVisible();
-      await expect(desc).toContainText('Included via #2 · Crew dossier');
-      const enabledColor = await desc.getByText('Enabled at #4 · Portrait').evaluate(el => getComputedStyle(el).color);
-      await expect(desc.getByText('Disabled at #9 · Old portrait')).toHaveCSS('color', enabledColor);
+      await expect(desc).toContainText('Included via #2 Crew dossier');
+      const enabledColor = await desc.getByText('Enabled at #4 Portrait').evaluate(el => getComputedStyle(el).color);
+      await expect(desc.getByText('Disabled at #9 Old portrait')).toHaveCSS('color', enabledColor);
       await expect(uncovered).not.toHaveCSS('color', enabledColor);
       await expect(pinsRow.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
       await expect(desc.getByRole('button', { name: 'Add another', exact: true })).toBeEnabled();
@@ -246,7 +246,7 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
   await expect(editSource(4)).toBeFocused();
   await editSource(4).click();
   await expect(page.getByRole('option', { name: 'Character description', exact: true })).toHaveAccessibleDescription(
-    'Included via #2 · Crew dossier · This block · Enabled at #4 · Portrait');
+    'Included via #2 Crew dossier, This block (Enabled at #4 Portrait)');
   await expect(page.getByRole('option', { name: 'Messages — conversation turns' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Action instructions' }).click();
@@ -289,10 +289,10 @@ test('switches active single-instance marker placements only after the user choo
     await selector.click();
     await page.getByRole('option', { name: source, exact: true }).click();
     const markerName = source.split(' — ')[0];
-    const switchPlacement = page.getByRole('dialog', { name: `Use #${original} · ${markerName} for ${markerName}?`, exact: true });
+    const switchPlacement = page.getByRole('dialog', { name: `Use #${original} ${markerName} for ${markerName}?`, exact: true });
     await selector.click();
     await expect(page.getByRole('option', { name: source, exact: true })).toHaveAccessibleDescription(
-      `This block · Enabled at #${alternative} · ${markerName}`);
+      `This block (Enabled at #${alternative} ${markerName})`);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Add marker', exact: true }).click();
     const placements = page.getByRole('dialog').getByRole('region', { name: source, exact: true });
@@ -313,7 +313,7 @@ test('switches active single-instance marker placements only after the user choo
     }
     await enabled(original).click();
     await expect(enabled(original)).not.toBeChecked({ timeout: 1500 });
-    await expect(switchPlacement).toHaveAccessibleDescription(`This will disable #${alternative} · ${markerName}.`);
+    await expect(switchPlacement).toHaveAccessibleDescription(`This will disable #${alternative} ${markerName}.`);
     await switchPlacement.getByRole('button', { name: 'Cancel' }).click();
     await expect(enabled(alternative)).toBeChecked();
     await enabled(original).click();

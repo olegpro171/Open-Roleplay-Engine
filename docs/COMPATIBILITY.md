@@ -143,7 +143,7 @@ An unfinished operation retaining an old lore-control resolution cannot assemble
 
 ### Bounds, inspection and verification
 
-Reject inputs and resolutions that exceed a work bound before dispatch. Preserve source text without silent truncation. Isolate regex execution, bound its queue and terminate workers on timeout or cancellation so later requests can proceed. [Lorebook bounds](../src/shared/lorebook.ts) · [Resolution](../src/core/lorebook.ts) · [Regex workers](../src/server/lore-regex.ts)
+Reject inputs and resolutions that exceed a work bound before dispatch. Preserve source text without silent truncation. Isolate regex execution, bound its queue and terminate workers on timeout or cancellation so later requests can proceed. [Lorebook bounds](../src/shared/lorebook.ts), [Resolution](../src/core/lorebook.ts), [Regex workers](../src/server/lore-regex.ts)
 
 Compatibility previews bound detailed notices and report omitted counts. Lore inspection pages outcomes. Routine chat refreshes omit full books/state and detailed historical lore reports; selecting a saved request fetches immutable details on demand. Current previews include hypothetical drafts and are guarded against stale completion. Provider messages are the final authority; provenance stays outside the provider body. Credentials are excluded from all ordinary inspection/export paths.
 
@@ -209,7 +209,7 @@ The browser sends the selected card directly as a binary request for review and 
 
 Pinned sharp validates signature/decoder, applies EXIF orientation, converts sRGB and produces alpha-preserving PNG previews/thumbnails from original pixels. Originals remain exact bytes privately. WebP uses frame zero; APNG uses the IDAT first frame and rejects containers whose default is outside the animation. At most 256 frames are accepted. Renditions strip metadata. Low resolution is a hint, not rejection.
 
-Source, decoded metadata, stored character JSON, picture upload and derived raster limits are distinct. Backup reconstruction must accept the full storage range of a valid imported card. [Card limits](../src/shared/character-card-limits.ts) · [Picture contract](../src/shared/pictures.ts) · [Picture decoding](../src/server/picture-worker.ts)
+Source, decoded metadata, stored character JSON, picture upload and derived raster limits are distinct. Backup reconstruction must accept the full storage range of a valid imported card. [Card limits](../src/shared/character-card-limits.ts), [Picture contract](../src/shared/pictures.ts), [Picture decoding](../src/server/picture-worker.ts)
 
 Each native task uses one libvips thread, no sharp cache, 256 MiB V8 heap; native memory is not capped by that heap. Cancellation/timeout kills the child and frees its slot only on exit. Preview disconnect cancels work; submitted saves may finish and need receipt reconciliation. Process decoding outside write transactions. Check picture/library/global-idle preconditions at commit and clean only proven unreferenced assets. Picture-only saves advance picture/cache metadata without changing prompt sources, lore or historical input. Auth precedes resource existence/304; versioned raster resources use private revalidation/ETags and nosniff, originals no-store/safe attachment names. No public upload directory or filesystem URL is created.
 

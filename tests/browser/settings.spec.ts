@@ -172,7 +172,7 @@ for (const width of [1440, 801, 800, 390, 320]) {
             const slider = page.getByRole('slider', { name: 'Chat text size', exact: true });
             const size = section.locator('.settings-row').filter({ has: slider });
             await expect(section.getByRole('heading', { name: 'Chat text size', exact: true })).toHaveCount(0);
-            await expect(size.getByText(/^Chat text size · \d+%$/)).toBeVisible();
+            await expect(size.getByText(/^Chat text size \d+%$/)).toBeVisible();
             await expect(slider).toHaveAccessibleDescription(/Default: 100%/);
             await size.screenshot({ path: testInfo.outputPath(`text-size-${theme}-${width}.png`) });
             const preview = section.getByRole('region', { name: 'Chat text preview', exact: true });

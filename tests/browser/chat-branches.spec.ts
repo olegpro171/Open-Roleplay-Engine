@@ -144,7 +144,7 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
     for (const width of [1280, 801, 800, 390]) {
       await page.setViewportSize({ width, height: 850 });
       await expect(lighthouseTurn).toBeInViewport();
-      await expect(conversation.getByText(/^Current branch · /)).toHaveCount(0);
+      await expect(conversation.getByText(/^Current branch(?:$|\s)/)).toHaveCount(0);
       if (width === 1280 || width === 390) await page.screenshot({ path: testInfo.outputPath(`story-${theme}-${width}.png`) });
     }
     await openChats();
@@ -367,7 +367,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
       await (await picker).setFiles({ name: filename, mimeType: 'application/jsonl', buffer });
     }
     await expect(review.getByText(filename, { exact: true })).toBeVisible();
-    await expect(review.getByText('11 messages · 6 turns')).toBeVisible();
+    await expect(review.getByText('11 messages across 6 turns')).toBeVisible();
     return review;
   };
 
@@ -390,7 +390,7 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
         const review = await chooseDownload(kind, width === 1280 ? testInfo.outputPath(`picker-${kind}-${theme}.png`) : undefined);
         if (kind === 'chat') {
           await expect(review.getByRole('combobox', { name: 'Character' }).getByText('Keeper', { exact: true })).toBeVisible();
-          await expect(review.getByRole('combobox', { name: 'Persona' })).toHaveText('Traveler · At sea');
+          await expect(review.getByRole('combobox', { name: 'Persona' })).toHaveText('Traveler — At sea');
         } else {
           await expect(review.getByRole('combobox')).toHaveCount(0);
         }

@@ -50,7 +50,7 @@ export function RequestInputGauge({ budget }: Pick<RequestPreview, 'budget'>) {
 export function InputMeter({ input, limit, kind }: Gauge) {
   useLocale();
   const status = input > limit ? 'overflow' : input > limit * .9 ? 'near' : 'fits';
-  return <span className={`input-meter ${status}`} role="meter" aria-label={t("prompt_peek.input_budget")} aria-valuemin={0} aria-valuemax={Math.max(1, limit)} aria-valuenow={Math.min(input, Math.max(1, limit))} aria-valuetext={limitLabel(kind) + ' · ' + t("prompt_peek.of_estimated_tokens", { value: input.toLocaleString(locale()), value2: limit.toLocaleString(locale()), value3: input > limit ? t("interface.over_limit") : '' })}>
+  return <span className={`input-meter ${status}`} role="meter" aria-label={t("prompt_peek.input_budget")} aria-valuemin={0} aria-valuemax={Math.max(1, limit)} aria-valuenow={Math.min(input, Math.max(1, limit))} aria-valuetext={limitLabel(kind) + ', ' + t("prompt_peek.of_estimated_tokens", { value: input.toLocaleString(locale()), value2: limit.toLocaleString(locale()), value3: input > limit ? t("interface.over_limit") : '' })}>
     <span style={{ width: `${Math.min(100, input / Math.max(1, limit) * 100)}%` }} />
   </span>;
 }
@@ -115,7 +115,7 @@ export function LoreInspection({ request, historical = false }: { request: Reque
         value2: outcome.tokens.toLocaleString(locale()),
       })}</DisclosureSummary>
       <p className="small">{loreReasonLabel(outcome.reason)}</p>
-      {outcome.destination && <p className="small">{placementLabel(outcome.destination.placement)} · {stateLabel(outcome.destination.role)}{outcome.destination.placement === 'history' ? t("prompt_peek.depth", { depth: outcome.destination.depth }) : ''}</p>}
+      {outcome.destination && <p className="small">{placementLabel(outcome.destination.placement)}, {stateLabel(outcome.destination.role)}{outcome.destination.placement === 'history' ? t("prompt_peek.depth", { depth: outcome.destination.depth }) : ''}</p>}
       {outcome.text ? <div className="prose">{outcome.text}</div> : <p className="small muted">{t("prompt_peek.no_resolved_prose")}</p>}
     </details>)}
     {last > 0 && <div className="actions lore-pagination"><button type="button" className="secondary" disabled={shown === 0} onClick={() => setPage(shown - 1)}>{t("prompt_peek.previous_lore_page")}</button><span>{t("lorebook_editor.page_of", { value: shown + 1, value2: last + 1 })}</span><button type="button" className="secondary" disabled={shown === last} onClick={() => setPage(shown + 1)}>{t("prompt_peek.next_lore_page")}</button></div>}
