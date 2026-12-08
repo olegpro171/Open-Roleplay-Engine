@@ -187,16 +187,13 @@ function LibraryHeader({ editing, children }: { editing: boolean; children: Reac
   return <header ref={header} className={`library-list-header${editing ? ' is-editing' : ''}`}>{children}</header>;
 }
 
-function LibraryCreateButton({ section, label, disabled, onClick }: {
-  section: LibraryCategory; label: string; disabled: boolean; onClick: () => void;
+function LibraryCreateButton({ label, disabled, onClick }: {
+  label: string; disabled: boolean; onClick: () => void;
 }) {
-  const shortLabel = t(section === 'personas' ? 'libraries.new_short_persona'
-    : section === 'connections' ? 'libraries.new_short_connection' : 'libraries.new_short');
-  return <button type="button" className="library-create" {...actionShortcutProps('N')} disabled={disabled}
+  return <button type="button" className="quiet" {...actionShortcutProps('N')} disabled={disabled}
     aria-label={label} title={label} onClick={onClick}>
-    <Icon name="AddToList" />
-    <FadingLabel className="library-action-label" label={label} />
-    <FadingLabel className="library-create-short" label={shortLabel} />
+    <Icon name="Plus" />
+    <span>{t('libraries.new_short')}</span>
   </button>;
 }
 
@@ -570,11 +567,11 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
       </h1>
       <Fragment key={section}>
       {section === 'chats' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}>
-        <LibraryCreateButton section={section} label={newLibraryLabel(section)} disabled={busy} onClick={openNewChat} />
+        <LibraryCreateButton label={newLibraryLabel(section)} disabled={busy} onClick={openNewChat} />
         <TranscriptImport libraryShortcut destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')} />
       </div>}
       {!editorOpen && section !== 'chats' && section !== 'characters' && section !== 'lorebooks' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}>
-        <LibraryCreateButton section={section} label={newLibraryLabel(section)} disabled={busy} onClick={create} />
+        <LibraryCreateButton label={newLibraryLabel(section)} disabled={busy} onClick={create} />
         {section === 'connections' && <LibraryImport libraryShortcut label={t('connection_files.import_button')} description={t('library_import.connection_description')} accept=".oreconnection,application/octet-stream" disabled={busy} onChange={event => {
           const file = event.target.files?.[0]; event.target.value = '';
           if (file) setConnectionFile({ kind: 'import', file, revision: library.revision });
@@ -614,8 +611,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             if (saved && usedChatConnection) setWarning({ message: msg('library_import.context_connection_missing'), returnFocus });
           }} />}
       </div>}
-      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<LibraryCreateButton section={section} label={t('libraries.new_lorebook')} disabled={busy} onClick={create} />} revision={library.revision} busy={busy} run={run} />}
-      {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<LibraryCreateButton section={section} label={t('libraries.new_character')} disabled={busy} onClick={create} />} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
+      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<LibraryCreateButton label={t('libraries.new_lorebook')} disabled={busy} onClick={create} />} revision={library.revision} busy={busy} run={run} />}
+      {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<LibraryCreateButton label={t('libraries.new_character')} disabled={busy} onClick={create} />} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
         if (missing) setWarning({ message: msg("libraries.the_original_import_was_saved_but_its") });
         setDiagnostics(result.diagnostics);
       }} />}

@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
-import { FadingLabel } from './Controls';
 import { t, useLocale } from './localization';
 
 /** File selection only; validation and import/recovery remain with the caller. */
@@ -31,10 +30,10 @@ export function LibraryImport({ label, dialogTitle = label, description, inputLa
     else setOpen(true);
   }
   return <>
-    {renderTrigger ? renderTrigger(chooseFile) : <button ref={triggerRef} type="button" className={libraryShortcut ? 'secondary library-import-trigger' : 'secondary'}
-      {...(libraryShortcut && actionShortcutProps('I'))} title={libraryShortcut ? label : undefined}
+    {renderTrigger ? renderTrigger(chooseFile) : <button ref={triggerRef} type="button" className={libraryShortcut ? 'quiet' : 'secondary'}
+      {...(libraryShortcut && actionShortcutProps('I'))} aria-label={libraryShortcut ? label : undefined} title={libraryShortcut ? label : undefined}
       disabled={disabled} onClick={chooseFile}><Icon name="Import" />
-      {libraryShortcut ? <FadingLabel className="library-action-label" label={label} /> : label}
+      {libraryShortcut ? <span>{t('libraries.import_short')}</span> : label}
     </button>}
     <input ref={input} type="file" hidden accept={accept} aria-label={inputLabel} disabled={disabled} onChange={event => {
       if (!event.target.files?.length) return;
