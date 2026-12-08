@@ -90,7 +90,9 @@ export function LoreEntryList({ ordered, selectedId, select, arrange, move, page
   }, [ordered]);
   return <div className={arrange ? 'lore-organizer' : 'lore-navigator'}>
     <div className="lore-list-heading"><strong>{t('lorebook_editor.entries', { length: ordered.length })}</strong>
-      {!arrange && <button type="button" className="secondary" disabled={!canAdd} onClick={add}><Icon name="AddToList" />{t('lorebook_editor.add_entry')}</button>}
+      {!arrange && <button type="button" className="quiet" disabled={!canAdd} onClick={add}>
+        <Icon name="Plus" /><span>{t('lorebook_editor.add_entry')}</span>
+      </button>}
     </div>
     <LibrarySearchField label={t('lorebook_editor.search_entries')} value={query} change={value => { search(value); setPage(0); }} />
     {last > 0 && <LorePagination page={shown} last={last} change={next => {

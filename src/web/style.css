@@ -1687,8 +1687,8 @@ button.text-link>.ui-icon{width:14px;height:14px}
   min-width:44px;min-height:44px;max-width:100%;justify-content:center;gap:6px;
   padding-inline-end:calc(var(--library-hint-inset) + 1em)
 }
-.library-toolbar>button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
-.library-toolbar>button>span{min-width:0;overflow-wrap:anywhere;text-align:start}
+:is(.library-toolbar,.lore-list-heading)>button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+:is(.library-toolbar,.lore-list-heading)>button>span{min-width:0;overflow-wrap:anywhere;text-align:start}
 .select-trigger .select-trigger-compact-icon{display:none}
 @container library (max-width:520px){
   .library-list-header:not(.is-editing) h1{font-size:23px}
@@ -2047,9 +2047,9 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .prompt-editor-tools { display:flex; flex-wrap:wrap; align-items:center; gap:2px; margin-inline-start:auto; }
 .prompt-editor-tools:empty { display:none; }
 .prompt-editor-tools button.quiet { display:inline-flex; align-items:center; gap:6px; min-height:44px; font-size:14px; }
-:is(.prompt-editor-tools, .library-toolbar) > button.quiet { color:var(--text); }
-:is(.prompt-editor-tools, .library-toolbar) > button.quiet > .ui-icon { color:var(--accent); }
-:is(.prompt-editor-tools, .library-toolbar) .ui-icon { flex:none; width:16px; height:16px; }
+:is(.prompt-editor-tools, .library-toolbar, .lore-list-heading) > button.quiet { color:var(--text); }
+:is(.prompt-editor-tools, .library-toolbar, .lore-list-heading) > button.quiet > .ui-icon { color:var(--accent); }
+:is(.prompt-editor-tools, .library-toolbar, .lore-list-heading) .ui-icon { flex:none; width:16px; height:16px; }
 .prompt-editor-tools .warning-details { margin:0; margin-inline-start:auto; }
 @container (max-width:620px) {
   .prompt-editor-tools { flex-basis:100%; }
@@ -2166,7 +2166,7 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .lore-entry-editor { border-block-start:1px solid var(--line); padding-block-start:18px; container-type:inline-size; }
 .lore-list-heading { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; margin-block-end:8px; }
 .lore-list-heading strong { font-size:16px; }
-.lore-list-heading button { min-height:44px; font-size:14px; padding:8px 12px; }
+.lore-list-heading > button { min-width:44px; min-height:44px; max-width:100%; gap:6px; font-size:14px; }
 .lore-navigator .library-search, .lore-organizer .library-search { margin-block-end:4px; }
 .lore-pagination.tag-pagination { margin:4px 0; justify-content:center; }
 .lore-pagination.tag-pagination button { min-height:36px; min-width:36px; }
