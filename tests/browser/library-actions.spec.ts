@@ -70,7 +70,7 @@ test('compact card actions center on two lines and keep their insets as cards gr
   }
 });
 
-test('library creation and import share the heading row across categories and viewport changes', async ({ page }, testInfo) => {
+test('library creation and import stay readable as category headers reflow', async ({ page }, testInfo) => {
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
@@ -99,20 +99,35 @@ test('library creation and import share the heading row across categories and vi
       await selectLibraryCategory(page, fixture.category);
       const panel = page.getByRole('region', { name: fixture.category, exact: true });
       const toolbar = panel.getByRole('group', { name: 'Library actions', exact: true });
-      const create = await bounds(toolbar.getByRole('button').first());
-      const importControl = await bounds(toolbar.getByRole('button').nth(1));
+      const createButton = toolbar.getByRole('button').filter({ hasText: /^New$/ });
+      const importButton = toolbar.getByRole('button').filter({ hasText: /^Import$/ });
+      for (const [button, label] of [[createButton, 'New'], [importButton, 'Import']] as const) {
+        await expect(button).toBeInViewport({ ratio: 1 });
+        const text = button.getByText(label, { exact: true });
+        await expect(text).toBeVisible();
+        const fits = await text.evaluate(element => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const text = range.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return text.width > 0 && text.left >= box.left - 1 && text.right <= box.right + 1;
+        });
+        expect(fits, `${fixture.category} ${label} label at ${width}px`).toBe(true);
+      }
+      const create = await bounds(createButton);
+      const importControl = await bounds(importButton);
       const heading = await bounds(panel.getByRole('heading', { name: fixture.category, exact: true }));
       const search = await bounds(panel.getByRole('searchbox'));
-      expect(create.y + create.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0);
-      expect(create.x).toBeGreaterThan(heading.x + heading.width);
+      if (width === 1280 || create.y < heading.y + heading.height) {
+        expect(create.y + create.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0);
+        expect(create.x).toBeGreaterThan(heading.x + heading.width);
+      }
       expect(importControl.y).toBe(create.y);
       expect(importControl.x).toBeGreaterThan(create.x + create.width);
       expect(importControl.width).toBeGreaterThanOrEqual(44);
       expect(create.height).toBeGreaterThanOrEqual(44);
       expect(importControl.height).toBeGreaterThanOrEqual(44);
       expect(search.y).toBeGreaterThanOrEqual(create.y + create.height);
-      if (width <= 390) expect(importControl.width).toBe(44);
-      if (width === 1280) expect(importControl.width).toBeGreaterThan(44);
       const card = panel.getByRole('article').filter({ hasText: `Action layout ${fixture.kind} with` });
       await card.scrollIntoViewIfNeeded();
       const title = await bounds(card.getByRole('heading'));

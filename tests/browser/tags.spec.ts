@@ -467,7 +467,8 @@ test('keeps tag tools optional, dismisses the picker, and retains visible remova
     const search = await page.getByRole('searchbox', { name: 'Search characters', exact: true }).boundingBox();
     if (!create || !importCard || !tags || !search) throw new Error('Missing Library controls');
     expect(create.y).toBe(importCard.y);
-    expect(Math.abs(create.width - importCard.width)).toBeLessThanOrEqual(1);
+    expect(create.height).toBe(importCard.height);
+    expect(create.x + create.width).toBeLessThan(importCard.x);
     expect(Math.abs(tags.y + tags.height / 2 - search.y - search.height / 2)).toBeLessThanOrEqual(1);
     await openFilters(page);
     await expect(page.getByRole('button', { name: /^Tags/ })).toBeFocused();

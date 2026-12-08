@@ -4,7 +4,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
-import { confirmLeaveEditor, selectLibraryCategory } from './library-card-helpers';
+import { confirmLeaveEditor, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
 
 async function library(page: Page): Promise<LibrarySnapshot> {
   return page.request.get('/api/library').then(response => response.json());
@@ -24,7 +24,7 @@ for (const width of [1440, 390]) {
       mes_example: '<START>\n{{char}}: Welcome.',
       alternate_greetings: ['First alternative from {{char}}.', 'Remove this greeting.'],
     } };
-    await page.getByLabel('Import character', { exact: true }).setInputFiles({ name: 'greetings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(card)) });
+    await libraryImportInput(page, 'Import character').setInputFiles({ name: 'greetings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(card)) });
     await page.getByRole('button', { name: 'Import', exact: true }).click();
     await page.getByRole('button', { name: `${name}`, exact: true }).click();
     const example = page.getByRole('textbox', { name: 'Example dialogue', exact: true });

@@ -58,7 +58,7 @@ test('finds and copies messages in model order and compares the retained body wi
   const tab = (name: string) => inspector.getByRole('tab', { name, exact: true });
   const source = inspector.getByRole('button', { name: 'Inspect request' });
   await source.click();
-  await page.getByRole('dialog').getByRole('button', { name: /Turn 24 .*succeeded/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Turn 24, Reply .* succeeded$/ }).click();
   const search = inspector.getByRole('searchbox');
   const pageNumber = inspector.getByRole('textbox', { name: 'Message page' });
   const nextPage = inspector.getByRole('button', { name: 'Next page' });
@@ -252,7 +252,7 @@ test('reads saved requests in Russian when the chat no longer has a Connection',
   const inspector = page.getByRole('region', { name: 'Инспектор запросов' });
   await expect(inspector.getByRole('status')).toContainText('Выберите подключение для просмотра входа.');
   await inspector.getByRole('button', { name: 'Просмотр запроса' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /Ход 1 .* успешно/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Ход 1, Ответ .* успешно$/ }).click();
   await inspector.getByRole('searchbox', { name: 'Найти текст или источник' }).fill(input);
   await expect(inspector.locator('.prompt-message')).toHaveCount(1);
   await inspector.getByRole('tab', { name: 'JSON запроса' }).click();
