@@ -26,9 +26,10 @@ export function InitialStoryShell() {
   </div>;
 }
 
-export function StorySkeleton({ sidebarVisible, showCharacterPicture, titleLines, connectionLines, contextHasSubtitle, ios, loadingLabel, initialDocument }: {
+export function StorySkeleton({ sidebarVisible, showCharacterPicture, showSpeakerNames = true, titleLines, connectionLines, contextHasSubtitle, ios, loadingLabel, initialDocument }: {
   sidebarVisible: boolean;
   showCharacterPicture: boolean;
+  showSpeakerNames?: boolean;
   titleLines?: number;
   connectionLines?: number;
   contextHasSubtitle?: boolean;
@@ -80,13 +81,13 @@ export function StorySkeleton({ sidebarVisible, showCharacterPicture, titleLines
           {[0, 1].map(turn => <div className="turn" key={turn}>
             <div className="turn-heading"><span className="story-skeleton-line" /></div>
             <div className="part user">
-              <div className="part-heading"><span className="story-skeleton-line" /></div>
+              {showSpeakerNames && <div className="part-heading"><span className="story-skeleton-line" /></div>}
               <div className="story-skeleton-prose">
                 <span className="story-skeleton-line" /><span className="story-skeleton-line" />
               </div>
             </div>
             <div className="part assistant">
-              <div className="part-heading"><span className="story-skeleton-line" /></div>
+              {showSpeakerNames && <div className="part-heading"><span className="story-skeleton-line" /></div>}
               <div className="story-skeleton-prose">
                 <span className="story-skeleton-line" /><span className="story-skeleton-line" /><span className="story-skeleton-line" />
               </div>

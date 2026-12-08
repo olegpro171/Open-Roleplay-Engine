@@ -1229,6 +1229,7 @@ export function App() {
     : appearance.settings.displayCharacterPicture && hasPicture;
   const storySkeleton = storyLoading && <StorySkeleton sidebarVisible={storySidebarVisible} ios={isIOS}
     titleLines={sidebarLayout?.titleLines} connectionLines={sidebarLayout?.connectionLines} showCharacterPicture={showCharacterPicture}
+    showSpeakerNames={appearance.settings.showSpeakerNames}
     contextHasSubtitle={sidebarLayout?.contextHasSubtitle} loadingLabel={t('app.loading_your_story')} />;
   const appStyle = {
     '--chat-column-width': `${appearance.settings.chatColumnWidth}px`,
@@ -1270,8 +1271,10 @@ export function App() {
   const selectedPersona = library.personas.find(persona => persona.id === snapshot?.settings.personaId);
   const personaSpeechColor = selectedPersona?.speechColor ?? appearance.settings.personaSpeechColor ?? 'var(--speech-persona)';
   const characterSpeechColor = selectedCharacter?.speechColor ?? appearance.settings.characterSpeechColor ?? 'var(--speech-character)';
-  const selectedCharacterName = selectedCharacter?.name ?? snapshot?.sources.character?.name ?? t("app.character");
-  const selectedPersonaName = selectedPersona?.name ?? snapshot?.sources.persona?.name ?? t("app.you");
+  const characterSpeaker = appearance.settings.showSpeakerNames
+    ? selectedCharacter?.name ?? snapshot?.sources.character?.name ?? t("app.character") : null;
+  const personaSpeaker = appearance.settings.showSpeakerNames
+    ? selectedPersona?.name ?? snapshot?.sources.persona?.name ?? t("app.you") : null;
 
   function openPins() {
     if (!snapshot) return;
@@ -1419,7 +1422,7 @@ export function App() {
                 {usageLabel}
               </span>}
             </div>
-            {(['user', 'assistant'] as const).filter(part => part !== 'user' || inputVisible).map((part) => <ChatMessage role={part} speaker={part === 'user' ? selectedPersonaName : selectedCharacterName} key={part}>
+            {(['user', 'assistant'] as const).filter(part => part !== 'user' || inputVisible).map((part) => <ChatMessage role={part} speaker={part === 'user' ? personaSpeaker : characterSpeaker} key={part}>
               {part === 'assistant' && showLiveReasoning && !continuing && <ReasoningPreview text={reasoning.text} />}
               <div className="prose">
                 {part === 'assistant' && continuing

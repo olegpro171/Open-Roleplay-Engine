@@ -127,6 +127,12 @@ export function ChatAppearanceSettings({ autosave, update, feedbackField }: Appe
         </div>
       </div>
       <div className="settings-row">
+        <label className="checkbox"><input type="checkbox" checked={draft.showSpeakerNames} onChange={event => {
+          update('showSpeakerNames', event.target.checked);
+        }} />{t('chat_appearance_settings.show_speaker_names')}</label>
+        {feedbackField === 'showSpeakerNames' && feedback}
+      </div>
+      <div className="settings-row">
         <label className="checkbox"><input type="checkbox" checked={draft.displayCharacterPicture} onChange={event => {
           update('displayCharacterPicture', event.target.checked);
         }} />{t("chat_appearance_settings.display_character_picture")}</label>

@@ -17,7 +17,8 @@ const version2SavedSchema = appearanceStatusSchema.extend({
 const version3SavedSchema = appearanceStatusSchema.extend({
   version: z.literal(3), settings: legacyColors.extend({ chatTextScale: appearanceSchema.shape.chatTextScale, displayCharacterPicture: z.boolean() }),
 }).strict().transform(value => ({ ...value, settings: { ...defaultAppearance, ...value.settings } }));
-const version7Settings = appearanceSchema.omit({ showTurnTokenUsage: true });
+const version8Settings = appearanceSchema.omit({ showSpeakerNames: true });
+const version7Settings = version8Settings.omit({ showTurnTokenUsage: true });
 const version6Settings = version7Settings.omit({ chatColumnWidth: true });
 const version5Settings = version6Settings.omit({ appIconTheme: true });
 const version4SavedSchema = appearanceStatusSchema.extend({
@@ -32,12 +33,15 @@ const version6SavedSchema = appearanceStatusSchema.extend({
 const version7SavedSchema = appearanceStatusSchema.extend({
   version: z.literal(7), settings: version7Settings,
 }).strict().transform(value => ({ ...value, settings: { ...defaultAppearance, ...value.settings } }));
+const version8SavedSchema = appearanceStatusSchema.extend({
+  version: z.literal(8), settings: version8Settings,
+}).strict().transform(value => ({ ...value, settings: { ...defaultAppearance, ...value.settings } }));
 const savedSchema = z.union([legacySavedSchema, version2SavedSchema, version3SavedSchema, version4SavedSchema,
-  version5SavedSchema, version6SavedSchema, version7SavedSchema, appearanceStatusSchema.extend({ version: z.literal(8) }).strict()]);
+  version5SavedSchema, version6SavedSchema, version7SavedSchema, version8SavedSchema, appearanceStatusSchema.extend({ version: z.literal(9) }).strict()]);
 // Older open clients preserve newer appearance preferences when saving.
 const saveSchema = appearanceStatusSchema.extend({ settings: appearanceSchema.partial({
   chatColumnWidth: true, showReasoningDuringGeneration: true, theme: true, appIconTheme: true,
-  chatTextScale: true, displayCharacterPicture: true, showTurnTokenUsage: true,
+  chatTextScale: true, displayCharacterPicture: true, showSpeakerNames: true, showTurnTokenUsage: true,
 }) });
 
 export class AppearanceSettings {
@@ -68,11 +72,12 @@ export class AppearanceSettings {
       chatColumnWidth: input.settings.chatColumnWidth ?? current.settings.chatColumnWidth,
       chatTextScale: input.settings.chatTextScale ?? current.settings.chatTextScale,
       displayCharacterPicture: input.settings.displayCharacterPicture ?? current.settings.displayCharacterPicture,
+      showSpeakerNames: input.settings.showSpeakerNames ?? current.settings.showSpeakerNames,
     } };
     const temporary = `${this.file}.${randomUUID()}.tmp`;
     try {
       try {
-        writeFileSync(temporary, JSON.stringify({ version: 8, ...next }), { mode: 0o600, flag: 'wx' });
+        writeFileSync(temporary, JSON.stringify({ version: 9, ...next }), { mode: 0o600, flag: 'wx' });
         renameSync(temporary, this.file);
       } finally {
         if (existsSync(temporary)) unlinkSync(temporary);
