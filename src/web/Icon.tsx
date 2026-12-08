@@ -12,6 +12,7 @@ function sidebarIcon(filled: boolean) {
 }
 
 const icons = {
+  SortDescending: <path d="M4 5v14m-3-3 3 3 3-3M9 5h13M9 10h10M9 15h7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
   SidebarHide: sidebarIcon(true),
   SidebarShow: sidebarIcon(false),
   Plus: <path fillRule="evenodd" clipRule="evenodd" d="M12 3a1 1 0 0 0-1 1v7H4a1 1 0 1 0 0 2h7v7a1 1 0 1 0 2 0v-7h7a1 1 0 1 0 0-2h-7V4a1 1 0 0 0-1-1z" fill="currentColor" />,

@@ -2,8 +2,9 @@ import { useId, useRef } from 'react';
 import { Icon } from './Icon';
 import { t, useLocale } from './localization';
 
-export function LibrarySearchField({ label, value, change, disabled = false, showLabel = false }: {
+export function LibrarySearchField({ label, placeholder = label, value, change, disabled = false, showLabel = false }: {
   label: string;
+  placeholder?: string;
   value: string;
   change: (value: string) => void;
   disabled?: boolean;
@@ -18,7 +19,7 @@ export function LibrarySearchField({ label, value, change, disabled = false, sho
     <div className="library-search">
       <Icon name="Search" />
       <input id={id} ref={input} type="search" aria-label={showLabel ? undefined : label}
-        placeholder={showLabel ? undefined : label} value={value} disabled={disabled}
+        placeholder={showLabel ? undefined : placeholder} value={value} disabled={disabled}
         onChange={event => change(event.target.value)} />
       {value !== '' && <button type="button" className="quiet search-clear" aria-label={clearLabel} title={clearLabel}
         disabled={disabled} onClick={() => {

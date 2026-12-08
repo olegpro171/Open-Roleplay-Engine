@@ -38,7 +38,7 @@ test.describe('phone editor scroll recovery', () => {
     const name = `Momentum character ${height} run ${test.info().repeatEachIndex}`;
     await addRecord(page, 'characters', { name, description: 'A long source field.\n'.repeat(150), personality: '', scenario: '', first_mes: '', mes_example: '' });
     await selectLibraryCategory(page, 'Characters');
-    const search = page.getByPlaceholder('Search characters');
+    const search = page.getByRole('searchbox', { name: 'Search characters', exact: true });
     await search.fill(name);
     const content = page.getByRole('region', { name: 'Characters', exact: true });
     await expect(content.getByRole('article')).toHaveCount(1);

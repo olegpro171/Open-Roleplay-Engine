@@ -1,6 +1,8 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from './appearance-test';
+import { themeSchema } from '../../src/shared/appearance';
 import { defaultPrompt, type LibraryKind, type LibrarySnapshot } from '../../src/shared/library';
 import { defaultContextPreset } from '../../src/shared/context';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
@@ -115,7 +117,7 @@ test('searches every library, preserves the query through editing, and combines 
   await expect(characters.getByRole('article').filter({ hasText: 'Garden' })).toHaveCount(1);
 });
 
-test('keeps search close to the actions on narrow screens and opens reviewed lorebook import from its button', async ({ page }, testInfo) => {
+test('keeps browse controls on one phone row and opens reviewed lorebook import from its button', async ({ page, setAppearance }, testInfo) => {
   await login(page);
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
   for (const { kind, data } of searchFixtures(endpoint)) {
@@ -138,19 +140,14 @@ test('keeps search close to the actions on narrow screens and opens reviewed lor
       if (category === 'Characters') {
         const tags = await content.getByRole('button', { name: 'Tags', exact: true }).boundingBox();
         if (!tags) throw new Error('Missing character tag filter');
-        // Search and Tags share the sticky row; sorting spans the row below.
         expect(Math.abs(bounds.y + bounds.height / 2 - tags.y - tags.height / 2)).toBeLessThanOrEqual(1);
-        expect(sortBounds.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
-        expect(sortBounds.x).toBe(bounds.x);
-        expect(sortBounds.x + sortBounds.width).toBeCloseTo(tags.x + tags.width, 0);
-      } else if (width === 320) {
-        expect(sortBounds.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
-        expect(sortBounds.x).toBe(bounds.x);
-        expect(sortBounds.width).toBe(bounds.width);
-      } else {
-        expect(Math.abs(bounds.y - sortBounds.y)).toBeLessThanOrEqual(2);
-        expect(sortBounds.x).toBeGreaterThan(bounds.x + bounds.width);
+        expect(tags.x).toBeGreaterThan(bounds.x + bounds.width);
+        expect(sortBounds.x).toBeGreaterThan(tags.x + tags.width);
       }
+      expect(Math.abs(bounds.y - sortBounds.y)).toBeLessThanOrEqual(2);
+      expect(sortBounds.x).toBeGreaterThan(bounds.x + bounds.width);
+      expect(sortBounds.width).toBe(44);
+      expect(sortBounds.height).toBeGreaterThanOrEqual(44);
       await sort.focus();
       await sort.press('Enter');
       await expect(page.getByRole('listbox', { name: `Sort ${category.toLowerCase()}`, exact: true })).toBeVisible();
@@ -161,6 +158,16 @@ test('keeps search close to the actions on narrow screens and opens reviewed lor
       await page.keyboard.press('Escape');
       await expect(sort).toHaveAttribute('aria-expanded', 'false');
       await expect(sort).not.toBeFocused();
+      if (width === 320 && category === 'Characters') {
+        await sort.focus();
+        await sort.press('ArrowDown');
+        await sort.press('Home');
+        await sort.press('Enter');
+        await expect(sort).toHaveAccessibleDescription('Name A–Z');
+        await sort.press('ArrowDown');
+        await expect(page.getByRole('option', { selected: true })).toHaveText('Name A–Z');
+        await sort.press('Escape');
+      }
       expect(bounds.y - actions.y - actions.height).toBeGreaterThanOrEqual(0);
       expect(bounds.y - actions.y - actions.height).toBeLessThanOrEqual(8);
       await search.fill('no-such-library-item-778');
@@ -189,6 +196,18 @@ test('keeps search close to the actions on narrow screens and opens reviewed lor
   await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Review Toolbar import book', exact: true })).toHaveCount(0);
   expect((await library(page)).lorebooks).toHaveLength(before);
+
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const category of ['Chats', 'Characters']) {
+        await selectLibraryCategory(page, category);
+        const header = page.getByRole('region', { name: category, exact: true }).locator('header');
+        await header.screenshot({ path: testInfo.outputPath(`header-${category}-${theme}-${width}.png`), animations: 'disabled' });
+      }
+    }
+  }
 });
 
 test('sorts every library in both directions and remembers independent choices through editing and reload', async ({ page }, testInfo) => {

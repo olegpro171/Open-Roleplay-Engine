@@ -52,8 +52,8 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
     submitting.current = false;
     if (current === attempt.current) setWorking(false);
   }
-  return <section className="character-import" aria-label={t("character_import.character_import")} hidden={hidden}>
-    <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}>{leadingAction}
+  return <>
+    <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")} hidden={hidden}>{leadingAction}
     <LibraryImport libraryShortcut label={t("character_import.import_character")} description={t('library_import.character_description')} accept=".json,.png" disabled={busy || working || Boolean(pending)} onChange={async event => {
       const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
       const current = ++attempt.current; setWorking(true); setError('');
@@ -65,7 +65,8 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
         await analyze(file);
       } catch (error) { if (current === attempt.current) { setError(errorText(error, msg("character_import.could_not_read_the_card"))); setWorking(false); } }
     }} /></div>
-    {!hidden && pending && <div className="character-import-review"><h2>{t("character_import.review", { name: pending.review.name })}</h2>
+    {!hidden && (pending || error) && <section className="character-import" aria-label={t("character_import.character_import")}>
+    {pending && <div className="character-import-review"><h2>{t("character_import.review", { name: pending.review.name })}</h2>
       {pending.review.book && <p>{t("character_import.embedded_lorebook_entries_an_independent_linked_book", { name: pending.review.book.name, entries: pending.review.book.entries })}</p>}
       <div className="import-picture">
         <div className="picture-editor-square">{pending.review.picture?.status === 'ready' ? <CroppedPicture image={pending.review.picture.image} /> : <PictureSquare />}</div>
@@ -80,11 +81,12 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
         <button type="button" disabled={busy || working || (!pending.uncertain && pending.review.revision !== revision) || Boolean(pending.review.tags.modes[pending.policy].blocked) || pending.review.picture?.status === 'error'} onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
         {!pending.uncertain && <button type="button" className="quiet" disabled={working || busy} onClick={() => { attempt.current++; analysisAbort.current?.abort(); setPending(null); setError(''); }}>{t("character_import.cancel")}</button>}
       </TagImportActions>
-    </div>}{!hidden && error && !pending?.uncertain && <InlineNotice message={error} />}
-    {!hidden && error && pending?.uncertain && <WarningDialog message={msg('character_import.the_acknowledgement_is_uncertain_the_import_may')} close={() => setError('')}
+    </div>}{error && !pending?.uncertain && <InlineNotice message={error} />}
+    {error && pending?.uncertain && <WarningDialog message={msg('character_import.the_acknowledgement_is_uncertain_the_import_may')} close={() => setError('')}
       actions={() => <button type="button" className="secondary" disabled={working || busy}
         onClick={() => void commit()}>{t("character_import.retry_reviewed_character_import")}</button>}>
       <p>{error}</p>
     </WarningDialog>}
-  </section>;
+    </section>}
+  </>;
 }

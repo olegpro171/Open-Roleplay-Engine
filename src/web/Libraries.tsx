@@ -187,6 +187,19 @@ function LibraryHeader({ editing, children }: { editing: boolean; children: Reac
   return <header ref={header} className={`library-list-header${editing ? ' is-editing' : ''}`}>{children}</header>;
 }
 
+function LibraryCreateButton({ section, label, disabled, onClick }: {
+  section: LibraryCategory; label: string; disabled: boolean; onClick: () => void;
+}) {
+  const shortLabel = t(section === 'personas' ? 'libraries.new_short_persona'
+    : section === 'connections' ? 'libraries.new_short_connection' : 'libraries.new_short');
+  return <button type="button" className="library-create" {...actionShortcutProps('N')} disabled={disabled}
+    aria-label={label} title={label} onClick={onClick}>
+    <Icon name="AddToList" />
+    <FadingLabel className="library-action-label" label={label} />
+    <FadingLabel className="library-create-short" label={shortLabel} />
+  </button>;
+}
+
 export type LibraryTarget = { kind: 'prompts' | 'characters' | 'lorebooks' | 'contexts'; id: string };
 export type SetupLibrary = 'connections' | 'characters' | 'personas';
 type SetupParticipant = { kind: 'characters' | 'personas'; id: string };
@@ -546,8 +559,8 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     <section ref={panel} className="document-panel library-panel" aria-labelledby="library-heading">
     <LibraryHeader editing={editorOpen}>
       <h1 id="library-heading" aria-label={libraryLabel(section)}>
-        <span className="library-desktop-heading">{libraryLabel(section)}{currentCategory?.trailing}</span>
-        <Dropdown presentation="heading" triggerRef={categoryTrigger} aria-label={t('libraries.library_categories')}
+        <span className="library-desktop-heading"><FadingLabel className="library-heading-label" label={libraryLabel(section)} />{currentCategory?.trailing}</span>
+        <Dropdown presentation="heading" triggerRef={categoryTrigger} aria-label={t('libraries.library_categories')} minMenuWidth={280}
           value={section} disabled={busy && editorOpen}
           options={categoryOptions}
           onChange={value => {
@@ -556,11 +569,12 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
           }} />
       </h1>
       <Fragment key={section}>
-      {!editorOpen && emptyGuide && <p className="muted">{t(emptyGuide)}</p>}
-      {section === 'chats' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button {...actionShortcutProps('N')} disabled={busy} onClick={openNewChat}><Icon name="AddToList" />{t("libraries.new_chat")}</button>
+      {section === 'chats' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}>
+        <LibraryCreateButton section={section} label={newLibraryLabel(section)} disabled={busy} onClick={openNewChat} />
         <TranscriptImport libraryShortcut destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')} />
       </div>}
-      {!editorOpen && section !== 'chats' && section !== 'characters' && section !== 'lorebooks' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}><button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{newLibraryLabel(section)}</button>
+      {!editorOpen && section !== 'chats' && section !== 'characters' && section !== 'lorebooks' && <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}>
+        <LibraryCreateButton section={section} label={newLibraryLabel(section)} disabled={busy} onClick={create} />
         {section === 'connections' && <LibraryImport libraryShortcut label={t('connection_files.import_button')} description={t('library_import.connection_description')} accept=".oreconnection,application/octet-stream" disabled={busy} onChange={event => {
           const file = event.target.files?.[0]; event.target.value = '';
           if (file) setConnectionFile({ kind: 'import', file, revision: library.revision });
@@ -600,19 +614,20 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
             if (saved && usedChatConnection) setWarning({ message: msg('library_import.context_connection_missing'), returnFocus });
           }} />}
       </div>}
-      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_lorebook")}</button>} revision={library.revision} busy={busy} run={run} />}
-      {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<button {...actionShortcutProps('N')} disabled={busy} onClick={create}><Icon name="AddToList" />{t("libraries.new_character")}</button>} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
+      {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<LibraryCreateButton section={section} label={t('libraries.new_lorebook')} disabled={busy} onClick={create} />} revision={library.revision} busy={busy} run={run} />}
+      {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<LibraryCreateButton section={section} label={t('libraries.new_character')} disabled={busy} onClick={create} />} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
         if (missing) setWarning({ message: msg("libraries.the_original_import_was_saved_but_its") });
         setDiagnostics(result.diagnostics);
       }} />}
       {!editorOpen && (!emptyGuide || section === 'characters') && <div className="library-browse-controls">
-        {!emptyGuide && <LibrarySearchField label={searchLibraryLabel(section)} value={search} change={setSearch} />}
+        {!emptyGuide && <LibrarySearchField label={searchLibraryLabel(section)} placeholder={t('libraries.search_short')} value={search} change={setSearch} />}
         {section === 'characters' && <TagFilterMenu library={library} busy={busy} run={run} selected={filters} change={setFilters} />}
-        {!emptyGuide && <div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} fitOptionLabels /></div>}
+        {!emptyGuide && <div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} fitOptionLabels compactIcon="SortDescending" /></div>}
       </div>}
       </Fragment>
     </LibraryHeader>
     <Fragment key={section}>
+    {!editorOpen && emptyGuide && <p className="muted library-empty-guide">{t(emptyGuide)}</p>}
     <FloatingWarningActions><LoreDiagnostics diagnostics={diagnostics} /></FloatingWarningActions>
     {!editorOpen && importFailure?.section === section && <InlineNotice message={importFailure.message} />}
     {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}

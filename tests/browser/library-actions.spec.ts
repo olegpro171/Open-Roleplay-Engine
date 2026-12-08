@@ -70,7 +70,7 @@ test('compact card actions center on two lines and keep their insets as cards gr
   }
 });
 
-test('library action menus stack controls consistently across categories and viewport changes', async ({ page }, testInfo) => {
+test('library creation and import share the heading row across categories and viewport changes', async ({ page }, testInfo) => {
   const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
@@ -93,22 +93,26 @@ test('library action menus stack controls consistently across categories and vie
     expect(response.ok(), await response.text()).toBe(true);
   }
   await navigateWorkspace(page, 'Libraries');
-  for (const width of [1280, 1024, 820, 800, 600, 390, 320]) {
+  for (const width of [1280, 1024, 820, 801, 800, 600, 570, 540, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    let creationSlot: { x: number; width: number } | undefined;
     for (const fixture of fixtures) {
       await selectLibraryCategory(page, fixture.category);
       const panel = page.getByRole('region', { name: fixture.category, exact: true });
       const toolbar = panel.getByRole('group', { name: 'Library actions', exact: true });
       const create = await bounds(toolbar.getByRole('button').first());
       const importControl = await bounds(toolbar.getByRole('button').nth(1));
+      const heading = await bounds(panel.getByRole('heading', { name: fixture.category, exact: true }));
+      const search = await bounds(panel.getByRole('searchbox'));
+      expect(create.y + create.height / 2).toBeCloseTo(heading.y + heading.height / 2, 0);
+      expect(create.x).toBeGreaterThan(heading.x + heading.width);
       expect(importControl.y).toBe(create.y);
-      expect(Math.abs(importControl.width - create.width)).toBeLessThanOrEqual(1);
-      if (creationSlot) {
-        expect(create.x).toBe(creationSlot.x);
-        expect(create.width).toBe(creationSlot.width);
-      }
-      creationSlot = { x: create.x, width: create.width };
+      expect(importControl.x).toBeGreaterThan(create.x + create.width);
+      expect(importControl.width).toBeGreaterThanOrEqual(44);
+      expect(create.height).toBeGreaterThanOrEqual(44);
+      expect(importControl.height).toBeGreaterThanOrEqual(44);
+      expect(search.y).toBeGreaterThanOrEqual(create.y + create.height);
+      if (width <= 390) expect(importControl.width).toBe(44);
+      if (width === 1280) expect(importControl.width).toBeGreaterThan(44);
       const card = panel.getByRole('article').filter({ hasText: `Action layout ${fixture.kind} with` });
       await card.scrollIntoViewIfNeeded();
       const title = await bounds(card.getByRole('heading'));
