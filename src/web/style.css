@@ -1192,8 +1192,7 @@ button[data-shortcut-hint]::after {
 .editor-actions button[type="submit"][data-shortcut-hint]::after,
 .library-toolbar button[data-shortcut-hint]::after { color:inherit; }
 .library-toolbar button[data-shortcut-hint]::after {
-  inset-inline-end:var(--library-hint-inset); inset-block-start:50%; transform:translateY(-50%);
-  font-size:inherit; font-weight:500;
+  inset-inline-end:3px; inset-block-start:2px; font-size:10px; font-weight:500;
 }
 @media(min-width:801px) {
   .editor-actions>button[data-shortcut-hint] { font-size:14px; padding-inline:36px; }
@@ -1699,23 +1698,19 @@ button.text-link>.ui-icon{width:14px;height:14px}
   .library-list-header .library-browse-controls>.library-search input{font-size:16px}
 }
 .library-list-header>.library-toolbar{
-  --library-hint-inset:10px;flex:0 0 auto;max-width:100%;justify-content:flex-end;align-items:center;
+  flex:0 0 auto;max-width:100%;justify-content:flex-end;align-items:center;
   margin:0;margin-inline-start:auto
 }
 .library-toolbar[hidden]{display:none}
 .library-toolbar>button{
   min-width:44px;min-height:44px;max-width:100%;justify-content:center;gap:6px;
-  padding-inline-end:calc(var(--library-hint-inset) + 1em)
+  padding-inline:10px
 }
 :is(.library-toolbar,.lore-list-heading)>button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 :is(.library-toolbar,.lore-list-heading)>button>span{min-width:0;overflow-wrap:anywhere;text-align:start}
 .select-trigger .select-trigger-compact-icon{display:none}
 @container library (max-width:520px){
   .library-list-header:not(.is-editing) h1{font-size:23px}
-  .library-toolbar>button{padding-inline:10px}
-  .library-toolbar>button::after{
-    inset-inline-end:3px;inset-block-start:2px;transform:none;font-size:10px
-  }
   .library-sort .select-trigger>:is(.select-trigger-labels,.ui-icon){display:none}
   .library-sort .select-trigger{inline-size:44px;padding-inline:0;justify-content:center}
   .library-sort .select-trigger .select-trigger-compact-icon{display:flex;color:inherit}
