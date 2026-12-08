@@ -31,6 +31,19 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await savedConnection.click();
   const custom = page.getByLabel('Custom request parameters');
   const editorText = () => custom.innerText();
+  const replaceCustomJson = async (text: string) => {
+    // Let CodeMirror select and replace its document instead of using a DOM range from fill().
+    await custom.press('ControlOrMeta+a');
+    if (text === '') {
+      await custom.press('Backspace');
+      return;
+    }
+    await custom.evaluate((element, source) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', source);
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, text);
+  };
   const format = page.getByRole('button', { name: 'Format JSON', exact: true });
   const problem = page.getByRole('button', { name: /^Line \d+, column / });
   const advanced = page.locator('details').filter({ has: page.getByText('Advanced parameters', { exact: true }) });
@@ -97,10 +110,10 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await expect(advanced.getByLabel('Custom request parameters')).toBeVisible();
   await expect.poll(editorText).toBe('{}');
 
-  await custom.fill('');
+  await replaceCustomJson('');
   await expect(page.getByRole('status').filter({ hasText: 'No custom parameters' })).toBeVisible();
   await expect(format).toBeDisabled();
-  await custom.fill('{\n}');
+  await replaceCustomJson('{\n}');
   await custom.press('End');
   await custom.press('ArrowLeft');
   await custom.press('Tab');
@@ -120,7 +133,7 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await custom.press('Shift+Tab');
   await expect(custom).not.toBeFocused();
 
-  await custom.fill('{\n    "top_k" 50\n}');
+  await replaceCustomJson('{\n    "top_k" 50\n}');
   await expect(problem).toContainText('Line 2, column 13');
   await expect(format).toBeDisabled();
   await problem.click();
@@ -133,7 +146,7 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   // A wrapped first line and a scrolled source must still use logical line numbers.
   const wrapped = 'wrapped text '.repeat(80);
   const distant = ['{', `    "note": "${wrapped}",`, ...Array.from({ length: 40 }, (_, i) => `    "key${i}": true,`), '    "last":', '}'];
-  await custom.fill(distant.join('\n'));
+  await replaceCustomJson(distant.join('\n'));
   await custom.press('ControlOrMeta+Home');
   await expect(problem).toContainText('Line 44, column 1');
   await problem.focus();
@@ -143,10 +156,10 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await page.keyboard.insertText('null');
   await expect(custom).toHaveAttribute('aria-invalid', 'false');
 
-  await custom.fill('[]');
+  await replaceCustomJson('[]');
   await expect(format).toBeDisabled();
   const compact = '{"nested":{"stream":true},"stream":false}';
-  await custom.fill(compact);
+  await replaceCustomJson(compact);
   await expect(problem).toContainText('Line 1, column 27');
   await expect(format).toBeEnabled();
   await format.click();
@@ -166,7 +179,7 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await expect.poll(editorText).toBe('{\n    "nested": {\n        "stream": true\n    },\n    "extra_stream": false\n}');
   await expect(problem).toHaveCount(0);
 
-  await custom.fill('{"temperature": 0.8}');
+  await replaceCustomJson('{"temperature": 0.8}');
   await format.click();
   await advancedToggle.click();
   await settings.click();
@@ -176,7 +189,8 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await expect(custom).toBeFocused();
   await expect.poll(editorText).toBe('{\n    "temperature": 0.8\n}');
   await topP.fill('2');
-  await custom.fill('{"top_k": 50}');
+  await replaceCustomJson('{"top_k": 50}');
+  await expect.poll(editorText).toBe('{"top_k": 50}');
   await sendTest.click();
   await expect(topP).toBeFocused();
   await expect(topP).toHaveAccessibleDescription(/Range 0–1\..*Enter a number from 0 to 1 for top_p\./);
@@ -202,7 +216,7 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await expect(removeSecondStop).toHaveText('Remove');
   await removeSecondStop.click();
   const extras = { top_k: 50, chat_template_kwargs: { enable_thinking: false }, extras: [0, null, 'literal'] };
-  await custom.fill(JSON.stringify(extras));
+  await replaceCustomJson(JSON.stringify(extras));
   await format.click();
   await expect.poll(editorText).toBe(JSON.stringify(extras, null, 4));
   await custom.press('ControlOrMeta+z');
@@ -269,11 +283,11 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
         await page.screenshot({ path: testInfo.outputPath(`controls-${theme}-${width}.png`) });
         await page.getByText('Enter extra fields as a JSON object.', { exact: false }).scrollIntoViewIfNeeded();
         await page.screenshot({ path: testInfo.outputPath(`custom-${theme}-${width}.png`) });
-        await custom.fill('{\n    "top_k": 50,\n}');
+        await replaceCustomJson('{\n    "top_k": 50,\n}');
         await expect(problem).toContainText('Line 2, column 16: Remove the trailing comma.');
         await problem.scrollIntoViewIfNeeded();
         await page.screenshot({ path: testInfo.outputPath(`error-${theme}-${width}.png`) });
-        await custom.fill(JSON.stringify(extras, null, 4));
+        await replaceCustomJson(JSON.stringify(extras, null, 4));
         await advancedToggle.click();
         await expect(custom).toBeHidden();
         await topP.scrollIntoViewIfNeeded();
