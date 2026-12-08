@@ -1659,9 +1659,23 @@ button.text-link>.ui-icon{width:14px;height:14px}
 
 /* Keep the title and its actions together while the list scrolls. */
 .library-list-header{
-  position:sticky;top:0;z-index:6;display:flex;flex-wrap:wrap;
-  align-items:center;column-gap:8px;padding:12px 0;background:var(--page);border-bottom:1px solid var(--line)
+  top:0;z-index:6;display:flex;flex-wrap:wrap;
+  align-items:center;column-gap:8px;padding:12px 0;background:var(--page)
 }
+@media(height > 500px){
+  .library-list-header:not(.is-editing,:has(.character-import-review,.lore-import-review)){
+    position:sticky;
+    &:has(>.library-browse-controls){
+      background:none;
+      &::after{
+        content:"";position:absolute;inset:0 0 -12px;z-index:-1;pointer-events:none;
+        background:linear-gradient(to bottom,var(--page) calc(100% - 20px),transparent);
+        @media(forced-colors:active),(prefers-reduced-transparency:reduce){inset:0;background:var(--page)}
+      }
+    }
+  }
+}
+.library-list-header:has(>.library-browse-controls)+.library-list{margin-block-start:12px}
 .library-list-header>*{flex:0 0 100%;min-width:0}
 .library-list-header h1{margin:0}
 .library-list-header:has(>.library-toolbar:not([hidden]))>h1{flex:1 0 auto;max-width:100%}
@@ -1677,7 +1691,6 @@ button.text-link>.ui-icon{width:14px;height:14px}
 @media (max-width:800px) and (pointer:coarse){
   .library-list-header .library-browse-controls>.library-search input{font-size:16px}
 }
-.library-list-header.is-editing,.library-list-header:has(.character-import-review,.lore-import-review){position:static}
 .library-list-header>.library-toolbar{
   --library-hint-inset:10px;flex:0 0 auto;max-width:100%;justify-content:flex-end;align-items:center;
   margin:0;margin-inline-start:auto
@@ -1897,7 +1910,6 @@ button.text-link>.ui-icon{width:14px;height:14px}
   margin:0;
 }
 .story-home-compact .story-home-chat-actions{display:grid;margin:0}
-@media(max-height:500px){.library-list-header{position:static}}
 
 .library-import-dialog{border-color:var(--line)}
 .library-import-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
