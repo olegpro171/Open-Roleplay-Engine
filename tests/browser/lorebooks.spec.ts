@@ -218,6 +218,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await expect(page.getByRole('combobox', { name: 'Lorebook', exact: true })).toContainText('Moon Gate atlas');
   await choose(page, 'Lorebook', 'None selected');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Your next turn' })).toBeVisible();
   const unlinked: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
   expect(unlinked.settings.lorebookId).toBeNull();
   expect(unlinked.turns).toEqual(after.turns);

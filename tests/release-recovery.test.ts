@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -40,8 +40,7 @@ function recoveryFixture(standalone = false) {
   if (process.platform !== 'win32') cpSync(resolve('scripts/release/source-lease.pl'), join(home, 'source-lease.pl'));
   const runtime = `node-v${process.versions.node}-${process.platform}-${process.arch}`;
   mkdirSync(join(home, 'runtime', runtime, 'bin'), { recursive: true });
-  if (standalone) cpSync(process.execPath, join(home, 'runtime', runtime, 'node.exe'));
-  else if (process.platform === 'win32') linkSync(process.execPath, join(home, 'runtime', runtime, 'node.exe'));
+  if (standalone || process.platform === 'win32') cpSync(process.execPath, join(home, 'runtime', runtime, 'node.exe'));
   else symlinkSync(process.execPath, join(home, 'runtime', runtime, 'bin/node'));
   for (const id of ['release-current', 'release-previous']) {
     const app = join(home, 'app', id);

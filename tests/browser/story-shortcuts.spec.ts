@@ -292,7 +292,9 @@ test.describe('with a touch keyboard', () => {
 });
 
 test('Ctrl+E reopens the latest input after cancelling or saving a keyboard edit', async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }));
+  await page.addInitScript(() => {
+    Object.defineProperties(navigator, { platform: { value: 'MacIntel' }, maxTouchPoints: { value: 0 } });
+  });
   const f = await setupScene(page);
   await f.write('/api/__test/transcripts/' + f.chatId, { revision: (await f.state()).revision, turns }, 'PUT');
   await expect(page.getByText('Latest reply', { exact: true })).toBeVisible();

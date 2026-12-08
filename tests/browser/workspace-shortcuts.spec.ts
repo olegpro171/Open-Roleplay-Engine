@@ -385,7 +385,11 @@ for (const device of [
     viewport: desktop ? { width: 1280, height: 800 } : { width: 320, height: 760 },
   });
   try {
-    await context.addInitScript(platform => Object.defineProperty(navigator, 'platform', { get: () => platform }), device.platform);
+    await context.addInitScript(({ platform, desktop }) => {
+      Object.defineProperty(navigator, 'platform', { value: platform });
+      // Chromium can report the Windows host's touch points even with hasTouch: false.
+      if (desktop) Object.defineProperty(navigator, 'maxTouchPoints', { value: 0 });
+    }, { platform: device.platform, desktop });
     const page = await context.newPage();
     const f = await setupScene(page, 'Mira waits.');
     for (const theme of ['dark', ...(device.label === 'Mac' || device.label === 'iPhone' ? ['light', 'midnight-black', 'porcelain'] as const : [])] as const) {
