@@ -24,9 +24,19 @@ From the checkout to test, with supported Node, installed dependencies and the c
 node scripts/check-in-background.mjs --user-requested <current-Codex-session-UUID>
 ```
 
-Use the current session ID (for example, `CODEX_THREAD_ID` if provided); never guess or use another chat. The script starts a separate process and prints the future `summary.json` path and the log path. End the turn at that point. On macOS, the CLI bundled with ChatGPT Desktop is detected automatically; `CODEX_BIN` and `CODEX_REMOTE` are optional overrides for a known CLI and app-server endpoint. Approve access to the local Codex state and test loopback if prompted. Delivery was verified with Desktop open; keep it open or use a configured app server. A `--resume` warning does not prove delivery failed or succeeded. If no callback arrives, the user can give the agent the printed summary path; do not begin polling.
+Use the current session ID, such as `CODEX_THREAD_ID` when provided. The script starts a separate process and prints the future `summary.json` path and the log path. End the turn after launch. On Windows, the runner uses the Desktop CLI from `CODEX_APP_RUNTIME_CLI_PATH` or `codex.exe` on `PATH`. Use a supported Node installation with npm. On macOS, the runner detects the CLI bundled with ChatGPT Desktop. `CODEX_BIN` overrides the executable on either platform, and `CODEX_REMOTE` selects a known app-server endpoint for the current chat.
 
-The runner does not require a new commit. It records HEAD and fingerprints the actual working tree, including uncommitted changes. Keep that checkout stable until completion; if inputs change, the result is not a pass for the new state. It runs build, Vitest, then Playwright, stopping at the first failure. Runs share a lock on the Mac; do not run a separate browser test concurrently on port 4173. The log, status, and browser artifacts are local and outside the checkout. The callback carries just the stage statuses and paths. Investigate failures with focused tests first, then start the next full run if the original user request calls for getting the suite green. Do not repeat unchanged failures.
+Approve access to local Codex state and test loopback if prompted. Keep Desktop open for local delivery or use a configured app server. On Windows, Desktop can consume a queued callback even if the CLI reports a `--resume` warning. Verify delivery by the message arriving in the chat. If delivery fails, the user can give the agent the printed summary path. Leave the runner to finish without polling.
+
+The runner records HEAD and fingerprints the actual working tree, including uncommitted changes. Keep the checkout stable until completion so the result applies to that state. It runs build, Vitest, then Playwright, stopping at the first failure. Full runs using the same temporary directory share a lock. Keep port 4173 free of concurrent browser tests. The worker saves the summary before it queues the callback, which carries stage statuses and local artifact paths. Investigate failures with focused tests first, then start the next full run if the original user request calls for getting the suite green.
+
+To verify callback delivery without building or running tests, use the smoke mode with the current chat's UUID. In Windows PowerShell, with `CODEX_THREAD_ID` set:
+
+```powershell
+node scripts/check-in-background.mjs --smoke-callback $env:CODEX_THREAD_ID
+```
+
+End the turn after launch. The worker waits 30 seconds, runs `npm --version` and a synthetic command that exits `7`, saves their exit codes, and sends a callback through the same delivery path. Verify that the callback starts a new turn in the same chat and that the summary records exit codes `0` and `7`.
 
 ## Module map
 
