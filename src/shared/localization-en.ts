@@ -302,7 +302,6 @@ export const englishMessages = {
   "notice.draft_sync_detail": "The server copy may be out of date.",
   "notice.guidance_storage": "Guidance storage unavailable",
   "notice.guidance_save": "Guidance save failed",
-  "notice.offline_draft": "You can keep editing your draft while sending is unavailable.",
   "notice.saved_outcome": "Recorded request outcome",
   "app.memory_preparation_stopped": "Memory preparation stopped",
   "app.request_inspector": "Request inspector",

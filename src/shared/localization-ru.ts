@@ -309,7 +309,6 @@ export const russianMessages = {
   "notice.draft_sync_detail": "На сервере может быть предыдущая версия.",
   "notice.guidance_storage": "Указания не сохранены в браузере",
   "notice.guidance_save": "Не удалось сохранить указания",
-  "notice.offline_draft": "Пока отправка недоступна, можно редактировать черновик.",
   "notice.saved_outcome": "Сохранённый результат запроса",
   "app.memory_preparation_stopped": "Подготовка памяти остановлена",
   "app.request_inspector": "Инспектор запросов",

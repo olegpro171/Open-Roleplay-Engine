@@ -1106,9 +1106,8 @@ export function App() {
   if (drafts.storage === 'failed') notices.push({ title: t('notice.draft_storage'), id: 'draft-storage', role: 'alert', kind: 'warning', message: t('app.draft_could_not_be_saved_in_this') });
   if (awaitingSend && awaitingSend.chatId === snapshot?.id) {
     if (awaitingSend.showNotice) notices.push({ id: 'awaiting-send', role: 'status', kind: 'progress', message: t('composer_draft.waiting') });
-  } else {
-    if (connectionWarning) notices.push({ id: 'offline', role: 'status', kind: 'warning', message: t('notice.offline_draft') });
-    if (drafts.unconfirmedRequestId && !drafts.recovery) notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
+  } else if (drafts.unconfirmedRequestId && !drafts.recovery) {
+    notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
   }
   if (drafts.syncError && !connectionWarning) notices.push({
     id: 'draft-sync', role: 'alert', kind: 'warning', title: t('composer_draft.sync_failed'), message: t('notice.draft_sync_detail'),
@@ -1131,12 +1130,11 @@ export function App() {
   // Clear collapsed conditions only on confirmed recovery. A draft read may
   // still be loading, or a pending note may be replaying its saved edits.
   const noticeBranch = session?.authenticated && snapshot?.id === chatId ? chatId : null;
-  const composerNotices = useComposerNotices(noticeBranch, notices, {
+  const composerNotices = useComposerNotices(noticeBranch, notices, connected, {
     'turn-edit': !edit,
     'unconfirmed-send': !drafts.unconfirmedRequestId,
     'draft-review': drafts.savedRevision !== null && !drafts.recovery,
     continuation: !snapshot?.latestTurn?.continuationBlocked,
-    offline: connected,
     'draft-storage': drafts.storage === 'saved',
     'draft-sync': drafts.savedRevision !== null && !drafts.syncError,
     'author-note-save': !authorNote.pending,
