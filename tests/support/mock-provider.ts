@@ -6,7 +6,7 @@ export async function startMockProvider() {
   let modelMode: 'normal' | 'error' | 'invalid' | 'redirect' | number = 'normal';
   const waiting: (() => void)[] = [];
   let usageDetails: Record<string, unknown> = {};
-  let mode: 'guidance-change' | 'guidance-unchanged' | 'normal' | 'refusal' | 'repair-unchanged' | 'hold' | 'hold-first-token' | 'markdown' | 'reasoning' | 'reasoning-only' | 'scroll-stream' | 'broken' | 'empty' | 'error' | 'padded' | 'whitespace' | 'placeholder' | 'no-usage' | 'bad-usage' | 'http-json-error' | 'stream-error' | number = 'normal';
+  let mode: 'summary-reasoning' | 'guidance-change' | 'guidance-unchanged' | 'normal' | 'refusal' | 'repair-unchanged' | 'hold' | 'hold-first-token' | 'markdown' | 'reasoning' | 'reasoning-only' | 'scroll-stream' | 'broken' | 'empty' | 'error' | 'padded' | 'whitespace' | 'placeholder' | 'no-usage' | 'bad-usage' | 'http-json-error' | 'stream-error' | number = 'normal';
   const send = (response: ServerResponse, value: unknown) => response.write(`data: ${JSON.stringify(value)}\n\n`);
   const server = createServer(async (request, response) => {
     if (request.url === '/v1/models') {
@@ -88,6 +88,8 @@ export async function startMockProvider() {
       response.flushHeaders();
       waiting.push(() => { firstToken(); waiting.push(finish); });
     } else {
+      if (currentMode === 'guidance-change') send(response, { choices: [{ index: 0, delta: { reasoning: 'Reviewing the edit.' }, finish_reason: null }] });
+      if (currentMode === 'summary-reasoning') send(response, { choices: [{ index: 0, delta: { reasoning: 'Reviewing the source turns.' }, finish_reason: null }] });
       firstToken();
       if (currentMode === 'hold' || currentMode === 'markdown') waiting.push(finish);
       else setTimeout(finish, 20);

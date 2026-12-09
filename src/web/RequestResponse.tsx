@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import type { RequestPreview } from '../shared/contracts';
-import type { InspectorAttempt, InspectorStoryResponse } from '../shared/request-history';
+import type { InspectorAttempt, InspectorResponse } from '../shared/request-history';
 import { api } from './api';
 import { CopyText } from './CopyText';
 import { DisclosureSummary } from './DisclosureSummary';
 import { ReadFailure } from './InlineNotice';
 import { formatMessage, locale, t, useLocale } from './localization';
-import { stateLabel } from './localization-labels';
+import { resultLabel, stateLabel } from './localization-labels';
 import { RejectedSummary } from './RejectedSummary';
 import { useBranchReads } from './retained-reads';
 import { useRetainedRead } from './useRetainedRead';
@@ -17,28 +17,27 @@ export function RequestResponse({ chatId, attempt, request, rejectedText, loadin
   useLocale();
   const [reasoningOpen, setReasoningOpen] = useState(false);
   const reads = useBranchReads();
-  const recorded = request?.response;
   const running = attempt.status === 'running';
-  const generationPath = request && attempt.source === 'generation' && !running
-    ? `/chats/${chatId}/generations/${encodeURIComponent(attempt.requestId)}` : null;
-  const path = generationPath ? `${generationPath}/response` : null;
-  const read = useRetainedRead<InspectorStoryResponse>(reads.responses, path, signal => path
-    ? api<InspectorStoryResponse>(path, 'GET', undefined, signal) : Promise.resolve({ reasoningAvailable: false }));
-  const { reasoningAvailable, ...storyResponse }: Partial<InspectorStoryResponse> = read.value ?? {};
-  const reasoningPath = reasoningOpen && reasoningAvailable && generationPath ? `${generationPath}/reasoning` : null;
+  const requestPath = attempt.requestAvailable && !running
+    ? `/chats/${chatId}/requests/${attempt.source}/${encodeURIComponent(attempt.requestId)}` : null;
+  const path = requestPath ? `${requestPath}/response` : null;
+  const read = useRetainedRead<InspectorResponse>(reads.responses, path, signal => path
+    ? api<InspectorResponse>(path, 'GET', undefined, signal) : Promise.resolve({ reasoningAvailable: false }));
+  const { reasoningAvailable, ...fields }: Partial<InspectorResponse> = read.value ?? {};
+  const reasoningPath = reasoningOpen && reasoningAvailable && requestPath ? `${requestPath}/reasoning` : null;
   const reasoning = useRetainedRead(reads.reasoning, reasoningPath, async signal =>
     reasoningPath ? (await api<{ text: string }>(reasoningPath, 'GET', undefined, signal)).text : '',
   { fallback: 'reasoning.could_not_load_reasoning' });
-  const response = recorded ?? (read.value ? storyResponse : undefined);
+  const response = read.value ? fields : undefined;
   const responsePending = loading || Boolean(path && !response && !read.error);
   const failed = attempt.status === 'failed' || Boolean(attempt.resultError);
-  const partial = attempt.status !== 'succeeded' &&
+  const partial = response?.finishReason === 'length' || attempt.status !== 'succeeded' &&
     (response?.finishReason !== 'stop' || response.streamDone === false || response.failure !== undefined);
   const { text, truncated, ...details } = response ?? {};
   const usage = attempt.usage ?? details.usage;
   const diagnostic = attempt.resultError ?? attempt.errorMessage ?? attempt.error;
   const diagnostics = {
-    attemptId: attempt.requestId, source: attempt.source, status: attempt.status,
+    attemptId: attempt.requestId, source: attempt.source, status: attempt.status, resultStatus: attempt.resultStatus,
     ...(request && { model: request.body.model }),
     ...(diagnostic && { message: formatMessage(diagnostic) }), ...details,
     usage,
@@ -70,7 +69,8 @@ export function RequestResponse({ chatId, attempt, request, rejectedText, loadin
         {failed && <CopyText text={() => JSON.stringify(diagnostics, null, 2)} label={t('inspector.copy_debug')} manualLabel={t('inspector.copy_manually')} />}
       </div>
       <dl className="inspector-response-details" aria-labelledby="inspector-response-details-heading">
-        <div><dt>{t('inspector.request_status')}</dt><dd>{stateLabel(attempt.status)}</dd></div>
+        <div><dt>{t('inspector.request_status')}</dt><dd>{attempt.requestAvailable ? stateLabel(attempt.status) : t('inspector.not_sent')}</dd></div>
+        <div><dt>{t('inspector.result_status')}</dt><dd>{attempt.resultStatus ? resultLabel(attempt.resultStatus) : t('inspector.no_result')}</dd></div>
         {usage && <>
           <div><dt>{t('inspector.input_tokens')}</dt><dd>{usage.inputTokens.toLocaleString(locale())}</dd></div>
           <div><dt>{t('inspector.output_tokens')}</dt><dd>{usage.outputTokens.toLocaleString(locale())}</dd></div>

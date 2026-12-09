@@ -397,6 +397,13 @@ export class Store {
         })();
         version = 24;
       }
+      if (version === 24) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0025_request_reasoning.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 25');
+        })();
+        version = 25;
+      }
       this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
@@ -1781,7 +1788,7 @@ export class Store {
     if (this.generation(id)?.status !== 'running') return false;
     this.db.update(schema.generations).set({ partialText, ...(reasoningText !== undefined ? { reasoningText } : {}), updatedAt: new Date().toISOString() }).where(eq(schema.generations.id, id)).run(); return true;
   }
-  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string, inspection?: Pick<RequestPreview, 'responseReceived' | 'response'>) {
+  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string) {
     const outcome = outcomeMessage(error);
     return this.sqlite.transaction(() => {
       const generation = this.generation(id);
@@ -1822,7 +1829,7 @@ export class Store {
       const discardOutput = status === 'cancelled' && (continuation || generation.turnId === null);
       this.db.update(schema.generations).set({
         status, partialText: discardOutput ? '' : text,
-        ...(inspection && generation.request ? { request: { ...generation.request, ...inspection } } : {}),
+        ...(discardOutput && generation.request ? { request: { ...generation.request, response: undefined } } : {}),
         reasoningText: discardOutput ? '' : (reasoningText ?? generation.reasoningText),
         error: outcome.error, errorMessage: outcome.errorMessage ?? null, usage, updatedAt: new Date().toISOString(),
       }).where(eq(schema.generations.id, id)).run();

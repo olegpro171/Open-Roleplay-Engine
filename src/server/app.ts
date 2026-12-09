@@ -1,5 +1,5 @@
 import { builtinCatalogToken } from '../persistence/builtin-presets.js';
-import { inspectedStoryResponse, inspectedUtility } from '../persistence/request-history.js';
+import { inspectedReasoning, inspectedRequest, inspectedResponse } from '../persistence/request-history.js';
 import { savedResponseSchema } from '../shared/request-response.js';
 import { captureResponse } from './response-inspection.js';
 import { inspectorHistoryQuery, inspectorSourceSchema } from '../shared/request-history.js';
@@ -963,8 +963,8 @@ export async function createApp(options: {
     return store.requestHistory(chat, inspectorHistoryQuery.parse(request.query));
   });
   app.get('/api/chats/:chatId/requests/:source/:id', async request => {
-    const { source, id } = z.object({ source: inspectorSourceSchema.exclude(['generation']), id: generationIdentitySchema }).parse(request.params);
-    const saved = inspectedUtility(store.sqlite, chatId(request.params), source, id);
+    const { source, id } = z.object({ source: inspectorSourceSchema, id: generationIdentitySchema }).parse(request.params);
+    const saved = inspectedRequest(store.sqlite, chatId(request.params), source, id);
     if (!saved) throw new AppError(404, 'request_not_found', message('errors.saved_response_request_not_found'));
     return { ...saved, request: withRequestMessageTokens(saved.request) };
   });
@@ -990,13 +990,22 @@ export async function createApp(options: {
     if (!generation || generation.chatId !== chatId(request.params)) throw new AppError(404, 'generation_not_found', message("errors.saved_response_request_not_found"));
     return generation.request ? withRequestMessageTokens(generation.request) : null;
   });
-  app.get('/api/chats/:chatId/generations/:id/response', async request => {
-    const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);
-    const chat = chatId(request.params);
-    const saved = inspectedStoryResponse(store.sqlite, chat, id);
-    if (!saved) throw new AppError(404, 'generation_not_found', message('errors.saved_response_request_not_found'));
-    const response = saved.response ? savedResponseSchema.parse(JSON.parse(saved.response)) : captureResponse(saved.text ?? '', store.apiKey(chat));
+  const responseParams = z.object({ source: inspectorSourceSchema.default('generation'), id: generationIdentitySchema });
+  function readResponse(params: unknown) {
+    const { source, id } = responseParams.parse(params);
+    const chat = chatId(params);
+    const saved = inspectedResponse(store.sqlite, chat, source, id);
+    if (!saved) throw new AppError(404, 'request_not_found', message('errors.saved_response_request_not_found'));
+    const response = saved.value ? savedResponseSchema.parse(JSON.parse(saved.value)) : captureResponse(saved.text ?? '', store.apiKey(chat));
     return { ...response, reasoningAvailable: Boolean(saved.reasoningAvailable) };
+  }
+  app.get('/api/chats/:chatId/generations/:id/response', async request => readResponse(request.params));
+  app.get('/api/chats/:chatId/requests/:source/:id/response', async request => readResponse(request.params));
+  app.get('/api/chats/:chatId/requests/:source/:id/reasoning', async request => {
+    const { source, id } = responseParams.parse(request.params);
+    const text = inspectedReasoning(store.sqlite, chatId(request.params), source, id);
+    if (text == null) throw new AppError(404, 'request_not_found', message('errors.response_reasoning_not_found'));
+    return { text };
   });
   app.get('/api/chats/:chatId/generations/:id/reasoning', async request => {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);

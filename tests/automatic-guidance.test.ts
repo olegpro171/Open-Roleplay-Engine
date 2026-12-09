@@ -7,7 +7,7 @@ import { afterEach, expect, test } from 'vitest';
 import { databaseSchemaVersion } from '../src/shared/build-info.js';
 import { Store } from '../src/persistence/store.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
-import { inspectedUtility } from '../src/persistence/request-history.js';
+import { inspectedReasoning, inspectedRequest } from '../src/persistence/request-history.js';
 import type { Provider } from '../src/provider/openai.js';
 import type { RequestPreview } from '../src/shared/contracts.js';
 import type { TurnEditCommand } from '../src/shared/guidance.js';
@@ -33,9 +33,11 @@ function fixture() {
   let reply = '{"change":true,"guide":"Terse prose."}', reason: 'length'|'stop' = 'stop';
   let release: (() => void) | undefined, held = false;
   const calls: RequestPreview[] = [];
-  const provider: Provider = { async stream(request, key, signal, onText) {
+  const provider: Provider = { async stream(request, key, signal, onText, onReasoning) {
     expect(key).toBe('test-secret');
     calls.push(request);
+    onReasoning?.('Considering test-');
+    onReasoning?.('secret privately.');
     if (held) {
       await new Promise<void>(resolve => { release = resolve; signal.addEventListener('abort',resolve.bind(null,undefined),{ once: true }); });
     }
@@ -56,12 +58,13 @@ function fixture() {
     const current = store.authorNote(chat);
     return store.saveAuthorNote(chat, { revision: current.revision, settings: { ...current.settings, automaticGuidanceEnabled } });
   }
-  async function reopen(legacyVersion?: 21 | 23) {
+  async function reopen(legacyVersion?: 21 | 23 | 24) {
     await coordinator.shutdown(); store.close();
     if (legacyVersion) {
       const legacy = new Database(path);
+      legacy.exec('ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text');
       if (legacyVersion === 21) legacy.exec('DROP TABLE builtin_presets; DROP TABLE guidance_versions; DROP TABLE guidance_operations');
-      else legacy.exec('ALTER TABLE guidance_operations DROP COLUMN notice_dismissed');
+      else if (legacyVersion === 23) legacy.exec('ALTER TABLE guidance_operations DROP COLUMN notice_dismissed');
       legacy.pragma(`user_version=${legacyVersion}`);
       legacy.close();
     }
@@ -88,7 +91,7 @@ test('includes saved Automatic guidance requests in the branch request history',
   expect(f.calls[0].messageTokens).toEqual(f.calls[0].body.messages.map(message => countText(message.content)));
 });
 
-test.each([['stop', 'succeeded'], ['length', 'failed']] as const)(
+test.each([['stop', 'succeeded'], ['length', 'succeeded']] as const)(
   'reports the %s request independently of applying guidance', async (finish, status) => {
     const f = fixture();
     f.setLearning(true);
@@ -98,12 +101,14 @@ test.each([['stop', 'succeeded'], ['length', 'failed']] as const)(
     await f.settle('failed');
     const history = () => f.store.requestHistory('main', { page: 1, limit: 10 });
     expect(history().items).toMatchObject([{ status, error: status === 'succeeded' ? null : expect.stringMatching(/stream ended/) }]);
-    if (finish === 'stop') expect(history().items[0].resultError).toMatchObject({ key: 'inspector.guidance_invalid_response' });
+    expect(history().items[0]).toMatchObject({ resultStatus: 'rejected', resultError: { key: finish === 'stop' ? 'inspector.guidance_invalid_response' : 'inspector.guidance_length' } });
     expect(f.store.guidance.text('main')).toBe('');
     expect(() => f.store.guidance.compare('main', 1)).toThrow();
     await f.reopen();
     expect(history().items[0]?.status).toBe(status);
-    const saved = inspectedUtility(f.store.sqlite, 'main', 'guidance', edit.requestId);
+    const saved = inspectedRequest(f.store.sqlite, 'main', 'guidance', edit.requestId);
+    expect(inspectedReasoning(f.store.sqlite, 'main', 'guidance', edit.requestId)).toBe('Considering … privately.');
+    expect(JSON.stringify(saved)).not.toContain('Considering');
     expect(saved?.request.response).toMatchObject({ text: 'not JSON with …', finishReason: finish });
   });
 
@@ -275,6 +280,11 @@ test('rejects late and stale results, rolls back a failed version commit and rec
   f.store.bumpRevision('main'); f.release(); await f.settle('stale');
   f.store.sqlite.exec("CREATE TEMP TRIGGER fail_guidance BEFORE UPDATE OF status ON guidance_operations WHEN NEW.status='updated' BEGIN SELECT RAISE(ABORT,'synthetic'); END");
   f.start(f.input('Saved before failed commit')); await f.settle('failed');
+  expect(f.store.requestHistory('main', { page: 1, limit: 3 }).items).toMatchObject([
+    { status: 'succeeded', resultStatus: 'rejected', resultError: { key: 'inspector.guidance_save_failed' } },
+    { status: 'succeeded', resultStatus: 'stale' }, { status: 'cancelled' },
+  ]);
+  expect(inspectedReasoning(f.store.sqlite, 'main', 'guidance', cancelled.requestId)).toBe('Considering … privately.');
   expect(f.store.guidance.history('main',100)).toHaveLength(1);
   expect(f.store.guidance.text('main')).toBe('Previous');
   const interrupted = f.input('Saved before restart');
@@ -327,6 +337,23 @@ test('upgrades populated schema 21 without changing the handwritten note or hist
   expect(f.store.guidance.compare('main',0)).toEqual({ previous:'',text:'' });
   expect(f.store.guidance.history('main',100)).toEqual([]);
   expect(f.calls).toHaveLength(1);
+});
+
+test('upgrades schema 24 with the original request and records reasoning on the next guidance attempt', async () => {
+  const f = fixture();
+  f.setLearning(true);
+  const old = f.input('First edit.');
+  f.start(old);
+  await f.settle('updated');
+  const saved = inspectedRequest(f.store.sqlite, 'main', 'guidance', old.requestId);
+  await f.reopen(24);
+  expect(inspectedRequest(f.store.sqlite, 'main', 'guidance', old.requestId)).toEqual(saved);
+  expect(inspectedReasoning(f.store.sqlite, 'main', 'guidance', old.requestId)).toBe('');
+  const next = f.input('Another edit.');
+  f.start(next);
+  await f.settle('unchanged');
+  expect(inspectedReasoning(f.store.sqlite, 'main', 'guidance', next.requestId)).toBe('Considering … privately.');
+  expect(f.calls).toHaveLength(2);
 });
 
 test('upgrades a saved guidance update and dismisses only that branch and attempt across restart', async () => {
@@ -396,8 +423,9 @@ test('captures an edited alternative when it is back in history, and copies its 
   const branch = f.store.commitBranch('main',copy,source,source.snapshot.context);
   expect(f.store.guidance.history(branch,100)).toMatchObject([{kind:'edit',source:2}]);
   const saved = f.store.sqlite.prepare('SELECT request FROM guidance_operations WHERE chat_id=?').pluck().get('main') as string;
-  const { recordedAt, response, ...recorded }: RequestPreview = JSON.parse(saved);
+  const { recordedAt, response, responseReceived, ...recorded }: RequestPreview = JSON.parse(saved);
   expect(recordedAt).toEqual(expect.any(String));
+  expect(responseReceived).toBe(true);
   expect(recorded).toEqual(f.calls[0]);
   expect(response).toMatchObject({ text: '{"change":true,"guide":"Terse prose."}', finishReason: 'stop' });
   expect(f.store.sqlite.prepare('SELECT turn_id,request FROM guidance_operations WHERE chat_id=?').get(branch))

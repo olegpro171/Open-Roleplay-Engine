@@ -1,3 +1,4 @@
+import type { InspectorAttempt } from '../shared/request-history';
 import { t } from './localization';
 import type { MessageKey } from '../shared/localization';
 const libraryKeys = {
@@ -83,6 +84,14 @@ const stateKeys = {
   "stale": "labels.state.stale"
 } as const satisfies Record<string, MessageKey>;
 export function stateLabel(value: keyof typeof stateKeys) { return t(stateKeys[value]); }
+
+const resultKeys = {
+  saved: stateKeys.saved, removed: 'inspector.result_removed', awaiting_review: stateKeys.awaiting_review,
+  discarded: stateKeys.discarded, updated: 'inspector.result_updated', unchanged: 'inspector.result_unchanged',
+  stale: 'inspector.result_stale', rejected: 'inspector.result_rejected_short',
+  cancelled: stateKeys.cancelled, interrupted: stateKeys.interrupted,
+} as const satisfies Record<NonNullable<InspectorAttempt['resultStatus']>, MessageKey>;
+export function resultLabel(value: keyof typeof resultKeys) { return t(resultKeys[value]); }
 
 const loreReasonKeys = new Map<string, MessageKey>([
   ['no_match', 'labels.state.no_match'],

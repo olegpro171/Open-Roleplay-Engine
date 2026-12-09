@@ -5,6 +5,7 @@ import type { GenerationPage, RequestPreview } from '../../src/shared/contracts'
 import { syntheticFailedReasoning } from '../support/mock-provider';
 import { openChatTool, revealRequestJson } from './chat-tools';
 import { test } from './isolated-app';
+import { createCompactPrompt } from './compact-prompt';
 import { setupScene } from './scene-fixture';
 
 for (const theme of themeSchema.options) {
@@ -41,7 +42,7 @@ for (const theme of themeSchema.options) {
     const reasoningReads: string[] = [];
     page.on('request', request => { if (request.url().endsWith('/reasoning')) reasoningReads.push(request.url()); });
     const streamAttempt = (await state()).generations[1].id;
-    const reasoningPath = `**/generations/${streamAttempt}/reasoning`;
+    const reasoningPath = `**/requests/generation/${streamAttempt}/reasoning`;
     if (theme === 'dark') await page.route(reasoningPath, route => route.fulfill({ status: 503,
       json: { message: 'Synthetic reasoning read failure.' } }), { times: 1 });
     await expect(responseTab).toHaveCount(0);
@@ -100,11 +101,52 @@ for (const theme of themeSchema.options) {
     await expect(response.getByRole('heading', { name: 'Debug details' })).toHaveCount(0);
     await expect(response.getByRole('heading', { name: 'Response details' })).toBeVisible();
     await expect(outputTokens).toHaveText('17');
+    await expect(response.getByText('200', { exact: true })).toBeVisible();
+    await expect(response.getByText('stop', { exact: true })).toBeVisible();
     await expect(reasoningToggle).toHaveCount(0);
     expect(reasoningReads).toHaveLength(theme === 'dark' ? 2 : 1);
     expect(await calls()).toHaveLength(3);
   });
 }
+
+test('compares a saved guidance request with a story request and reads guidance reasoning on demand', async ({ page }) => {
+  const { chatId, state, write, calls, setMode } = await setupScene(page);
+  const chat = `/api/chats/${chatId}`;
+  const { revision, settings } = await state();
+  const promptId = await createCompactPrompt(page);
+  await write(`${chat}/selections`, { revision, settings: {
+    title: settings.title, targetInputTokens: settings.targetInputTokens, characterId: settings.characterId,
+    personaId: settings.personaId, promptId, contextPresetId: settings.contextPresetId, connectionId: settings.connectionId,
+  } }, 'PUT');
+  await write(`${chat}/turns`, { revision: (await state()).revision, requestId: crypto.randomUUID(), text: 'I board the ferry.' });
+  await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
+  const note = await page.request.get(`${chat}/author-note`).then(response => response.json());
+  await write(`${chat}/author-note`, { revision: note.revision, settings: { ...note.settings, automaticGuidanceEnabled: true } }, 'PUT');
+  await setMode('guidance-change');
+  const saved = await state();
+  await write(`${chat}/turns/${saved.turns[0].id}/guidance`, { revision: saved.revision, requestId: crypto.randomUUID(), text: 'The lantern dims.' });
+  await expect.poll(async () => (await page.request.get(`${chat}/requests?page=1`)).json().then(history => history.items[0].resultStatus)).toBe('updated');
+  const reads: string[] = [];
+  page.on('request', request => { if (request.url().endsWith('/reasoning')) reads.push(request.url()); });
+  await openChatTool(page, 'Request inspector');
+  const inspector = page.getByRole('region', { name: 'Request inspector' });
+  await inspector.getByRole('button', { name: 'Inspect request' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Automatic guidance.*Guide updated/ }).click();
+  await inspector.getByRole('tab', { name: 'Response', exact: true }).click();
+  const panel = inspector.getByRole('tabpanel', { name: 'Response', exact: true });
+  await expect(panel.getByText('Guide updated', { exact: true })).toBeVisible();
+  expect(reads).toEqual([]);
+  await panel.getByText('Reasoning', { exact: true }).click();
+  await expect(panel.locator('details > pre')).toHaveText('Reviewing the edit.');
+  expect(reads).toHaveLength(1);
+  await inspector.getByRole('tab', { name: 'Compare' }).click();
+  await inspector.getByRole('button', { name: 'Compare with' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Reply.*succeeded/ }).click();
+  await inspector.getByRole('checkbox', { name: 'Collapse unchanged' }).uncheck();
+  await expect(inspector.getByLabel('Saved request', { exact: true })).toContainText('Infer a reusable writing preference');
+  await expect(inspector.locator('.cm-merge-b .cm-content')).toContainText('I board the ferry.');
+  expect(await calls()).toHaveLength(2);
+});
 
 test('updates the live request when another browser replaces or clears the draft', async ({ page, browser, browserApp }) => {
   const { calls } = await setupScene(page);
@@ -205,7 +247,7 @@ test('finds and copies messages in model order and compares the retained body wi
   expect(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))).toEqual(sent);
 
   await tab('Compare').click();
-  const next = inspector.getByLabel('Next request', { exact: true });
+  const next = inspector.getByLabel('Next story request', { exact: true });
   const original = inspector.getByLabel('Saved request', { exact: true });
   await expect(inspector.getByRole('checkbox', { name: 'Collapse unchanged' })).toBeChecked();
   await inspector.getByRole('button', { name: 'Next difference' }).click();
@@ -304,8 +346,8 @@ test('rejects a late historical body and reads older requests without layout met
   await openChatTool(page, 'Request inspector');
   const inspector = page.getByRole('region', { name: 'Request inspector' });
   const attempts: GenerationPage = await page.request.get(`/api/chats/${chatId}/generations`).then(response => response.json());
-  const path = (index: number) => `**/generations/${attempts.items[index].id}/request`;
-  const pending = page.waitForRequest(request => request.url().endsWith('/generations/' + attempts.items[0].id + '/request'));
+  const path = (index: number) => `**/requests/generation/${attempts.items[index].id}`;
+  const pending = page.waitForRequest(request => request.url().endsWith('/requests/generation/' + attempts.items[0].id));
   let release = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route(path(0), async route => {
@@ -315,10 +357,10 @@ test('rejects a late historical body and reads older requests without layout met
   });
   await page.route(path(1), async route => {
     const response = await route.fetch();
-    const legacy: RequestPreview = await response.json();
+    const { request: legacy }: { request: RequestPreview } = await response.json();
     delete legacy.layout;
     delete legacy.lore;
-    await route.fulfill({ json: legacy });
+    await route.fulfill({ json: { request: legacy } });
   });
   const source = inspector.getByRole('button', { name: 'Inspect request' });
   try {

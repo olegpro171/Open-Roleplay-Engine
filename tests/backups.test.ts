@@ -1,3 +1,4 @@
+import { attemptRecorder } from '../src/persistence/request-history.js';
 import { openStoryStore, createStoryApp } from './support/story-fixture.js';
 import { seedTranscript } from './support/transcript-fixture.js';
 import { removePinSchema } from './support/schema-16.js';
@@ -110,7 +111,10 @@ describe('portable backup persistence',() => {
       budget:{ inputTokens:11,targetInputTokens:950,reservedOutputTokens:50,contextWindow:1000,verified:false as const,method:'test' } };
     source.guidance.recordRequest('main',command.requestId,request);
     const response = { text: '{"change":true,"guide":"Prefer short replies."}', finishReason: 'stop' as const, httpStatus: 200, streamDone: true };
-    source.guidance.finish('main',command.requestId,'succeeded','Prefer short replies.',{inputTokens:5,outputTokens:4,totalTokens:9}, { response });
+    attemptRecorder(source.sqlite, 'guidance', 'main', command.requestId)({
+      response, reasoning: 'Reviewing the edit.', text: response.text, completed: true,
+    });
+    source.guidance.finish('main',command.requestId,'succeeded','Prefer short replies.',{inputTokens:5,outputTokens:4,totalTokens:9});
     expect(source.guidance.dismissUpdate('main', command.requestId)).toBe(true);
     source.guidance.restore('main',source.authorNote('main').revision,0);
     const second = { revision:source.authorNote('main').revision,requestId:randomUUID(),text:'Another edit' };
@@ -126,9 +130,9 @@ describe('portable backup persistence',() => {
     const saved = source.sqlite.prepare("SELECT request FROM guidance_operations WHERE status='updated'").pluck().get() as string;
     const { recordedAt, ...recorded } = JSON.parse(saved);
     expect(recordedAt).toEqual(expect.any(String));
-    expect(recorded).toEqual({ ...request, response });
-    expect(destination.sqlite.prepare("SELECT request,usage,notice_dismissed FROM guidance_operations WHERE status='updated'").get())
-      .toEqual({request:saved,usage:JSON.stringify({inputTokens:5,outputTokens:4,totalTokens:9}), notice_dismissed:1});
+    expect(recorded).toEqual({ ...request, response, responseReceived: true });
+    expect(destination.sqlite.prepare("SELECT request,usage,notice_dismissed,reasoning_text FROM guidance_operations WHERE status='updated'").get())
+      .toEqual({request:saved,usage:JSON.stringify({inputTokens:5,outputTokens:4,totalTokens:9}), notice_dismissed:1, reasoning_text:'Reviewing the edit.'});
     destination.guidance.restore('main',destination.authorNote('main').revision,1);
     expect(destination.guidance.text('main')).toBe('Prefer short replies.');
   });
@@ -234,6 +238,7 @@ describe('portable backup persistence',() => {
   });
 
   it.each([
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 25 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 24 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 23 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 22 },
@@ -276,6 +281,12 @@ describe('portable backup persistence',() => {
     const expectedTurns = source.snapshot(chatId).turns;
     const path = join(directory,'input.sqlite');
     writeFileSync(path,await bytes(sourceBackups));
+    if (version < 25) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text; PRAGMA user_version=24; UPDATE backup_metadata SET data=json_set(data,'$.schema',24)");
+      } finally { legacy.close(); }
+    }
     if (version < 24) {
       const legacy = new Database(path);
       try {

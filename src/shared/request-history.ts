@@ -26,6 +26,7 @@ export type InspectorAttempt = Pick<GenerationDescriptor, 'turnOrdinal' | 'reque
   kind: NonNullable<GenerationDescriptor['kind']> | 'extract' | 'promote' | 'repair' | 'guidance';
   status: GenerationDescriptor['status'];
   createdAt: string | null;
+  resultStatus: 'saved' | 'removed' | 'awaiting_review' | 'discarded' | 'updated' | 'unchanged' | 'stale' | 'rejected' | 'interrupted' | 'cancelled' | null;
   resultError?: LocalizedMessage | string;
 };
 export type InspectorHistoryPage = {
@@ -34,5 +35,5 @@ export type InspectorHistoryPage = {
   page: number;
   totalPages: number;
 };
-export type InspectorSavedUtility = { request: RequestPreview; rejectedText?: string };
-export type InspectorStoryResponse = SavedResponse & { reasoningAvailable: boolean };
+export type InspectorSavedRequest = { request: RequestPreview; rejectedText?: string };
+export type InspectorResponse = SavedResponse & { reasoningAvailable: boolean };

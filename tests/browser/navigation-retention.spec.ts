@@ -133,7 +133,7 @@ test('the inspector reuses the visible history page and saved body when switchin
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/requests')) lists.push(path);
-    if (path.endsWith('/request')) bodies.push(path);
+    if (/\/requests\/generation\/[^/]+$/.test(path)) bodies.push(path);
   });
   await openChatTool(page, 'Request inspector');
   const source = page.getByRole('button', { name: 'Inspect request', exact: true });

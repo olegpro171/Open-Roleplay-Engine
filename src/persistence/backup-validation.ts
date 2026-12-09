@@ -118,7 +118,7 @@ const usageSchema = z.object({ inputTokens: integer, outputTokens: integer, tota
 export const requestSchema = z.object({
   recordedAt: z.iso.datetime().optional(),
   messageTokens: z.array(integer).optional(),
-  responseReceived: z.literal(true).optional(), requestError: localizedMessageSchema.optional(),
+  responseReceived: z.boolean().optional(), requestError: localizedMessageSchema.optional(),
   response: savedResponseSchema.optional(),
   layout: z.array(z.object({ messageIndex: integer, kind: z.enum(promptEntryKinds), pinnedSources: z.array(pinnedSourceSchema).max(backupLimits.rows).optional(), label: z.string(), labelMessage: localizedMessageSchema.optional(), tokens: integer, group: z.object({ id: z.string(), label: z.string() }).optional() })).optional(),
   warnings: z.array(z.string()).optional(), warningMessages: z.array(localizedMessageSchema).optional(), context: selection.optional(), history: z.object({ mode: z.enum(['managed','recent']), verbatimTurnIds: z.array(id) }).optional(),
@@ -348,6 +348,7 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
     }
   }
   for (const row of rows(db, 'context_steps')) {
+    z.string().max(4_000_000).parse(row.reasoning_text);
     const step = parseRecord(stepSchema,row,'context_steps','data');
     if (step.id !== row.id || step.jobId !== row.job_id || jobChat.get(step.jobId) === undefined) throw invalidBackup('A preparation step has inconsistent identity or job references.');
     if (step.result) {
@@ -377,6 +378,7 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
     throw invalidBackup('Guidance version history is incomplete.');
   }
   for (const row of rows(db,'guidance_operations')) {
+    z.string().max(4_000_000).parse(row.reasoning_text);
     const outcome = guidanceOutcomeSchema.parse({ id: row.id, status: row.status, resultVersion: row.result_version });
     z.string().regex(/^[0-9a-f]{64}$/).parse(row.fingerprint);
     id.parse(row.turn_id); integer.positive().parse(row.ordinal); integer.parse(row.source_revision); integer.parse(row.guide_version);

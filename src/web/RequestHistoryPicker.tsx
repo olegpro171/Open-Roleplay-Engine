@@ -5,7 +5,7 @@ import type { InspectorAttempt } from '../shared/request-history';
 import { dismissModalFromAction, openModal } from './dialog-focus';
 import { Icon } from './Icon';
 import { locale, t, useLocale } from './localization';
-import { stateLabel } from './localization-labels';
+import { resultLabel, stateLabel } from './localization-labels';
 import { ModalDialog } from './ModalDialog';
 import { PageSelector } from './PageSelector';
 import type { useRequestHistory } from './useRequestHistory';
@@ -26,10 +26,12 @@ export function attemptLabel(attempt: InspectorAttempt) {
 }
 
 function attemptStatus(attempt: InspectorAttempt) {
-  return attempt.resultError ? t('inspector.result_rejected_short') : stateLabel(attempt.status);
+  const status = stateLabel(attempt.status);
+  if (!attempt.requestAvailable && attempt.status !== 'running') return `${t('inspector.not_sent')} · ${status}`;
+  return attempt.resultStatus ? `${resultLabel(attempt.resultStatus)} · ${status}` : status;
 }
-export function RequestHistoryPicker({ history, selectedId, select, close }: {
-  history: ReturnType<typeof useRequestHistory>; selectedId: string; select: (id: string) => void; close: () => void;
+export function RequestHistoryPicker({ history, selectedId, select, close, compareFrom }: {
+  history: ReturnType<typeof useRequestHistory>; selectedId: string; select: (id: string) => void; close: () => void; compareFrom?: string;
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -47,18 +49,18 @@ export function RequestHistoryPicker({ history, selectedId, select, close }: {
   const choose = (id: string) => dismissModalFromAction(dialog.current, () => select(id));
   return createPortal(<ModalDialog ref={dialog} className="catalog-dialog request-picker" aria-labelledby={title} onDismiss={close}>
     <header className="request-picker-heading">
-      <h2 id={title}>{t('inspector.choose_request')}</h2>
+      <h2 id={title}>{t(compareFrom ? 'inspector.compare_with' : 'inspector.choose_request')}</h2>
       <button className="quiet" type="button" aria-label={t('reasoning.close')}
         onClick={() => dismissModalFromAction(dialog.current, close)}><Icon name="Close" /></button>
     </header>
     <button className="quiet request-picker-preview" type="button" aria-current={!selectedId || undefined} onClick={() => choose('')}>
-      <span>{t('app.current_request')}</span>{!selectedId && <Icon name="Check" />}
+      <span>{t(compareFrom ? 'inspector.next_story_request' : 'app.current_request')}</span>{!selectedId && <Icon name="Check" />}
     </button>
     <h3 className="request-picker-subheading">{t('inspector.history')}</h3>
     {history.error && <ReadFailure message={history.error} retry={history.retry} />}
     <div ref={list} className="request-picker-list" aria-busy={history.loading}>
       {history.items.map(item => <button key={item.id} className="quiet request-picker-row" type="button"
-        aria-current={item.id === selectedId || undefined} disabled={history.loading} onClick={() => choose(item.id)}>
+        aria-current={item.id === selectedId || undefined} disabled={history.loading || Boolean(compareFrom && (!item.requestAvailable || item.id === compareFrom))} onClick={() => choose(item.id)}>
         <span className="request-picker-turn"><strong>{attemptAction(item)}</strong><small>{attemptDate(item)}</small></span>
         <span className="request-picker-status">{attemptStatus(item)}{item.id === selectedId && <Icon name="Check" />}</span>
       </button>)}

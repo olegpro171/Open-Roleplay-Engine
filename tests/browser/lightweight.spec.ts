@@ -161,7 +161,7 @@ test('pages saved requests and retains inspection after a failed page across vie
   }
   const first: GenerationPage = await page.request.get(`/api/chats/${f.id}/generations`).then(response => response.json());
   const bodies: string[] = [];
-  page.on('request', request => { if (/\/generations\/[^/]+\/request$/.test(new URL(request.url()).pathname)) bodies.push(request.url()); });
+  page.on('request', request => { if (/\/requests\/generation\/[^/]+$/.test(new URL(request.url()).pathname)) bodies.push(request.url()); });
   await openChatTool(page, 'Request inspector');
   const selector = page.getByRole('button', { name: 'Inspect request', exact: true });
   await expect(selector).toBeEnabled();
@@ -173,7 +173,7 @@ test('pages saved requests and retains inspection after a failed page across vie
   await expect(attempts).toHaveCount(20);
   const selected = first.items.at(-1);
   if (!selected) throw new Error('Missing historical fixture request');
-  const selectedPath = `**/api/chats/${f.id}/generations/${selected.id}/request`;
+  const selectedPath = `**/api/chats/${f.id}/requests/generation/${selected.id}`;
   await page.route(selectedPath, route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic request failure.' }) }));
   await attempts.last().click();
   await expect(page.getByRole('alert')).toContainText('Synthetic request failure.');

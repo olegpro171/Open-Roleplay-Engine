@@ -3,8 +3,9 @@ import { EventEmitter } from 'node:events';
 import { AppError } from '../core/errors.js';
 import { assembleRequest } from '../core/prompt.js';
 import type { Store } from '../persistence/store.js';
-import { ProviderResponseError, type Provider, type ProviderCompletion } from '../provider/openai.js';
-import { captureResponse } from './response-inspection.js';
+import { ProviderResponseError, type Provider } from '../provider/openai.js';
+import { attemptRecorder } from '../persistence/request-history.js';
+import { RecordedStream } from './response-inspection.js';
 import { ContextCoordinator } from './context-coordinator.js';
 import { LoreRegexPool } from './lore-regex.js';
 import { resolveRequestLore } from './lore-resolution.js';
@@ -17,7 +18,7 @@ import { GuidanceCoordinator } from './guidance.js';
 
 export class GenerationCoordinator {
   readonly events = new EventEmitter();
-  private active = new Map<string, { controller: AbortController; task: Promise<void>; text: string; reasoning: string }>();
+  private active = new Map<string, { controller: AbortController; task: Promise<void>; stream: RecordedStream }>();
   private stopping = false;
   readonly guidance: GuidanceCoordinator;
   readonly context: ContextCoordinator;
@@ -30,8 +31,8 @@ export class GenerationCoordinator {
   }
   hasActiveWork() { return this.guidance.hasActiveWork() || this.active.size > 0 || this.context.hasActiveWork(); }
   changed(change: Change = { kind: 'all' }) { this.events.emit('changed', change); }
-  reasoningText(id: string) { return this.active.get(id)?.reasoning ?? ''; }
-  partialText(id: string) { return this.active.get(id)?.text ?? ''; }
+  reasoningText(id: string) { return this.active.get(id)?.stream.reasoning ?? ''; }
+  partialText(id: string) { return this.active.get(id)?.stream.text ?? ''; }
 
   start(revision: number, requestId: string, text?: string, chatId = 'main', draft?: ComposerDraftReference, dismissSuggestionId?: string) {
     if (this.stopping) throw new AppError(503, 'server_stopping', message("errors.the_server_is_stopping_retry_after_it_restarts"));
@@ -60,21 +61,18 @@ export class GenerationCoordinator {
   }
   private dispatch(result: { id: string; fresh: boolean }, chatId: string) {
     if (result.fresh) {
-      const operation = { controller: new AbortController(), task: Promise.resolve(), text: '', reasoning: '' };
+      const operation = { controller: new AbortController(), task: Promise.resolve(), stream: new RecordedStream() };
       this.active.set(result.id, operation);
       operation.task = this.run(result.id, operation, chatId).finally(() => this.active.delete(result.id));
       this.changed({ kind: 'chat', chatId, detail: 'state' });
     }
     return { generationId: result.id };
   }
-  private async run(id: string, operation: { controller: AbortController; text: string; reasoning: string }, chatId: string) {
+  private async run(id: string, operation: { controller: AbortController; stream: RecordedStream }, chatId: string) {
     let updateTimer: ReturnType<typeof setTimeout> | undefined;
     const clearUpdateTimer = () => clearTimeout(updateTimer);
     operation.controller.signal.addEventListener('abort', clearUpdateTimer, { once: true });
     let drafting = false;
-    let responseReceived = false;
-    let apiKey: string | undefined;
-    let completion: ProviderCompletion | void = undefined;
     let usage: import('../shared/contracts.js').TokenUsage | null = null;
     try {
       const behavior = this.behavior();
@@ -89,37 +87,27 @@ export class GenerationCoordinator {
       if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.save_a_connection_first"));
       const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context,
         { lore: loreResolution, overshoot: behavior, turnInstruction: snapshot.turnInstruction });
-      this.store.saveRequest(id, request);
+      this.store.saveRequest(id, { ...request, recordedAt: new Date().toISOString() });
       this.changed({ kind: 'chat', chatId, detail: 'state' });
-      let lastCheckpoint = 0;
+      let lastPublished = 0;
       const publish = () => {
-        if (Date.now() - lastCheckpoint >= 250) {
+        if (Date.now() - lastPublished >= 250) {
           clearTimeout(updateTimer);
           updateTimer = undefined;
-          this.store.checkpoint(id, operation.text, operation.reasoning);
-          lastCheckpoint = Date.now();
+          lastPublished = Date.now();
           this.changed({ kind: 'chat', chatId, detail: 'stream' });
         } else if (!updateTimer) {
           updateTimer = setTimeout(() => {
             updateTimer = undefined;
             if (!operation.controller.signal.aborted && !this.stopping) this.changed({ kind: 'chat', chatId, detail: 'stream' });
-          }, 250 - (Date.now() - lastCheckpoint));
+          }, 250 - (Date.now() - lastPublished));
         }
       };
-      apiKey = this.store.apiKey(chatId);
-      completion = await this.provider.stream(request, apiKey, operation.controller.signal, delta => {
-        if (operation.controller.signal.aborted) return;
-        operation.text += delta;
-        publish();
-      }, delta => {
-        if (operation.controller.signal.aborted) return;
-        operation.reasoning += delta;
-        publish();
-      });
+      const { completion } = await operation.stream.read(this.provider, request, this.store.apiKey(chatId), operation.controller.signal,
+        attemptRecorder(this.store.sqlite, 'generation', chatId, id), publish);
       if (!this.stopping && !operation.controller.signal.aborted) {
-        responseReceived = Boolean(operation.text.trim());
         usage = completion?.usage ?? null;
-        this.store.finish(id, 'succeeded', operation.text, null, usage, operation.reasoning);
+        this.store.finish(id, 'succeeded', operation.stream.text, null, usage);
         this.changed({ kind: 'chat', chatId, detail: 'state' });
         if (drafting) return;
         // This is a separate ordinary memory job. Its Stop/failure/restart
@@ -131,10 +119,7 @@ export class GenerationCoordinator {
       if (this.stopping || operation.controller.signal.aborted) return;
       let diagnostic = error instanceof AppError ? error.localized ?? error.message : message("diagnostics.the_model_request_failed_or_timed_out_check");
       if (drafting && error instanceof AppError && error.code === 'empty_response') diagnostic = message('impersonate.empty');
-      const response = apiKey === undefined ? undefined
-        : captureResponse(operation.text, apiKey, error instanceof ProviderResponseError ? error : completion);
-      this.store.finish(id, 'failed', operation.text, diagnostic, response?.usage ?? usage, operation.reasoning,
-        { responseReceived: responseReceived ? true : undefined, response });
+      this.store.finish(id, 'failed', operation.stream.text, diagnostic, error instanceof ProviderResponseError ? error.details.usage ?? null : usage);
       this.changed({ kind: 'chat', chatId, detail: 'state' });
     } finally {
       clearUpdateTimer();
@@ -147,19 +132,19 @@ export class GenerationCoordinator {
     if (!operation || generation?.status !== 'running') throw new AppError(409, 'inactive_generation', message("errors.this_response_is_no_longer_active"));
     const diagnostic = generation.suggestionSession !== null ? message('impersonate.cancelled') : generation.continuationVariantId !== null ? null : message(generation.kind === 'regeneration'
       ? "diagnostics.regeneration_cancelled_the_selected_response_was_kept" : "app.response_cancelled_generate_response_before_next_turn");
-    this.store.finish(id, 'cancelled', operation.text, diagnostic, null, operation.reasoning);
+    operation.stream.flush();
+    this.store.finish(id, 'cancelled', operation.stream.text, diagnostic);
     operation.controller.abort();
     this.context.cancelForGeneration(id);
     this.changed({ kind: 'chat', chatId: generation.chatId, detail: 'state' });
   }
   async shutdown() {
     this.stopping = true;
-    for (const [id, operation] of this.active) {
-      this.store.checkpoint(id, operation.text, operation.reasoning);
+    for (const operation of this.active.values()) {
+      operation.stream.flush();
       operation.controller.abort();
     }
-    await this.guidance.shutdown();
-    await this.context.shutdown();
+    await Promise.all([this.guidance.shutdown(), this.context.shutdown()]);
     await this.loreRegex.close();
     await Promise.allSettled([...this.active.values()].map((operation) => operation.task));
     this.events.emit('shutdown');

@@ -1,3 +1,4 @@
+import type { LocalizedMessage } from './localization.js';
 import { z } from 'zod';
 
 export const responseTextLimit = 16_384;
@@ -36,3 +37,6 @@ export const savedResponseSchema = responseDetailsSchema.extend({
 export type ResponseFailure = z.infer<typeof responseFailureSchema>;
 export type ResponseDetails = z.infer<typeof responseDetailsSchema>;
 export type SavedResponse = z.infer<typeof savedResponseSchema>;
+
+/** The transcript owner also needs the full output when committing a story checkpoint. */
+export type ResponseCheckpoint = { response: SavedResponse; reasoning: string; text: string; completed: boolean; diagnostic?: LocalizedMessage };
