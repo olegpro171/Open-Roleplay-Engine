@@ -169,7 +169,7 @@ describe('summarization request gate', () => {
   it('does not expose raw transport errors or retry silently', async () => {
     const provider: Provider = { stream: vi.fn().mockRejectedValue(new Error('upstream-private-key-and-body')) };
     await expect(generateSummary(provider, request, '', new AbortController().signal))
-      .rejects.toMatchObject({ code: 'summary_request_failed', message: 'The summary request failed or timed out. Its source context must remain selected.' });
+      .rejects.toMatchObject({ code: 'summary_request_failed', message: 'The summary request failed or timed out.' });
     expect(provider.stream).toHaveBeenCalledTimes(1);
   });
 

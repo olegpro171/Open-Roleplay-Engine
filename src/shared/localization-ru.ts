@@ -1939,7 +1939,7 @@ export const russianMessages = {
   "errors.summary_preparation_was_cancelled_its_source_context_must": "Подготовка сводки отменена. Исходный контекст должен оставаться выбранным.",
   "errors.the_summarizer_returned_no_usable_text": "Модель сводок не вернула пригодного текста.",
   "errors.the_summary_stream_ended_before_completion_its_source": "Поток сводки оборвался до завершения. Исходный контекст должен оставаться выбранным.",
-  "errors.the_summary_request_failed_or_timed_out_its": "Запрос сводки завершился ошибкой или превысил время ожидания. Исходный контекст должен оставаться выбранным.",
+  "errors.the_summary_request_failed_or_timed_out_its": "Запрос сводки завершился ошибкой или превысил время ожидания.",
   "interface.clear_search": "Очистить поиск",
   "interface.is_invalid_edit_the_character_to_clear_or": "Поле «{{value}}» некорректно. Очистите или замените его в редакторе персонажа.",
   "interface.this_character_s_will_not_be_sent_enable": "Поле «{{value}}» этого персонажа не будет отправлено. Включите «{{value2}}» в выбранном шаблоне.",
