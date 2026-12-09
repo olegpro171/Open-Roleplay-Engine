@@ -10,6 +10,7 @@ $lockStream = $null
 $script:OreMaintenance = $null
 $script:OreMaintenanceStarted = $false
 $readyReceipt = $null
+$updateStatus = $null
 $preparedOnShutdown = $false
 $result = 1
 $failureDetails = @{}
@@ -56,8 +57,13 @@ try {
     } else { Test-OreInstalled $selection $tools }
     if (!$updates) { Show-OreMessage 'updatesPaused' }
     $checkForUpdate = $updates -and ![IO.Directory]::Exists($prepared) -and ![IO.File]::Exists($prepared)
-    $readyReceipt = Join-Path $Installation ('cache/ready-'+[guid]::NewGuid()+'.tmp')
+    $launchId = [guid]::NewGuid()
+    $readyReceipt = Join-Path $Installation ('cache/ready-'+$launchId+'.tmp')
     $env:ORE_LAUNCH_READY_RECEIPT = $readyReceipt
+    if ($LauncherVersion -gt 0 -and $checkForUpdate) {
+        $updateStatus = [IO.Path]::Combine($Installation,'cache',('update-'+$launchId+'.status'))
+    }
+    $env:ORE_LAUNCH_UPDATE_STATUS = $updateStatus
     $controller = Join-Path $tools 'portable-launch.mjs'
     $arguments = @($controller,$Installation,$selection.Application)
     $onOutput = $null
@@ -78,6 +84,7 @@ try {
             $script:OreMaintenanceStarted = $true
             try { $script:OreMaintenance = Start-OrePackageMaintenance $Installation $selection $LauncherVersion $checkForUpdate }
             catch {
+                Set-OreUpdateStatus $Installation $updateStatus 'finished'
                 Write-OreDiagnostic ($_.Exception.ToString())
                 if ($checkForUpdate) {
                     if ($null -ne $script:OrePendingUpdates) { $script:OrePendingUpdates.Enqueue(@{Id='backgroundUpdateFailed'; Parameters=@{}}) }
@@ -106,6 +113,10 @@ try {
     } catch { if ($script:OreReport) { Write-OreDiagnostic ($_.Exception.ToString()) } }
     finally {
         if ($lockStream) {
+            if ($updateStatus) {
+                Set-OreUpdateStatus $Installation $updateStatus
+                Set-OreUpdateStatus $Installation ($updateStatus+'.tmp')
+            }
             # The installer publishes this directory atomically after preparation.
             # Check under the lease after the worker stops, even if its last message was never displayed.
             $preparedOnShutdown = $result -eq 0 -and $checkForUpdate -and [IO.Directory]::Exists($prepared)

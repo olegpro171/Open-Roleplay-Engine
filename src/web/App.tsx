@@ -33,6 +33,8 @@ import { ownerPasswordMinLength, ownerPasswordMaxLength, type MemorySnapshot } f
 import { api, ApiError, datasetChanged } from './api';
 import { changeSchema } from '../shared/changes';
 import { observeServerEvents } from './server-events';
+import type { LauncherUpdate } from '../shared/launcher-update';
+import { LauncherUpdateNotice } from './LauncherUpdateNotice';
 import { RefreshQueue, fullRefresh, mergeRefreshRequests, scopeForChange, workspaceRefresh, type RefreshRequest, type RefreshScope, type ResumeRefresh } from './refresh-queue';
 import { useRequestPreview } from './useRequestPreview';
 import { RequestInspector, type InspectorView } from './RequestInspector';
@@ -182,6 +184,7 @@ export function App() {
   }, []);
   const [serverConnection, setServerConnection] = useState(0);
   const [online, setOnline] = useState(false);
+  const [launcherUpdate, setLauncherUpdate] = useState<LauncherUpdate | null>(null);
   const connected = online && !connectionWarning;
   const [tab, setTab] = useState<'story' | 'settings' | 'request' | 'library' | 'memory' | 'data'>(() => libraryLeave.drafts.recovered() ? 'library' : 'story');
   // Setup can take over the workspace tab while a saved chat stays selected.
@@ -609,7 +612,7 @@ export function App() {
       } catch { /* Unknown/older notifications reconcile from authoritative state. */ }
       if (scope) void refresh(scope);
     };
-    const stopEvents = observeServerEvents(opened, () => { setOnline(false); void refreshSession(); }, changed);
+    const stopEvents = observeServerEvents(opened, () => { setOnline(false); void refreshSession(); }, changed, setLauncherUpdate);
     const resume = () => {
       const check = refreshSession();
       void refresh(fullRefresh, 'initial');
@@ -1315,6 +1318,7 @@ export function App() {
     {connectionWarning === 'dismissed' && <div className="server-outage" role="status">
       <Icon name="ErrorOutline" />{t('app.server_unreachable')}
     </div>}
+    <LauncherUpdateNotice update={online ? launcherUpdate : null} />
   </header>;
   if (!session || !library) return <div className="app" style={appStyle}>
     {header}

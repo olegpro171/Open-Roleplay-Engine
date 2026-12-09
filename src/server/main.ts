@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { createApp } from './app.js';
+import { launcherUpdateFile } from './launcher-update.js';
 import { startupPaths, validateInstalledAssets } from './installation.js';
 
 // The launcher's IPC channel can close while imports/startup are still running.
@@ -29,6 +30,7 @@ progress('binding-listener');
 try {
   services = await createApp({
     ...paths,
+    launcherUpdate: process.connected ? launcherUpdateFile(process.env, process.platform) : undefined,
     listen: { host, port, signal: startup.signal, onBound: () => progress('initializing-services') },
     ...(certificate && key ? { https: { cert: readFileSync(certificate), key: readFileSync(key) } } : {}),
   });

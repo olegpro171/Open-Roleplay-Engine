@@ -10,6 +10,7 @@ import { refreshContext } from '../core/context-refresh.js';
 import { contextPresetSchema, summaryRetrySchema } from '../shared/context.js';
 import { memoryImpactTokenSchema } from '../shared/memory-cleanup.js';
 import { buildInfo } from './installation.js';
+import { LauncherUpdateObserver, type LauncherUpdateFile } from './launcher-update.js';
 import { BackupService } from './backups.js';
 import { attachmentDisposition, Downloads } from './downloads.js';
 import { downloadTokenSchema } from '../shared/downloads.js';
@@ -101,9 +102,11 @@ const characterSaveRequestLimit = characterCardLimits.recordBytes + pictureBase6
 export async function createApp(options: {
   database: string; databaseMustExist?: boolean; staticDirectory?: string; migrationsDirectory?: string; languagesDirectory?: string;
   provider?: Provider; https?: ServerOptions;
+  launcherUpdate?: LauncherUpdateFile;
   listen?: { host: string; port: number; signal: AbortSignal; onBound: () => void };
   lan?: { interfaces?: () => LanInterface[]; hostname?: () => Promise<string>; publishHostname?: PublishLanHostname | null; settingsFile?: string };
 }) {
+  const launcherUpdates = options.launcherUpdate && new LauncherUpdateObserver(options.launcherUpdate);
   const pictures = new PictureProcessor();
   const cardUploadShutdown = new AbortController();
   let processingCard = false;
@@ -1200,17 +1203,21 @@ export async function createApp(options: {
     reply.hijack();
     reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     const write = (frame: string) => {
+      if (reply.raw.destroyed || reply.raw.writableEnded) return;
       if (!auth.authenticated(request.cookies.session)) { reply.raw.end(); return; }
-      if (!reply.raw.destroyed) reply.raw.write(frame);
+      reply.raw.write(frame);
     };
     const changed = (change: Change = { kind: 'all' }) => write(`data: ${JSON.stringify(change)}\n\n`);
     const shutdown = () => reply.raw.end();
+    const unsubscribeLauncher = launcherUpdates?.subscribe(
+      update => write(`event: launcher-update\ndata: ${JSON.stringify(update)}\n\n`));
     // A named event proves liveness without triggering a data refresh.
     const ping = setInterval(() => write('event: heartbeat\ndata: {}\n\n'), eventHeartbeatMs);
     coordinator.events.on('changed', changed);
     coordinator.events.on('shutdown', shutdown);
     reply.raw.on('close', () => {
       clearInterval(ping);
+      unsubscribeLauncher?.();
       coordinator.events.off('changed', changed);
       coordinator.events.off('shutdown', shutdown);
     });

@@ -159,6 +159,14 @@ details:not([open])>.disclosure-summary>.ui-icon{transform:rotate(-90deg)}
   overflow-wrap:anywhere;
 }
 .server-outage > .ui-icon { width:16px; height:16px; }
+.topbar:has(> .launcher-update-notice) { z-index:21; }
+.launcher-update-notice {
+  position:absolute;
+  inset-block-start:calc(100% + 8px);
+  inset-inline-end:max(12px,env(safe-area-inset-right));
+  max-inline-size:min(24rem,calc(100% - 24px));
+}
+.launcher-update-notice > .inline-notice { margin:0; box-shadow:0 4px 16px var(--shadow); }
 
 .dropdown{position:relative;min-width:0;width:100%;font-weight:400}
 .select-trigger,.tag-filter-trigger{border:1px solid var(--control-border);border-radius:7px;background:var(--input-bg);color:var(--text)}

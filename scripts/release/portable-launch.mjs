@@ -29,6 +29,11 @@ const readyReceipt = receipt && process.platform === 'win32' &&
   process.env.ORE_PACKAGE_LEASE_HOME === home &&
   dirname(receipt) === resolve(home, 'cache') &&
   /^ready-[a-f0-9-]{36}\.tmp$/u.test(basename(receipt)) ? receipt : null;
+// Only the package helper supplies the matching readiness and update files.
+if (!readyReceipt || workingTree || process.argv[4] === '--source-installation' ||
+    process.env.ORE_LAUNCH_UPDATE_STATUS !== resolve(home, 'cache', `update-${basename(readyReceipt).slice(6, -4)}.status`)) {
+  delete process.env.ORE_LAUNCH_UPDATE_STATUS;
+}
 const startupStarted = performance.now();
 // The source and Windows package presenters opt in. Raw child output stays in the report.
 const terminalEvents = concise && (process.platform === 'win32'
