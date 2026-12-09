@@ -3,6 +3,7 @@ import { useLocale } from './localization';
 import { directSpeechRanges } from './direct-speech';
 import { ComposerViewportScroll, withTextLines } from './ComposerViewportScroll';
 import type { SearchRange } from './remark-search-match';
+import { resetTextUndo } from './text-undo';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type TextareaHTMLAttributes } from 'react';
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'defaultValue' | 'onChange'> & {
@@ -34,6 +35,7 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
     textarea.current = field;
     typedEmDash.current = null;
     if (!field) return;
+    resetTextUndo(field);
     // React's beforeinput is synthesized from textInput/keypress. Use the native
     // event to distinguish typing from paste, replacements and IME updates.
     const beforeInput = (event: InputEvent) => {
@@ -44,8 +46,7 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
       const extend = previousDash?.value === value && previousDash.caret === start && start === end;
       if (!extend && (value[start - 1] !== '-' || value[start - 2] === '-' || value[end] === '-')) return;
 
-      // Replacing through the browser's editor keeps this edit in native Undo.
-      // Its input event also publishes the final value through the usual onChange.
+      // Use the browser's editor so the substitution follows the same input path as typing.
       field.setSelectionRange(start - 1, end);
       if (document.execCommand('insertText', false, extend ? '---' : '—')) {
         event.preventDefault();
