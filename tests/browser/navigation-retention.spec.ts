@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
 import { navigateWorkspace } from './workspace-navigation';
-import { openChatTool } from './chat-tools';
+import { openChatTool, revealRequestJson } from './chat-tools';
 import { selectLibraryCategory } from './library-card-helpers';
 
 test('returning to Story keeps the selected saved suggestion and submits its text', async ({ page }) => {
@@ -140,8 +140,8 @@ test('the inspector reuses the visible history page and saved body when switchin
   const chooseSaved = async () => {
     await source.click();
     await page.getByRole('dialog').getByRole('button', { name: /succeeded/ }).click();
-    await page.getByRole('tab', { name: 'Request JSON' }).click();
-    await expect(page.getByTestId('request-body')).toContainText('I wait.');
+    await page.getByRole('tab', { name: 'Request' }).click();
+    await expect(await revealRequestJson(page)).toHaveValue(/I wait\./);
   };
   await chooseSaved();
   const initialLists = lists.length;

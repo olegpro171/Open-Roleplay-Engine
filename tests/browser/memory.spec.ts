@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { openChatTool } from './chat-tools';
+import { openChatTool, revealRequestJson } from './chat-tools';
 import { expect, devices, type Page } from '@playwright/test';
 import { test } from './appearance-test';
 import { themeSchema } from '../../src/shared/appearance';
@@ -169,9 +169,15 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const sizes = inspector.locator('.prompt-message .message-size');
   await expect(sizes).toHaveCount(lastRequest.request!.body.messages.length);
   for (const size of await sizes.all()) await expect(size).toHaveText(/\d/);
-  await inspector.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  await expect(inspector.getByTestId('request-body')).toContainText('synthetic-summary');
-  expect(JSON.parse(await inspector.getByTestId('request-body').innerText())).toEqual(lastRequest.request!.body);
+  await inspector.getByRole('tab', { name: 'Request', exact: true }).click();
+  const body = await revealRequestJson(page);
+  await expect(body).toHaveValue(/synthetic-summary/);
+  expect(JSON.parse(await body.inputValue())).toEqual(lastRequest.request!.body);
+  await inspector.getByRole('tab', { name: 'Response', exact: true }).click();
+  const summaryResponse = inspector.getByRole('tabpanel', { name: 'Response', exact: true });
+  await expect(summaryResponse.getByText('Finish reason', { exact: true })).toBeVisible();
+  await expect(summaryResponse.getByText('stop', { exact: true })).toBeVisible();
+  await expect(summaryResponse.getByText('Reasoning', { exact: true })).toHaveCount(0);
   await expect(inspector.getByRole('tab', { name: 'Compare', exact: true })).toHaveCount(0);
   expect(await request.get('/__test/requests').then(r => r.json())).toEqual(providerCalls);
   await page.getByRole('button', { name: 'Return to chat', exact: true }).first().click();

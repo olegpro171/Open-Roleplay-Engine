@@ -299,8 +299,8 @@ export function App() {
   const [contextExpanded, setContextExpanded] = useState(false);
   const [chatDetailsTarget, setChatDetailsTarget] = useState<HTMLDivElement | null>(null);
   const [inspectorRequestId, setInspectorRequestId] = useState('');
-  const [inspectorView, setInspectorView] = useState<InspectorView>('messages');
-  useEffect(() => { if (tab !== 'request') setInspectorView('messages'); }, [tab]);
+  const [inspectorView, setInspectorView] = useState<InspectorView | null>(null);
+  useEffect(() => { if (tab !== 'request') setInspectorView(null); }, [tab]);
   const toolComposerPosition = useRef<{ chatId: string; position: ReturnType<typeof readComposerPosition> } | null>(null);
   function openStoryTool(tool: 'settings' | 'memory' | 'request') {
     const field = composerForm.current?.elements.namedItem('turn-input');
@@ -1676,12 +1676,15 @@ export function App() {
         snapshot={displayed.snapshot} library={library} behavior={behaviorEditor} outcomes={composerNotices.outcomes} hasConnection={Boolean(snapshot.connection)} leaveGuard={memoryLeave}
         refreshId={displayed.refreshId} busy={busy || !memoryRead.value} run={command} preparation={preparing}
         openSettings={() => leaveMemory(() => setTab('settings'))} openPins={() => leaveMemory(openPins)} inspectRequest={id => leaveMemory(() => {
-          setInspectorRequestId(id); setInspectorView('messages'); setTab('request');
+          setInspectorRequestId(id); setInspectorView(null); setTab('request');
         })} editPreset={id => leaveMemory(() => openLibrary({ kind: 'contexts', id }))} />
     </ChatWorkspace>}
     {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}>
       <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
-        selectedId={inspectorRequestId} select={id => { setInspectorRequestId(id); if ((!id || !id.startsWith('generation:')) && inspectorView === 'compare') setInspectorView('messages'); }}
+        selectedId={inspectorRequestId} select={id => {
+          setInspectorRequestId(id);
+          if (inspectorView === 'compare' && !id.startsWith('generation:') || inspectorView === 'response' && !id) setInspectorView(null);
+        }}
         view={inspectorView} setView={setInspectorView} live={snapshot.connection && inspectionCurrent ? preview.request : null}
         liveError={liveError} hasConnection={Boolean(snapshot.connection)} retryLive={retryLive} openSettings={() => setTab('settings')}
         liveWarnings={memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []}

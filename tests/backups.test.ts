@@ -109,7 +109,8 @@ describe('portable backup persistence',() => {
       coverage:[], messageTokens:[4],
       budget:{ inputTokens:11,targetInputTokens:950,reservedOutputTokens:50,contextWindow:1000,verified:false as const,method:'test' } };
     source.guidance.recordRequest('main',command.requestId,request);
-    source.guidance.finish('main',command.requestId,'succeeded','Prefer short replies.',{inputTokens:5,outputTokens:4,totalTokens:9});
+    const response = { text: '{"change":true,"guide":"Prefer short replies."}', finishReason: 'stop' as const, httpStatus: 200, streamDone: true };
+    source.guidance.finish('main',command.requestId,'succeeded','Prefer short replies.',{inputTokens:5,outputTokens:4,totalTokens:9}, { response });
     expect(source.guidance.dismissUpdate('main', command.requestId)).toBe(true);
     source.guidance.restore('main',source.authorNote('main').revision,0);
     const second = { revision:source.authorNote('main').revision,requestId:randomUUID(),text:'Another edit' };
@@ -125,7 +126,7 @@ describe('portable backup persistence',() => {
     const saved = source.sqlite.prepare("SELECT request FROM guidance_operations WHERE status='updated'").pluck().get() as string;
     const { recordedAt, ...recorded } = JSON.parse(saved);
     expect(recordedAt).toEqual(expect.any(String));
-    expect(recorded).toEqual(request);
+    expect(recorded).toEqual({ ...request, response });
     expect(destination.sqlite.prepare("SELECT request,usage,notice_dismissed FROM guidance_operations WHERE status='updated'").get())
       .toEqual({request:saved,usage:JSON.stringify({inputTokens:5,outputTokens:4,totalTokens:9}), notice_dismissed:1});
     destination.guidance.restore('main',destination.authorNote('main').revision,1);

@@ -561,7 +561,7 @@ describe('persistent chat and generation', () => {
   });
 
   it('preserves a localized provider rate limit on the pending turn and allows an explicit retry', async () => {
-    mock.setMode(429);
+    mock.setMode('http-json-error');
     expect((await submit()).statusCode).toBe(202);
     const failed = await waitForIdle();
     expect(failed.turns).toHaveLength(1);
@@ -571,7 +571,9 @@ describe('persistent chat and generation', () => {
       error: expect.stringContaining('HTTP 429'),
       errorMessage: { key: 'errors.provider_rate_limit', fallback: failed.generations[0].error },
     });
-    expect(JSON.stringify(failed)).not.toMatch(/upstream-secret|synthetic-api-secret/);
+    expect(JSON.stringify(failed)).not.toMatch(/upstream-secret|upstream-header-secret|synthetic-api-secret/);
+    const inspection = { httpStatus: 429, failure: 'provider_error', providerCode: 'insufficient_quota' };
+    expect(failed.generations[0].request?.response).toEqual(inspection);
     expect(mock.requests).toHaveLength(1);
 
     mock.setMode('normal');
@@ -580,9 +582,33 @@ describe('persistent chat and generation', () => {
     expect(retried.turns).toHaveLength(1);
     expect(retried.turns[0]).toMatchObject({ id: failed.turns[0].id, complete: true });
     expect(retried.generations.find(generation => generation.id === failed.generations[0].id)).toMatchObject({
-      status: 'failed', errorMessage: failed.generations[0].errorMessage,
+      status: 'failed', errorMessage: failed.generations[0].errorMessage, request: { response: inspection },
     });
     expect(mock.requests).toHaveLength(2);
+  });
+
+  it('retains the partial stream response, provider error and usage across restart without dispatching', async () => {
+    mock.setMode('stream-error');
+    await submit();
+    const failed = await waitForIdle();
+    const generation = failed.generations[0];
+    expect(generation).toMatchObject({
+      status: 'failed', partialText: 'The lantern ', usage: { inputTokens: 321, outputTokens: 17 },
+      request: { response: { failure: 'provider_event_error', httpStatus: 200, streamDone: false,
+        providerCode: 'overloaded_error', text: 'The lantern ', usage: { totalTokens: 338 } } },
+    });
+    expect(failed.turns[0]).toMatchObject({ complete: false, assistant: { text: '' } });
+    await instance.app.close();
+    instance = await createApp({ database: join(directory, 'chat.sqlite') });
+    const path = `/api/chats/main/generations/${generation.id}/response`;
+    const read = (url: string, session?: string) => instance.app.inject({ url, headers: { host: 'localhost', ...(session && { cookie: session }) } });
+    expect((await read(path, cookie)).json()).toEqual({ ...generation.request!.response, reasoningAvailable: true });
+    expect((await read(path.replace('/main/', '/another-branch/'), cookie)).statusCode).toBe(404);
+    expect((await read(path)).statusCode).toBe(401);
+    const history = await read('/api/chats/main/requests?page=1', cookie);
+    expect(history.json().items).toMatchObject([{ status: 'failed', requestAvailable: true }]);
+    expect(history.body).not.toMatch(/overloaded_error|The lantern|upstream-secret/);
+    expect(mock.requests).toHaveLength(1);
   });
 
   it('counts only the requested saved summary revision in its own branch', async () => {
@@ -669,6 +695,7 @@ describe('persistent chat and generation', () => {
 
     const step = saved.steps[0];
     const recorded: RequestPreview = step.request;
+    expect(recorded.response).toEqual({ httpStatus: 503, failure: 'provider_error' });
     const messageTokens = recorded.body.messages.map(message => countText(message.content));
     expect(recorded.messageTokens).toEqual(messageTokens);
     expect(mock.requests[0].body).toEqual(recorded.body);

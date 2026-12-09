@@ -3,7 +3,7 @@ import { message } from '../shared/localization.js';
 import type { RequestPreview } from '../shared/contracts.js';
 import { inspectorKey, type InspectorAttempt, type InspectorHistoryPage, type InspectorSavedUtility } from '../shared/request-history.js';
 
-type Row = Omit<InspectorAttempt, 'id' | 'usage' | 'errorMessage' | 'requestAvailable'> & {
+type Row = Omit<InspectorAttempt, 'id' | 'usage' | 'errorMessage' | 'requestAvailable' | 'resultError'> & {
   usage: string | null; errorMessage: string | null; requestAvailable: number;
 };
 
@@ -53,13 +53,17 @@ export function inspectorHistory(db: Database, chatId: string, input: { page: nu
       (SELECT count(*) FROM guidance_operations WHERE chat_id = @chatId AND request IS NOT NULL)`).pluck().get(params) as number;
     const totalPages = Math.max(1, Math.ceil(count / input.limit));
     const page = Math.min(input.page, totalPages);
-    const parse = ({ usage, errorMessage, requestAvailable, error, ...row }: Row): InspectorAttempt => ({
-      ...row, id: inspectorKey(row.source, row.requestId), requestAvailable: Boolean(requestAvailable),
-      usage: usage ? JSON.parse(usage) as InspectorAttempt['usage'] : null,
-      error: row.status === 'succeeded' ? null : error,
-      errorMessage: row.status === 'succeeded' ? null : errorMessage ? JSON.parse(errorMessage) as InspectorAttempt['errorMessage']
-        : row.status === 'failed' && !error ? message('inspector.error_unavailable') : null,
-    });
+    const parse = ({ usage, errorMessage, requestAvailable, error, ...row }: Row): InspectorAttempt => {
+      const diagnostic = errorMessage ? JSON.parse(errorMessage) as InspectorAttempt['errorMessage'] : null;
+      const resultError = row.status === 'succeeded' ? diagnostic ?? error : null;
+      return {
+        ...row, id: inspectorKey(row.source, row.requestId), requestAvailable: Boolean(requestAvailable),
+        usage: usage ? JSON.parse(usage) as InspectorAttempt['usage'] : null,
+        error: row.status === 'succeeded' ? null : error,
+        errorMessage: row.status === 'succeeded' ? null : diagnostic ?? (row.status === 'failed' && !error ? message('inspector.error_unavailable') : null),
+        ...(resultError ? { resultError } : {}),
+      };
+    };
     const rows = db.prepare(`${candidates} ${descriptor}
       ORDER BY createdAt DESC, source, sequence DESC LIMIT @limit OFFSET @offset`)
       .all({ ...params, limit: input.limit, offset: (page - 1) * input.limit }) as Row[];
@@ -85,4 +89,13 @@ export function inspectedUtility(db: Database, chatId: string, source: 'memory' 
   return row ? { request: JSON.parse(row.request) as RequestPreview,
     ...(row.rejectedText === null ? {} : { rejectedText: row.rejectedText }),
   } : null;
+}
+
+export function inspectedStoryResponse(db: Database, chatId: string, id: string) {
+  return db.prepare(`SELECT json_extract(request, '$.response') AS response,
+    reasoning_text <> '' AS reasoningAvailable,
+    CASE WHEN json_type(request, '$.response') IS NULL THEN partial_text END AS text FROM generations
+    WHERE chat_id = ? AND id = ? AND request IS NOT NULL AND status <> 'running'`).get(chatId, id) as {
+    response: string | null; text: string | null; reasoningAvailable: number;
+  } | undefined;
 }

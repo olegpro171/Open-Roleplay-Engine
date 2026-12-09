@@ -99,6 +99,8 @@ export type RequestPreview = {
   responseReceived?: true;
   /** Local-only request diagnostic; never sent to a provider. */
   requestError?: import('./localization.js').LocalizedMessage;
+  /** Local-only response inspection for a retained attempt. */
+  response?: import('./request-response.js').SavedResponse;
   layout?: PromptEntry[];
   /** Per-message content estimates in body order when there is no source layout. */
   messageTokens?: number[];

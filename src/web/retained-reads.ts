@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { RequestEstimate, SuggestionChoice, MemorySnapshot } from '../shared/contracts';
 import type { ContextHistory, ContextInspection } from '../shared/context';
 import type { PinList } from '../shared/transcript';
-import type { InspectorHistoryPage, InspectorSavedUtility } from '../shared/request-history';
+import type { InspectorHistoryPage, InspectorSavedUtility, InspectorStoryResponse } from '../shared/request-history';
 import type { GuideVersion } from '../shared/guidance';
 import type { BuildInfo } from '../shared/build-info';
 import type { BranchSearchQuery } from '../shared/branch-search';
@@ -56,6 +56,7 @@ export class BranchReads {
   frames = new RecentReads<ContextHistory>();
   counts = new RecentReads<number>(64);
   requests = new RecentReads<InspectorSavedUtility | null>(1, 1_000_000);
+  responses = new RecentReads<InspectorStoryResponse>(1);
   history = new RecentReads<InspectorHistoryPage>();
   pins = new RecentReads<PinList>();
   reasoning = new RecentReads<string>();

@@ -7,7 +7,7 @@ import { defaultContinuationInstruction as continuationInstruction } from '../..
 import type { ChatSnapshot, RequestBody } from '../../src/shared/contracts';
 import { defaultContextPreset } from '../../src/shared/context';
 import { test } from './isolated-app';
-import { openChatTool } from './chat-tools';
+import { openChatTool, revealRequestJson } from './chat-tools';
 import { compactPrompt } from '../support/compact-prompt';
 
 const shippedInstruction = defaultPrompt.continuationInstruction ?? '';
@@ -84,10 +84,9 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     let previewedBody: RequestBody | undefined;
     if (theme === 'dark' && device === 'desktop') {
       await openChatTool(page, 'Request inspector');
-      await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-      const body = page.getByTestId('request-body');
-      await expect(body).toContainText(resolvedShippedInstruction);
-      previewedBody = JSON.parse(await body.innerText());
+      await page.getByRole('tab', { name: 'Request', exact: true }).click();
+      previewedBody = JSON.parse(await (await revealRequestJson(page)).inputValue());
+      expect(previewedBody?.messages.some(message => message.content.includes(resolvedShippedInstruction))).toBe(true);
       await navigateWorkspace(page, 'Story');
     }
 
@@ -270,10 +269,9 @@ test('a saved prompt controls future continuation previews and requests', async 
   await expect(setting).toHaveValue(custom);
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
-  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  const body = page.getByTestId('request-body');
-  await expect(body).toContainText('Move Character to the doorway. Wait for You.');
-  const preview: RequestBody = JSON.parse(await body.innerText());
+  await page.getByRole('tab', { name: 'Request', exact: true }).click();
+  const preview: RequestBody = JSON.parse(await (await revealRequestJson(page)).inputValue());
+  expect(preview.messages.some(message => message.content.includes('Move Character to the doorway. Wait for You.'))).toBe(true);
   expect(preview.messages).toContainEqual(outgoing);
   expect(preview.messages).not.toContainEqual({ role: 'user', content: resolvedShippedInstruction });
   await navigateWorkspace(page, 'Story');

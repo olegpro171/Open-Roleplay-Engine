@@ -6,7 +6,6 @@ import { useRetainedRead } from './useRetainedRead';
 import { api } from './api';
 import { CopyText } from './CopyText';
 import { FadingLabel } from './Controls';
-import { DisclosureSummary } from './DisclosureSummary';
 import { EditorTabs } from './EditorTabs';
 import { Icon } from './Icon';
 import { locale, t, useLocale, type MessageText } from './localization';
@@ -15,12 +14,14 @@ import { BudgetBreakdown, LoreInspection, RequestInputGauge, requestWarnings } f
 import { RequestMessages } from './RequestMessages';
 import { useRequestHistory } from './useRequestHistory';
 import type { InspectorAttempt, InspectorSavedUtility } from '../shared/request-history';
-import { RejectedSummary } from './RejectedSummary';
+import { RequestResponse } from './RequestResponse';
 import { WarningMessages } from './WarningDialog';
 
 const TextComparison = lazy(() => import('./TextComparison').then(module => ({ default: module.TextComparison })));
-const views = [['messages', 'marker_picker.messages'], ['context', 'app.context'], ['body', 'inspector.payload']] as const;
-const savedViews = [...views, ['compare', 'inspector.compare']] as const;
+const views = [['messages', 'marker_picker.messages'], ['context', 'app.context'], ['request', 'inspector.request']] as const;
+const responseView = ['response', 'inspector.response'] as const;
+const utilityViews = [...views, responseView] as const;
+const savedViews = [...utilityViews, ['compare', 'inspector.compare']] as const;
 export type InspectorView = typeof savedViews[number][0];
 
 function useSavedRequest(chatId: string, attempt: InspectorAttempt | null) {
@@ -30,7 +31,7 @@ function useSavedRequest(chatId: string, attempt: InspectorAttempt | null) {
     : null;
   const isGeneration = attempt?.source === 'generation';
   const cache = useBranchReads().requests;
-  const key = path && JSON.stringify([path, attempt?.status]);
+  const key = path && JSON.stringify([path, attempt?.status, attempt?.resultError]);
   const read = useRetainedRead(cache, key, async signal => {
     if (!path) return null;
     if (!isGeneration) return api<InspectorSavedUtility>(path, 'GET', undefined, signal);
@@ -51,24 +52,21 @@ function RequestContext({ request, historical, utility }: { request: RequestPrev
   </>;
 }
 
-function RequestPayload({ request }: { request: RequestPreview }) {
+function RequestParameters({ request }: { request: RequestPreview }) {
   useLocale();
-  const body = useMemo(() => JSON.stringify(request.body, null, 2), [request.body]);
-  const parameters = useMemo(() => {
-    const { messages, ...parameters } = request.body;
-    return JSON.stringify(parameters, null, 2);
-  }, [request.body]);
+  const { messages, ...parameters } = request.body;
   return <>
     <h2>{t('app.endpoint')}</h2>
     <code className="inspector-endpoint">{request.endpoint}</code>
-    <details className="inspector-sources">
-      <DisclosureSummary>{t('prompt_peek.effective_request_parameters')}</DisclosureSummary>
-      <pre>{parameters}</pre>
-    </details>
-    <div className="inspector-section-heading"><h2>{t('app.request_body')}</h2>
-      <CopyText text={() => body} label={t('inspector.copy_json')} manualLabel={t('inspector.copy_manually')} />
+    <div className="inspector-section-heading">
+      <h2 id="inspector-parameters-heading">{t('prompt_peek.effective_request_parameters')}</h2>
+      <CopyText text={() => JSON.stringify(request.body, null, 2)} label={t('inspector.copy_request_json')} manualLabel={t('inspector.copy_manually')} />
     </div>
-    <pre className="inspector-json" data-testid="request-body">{body}</pre>
+    <dl className="inspector-parameters" aria-labelledby="inspector-parameters-heading">
+      {Object.entries(parameters).map(([name, value]) => <div key={name}>
+        <dt><code>{name}</code></dt><dd><code>{JSON.stringify(value, null, 2)}</code></dd>
+      </div>)}
+    </dl>
   </>;
 }
 
@@ -84,7 +82,7 @@ function CompareBodies({ saved, live }: { saved: RequestPreview; live: RequestPr
 
 type InspectorProps = {
   chatId: string; historyChange: string; selectedId: string; select: (id: string) => void;
-  view: InspectorView; setView: (view: InspectorView) => void;
+  view: InspectorView | null; setView: (view: InspectorView | null) => void;
   live: RequestPreview | null; liveError: MessageText; hasConnection: boolean; retryLive: () => void; openSettings: () => void;
   liveWarnings: MessageText[]; budgetNotice: ReactNode;
 };
@@ -100,7 +98,13 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
   const request = historical ? saved.result?.saved?.request : live;
   const canCompare = selected?.source === 'generation';
   const utility = historical && !canCompare;
-  const active = !canCompare && view === 'compare' ? 'messages' : view;
+  const failed = selected?.status === 'failed' || Boolean(selected?.resultError);
+  const defaultView = failed || selected && selected.status !== 'running' && !selected.requestAvailable ? 'response' : 'messages';
+  const requestedView = view ?? defaultView;
+  const active = requestedView === 'compare' && !canCompare || requestedView === 'response' && !historical ? 'messages' : requestedView;
+  const tabs = request ? canCompare ? savedViews : historical ? utilityViews : views
+    : selected && active === 'response' ? [responseView] : [];
+  const diagnostic = selected?.resultError ?? selected?.errorMessage ?? selected?.error;
   const liveStatus = hasConnection && liveError
     ? <ReadFailure message={liveError} retry={retryLive} label={t('app.retry_preview')} />
     : <div className="inspector-notice" role="status">
@@ -118,30 +122,36 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
         <FadingLabel className="select-label" label={selectedLabel} /><Icon name="ArrowShortBottom" />
       </button></label>
     {pickerOpen && <RequestHistoryPicker history={history} selectedId={selectedId} close={() => setPickerOpen(false)}
-      select={id => { select(id); setPickerOpen(false); }} />}
+      select={id => {
+        const choice = history.items.find(item => item.id === id);
+        if (choice?.status === 'failed' || choice?.resultError || choice && !choice.requestAvailable) setView(null);
+        select(id);
+        setPickerOpen(false);
+      }} />}
     {!pickerOpen && history.error && <ReadFailure message={history.error} retry={history.retry} />}
-    {(selected?.errorMessage || selected?.error) && <InlineNotice role="status" tone="neutral" title={t('notice.saved_outcome')} message={selected.errorMessage ?? selected.error} />}
+    {diagnostic && <InlineNotice role="status" tone={failed ? 'error' : 'neutral'}
+      title={t(selected?.resultError ? 'inspector.result_rejected' : failed ? 'inspector.request_failed' : 'notice.saved_outcome')}
+      message={diagnostic} />}
     {request && <div className="inspector-overview">
       <div className="inspector-identity"><span className="eyebrow">{t(historical ? 'inspector.saved' : 'inspector.preview')}</span>
         <strong>{request.body.model}</strong><span className="small muted">{t('transcript_import.messages', { count: request.body.messages.length })}</span></div>
       <div className="inspector-budget"><RequestInputGauge budget={request.budget} />{!historical && budgetNotice}</div>
     </div>}
-    {saved.result?.saved?.rejectedText !== undefined && <RejectedSummary text={saved.result.saved.rejectedText} />}
-    {selected && <p className="small muted inspector-usage">{selected.usage ? t('app.provider_reported_input_output_tokens', {
-      value: selected.usage.inputTokens.toLocaleString(locale()), value2: selected.usage.outputTokens.toLocaleString(locale()),
-    }) : t('inspector.no_usage')}</p>}
     <WarningMessages key={selectedId} messages={[...(historical ? [] : liveWarnings), ...requestWarnings(request)]} />
     {!historical && !live && liveStatus}
     {historical && !request && (saved.result?.error
       ? <ReadFailure key={selectedId} message={saved.result.error} retry={saved.retry} />
-      : (selected || !history.error) && <p className="inspector-notice" role="status">{savedStatus}</p>)}
-    {request && <>
-      <EditorTabs id="request-view" label={t('app.request_inspector')} tabs={canCompare ? savedViews : views} active={active} select={setView} className="tabs library-editor-tabs inspector-tabs" />
+      : (active !== 'response' || !selected?.requestAvailable) && (selected || !history.error) && <p className="inspector-notice" role="status">{savedStatus}</p>)}
+    {tabs.length > 0 && <>
+      <EditorTabs id="request-view" label={t('app.request_inspector')} tabs={tabs} active={active} select={setView} className="tabs library-editor-tabs inspector-tabs" />
       <div key={selectedId} id={`request-view-${active}-panel`} role="tabpanel" aria-labelledby={`request-view-${active}-tab`} className="inspector-view">
-        <RequestMessages request={request} visible={active === 'messages'} scrollPanel={scrollPanel} />
-        {active === 'context' && <RequestContext request={request} historical={historical} utility={utility} />}
-        {active === 'body' && <RequestPayload request={request} />}
-        {active === 'compare' && <>
+        {request && <RequestMessages request={request} visible={active === 'messages'} scrollPanel={scrollPanel} />}
+        {request && active === 'context' && <RequestContext request={request} historical={historical} utility={utility} />}
+        {request && active === 'request' && <RequestParameters request={request} />}
+        {active === 'response' && selected && <RequestResponse chatId={chatId} attempt={selected} request={request}
+          rejectedText={saved.result?.saved?.rejectedText} loading={selected.requestAvailable && !saved.result}
+          readFailed={Boolean(saved.result?.error)} />}
+        {request && active === 'compare' && <>
           <h2>{t('inspector.compare_bodies')}</h2>
           <p className="small muted">{t('inspector.compare_help')}</p>
           {live ? <CompareBodies saved={request} live={live} /> : liveStatus}

@@ -1781,7 +1781,7 @@ export class Store {
     if (this.generation(id)?.status !== 'running') return false;
     this.db.update(schema.generations).set({ partialText, ...(reasoningText !== undefined ? { reasoningText } : {}), updatedAt: new Date().toISOString() }).where(eq(schema.generations.id, id)).run(); return true;
   }
-  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string, responseReceived = false) {
+  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string, inspection?: Pick<RequestPreview, 'responseReceived' | 'response'>) {
     const outcome = outcomeMessage(error);
     return this.sqlite.transaction(() => {
       const generation = this.generation(id);
@@ -1822,7 +1822,7 @@ export class Store {
       const discardOutput = status === 'cancelled' && (continuation || generation.turnId === null);
       this.db.update(schema.generations).set({
         status, partialText: discardOutput ? '' : text,
-        ...(responseReceived && generation.request ? { request: { ...generation.request, responseReceived: true } } : {}),
+        ...(inspection && generation.request ? { request: { ...generation.request, ...inspection } } : {}),
         reasoningText: discardOutput ? '' : (reasoningText ?? generation.reasoningText),
         error: outcome.error, errorMessage: outcome.errorMessage ?? null, usage, updatedAt: new Date().toISOString(),
       }).where(eq(schema.generations.id, id)).run();

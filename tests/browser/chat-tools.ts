@@ -69,6 +69,31 @@ export async function openChatTool(page: Page, name: 'Chat settings' | 'Inspect 
   await clickChatTool(page, name, 'Chat details');
 }
 
+// Exercise the manual-copy path so these checks work without host clipboard access.
+export async function revealRequestJson(page: Page) {
+  const restore = await page.evaluateHandle(() => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const execCommand = document.execCommand;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    document.execCommand = () => false;
+    return () => {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+      document.execCommand = execCommand;
+    };
+  });
+  try {
+    const panel = page.getByRole('tabpanel', { name: 'Request', exact: true });
+    await panel.getByRole('button', { name: 'Copy request JSON', exact: true }).click();
+    const field = panel.getByRole('textbox', { name: 'Copy the selected JSON manually.' });
+    await expect(field).toBeVisible();
+    return field;
+  } finally {
+    await restore.evaluate(reset => reset());
+    await restore.dispose();
+  }
+}
+
 async function clickChatTool(page: Page, name: string, detailsName: string) {
   const tool = page.locator('.story-meta').getByRole('button', { name, exact: true });
   const collapsedDetails = page.getByRole('button', { name: new RegExp(detailsName + '$'), expanded: false });

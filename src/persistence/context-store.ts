@@ -19,6 +19,7 @@ import { assembleRequest } from '../core/prompt.js';
 import { validateSummary } from '../core/summary-validation.js';
 import { emptyContextState, refKey, type SummaryRetry, type ContextJob, type ContextJobDetails, type ContextHistory, type ContextOperation, type ContextPlan, type ContextSnapshot, type ContextState, type ContextStep, type PreparationDeletionPreview, type SummaryNode, type SummaryRef, type RepairAction } from '../shared/context.js';
 import type { EngineSnapshot, RequestPreview } from '../shared/contracts.js';
+import type { SavedResponse } from '../shared/request-response.js';
 import { hasPromptMarker } from '../shared/library.js';
 import type { LoreResolution } from '../shared/lorebook.js';
 import { exportSelectedSummaryText, exportSummaryFile, importSummaryState } from '../core/summary-file.js';
@@ -329,17 +330,19 @@ export class ContextStore {
     if (!step || step.status !== 'running') throw new AppError(409, 'duplicate_context_result', message("errors.this_summary_step_has_already_been_resolved"));
     return step;
   }
-  recordRequestSuccess(step: ContextStep) {
+  recordRequestSuccess(step: ContextStep, response: SavedResponse) {
     const saved = this.pendingStep(step.jobId, step.id);
-    this.saveStep({ ...saved, requestStatus: 'succeeded' });
+    this.saveStep({ ...saved, requestStatus: 'succeeded', request: saved.request && { ...saved.request, response } });
   }
-  failAttempt(step: ContextStep, error: string | LocalizedMessage, rejectedText?: string) {
+  failAttempt(step: ContextStep, error: string | LocalizedMessage, response?: SavedResponse, rejectedText?: string) {
     const outcome = outcomeMessage(error);
     this.sqlite.transaction(() => {
       const job = this.job(step.jobId);
       this.current(job);
       const saved = this.pendingStep(job.id, step.id);
-      this.saveStep({ ...saved, status: 'failed', ...outcome, ...(job.mode === 'repair' && rejectedText !== undefined ? { rejectedText } : {}) });
+      this.saveStep({ ...saved, status: 'failed', ...outcome,
+        ...(saved.request && response && !saved.request.response ? { request: { ...saved.request, response } } : {}),
+        ...(job.mode === 'repair' && rejectedText !== undefined ? { rejectedText } : {}) });
     })();
   }
   completeStep(attempt: ContextStep, text: string, prior: SummaryRef[], replay?: ReplayFrame): { node: SummaryNode } & ReplayRevisions {

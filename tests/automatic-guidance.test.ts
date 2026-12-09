@@ -7,6 +7,7 @@ import { afterEach, expect, test } from 'vitest';
 import { databaseSchemaVersion } from '../src/shared/build-info.js';
 import { Store } from '../src/persistence/store.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
+import { inspectedUtility } from '../src/persistence/request-history.js';
 import type { Provider } from '../src/provider/openai.js';
 import type { RequestPreview } from '../src/shared/contracts.js';
 import type { TurnEditCommand } from '../src/shared/guidance.js';
@@ -91,16 +92,19 @@ test.each([['stop', 'succeeded'], ['length', 'failed']] as const)(
   'reports the %s request independently of applying guidance', async (finish, status) => {
     const f = fixture();
     f.setLearning(true);
-    f.result('not JSON', finish);
+    f.result('not JSON with test-secret', finish);
     const edit = f.input('A changed answer');
     f.start(edit);
     await f.settle('failed');
     const history = () => f.store.requestHistory('main', { page: 1, limit: 10 });
     expect(history().items).toMatchObject([{ status, error: status === 'succeeded' ? null : expect.stringMatching(/stream ended/) }]);
+    if (finish === 'stop') expect(history().items[0].resultError).toMatchObject({ key: 'inspector.guidance_invalid_response' });
     expect(f.store.guidance.text('main')).toBe('');
     expect(() => f.store.guidance.compare('main', 1)).toThrow();
     await f.reopen();
     expect(history().items[0]?.status).toBe(status);
+    const saved = inspectedUtility(f.store.sqlite, 'main', 'guidance', edit.requestId);
+    expect(saved?.request.response).toMatchObject({ text: 'not JSON with …', finishReason: finish });
   });
 
 test('learns from the actual selected historical response after an ordinary edit and replays one command once', async () => {
@@ -392,9 +396,10 @@ test('captures an edited alternative when it is back in history, and copies its 
   const branch = f.store.commitBranch('main',copy,source,source.snapshot.context);
   expect(f.store.guidance.history(branch,100)).toMatchObject([{kind:'edit',source:2}]);
   const saved = f.store.sqlite.prepare('SELECT request FROM guidance_operations WHERE chat_id=?').pluck().get('main') as string;
-  const { recordedAt, ...recorded }: RequestPreview = JSON.parse(saved);
+  const { recordedAt, response, ...recorded }: RequestPreview = JSON.parse(saved);
   expect(recordedAt).toEqual(expect.any(String));
   expect(recorded).toEqual(f.calls[0]);
+  expect(response).toMatchObject({ text: '{"change":true,"guide":"Terse prose."}', finishReason: 'stop' });
   expect(f.store.sqlite.prepare('SELECT turn_id,request FROM guidance_operations WHERE chat_id=?').get(branch))
     .toMatchObject({turn_id:f.store.readTurns(branch)[1].id,request:saved});
   expect(f.calls).toHaveLength(1);

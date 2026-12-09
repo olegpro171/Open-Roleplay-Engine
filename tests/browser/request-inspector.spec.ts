@@ -2,9 +2,109 @@ import { expect } from '@playwright/test';
 import { defaultPrompt } from '../../src/shared/library';
 import { themeSchema } from '../../src/shared/appearance';
 import type { GenerationPage, RequestPreview } from '../../src/shared/contracts';
-import { openChatTool } from './chat-tools';
+import { syntheticFailedReasoning } from '../support/mock-provider';
+import { openChatTool, revealRequestJson } from './chat-tools';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
+
+for (const theme of themeSchema.options) {
+  test(`inspects failed and completed responses in the ${theme} theme`, async ({ page, context, browserApp }, testInfo) => {
+    const { chatId, state, calls, setMode, setTheme, write } = await setupScene(page);
+    await setTheme(theme);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: browserApp.url });
+    const start = async (mode: string, retry = false) => {
+      await setMode(mode);
+      const { revision, generations } = await state();
+      await write(`/api/chats/${chatId}/${retry ? 'retry' : 'turns'}`, {
+        revision, requestId: crypto.randomUUID(), ...(!retry && { text: 'I lift the lantern.' }),
+      });
+      await expect.poll(async () => (await state()).generations).toMatchObject([
+        { status: mode === 'normal' ? 'succeeded' : 'failed' }, ...generations,
+      ]);
+    };
+    await start('http-json-error');
+    await start('stream-error', true);
+    await start('normal', true);
+    await openChatTool(page, 'Request inspector');
+    const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+    const source = inspector.getByRole('button', { name: 'Inspect request' });
+    const choose = async (status: RegExp, index = 0) => {
+      await source.click();
+      await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: status }).nth(index).click();
+    };
+    const responseTab = inspector.getByRole('tab', { name: 'Response', exact: true });
+    const response = inspector.getByRole('tabpanel', { name: 'Response', exact: true });
+    const reasoningToggle = response.locator('summary').filter({ hasText: /^Reasoning$/ });
+    const reasoning = response.locator('details > pre');
+    const output = response.locator(':scope > pre');
+    const outputTokens = response.locator('dl > div').filter({ has: page.getByText('Output tokens', { exact: true }) }).locator('dd');
+    const reasoningReads: string[] = [];
+    page.on('request', request => { if (request.url().endsWith('/reasoning')) reasoningReads.push(request.url()); });
+    const streamAttempt = (await state()).generations[1].id;
+    const reasoningPath = `**/generations/${streamAttempt}/reasoning`;
+    if (theme === 'dark') await page.route(reasoningPath, route => route.fulfill({ status: 503,
+      json: { message: 'Synthetic reasoning read failure.' } }), { times: 1 });
+    await expect(responseTab).toHaveCount(0);
+    await choose(/failed$/);
+    await expect(responseTab).toHaveAttribute('aria-selected', 'true');
+    await expect(response.getByText('overloaded_error', { exact: true })).toBeVisible();
+    await expect(response.getByText('Missing', { exact: true })).toBeVisible();
+    await expect(response.getByRole('heading', { name: 'Partial model output' })).toBeVisible();
+    await expect(output).toHaveText('The lantern');
+    await expect(reasoningToggle).toBeVisible();
+    await expect(reasoning).toBeHidden();
+    await expect(outputTokens).toHaveText('17');
+    expect(reasoningReads).toEqual([]);
+    await reasoningToggle.press('Enter');
+    if (theme === 'dark') {
+      await expect(response.getByRole('alert')).toContainText('Synthetic reasoning read failure.');
+      await expect(output).toHaveText('The lantern');
+      await response.getByRole('button', { name: 'Retry', exact: true }).click();
+    }
+    await expect(reasoning).toBeVisible();
+    expect(await reasoning.textContent()).toBe(syntheticFailedReasoning);
+    expect(reasoningReads).toHaveLength(theme === 'dark' ? 2 : 1);
+    await response.getByRole('button', { name: 'Copy debug details', exact: true }).click();
+    const streamDebug = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+    expect(streamDebug).toMatchObject({ httpStatus: 200, providerCode: 'overloaded_error', streamDone: false, usage: { outputTokens: 17 } });
+    expect(streamDebug).not.toHaveProperty('text');
+    expect(streamDebug).not.toHaveProperty('reasoning');
+    await response.getByRole('button', { name: 'Copy output', exact: true }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('The lantern ');
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await inspector.evaluate(node => { node.scrollTop = 0; });
+      await expect(responseTab).toBeInViewport({ ratio: 1 });
+      expect(await inspector.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      if (width !== 320) await page.screenshot({ path: testInfo.outputPath(`partial-response-${width}.png`) });
+      await reasoning.locator('..').screenshot({ path: testInfo.outputPath(`reasoning-${width}.png`) });
+    }
+    await response.locator('dl').screenshot({ path: testInfo.outputPath('debug-details-320.png') });
+
+    await choose(/failed$/, 1);
+    await expect(response.getByText('429', { exact: true })).toBeVisible();
+    await expect(response.getByText('insufficient_quota', { exact: true })).toBeVisible();
+    await expect(response.getByText('No model output was saved for this attempt.')).toBeVisible();
+    await expect(output).toHaveCount(0);
+    await expect(reasoningToggle).toHaveCount(0);
+    await response.getByRole('button', { name: 'Copy debug details', exact: true }).click();
+    const debug = await page.evaluate(() => navigator.clipboard.readText());
+    expect(JSON.parse(debug)).toMatchObject({ httpStatus: 429, providerCode: 'insufficient_quota' });
+    expect(debug).not.toContain('upstream-secret');
+    await inspector.getByRole('tab', { name: 'Request' }).click();
+    await inspector.getByRole('button', { name: 'Copy request JSON', exact: true }).click();
+    expect(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))).toEqual((await calls())[0].body);
+    await choose(/succeeded$/);
+    await responseTab.click();
+    await expect(output).toHaveText('The lantern flickers. 🕯');
+    await expect(response.getByRole('heading', { name: 'Debug details' })).toHaveCount(0);
+    await expect(response.getByRole('heading', { name: 'Response details' })).toBeVisible();
+    await expect(outputTokens).toHaveText('17');
+    await expect(reasoningToggle).toHaveCount(0);
+    expect(reasoningReads).toHaveLength(theme === 'dark' ? 2 : 1);
+    expect(await calls()).toHaveLength(3);
+  });
+}
 
 test('updates the live request when another browser replaces or clears the draft', async ({ page, browser, browserApp }) => {
   const { calls } = await setupScene(page);
@@ -13,9 +113,9 @@ test('updates the live request when another browser replaces or clears the draft
   await page.getByLabel('Your next turn').fill(original);
   await openChatTool(page, 'Request inspector');
   const inspector = page.getByRole('region', { name: 'Request inspector' });
-  await inspector.getByRole('tab', { name: 'Request JSON' }).click();
-  const body = inspector.getByTestId('request-body');
-  await expect(body).toContainText(original);
+  await inspector.getByRole('tab', { name: 'Request' }).click();
+  const body = await revealRequestJson(page);
+  await expect(body).toHaveValue(new RegExp(original));
 
   const editor = await browser.newContext({ baseURL: browserApp.url, storageState: await page.context().storageState() });
   try {
@@ -29,13 +129,12 @@ test('updates the live request when another browser replaces or clears the draft
       expect((await save).ok()).toBe(true);
       const expected = text || defaultPrompt.openingInstruction?.replaceAll('{{user}}', 'You');
       await expect.poll(async () => {
-        if (!await body.isVisible()) return [];
-        const request: RequestPreview['body'] = JSON.parse(await body.innerText());
+        const request: RequestPreview['body'] = JSON.parse(await (await revealRequestJson(page)).inputValue());
         return request.messages.filter(message => message.role === 'user');
       }).toEqual([{ role: 'user', content: expected }]);
-      await expect(body).not.toContainText(original);
+      await expect(body).not.toHaveValue(new RegExp(original));
     }
-    await expect(body).not.toContainText(replacement);
+    await expect(body).not.toHaveValue(new RegExp(replacement));
     expect(await calls()).toHaveLength(0);
   } finally { await editor.close(); }
 });
@@ -43,6 +142,12 @@ test('updates the live request when another browser replaces or clears the draft
 test('finds and copies messages in model order and compares the retained body with an unsent draft', async ({ page, context, browserApp }) => {
   const { chatId, write, state, calls } = await setupScene(page);
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: browserApp.url });
+  const library = await page.request.get('/api/library').then(response => response.json());
+  const { settings, connection } = await state();
+  await write(`/api/library/${settings.connectionId}`, {
+    revision: library.revision, kind: 'connections',
+    data: { ...connection, customParameters: { temperature: 0.7, chat_template_kwargs: { enable_thinking: false, tags: ['ferry', 'lantern'] } } },
+  }, 'PUT');
   const scene = 'The ferry keeper raises the signal lantern.';
   const turns = Array.from({ length: 23 }, (_, index) => ({
     user: `Crossing ${index + 1}`, assistant: index === 13 ? scene : `The ferry passes buoy ${index + 1}.`, complete: true,
@@ -95,8 +200,8 @@ test('finds and copies messages in model order and compares the retained body wi
   await inspector.getByRole('button', { name: 'Clear filters' }).click();
   await search.fill('Turn 14');
   await expect(rows).toHaveCount(2);
-  await tab('Request JSON').click();
-  await inspector.getByRole('button', { name: 'Copy JSON' }).click();
+  await tab('Request').click();
+  await inspector.getByRole('button', { name: 'Copy request JSON' }).click();
   expect(JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))).toEqual(sent);
 
   await tab('Compare').click();
@@ -108,12 +213,13 @@ test('finds and copies messages in model order and compares the retained body wi
   await expect(original).not.toContainText(draft);
   await expect(original).not.toContainText('The lantern flickers.');
   await inspector.getByRole('checkbox', { name: 'Collapse unchanged' }).uncheck();
-  await tab('Request JSON').click();
-  await inspector.getByText('Effective request parameters', { exact: true }).click();
-  const parameters = JSON.parse(await inspector.locator('details[open] pre').innerText());
-  expect(parameters).not.toHaveProperty('messages');
-  expect(parameters.model).toBe(sent.model);
-  expect(JSON.parse(await inspector.getByTestId('request-body').innerText())).toEqual(sent);
+  await tab('Request').click();
+  const parameters = inspector.locator('dl[aria-labelledby="inspector-parameters-heading"]');
+  await expect(parameters).toBeVisible();
+  const { messages, ...effective } = sent;
+  expect(await parameters.locator('dt').allTextContents()).toEqual(Object.keys(effective));
+  expect((await parameters.locator('dd').allTextContents()).map(value => JSON.parse(value))).toEqual(Object.values(effective));
+  expect(await inspector.locator('.inspector-endpoint').textContent()).toContain('/chat/completions');
   await tab('Messages').click();
   await expect(search).toHaveValue('Turn 14');
   await expect(rows).toHaveCount(2);
@@ -139,7 +245,7 @@ for (const engine of ['webkit', 'chromium'] as const) test(`keeps the tab row in
       return node.scrollTop;
     });
     expect(before).toBeGreaterThan(50);
-    for (const name of ['Request JSON', 'Context', 'Messages']) {
+    for (const name of ['Request', 'Context', 'Messages']) {
       const tab = tabs.getByRole('tab', { name, exact: true });
       await expect(tab).toBeInViewport({ ratio: 1 });
       await tab.tap();
@@ -228,9 +334,10 @@ test('rejects a late historical body and reads older requests without layout met
   await inspector.getByRole('tab', { name: 'Context', exact: true }).click();
   await expect(inspector).toContainText('This request has no token breakdown by source.');
   await expect(inspector).toContainText('Lore metadata is unavailable');
-  await inspector.getByRole('tab', { name: 'Request JSON' }).click();
-  await expect(inspector.getByTestId('request-body')).toContainText('First crossing.');
-  await expect(inspector.getByTestId('request-body')).not.toContainText('Second crossing.');
+  await inspector.getByRole('tab', { name: 'Request' }).click();
+  const body = await revealRequestJson(page);
+  await expect(body).toHaveValue(/First crossing\./);
+  await expect(body).not.toHaveValue(/Second crossing\./);
 });
 
 test('reads saved requests in Russian when the chat no longer has a Connection', async ({ page }) => {
@@ -255,15 +362,20 @@ test('reads saved requests in Russian when the chat no longer has a Connection',
   await page.getByRole('dialog').getByRole('button', { name: /^Ход 1, Ответ .* успешно$/ }).click();
   await inspector.getByRole('searchbox', { name: 'Найти текст или источник' }).fill(input);
   await expect(inspector.locator('.prompt-message')).toHaveCount(1);
-  await inspector.getByRole('tab', { name: 'JSON запроса' }).click();
+  await inspector.getByRole('tab', { name: 'Запрос' }).click();
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined });
     document.execCommand = () => false;
   });
-  await inspector.getByRole('button', { name: 'Копировать JSON' }).click();
+  await inspector.getByRole('button', { name: 'Копировать JSON запроса' }).click();
   const manual = inspector.getByRole('textbox', { name: 'Скопируйте выделенный JSON вручную.' });
   await expect(manual).toBeFocused();
   expect(JSON.parse(await manual.inputValue())).toEqual((await calls())[0].body);
+  await inspector.getByRole('tab', { name: 'Ответ', exact: true }).click();
+  const response = inspector.getByRole('tabpanel', { name: 'Ответ', exact: true });
+  await expect(response.getByRole('heading', { name: 'Вывод модели' })).toBeVisible();
+  await expect(response.locator('.inspector-response-text')).toHaveText('The lantern flickers. 🕯');
+  await expect(response.getByRole('heading', { name: 'Данные ответа', exact: true })).toBeVisible();
   await inspector.getByRole('tab', { name: 'Сравнение' }).click();
   await expect(inspector.getByRole('meter')).toBeVisible();
   await inspector.getByRole('button', { name: 'Настройки чата' }).click();
@@ -316,7 +428,7 @@ test('keeps the inspector readable across themes and available panel widths', as
       expect(await picker.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
       if (width === 1440 || width === 390) await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}-picker.png`) });
       await picker.getByRole('button', { name: 'Close', exact: true }).click();
-      for (const name of ['Messages', 'Context', 'Request JSON', 'Compare']) {
+      for (const name of ['Messages', 'Context', 'Request', 'Compare']) {
         await inspector.getByRole('tab', { name, exact: true }).click();
         const panel = inspector.getByRole('tabpanel', { name, exact: true });
         await expect(panel).toBeVisible();

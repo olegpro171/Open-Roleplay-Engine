@@ -22,9 +22,12 @@ function attemptDate(attempt: InspectorAttempt) {
 }
 
 export function attemptLabel(attempt: InspectorAttempt) {
-  return t('inspector.attempt', { kind: attemptAction(attempt), date: attemptDate(attempt), status: stateLabel(attempt.status) });
+  return t('inspector.attempt', { kind: attemptAction(attempt), date: attemptDate(attempt), status: attemptStatus(attempt) });
 }
 
+function attemptStatus(attempt: InspectorAttempt) {
+  return attempt.resultError ? t('inspector.result_rejected_short') : stateLabel(attempt.status);
+}
 export function RequestHistoryPicker({ history, selectedId, select, close }: {
   history: ReturnType<typeof useRequestHistory>; selectedId: string; select: (id: string) => void; close: () => void;
 }) {
@@ -57,7 +60,7 @@ export function RequestHistoryPicker({ history, selectedId, select, close }: {
       {history.items.map(item => <button key={item.id} className="quiet request-picker-row" type="button"
         aria-current={item.id === selectedId || undefined} disabled={history.loading} onClick={() => choose(item.id)}>
         <span className="request-picker-turn"><strong>{attemptAction(item)}</strong><small>{attemptDate(item)}</small></span>
-        <span className="request-picker-status">{stateLabel(item.status)}{item.id === selectedId && <Icon name="Check" />}</span>
+        <span className="request-picker-status">{attemptStatus(item)}{item.id === selectedId && <Icon name="Check" />}</span>
       </button>)}
       {!history.items.length && !history.error && <p className="muted small" role="status">{t(history.loading ? 'app.loading_history' : 'inspector.empty_history')}</p>}
     </div>

@@ -1,5 +1,7 @@
 import { builtinCatalogToken } from '../persistence/builtin-presets.js';
-import { inspectedUtility } from '../persistence/request-history.js';
+import { inspectedStoryResponse, inspectedUtility } from '../persistence/request-history.js';
+import { savedResponseSchema } from '../shared/request-response.js';
+import { captureResponse } from './response-inspection.js';
 import { inspectorHistoryQuery, inspectorSourceSchema } from '../shared/request-history.js';
 import { Readable } from 'node:stream';
 import { diagnosticMessage, message } from '../shared/localization.js';
@@ -53,7 +55,7 @@ import { StoryReader } from '../persistence/story-reader.js';
 import { searchBranch } from '../persistence/branch-search.js';
 import { branchSearchQuerySchema } from '../shared/branch-search.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
-import { fetchModels, OpenAICompatibleProvider, type Provider } from '../provider/openai.js';
+import { fetchModels, OpenAICompatibleProvider, ProviderResponseError, type Provider } from '../provider/openai.js';
 import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
@@ -462,6 +464,9 @@ export async function createApp(options: {
       completion = await provider.stream(preview, apiKey, AbortSignal.timeout(30_000), text => { response += text; });
     } catch (error) {
       // Diagnostics have no saved turn to retry or delete.
+      if (error instanceof ProviderResponseError && error.unexpected) {
+        throw new AppError(500, 'request_failed', message('errors.request_could_not_be_completed'));
+      }
       if (error instanceof AppError) {
         if (error.code === 'incomplete_stream') throw new AppError(502, error.code, message('errors.connection_test_incomplete_stream'));
         if (error.code === 'empty_response') throw new AppError(502, error.code, message('errors.connection_test_empty_response'));
@@ -984,6 +989,14 @@ export async function createApp(options: {
     const generation = store.generation(id);
     if (!generation || generation.chatId !== chatId(request.params)) throw new AppError(404, 'generation_not_found', message("errors.saved_response_request_not_found"));
     return generation.request ? withRequestMessageTokens(generation.request) : null;
+  });
+  app.get('/api/chats/:chatId/generations/:id/response', async request => {
+    const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);
+    const chat = chatId(request.params);
+    const saved = inspectedStoryResponse(store.sqlite, chat, id);
+    if (!saved) throw new AppError(404, 'generation_not_found', message('errors.saved_response_request_not_found'));
+    const response = saved.response ? savedResponseSchema.parse(JSON.parse(saved.response)) : captureResponse(saved.text ?? '', store.apiKey(chat));
+    return { ...response, reasoningAvailable: Boolean(saved.reasoningAvailable) };
   });
   app.get('/api/chats/:chatId/generations/:id/reasoning', async request => {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);

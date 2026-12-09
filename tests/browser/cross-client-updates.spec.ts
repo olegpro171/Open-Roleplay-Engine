@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
-import { openChatTool } from './chat-tools';
+import { openChatTool, revealRequestJson } from './chat-tools';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
 
@@ -44,9 +44,9 @@ test('the inspector withdraws an obsolete preview and retries the failed draft r
   const { chatId, write, calls } = await setupScene(page);
   await page.getByLabel('Your next turn').fill('Original moonlit crossing');
   await openChatTool(page, 'Request inspector');
-  await page.getByRole('tab', { name: 'Request JSON' }).click();
-  const body = page.getByTestId('request-body');
-  await expect(body).toContainText('Original moonlit crossing');
+  await page.getByRole('tab', { name: 'Request' }).click();
+  const body = await revealRequestJson(page);
+  await expect(body).toHaveValue(/Original moonlit crossing/);
   const path = `/api/chats/${chatId}/draft`;
   const draft = await page.request.get(path).then(response => response.json());
   await page.route('**' + path, route => route.fulfill({ status: 503, json: { error: 'unavailable' } }), { times: 1 });
@@ -57,8 +57,8 @@ test('the inspector withdraws an obsolete preview and retries the failed draft r
   await expect(retry).toBeVisible();
   await expect(body).toHaveCount(0);
   await retry.click();
-  await expect(body).toContainText('Different next turn');
-  await expect(body).not.toContainText('Original moonlit crossing');
+  await expect(await revealRequestJson(page)).toHaveValue(/Different next turn/);
+  await expect(body).not.toHaveValue(/Original moonlit crossing/);
   expect(await calls()).toHaveLength(0);
 });
 

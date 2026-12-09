@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { GenerationPage, RequestPreview } from '../../src/shared/contracts';
 import type { StorySnapshot } from '../../src/shared/transcript';
-import { openChatTool } from './chat-tools';
+import { openChatTool, revealRequestJson } from './chat-tools';
 
 async function fixture(page: Page, title: string) {
   const session = await page.request.get('/api/session').then(response => response.json());
@@ -139,9 +139,10 @@ for (const width of [1280, 390]) test(`ignores next-draft typing in pending prev
     await openChatTool(page, 'Request inspector');
     await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
     expect(previews).toEqual([{ revision: (await f.state()).revision, inspection: true, detail: 'full' }]);
-    await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-    await expect(page.getByTestId('request-body')).toContainText('A committed input.');
-    await expect(page.getByTestId('request-body')).not.toContainText('abcdefgh');
+    await page.getByRole('tab', { name: 'Request', exact: true }).click();
+    const body = await revealRequestJson(page);
+    await expect(body).toHaveValue(/A committed input\./);
+    await expect(body).not.toHaveValue(/abcdefgh/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } finally {
     const active = (await f.state()).latestGeneration;
@@ -179,8 +180,9 @@ test('pages saved requests and retains inspection after a failed page across vie
   await page.unroute(selectedPath);
   await page.getByRole('button', { name: 'Retry loading', exact: true }).click();
   const expected: RequestPreview = await page.request.get(`/api/chats/${f.id}/generations/${selected.id}/request`).then(response => response.json());
-  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  await expect.poll(async () => JSON.parse(await page.getByTestId('request-body').textContent() ?? '{}')).toEqual(expected.body);
+  await page.getByRole('tab', { name: 'Request', exact: true }).click();
+  const body = await revealRequestJson(page);
+  expect(JSON.parse(await body.inputValue())).toEqual(expected.body);
   // A new attempt pushes the inspected record beyond this page's 20 rows.
   // Keep that one selected descriptor and immutable body available.
   await f.command(`/chats/${f.id}/turns`, { revision: (await f.state()).revision, requestId: crypto.randomUUID(), text: 'Saved input 43.' });
@@ -205,7 +207,7 @@ test('pages saved requests and retains inspection after a failed page across vie
   await number.press('Enter');
   await expect(picker.getByRole('alert')).toContainText('Synthetic page failure.');
   expect(pages).toEqual(['3']);
-  expect(JSON.parse(await page.getByTestId('request-body').textContent() ?? '{}')).toEqual(expected.body);
+  expect(JSON.parse(await body.inputValue())).toEqual(expected.body);
   await page.unroute(failedPage);
   await picker.getByRole('button', { name: 'Retry loading' }).click();
   await expect(number).toHaveValue('3');
@@ -223,12 +225,12 @@ test('pages saved requests and retains inspection after a failed page across vie
   await expect(number).toHaveValue('3');
   await page.keyboard.press('Escape');
   await expect(picker).toHaveCount(0);
-  expect(JSON.parse(await page.getByTestId('request-body').textContent() ?? '{}')).toEqual(expected.body);
+  expect(JSON.parse(await body.inputValue())).toEqual(expected.body);
   await selector.click();
   await expect(number).toHaveValue('3');
   await attempts.last().click();
-  await expect(page.getByTestId('request-body')).toContainText('Saved input 1.');
-  await expect(page.getByTestId('request-body')).not.toContainText('Saved input 2.');
+  await expect(await revealRequestJson(page)).toHaveValue(/Saved input 1\./);
+  await expect(body).not.toHaveValue(/Saved input 2\./);
   expect(bodies).toHaveLength(3);
   // Removing the final page's former boundary must keep the numbered page usable.
   const middle: GenerationPage = await page.request.get(`/api/chats/${f.id}/generations?page=2`).then(response => response.json());

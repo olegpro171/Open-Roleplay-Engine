@@ -1,7 +1,7 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { dismissWarning } from './warning-dialog';
 import { confirmLeaveEditor, openLibraryActions, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
-import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
+import { openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
 import { test, expect, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -166,10 +166,11 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await openChatTool(page, 'Request inspector');
   await page.getByRole('tab', { name: 'Context', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory, admitted');
-  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  await expect(page.getByTestId('request-body')).toContainText('silver crescent');
-  await expect(page.getByTestId('request-body')).not.toContainText('@@role');
-  await expect(page.getByTestId('request-body')).not.toContainText('human-only');
+  await page.getByRole('tab', { name: 'Request', exact: true }).click();
+  const body = await revealRequestJson(page);
+  await expect(body).toHaveValue(/silver crescent/);
+  await expect(body).not.toHaveValue(/@@role/);
+  await expect(body).not.toHaveValue(/human-only/);
   await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByLabel('Your next turn')).toBeEnabled();

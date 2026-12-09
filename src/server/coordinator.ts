@@ -3,7 +3,8 @@ import { EventEmitter } from 'node:events';
 import { AppError } from '../core/errors.js';
 import { assembleRequest } from '../core/prompt.js';
 import type { Store } from '../persistence/store.js';
-import type { Provider } from '../provider/openai.js';
+import { ProviderResponseError, type Provider, type ProviderCompletion } from '../provider/openai.js';
+import { captureResponse } from './response-inspection.js';
 import { ContextCoordinator } from './context-coordinator.js';
 import { LoreRegexPool } from './lore-regex.js';
 import { resolveRequestLore } from './lore-resolution.js';
@@ -72,6 +73,8 @@ export class GenerationCoordinator {
     operation.controller.signal.addEventListener('abort', clearUpdateTimer, { once: true });
     let drafting = false;
     let responseReceived = false;
+    let apiKey: string | undefined;
+    let completion: ProviderCompletion | void = undefined;
     let usage: import('../shared/contracts.js').TokenUsage | null = null;
     try {
       const behavior = this.behavior();
@@ -103,7 +106,8 @@ export class GenerationCoordinator {
           }, 250 - (Date.now() - lastCheckpoint));
         }
       };
-      const completion = await this.provider.stream(request, this.store.apiKey(chatId), operation.controller.signal, delta => {
+      apiKey = this.store.apiKey(chatId);
+      completion = await this.provider.stream(request, apiKey, operation.controller.signal, delta => {
         if (operation.controller.signal.aborted) return;
         operation.text += delta;
         publish();
@@ -124,11 +128,13 @@ export class GenerationCoordinator {
         this.changed({ kind: 'chat', chatId, detail: 'state' });
       }
     } catch (error) {
-      if (this.stopping) return;
-      // Never persist upstream response bodies or raw transport errors: they may contain secrets.
+      if (this.stopping || operation.controller.signal.aborted) return;
       let diagnostic = error instanceof AppError ? error.localized ?? error.message : message("diagnostics.the_model_request_failed_or_timed_out_check");
       if (drafting && error instanceof AppError && error.code === 'empty_response') diagnostic = message('impersonate.empty');
-      this.store.finish(id, 'failed', operation.text, diagnostic, usage, operation.reasoning, responseReceived);
+      const response = apiKey === undefined ? undefined
+        : captureResponse(operation.text, apiKey, error instanceof ProviderResponseError ? error : completion);
+      this.store.finish(id, 'failed', operation.text, diagnostic, response?.usage ?? usage, operation.reasoning,
+        { responseReceived: responseReceived ? true : undefined, response });
       this.changed({ kind: 'chat', chatId, detail: 'state' });
     } finally {
       clearUpdateTimer();

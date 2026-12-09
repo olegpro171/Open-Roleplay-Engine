@@ -5,7 +5,7 @@ import { themeSchema } from '../../src/shared/appearance';
 import { setupScene as setup } from './scene-fixture';
 import type { RequestBody } from '../../src/shared/contracts';
 import { test } from './isolated-app';
-import { openChatTool } from './chat-tools';
+import { openChatTool, revealRequestJson } from './chat-tools';
 import { selectLibraryCategory } from './library-card-helpers';
 
 const reply = 'The lantern flickers. 🕯';
@@ -50,10 +50,8 @@ test('previews an opening, retries provider failures through the response select
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
   await expect(open).toBeEnabled();
   await openChatTool(page, 'Request inspector');
-  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  const body = page.getByTestId('request-body');
-  await expect(body).toBeVisible();
-  const preview: RequestBody = JSON.parse(await body.innerText());
+  await page.getByRole('tab', { name: 'Request', exact: true }).click();
+  const preview: RequestBody = JSON.parse(await (await revealRequestJson(page)).inputValue());
   expect(preview.messages.filter(part => part.role === 'user')).toEqual([{ role: 'user', content: defaultPrompt.openingInstruction?.replaceAll('{{user}}', 'You') }]);
   expect(await calls()).toEqual([]);
 
@@ -78,11 +76,12 @@ test('previews an opening, retries provider failures through the response select
   await expect(composer).toHaveValue('Keep this as my reply to the opening.');
   await expect(version).toHaveValue('0');
   await expect(next).toBeEnabled();
-  // The provider transport rejects redirects and Story shows its generic request failure.
+  // The provider transport rejects redirects and the opening stays pending.
   await setMode(302);
   await next.click();
   await expect(status.getByText('Response stopped', { exact: true })).toBeVisible();
-  await expect(status.getByText('The model request failed or timed out. Check the Connection and retry.', { exact: true })).toBeVisible();
+  await expect(status.getByText('ORE could not connect to the provider or lost the connection before the response finished.', { exact: true })).toBeVisible();
+  expect((await state()).generations[0]).toMatchObject({ status: 'failed', request: { response: { failure: 'transport_error' } } });
   await expect(version).toHaveValue('0');
   await expect(next).toBeEnabled();
   await setMode('hold-first-token');

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { BackupValidationError } from '../core/errors.js';
 import { chatSettingsSchema, connectionRecordSchema, pinnedSourceSchema, promptEntryKinds, savedImpersonateCommandSchema, type RequestPreview } from '../shared/contracts.js';
+import { savedResponseSchema } from '../shared/request-response.js';
 import { libraryCharacterSchema, libraryPersonaSchema, promptSchema, transcriptPartLimit } from '../shared/library.js';
 import { summaryRefusalCheckSchema, summaryRetrySchema, contextPresetSchema, type SummaryNode, type ContextJob, type ContextStep } from '../shared/context.js';
 import { lorebookSchema, loreDiagnosticSchema, lorePlacements, loreRoleSchema } from '../shared/lorebook.js';
@@ -118,6 +119,7 @@ export const requestSchema = z.object({
   recordedAt: z.iso.datetime().optional(),
   messageTokens: z.array(integer).optional(),
   responseReceived: z.literal(true).optional(), requestError: localizedMessageSchema.optional(),
+  response: savedResponseSchema.optional(),
   layout: z.array(z.object({ messageIndex: integer, kind: z.enum(promptEntryKinds), pinnedSources: z.array(pinnedSourceSchema).max(backupLimits.rows).optional(), label: z.string(), labelMessage: localizedMessageSchema.optional(), tokens: integer, group: z.object({ id: z.string(), label: z.string() }).optional() })).optional(),
   warnings: z.array(z.string()).optional(), warningMessages: z.array(localizedMessageSchema).optional(), context: selection.optional(), history: z.object({ mode: z.enum(['managed','recent']), verbatimTurnIds: z.array(id) }).optional(),
   lore: loreResolution.nullable().optional(), summarySources: z.array(z.object({ turnId: id, user: z.string(), assistant: z.string() })).optional(),

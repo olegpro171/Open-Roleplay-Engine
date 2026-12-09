@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { openChatTool, openSidebarPromptPeek } from './chat-tools';
+import { openChatTool, revealRequestJson, openSidebarPromptPeek } from './chat-tools';
 import { expect, devices } from '@playwright/test';
 import { test } from './appearance-test';
 import type { ChatSnapshot, MemorySnapshot } from '../../src/shared/contracts';
@@ -137,8 +137,8 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await page.getByRole('button', { name: 'Inspect request', exact: true }).click();
   await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 9, Reply.*succeeded$/ }).click();
   await expect(page.getByRole('region', { name: 'Request inspector' }).getByRole('meter')).toHaveAttribute('aria-valuemax', '35000');
-  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  expect(JSON.parse((await page.getByTestId('request-body').textContent())!)).toEqual(originalRequest!.body);
+  await page.getByRole('tab', { name: 'Request', exact: true }).click();
+  expect(JSON.parse(await (await revealRequestJson(page)).inputValue())).toEqual(originalRequest!.body);
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByTestId('memory-status')).toContainText('Current input fits.');

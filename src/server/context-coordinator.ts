@@ -12,6 +12,7 @@ import { contextPlan, summaryRequest } from '../core/context-plan.js';
 import { replayChangesSelection, PreparationReplay, type ReplayFrame } from '../core/context-replay.js';
 import { belowMinimumTail, minimumTailDiagnostic, nextRepair } from '../core/context.js';
 import { generateSummary, RefusedSummaryError } from './summarizer.js';
+import type { SavedResponse } from '../shared/request-response.js';
 import type { Store } from '../persistence/store.js';
 import type { Provider } from '../provider/openai.js';
 import type { ContextJob, PreparationDeletionPreview, RepairAction, SummaryRetry, SummaryNode, SummaryPhase, ContextJobProgress } from '../shared/context.js';
@@ -277,16 +278,21 @@ export class ContextCoordinator {
           this.changed(chatId);
           if (signal.aborted || this.stopping) break;
           let text: string;
+          let response: SavedResponse | undefined;
           try {
             text = prepared.request && connectionId ? await generateSummary(this.provider, prepared.request, this.store.connectionApiKey(connectionId), signal, phase => {
               if (this.phases.get(id) === phase) return;
               this.phases.set(id, phase);
               this.changed(chatId);
-            }, () => this.store.contexts.recordRequestSuccess(step)) : '';
+            }, (inspection, completed) => {
+              response = inspection;
+              if (completed) this.store.contexts.recordRequestSuccess(step, inspection);
+            }) : '';
           } catch (error) {
             // Retry only provider/output failures. Planning and commit failures need user action.
             if (signal.aborted || this.stopping || !(error instanceof AppError) || error.status !== 502) throw error;
-            this.store.contexts.failAttempt(step, error.localized ?? error.message, repairing && error instanceof RefusedSummaryError ? error.rejectedText : undefined);
+            this.store.contexts.failAttempt(step, error.localized ?? error.message, response,
+              repairing && error instanceof RefusedSummaryError ? error.rejectedText : undefined);
             if (retries >= maxRetries) throw error;
             retries++;
             this.phases.delete(id);

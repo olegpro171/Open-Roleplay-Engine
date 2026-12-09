@@ -1,7 +1,9 @@
 import { message, type LocalizedMessage, type MessageKey } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { validateSummary } from '../core/summary-validation.js';
-import type { Provider, ProviderCompletion } from '../provider/openai.js';
+import { ProviderResponseError, type Provider, type ProviderCompletion } from '../provider/openai.js';
+import type { SavedResponse } from '../shared/request-response.js';
+import { captureResponse } from './response-inspection.js';
 import type { RequestPreview } from '../shared/contracts.js';
 import type { SummaryPhase } from '../shared/context.js';
 
@@ -12,7 +14,7 @@ export class RefusedSummaryError extends AppError {
 }
 
 /** Summary-only gate: callers may commit context replacements only after this returns. */
-export async function generateSummary(provider: Provider, request: RequestPreview, apiKey: string, signal: AbortSignal, onPhase?: (phase: SummaryPhase) => void, onResponse?: () => void): Promise<string> {
+export async function generateSummary(provider: Provider, request: RequestPreview, apiKey: string, signal: AbortSignal, onPhase?: (phase: SummaryPhase) => void, onResponse?: (response: SavedResponse, completed: boolean) => void): Promise<string> {
   const cancelled = () => new AppError(409, 'summary_cancelled', message("errors.summary_preparation_was_cancelled_its_source_context_must"));
   if (signal.aborted) throw cancelled();
   let text = '';
@@ -31,7 +33,8 @@ export async function generateSummary(provider: Provider, request: RequestPrevie
     }, reasoning => { if (reasoning && !text) updatePhase('reasoning'); });
   } catch (error) {
     if (signal.aborted) throw cancelled();
-    if (error instanceof AppError) {
+    onResponse?.(captureResponse(text, apiKey, error instanceof ProviderResponseError ? error : undefined), false);
+    if (error instanceof AppError && !(error instanceof ProviderResponseError && error.unexpected)) {
       if (error.code === 'empty_response') throw new AppError(502, 'empty_summary', message("errors.the_summarizer_returned_no_usable_text"));
       if (error.code === 'incomplete_stream') throw new AppError(502, 'incomplete_summary', message("errors.the_summary_stream_ended_before_completion_its_source"));
       throw error;
@@ -42,7 +45,7 @@ export async function generateSummary(provider: Provider, request: RequestPrevie
   // Some injected providers do not expose an outcome. They must do so for summaries.
   if (signal.aborted) throw cancelled();
   // A normally completed response is a successful request, even if not acceptable memory.
-  if (completion?.finishReason === 'stop') onResponse?.();
+  onResponse?.(captureResponse(text, apiKey, completion), completion?.finishReason === 'stop');
   const validation = validateSummary(text, completion?.finishReason ?? 'unknown');
   if (!validation.accepted) {
     const keys = {
