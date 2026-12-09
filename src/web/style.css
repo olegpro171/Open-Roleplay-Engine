@@ -96,7 +96,7 @@ details:not([open])>.disclosure-summary>.ui-icon{transform:rotate(-90deg)}
 .library-browse-controls>.library-search{flex:1;min-width:0}
 .library-browse-controls>.library-search input::placeholder{color:var(--muted);opacity:1}
 .library-sort{width:max-content;max-width:100%;min-width:0}
-.library-sort .select-trigger{white-space:nowrap;min-height:44px}
+.library-browse-controls :is(.select-trigger,.tag-filter-trigger){white-space:nowrap;min-height:44px}
 .library-search > .ui-icon{position:absolute;inset-inline-start:14px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
 .library-search > input{padding-inline-start:42px;min-height:44px;border-radius:var(--search-radius)}
 .library-search > input::-webkit-search-cancel-button{appearance:none;display:none}
@@ -169,8 +169,12 @@ details:not([open])>.disclosure-summary>.ui-icon{transform:rotate(-90deg)}
 .launcher-update-notice > .inline-notice { margin:0; box-shadow:0 4px 16px var(--shadow); }
 
 .dropdown{position:relative;min-width:0;width:100%;font-weight:400}
-.select-trigger,.tag-filter-trigger{border:1px solid var(--control-border);border-radius:7px;background:var(--input-bg);color:var(--text)}
-.select-trigger{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;text-align:left;overflow-wrap:anywhere;padding:10px 12px;font:inherit}
+.select-trigger,.tag-filter-trigger{
+  border:1px solid var(--control-border);border-radius:7px;background:var(--input-bg);color:var(--text);
+  display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;
+  text-align:left;overflow-wrap:anywhere;padding:10px 12px;font:inherit
+}
+.select-trigger{width:100%}
 .select-trigger span{color:var(--muted);flex-shrink:0}
 .select-trigger .select-label{min-width:0;flex-shrink:1;color:inherit}
 /* Overlap the labels so the widest translation sets the intrinsic width. */
@@ -875,7 +879,6 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 /* Character organization stays behind the toolbar until requested. */
 
 .tag-filter-menu{flex:none}
-.tag-filter-trigger{display:flex;align-items:center;gap:9px;min-height:44px;white-space:nowrap}
 .tag-filter-count{min-width:20px;padding:0 5px;border-radius:10px;background:var(--accent-tint);color:var(--header-highlight);font-size:12px}
 .tag-filter-panel{position:fixed;z-index:60;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;box-shadow:0 12px 35px var(--shadow)}
 .tag-filter-panel>.tag-filter-close{display:none;position:absolute;top:6px;right:6px;width:44px;height:44px;justify-content:center}
@@ -953,8 +956,6 @@ fieldset.tag-chooser .tag-pagination{margin-top:auto;padding-top:9px}
   .tag-catalog-row.checkbox,.tag-manager-page .checkbox,.tag-manager button { min-height:44px; }
 }
 @media(max-width:600px){
-  .tag-filter-trigger{padding:9px 10px}
-  .tag-filter-trigger{gap:5px}
   .character-active-filters>span[role=status]{flex-basis:100%;margin-left:0}
   .catalog-dialog{width:calc(100vw - 20px);max-height:calc(100dvh - 24px);border-radius:10px}
   .catalog-dialog-heading{padding:16px 16px 0}
