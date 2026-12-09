@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from '@playwright/test';
 import { dismissWarning } from './warning-dialog';
 import { authorNoteStatusSchema } from '../../src/shared/author-note';
 import type { RequestPreview, ChatSnapshot } from '../../src/shared/contracts';
@@ -52,6 +52,30 @@ async function setAutomaticGuidance(page: Page, id: string, enabled: boolean) {
   const details = page.getByRole('button', { name: /Chat details$/ });
   if (await details.isVisible() && await details.getAttribute('aria-expanded') === 'true') await details.click();
 }
+
+test('updates the live token estimates for both Guidance fields on WebKit', async ({ playwright, baseURL }) => {
+  const browser = await playwright.webkit.launch();
+  try {
+    const page = await browser.newPage({ ...devices['iPhone 13'], baseURL, locale: 'en-US' });
+    const id = await setup(page);
+    const dialog = await openNote(page);
+    await dialog.getByRole('checkbox', { name: 'Enable automatic guidance' }).check();
+    const handwritten = dialog.getByRole('textbox', { name: 'Author’s note' });
+    const automatic = dialog.getByRole('textbox', { name: 'Automatic guidance' });
+    const prompt = 'Let the character trust the player.';
+    const guidance = 'Пиши от первого лица.';
+
+    await handwritten.fill(prompt);
+    await automatic.fill(guidance);
+    await expect(handwritten).toHaveAccessibleDescription('≈ 7 tok.');
+    await expect(automatic).toHaveAccessibleDescription('≈ 6 tok.');
+    await expect.poll(async () => (await note(page, id)).settings).toMatchObject({ prompt, guidance });
+
+    await automatic.fill('Use present tense.\n\n![Map](/picture.png)');
+    await expect(automatic).toHaveAccessibleDescription('≈ 4 tok.');
+    await expect(handwritten).toHaveAccessibleDescription('≈ 7 tok.');
+  } finally { await browser.close(); }
+});
 
 for (const width of [1280, 390]) test(`autosaves the per-chat note and sends it at history depth at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
