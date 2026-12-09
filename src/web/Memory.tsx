@@ -292,7 +292,7 @@ export function Memory({ initialSearch, reopenSearch, leaveGuard, refreshId, sna
           <span className="preparing"><i className="memory-legend-swatch" aria-hidden="true" />{legendText(t("memory.next_batch"))}</span>
           <span className="retained"><i className="memory-legend-swatch" aria-hidden="true" />{legendText(t("memory.retained_alternatives"))}</span>
           <span className="stale"><i className="memory-legend-swatch" aria-hidden="true" />{legendText(t("memory.out_of_date"))}</span>
-          <span className="manual"><i className="memory-legend-swatch" aria-hidden="true" />{legendText(t("memory.manually_edited"))}</span>
+          <span className="manual"><Icon name="Edit" />{legendText(t("memory.manually_edited"))}</span>
         </div>
       </div>
       {(deletionTarget || reviewToken) && <section className="summary-deletion" aria-label={t("memory.summary_deletion_preview")}>

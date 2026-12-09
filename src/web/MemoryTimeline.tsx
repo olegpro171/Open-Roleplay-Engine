@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { t, useLocale } from './localization';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -101,9 +102,13 @@ export function MemoryTimeline({ nodes, selected, stale, archived, turnIds, oper
         style={{ ...span(band.start, band.end), bottom: band.row }} aria-hidden="true" />)}
       {spans.map(({ node, start, end, status, row, width, banded }) => {
         const freshness = stale.has(refKey(node)) ? t("memory_timeline.stale") : t("memory_timeline.fresh");
-        const label = `${start + 1}–${end + 1}`, text = t("memory_timeline.l_turns_revision", { level: node.level, label: label, status: status, freshness: freshness, value: node.manual ? t("interface.manually_edited") : '', revision: node.revision });
-        const fits = width >= label.length * 6 + 14;
-        return <button key={refKey(node)} data-summary-id={node.id} className={`summary-span ${status}${banded ? ' over-summary-band' : ''}${stale.has(refKey(node)) ? ' stale' : ''}${node.manual ? ' manual' : ''}${inspectedId === node.id ? ' inspected' : ''}${deleting?.has(node.id) ? ' deleting' : ''}`} style={{ ...span(start, end), bottom: row }} aria-pressed={inspectedId === node.id} aria-label={t("memory_timeline.level_summary_turns_to_revision", { level: node.level, value: start + 1, value2: end + 1, status: status, value3: deleting?.has(node.id) ? t("interface.will_be_deleted") : '', value4: node.manual ? t("interface.manually_edited_2") : '', freshness: freshness, revision: node.revision })} aria-describedby={hint?.text === text ? tooltipId : undefined} onPointerEnter={e => showHint(e.currentTarget, text)} onPointerLeave={() => setHint(null)} onFocus={e => showHint(e.currentTarget, text)} onBlur={() => setHint(null)} onClick={() => { setHint(null); inspect(node); }}>{fits && !banded ? label : ''}</button>;
+        const statusLabel = t(status === 'active' ? "labels.state.active" : "labels.state.retained");
+        const label = `${start + 1}–${end + 1}`, text = t("memory_timeline.l_turns_revision", { level: node.level, label: label, status: statusLabel, freshness: freshness, value: node.manual ? t("interface.manually_edited") : '', revision: node.revision });
+        const fits = width >= label.length * 6 + 14 + (node.manual ? 17 : 0);
+        return <button key={refKey(node)} data-summary-id={node.id} className={`summary-span ${status}${banded ? ' over-summary-band' : ''}${stale.has(refKey(node)) ? ' stale' : ''}${node.manual ? ' manual' : ''}${inspectedId === node.id ? ' inspected' : ''}${deleting?.has(node.id) ? ' deleting' : ''}`} style={{ ...span(start, end), bottom: row }} aria-pressed={inspectedId === node.id} aria-label={t("memory_timeline.level_summary_turns_to_revision", { level: node.level, value: start + 1, value2: end + 1, status: statusLabel, value3: deleting?.has(node.id) ? t("interface.will_be_deleted") : '', value4: node.manual ? t("interface.manually_edited_2") : '', freshness: freshness, revision: node.revision })} aria-describedby={hint?.text === text ? tooltipId : undefined} onPointerEnter={e => showHint(e.currentTarget, text)} onPointerLeave={() => setHint(null)} onFocus={e => showHint(e.currentTarget, text)} onBlur={() => setHint(null)} onClick={() => { setHint(null); inspect(node); }}>
+          {node.manual && (width >= 16 ? <Icon name="Edit" /> : <span className="compact-edit-mark" aria-hidden="true" />)}
+          {fits && !banded ? label : ''}
+        </button>;
       })}
       {operation && (() => { const range = sourceSpan(operation.turnIds); return range && <div className="summary-span preparing" style={{ ...span(range.start, range.end), bottom: bottom(operation.level, replacement ? refKey(replacement) : 'next') }} aria-label={t(replacement ? "memory_timeline.next_reuses_saved_summary" : "memory_timeline.next_source_batch_no_replacement_is_active")}>{(range.end - range.start + 1) / count * plotWidth >= 40 && !replacement ? t("memory_timeline.next") : ''}</div>; })()}
       {compactTurns ? bands.map(band => {

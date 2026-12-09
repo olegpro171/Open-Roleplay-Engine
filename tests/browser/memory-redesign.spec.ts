@@ -447,6 +447,34 @@ test('Prepare restores verbatim turns and shows the saved manual edit as retaine
   await page.getByRole('textbox', { name: 'Summary text', exact: true }).fill(correction);
   await page.getByRole('button', { name: 'Save summary edit', exact: true }).click();
   await expect(span).toHaveAccessibleName(/active, manually edited/);
+  const activeFills = new Map<string, string>();
+  async function inspectEditedSummary(status: 'active' | 'retained') {
+    for (const theme of themeSchema.options) {
+      const appearance = await read<{ revision: number; settings: Record<string, unknown> }>('/api/application/appearance');
+      await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(span.locator('svg')).toBeVisible();
+        await expect(span).toHaveCSS('border-top-style', status === 'active' ? 'solid' : 'dashed');
+        if (status === 'active') {
+          activeFills.set(theme, await span.evaluate(node => getComputedStyle(node).backgroundColor));
+        } else {
+          expect(await span.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(activeFills.get(theme));
+        }
+        await page.locator('.memory-plot').screenshot({ path: testInfo.outputPath(`edited-${status}-${theme}-${width}.png`) });
+        if (status === 'active') continue;
+        await span.click();
+        const inspection = page.locator('.summary-inspection');
+        await expect(inspection.getByRole('status')).toContainText('Retained for inspection.');
+        await expect(inspection.getByRole('region', { name: 'Summary text' })).toHaveText(correction);
+        await expect(inspection).toContainText(/\d estimated text tokens/);
+        await expect(span).toBeVisible();
+        await inspection.screenshot({ path: testInfo.outputPath(`retained-summary-${theme}-${width}.png`) });
+      }
+    }
+  }
+  await inspectEditedSummary('active');
   const edited = await state();
   const { title, connectionId, promptId, characterId, personaId, contextPresetId, lorebookId } = edited.settings;
   await write('PUT', `${path}/selections`, { revision: edited.revision, settings: {
@@ -459,22 +487,7 @@ test('Prepare restores verbatim turns and shows the saved manual edit as retaine
   expect((await state()).context.archivedTurnIds).toEqual([]);
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(1);
 
-  for (const theme of ['dark', 'light', 'midnight-black'] as const) {
-    const appearance = await read<{ revision: number; settings: Record<string, unknown> }>('/api/application/appearance');
-    await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    for (const width of [1280, 390]) {
-      await page.setViewportSize({ width, height: 900 });
-      await span.click();
-      const inspection = page.locator('.summary-inspection');
-      await expect(inspection.getByRole('status')).toContainText('Retained for inspection.');
-      await expect(inspection.getByRole('region', { name: 'Summary text' })).toHaveText(correction);
-      await expect(inspection).toContainText(/\d estimated text tokens/);
-      await expect(span).toHaveClass(/\bmanual\b/);
-      await expect(span).toBeVisible();
-      await inspection.screenshot({ path: testInfo.outputPath(`retained-summary-${theme}-${width}.png`) });
-    }
-  }
+  await inspectEditedSummary('retained');
 });
 
 async function expectPreparationLayout(settings: Locator, labels: { preset: string; edit: string; target: string; save: string }, editPlacement?: 'beside' | 'below') {
