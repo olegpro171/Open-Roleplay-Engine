@@ -619,7 +619,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   .composer-edit-guidance > .text-link::before{content:"";position:absolute;inset-inline:0;inset-block-start:calc(50% - 22px);block-size:44px}
 }
 .composer-edit-preview > span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary)}
-.composer-edit-header > button{width:44px;height:44px;flex:none;align-self:center;display:grid;place-items:center;border-radius:50%}
+.composer-edit-header > button.quiet{width:44px;height:44px;flex:none;align-self:center;display:grid;place-items:center;border-radius:50%}
 .composer-field:has(.composer-edit-header) :is(textarea,.composer-scrollport) {
   min-height:calc(1lh + 8px);
   max-height:min(calc(14lh + 8px), calc(var(--draft-height-limit) - var(--composer-edit-header-height) - 8px));
