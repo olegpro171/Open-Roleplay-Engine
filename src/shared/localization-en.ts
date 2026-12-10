@@ -1872,6 +1872,7 @@ export const englishMessages = {
   "errors.open_the_local_address_on_the_server_computer": "Open the local address on the server computer, or enable LAN access in Application Settings.",
   "errors.commands_must_come_from_this_application_with_a": "Commands must come from this application with a JSON body.",
   "errors.sign_in_to_continue": "Sign in to continue.",
+  "errors.desktop_required": "Open ORE at its local address on the server computer to use this action.",
   "errors.change_lan_settings_from_the_local_address_on": "Change LAN settings from the local address on the server computer.",
   "errors.create_the_owner_account_locally_before_enabling_lan": "Create the owner account locally before enabling LAN access.",
   "errors.create_the_owner_account_from_the_server_computer": "Create the owner account from the server computer first.",

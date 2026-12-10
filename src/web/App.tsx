@@ -78,7 +78,7 @@ import { useAuthorNote } from './useAuthorNote';
 import { AuthorNoteDialog, useAuthorNoteSaveNotice } from './AuthorNote';
 import { lanStatusSchema, type LanSettings, type LanStatus } from '../shared/lan';
 
-type Session = { setupRequired: boolean; authenticated: boolean };
+type Session = { desktop: boolean; setupRequired: boolean; authenticated: boolean };
 type TurnHit = Extract<BranchSearchHit, { kind: 'turn' }>;
 type TranscriptJump = { chatId: string; turnId: string; revision: number; search?: { hit: TurnHit; edit: boolean } };
 type PageRequest = { controller: AbortController; latest: boolean; search: boolean };
@@ -1430,7 +1430,7 @@ export function App() {
     </FloatingWarningActions>
     {datasetChangeNotice}
     {failureDialog}
-    {tab === 'data' && <ApplicationSettings serverConnection={serverConnection} serverUnavailable={Boolean(connectionWarning)} signOut={signOut} signingOutDisabled={busy}
+    {tab === 'data' && <ApplicationSettings desktop={session.desktop} serverConnection={serverConnection} serverUnavailable={Boolean(connectionWarning)} signOut={signOut} signingOutDisabled={busy}
       presetRevision={library.revision} presetCatalog={library.builtinPresetCatalog} runCommand={command}
       onDataCommandRecoveryChange={setDataCommandRecovery}
       chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
@@ -1654,7 +1654,7 @@ export function App() {
       </TranscriptScrollBoundary>
     </ChatWorkspace>}
     {tab === 'library' && <LibraryDraftContext.Provider value={libraryLeave.drafts}>
-      <Libraries library={library} defaults={chatDefaults} appearance={appearance.settings} currentBranchId={snapshot?.id ?? null} branchSelections={branchSelections}
+      <Libraries desktop={session.desktop} library={library} defaults={chatDefaults} appearance={appearance.settings} currentBranchId={snapshot?.id ?? null} branchSelections={branchSelections}
         busy={busy} run={command} openChat={openChat} openNewChat={openNewChat} initialTarget={libraryTarget} recoveredDraft={libraryLeave.drafts.recovered()}
         leaveEditor={libraryLeave.leave} clearDraft={libraryLeave.drafts.clear} setupFinished={(destination, participant) => {
           if (participant) chooseHomeSelection(participant.kind === 'characters' ? 'characterId' : 'personaId', participant.id);

@@ -74,7 +74,7 @@ it('renews the same cookie on session checks and API activity, including after r
 
   now = start + 29 * day;
   const check = await get('/api/session', original);
-  expect(check.json()).toEqual({ setupRequired: false, authenticated: true });
+  expect(check.json()).toEqual({ setupRequired: false, authenticated: true, desktop: true });
   expectRenewal(check, original);
 
   await app.close();
@@ -84,7 +84,7 @@ it('renews the same cookie on session checks and API activity, including after r
 
   now += 30 * day;
   const expired = await get('/api/session', original);
-  expect(expired.json()).toEqual({ setupRequired: false, authenticated: false });
+  expect(expired.json()).toEqual({ setupRequired: false, authenticated: false, desktop: true });
   expect(expired.cookies).toEqual([]);
   const denied = await get('/api/application/appearance', original);
   expect(denied.statusCode).toBe(401);

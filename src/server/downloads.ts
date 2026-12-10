@@ -5,7 +5,8 @@ import { downloadLifetimeMs, downloadLimit, preparedDownloadSchema } from '../sh
 import { message } from '../shared/localization.js';
 
 type Source = { bytes: Buffer } | { path: string; cleanup: () => void };
-type Download = { owner: string; filename: string; source: Source; length: number; expires: number; readers: number };
+type DownloadAccess = 'session' | 'desktop';
+type Download = { access: DownloadAccess; owner: string; filename: string; source: Source; length: number; expires: number; readers: number };
 
 export function attachmentDisposition(filename: string): string {
   if (/^[ -~]+$/.test(filename) && !filename.includes('%')) return `attachment; filename="${filename}"`;
@@ -36,7 +37,7 @@ export class Downloads {
     }
   }
 
-  add(owner: string, filename: string, source: Source) {
+  add(owner: string, filename: string, source: Source, access: DownloadAccess = 'session') {
     try {
       this.prune();
       if (this.closed) throw new AppError(503, 'server_stopping', message('errors.the_server_is_stopping_try_again_after_restart'));
@@ -44,7 +45,7 @@ export class Downloads {
       const token = randomBytes(32).toString('hex');
       const prepared = preparedDownloadSchema.parse({ url: `/api/downloads/${token}`, filename });
       const length = 'bytes' in source ? source.bytes.length : statSync(source.path).size;
-      this.entries.set(token, { owner, filename, source, length, expires: Date.now() + downloadLifetimeMs, readers: 0 });
+      this.entries.set(token, { access, owner, filename, source, length, expires: Date.now() + downloadLifetimeMs, readers: 0 });
       return prepared;
     } catch (error) {
       if ('path' in source) source.cleanup();
@@ -52,10 +53,10 @@ export class Downloads {
     }
   }
 
-  open(token: string, owner: string) {
+  open(token: string, owner: string, desktop = false) {
     this.prune();
     const entry = this.entries.get(token);
-    if (this.closed || !entry || entry.owner !== owner || entry.expires <= Date.now()) {
+    if (this.closed || !entry || entry.owner !== owner || (entry.access === 'desktop' && !desktop) || entry.expires <= Date.now()) {
       throw new AppError(404, 'download_expired', message('errors.download_expired'));
     }
     entry.readers++;

@@ -4,6 +4,8 @@ Agent reference for content backup/import/wipe, schema compatibility, credential
 
 Settings → Data → Data backup exports a consistent portable SQLite snapshot, inspects uploads and imports their entire content after review. Import is append-by-identity with explicitly confirmed overlap replacement, not a file-level database overwrite. Application settings, languages, owner authentication and runtime authority remain separate. Local Connection keys and pre-upgrade snapshots are not application-encrypted; portable wrappers do not change that.
 
+Full backup creation and download, Connection exports that include a saved API key, and application data wipes require an authenticated session at the local address on the server computer. A LAN session can edit and chat using saved Connections, export profiles without keys, and import backups.
+
 ## Content backups
 
 ### Save and inspect

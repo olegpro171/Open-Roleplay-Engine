@@ -232,7 +232,8 @@ function newEditor(kind: LibraryKind, revision: number): LibraryEditing {
   return { kind, revision, data };
 }
 
-export function Libraries({ library, defaults, appearance, currentBranchId, branchSelections, busy, run, openChat, openNewChat, initialTarget, recoveredDraft, leaveEditor, clearDraft, setupFinished }: {
+export function Libraries({ desktop, library, defaults, appearance, currentBranchId, branchSelections, busy, run, openChat, openNewChat, initialTarget, recoveredDraft, leaveEditor, clearDraft, setupFinished }: {
+  desktop: boolean;
   library: LibrarySnapshot;
   defaults: ChatDefaultsStatus;
   appearance: ChatPreviewAppearance;
@@ -711,7 +712,7 @@ export function Libraries({ library, defaults, appearance, currentBranchId, bran
     name={library[deletion.kind].find(item => item.id === deletion.id)?.name}
     dates={library.dates} busy={busy} run={run} cancel={() => setDeletion(null)} complete={() => {
       setDeletion(null);
-    }} />}{connectionFile && <ConnectionFileDialog action={connectionFile} cancel={() => setConnectionFile(null)} complete={kind => {
+    }} />}{connectionFile && <ConnectionFileDialog desktop={desktop} action={connectionFile} cancel={() => setConnectionFile(null)} complete={kind => {
     setConnectionFile(null);
     if (kind === 'import') void run(async () => {});
   }} />}</div></EditorActionsTarget.Provider>;

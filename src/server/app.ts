@@ -309,16 +309,19 @@ export async function createApp(options: {
     coordinator.changed({ kind: 'settings', setting: 'appearance' });
     return result;
   });
-  const localNetworkAdmin = (request: FastifyRequest) => isLoopback(request.ip) && !lan.isLanRequest(request.raw);
-  app.get('/api/application/lan', async request => lan.status(localNetworkAdmin(request)));
+  const isDesktopRequest = (request: FastifyRequest) => isLoopback(request.ip) && !lan.isLanRequest(request.raw);
+  function requireDesktop(request: FastifyRequest) {
+    if (!isDesktopRequest(request)) throw new AppError(403, 'desktop_required', message('errors.desktop_required'));
+  }
+  app.get('/api/application/lan', async request => lan.status(isDesktopRequest(request)));
   app.put('/api/application/lan', async request => {
-    if (!localNetworkAdmin(request)) throw new AppError(403, 'local_settings_only', message("errors.change_lan_settings_from_the_local_address_on"));
+    if (!isDesktopRequest(request)) throw new AppError(403, 'local_settings_only', message("errors.change_lan_settings_from_the_local_address_on"));
     if (auth.setupRequired()) throw new AppError(409, 'owner_required', message("errors.create_the_owner_account_locally_before_enabling_lan"));
     return lan.save(request.body);
   });
-  app.get('/api/session', async (request) => ({ setupRequired: auth.setupRequired(), authenticated: auth.authenticated(request.cookies.session) }));
+  app.get('/api/session', async (request) => ({ setupRequired: auth.setupRequired(), authenticated: auth.authenticated(request.cookies.session), desktop: isDesktopRequest(request) }));
   app.post('/api/setup', async (request, reply) => {
-    if (!isLoopback(request.ip) || lan.isLanRequest(request.raw)) throw new AppError(403, 'local_setup_only', message("errors.create_the_owner_account_from_the_server_computer"));
+    if (!isDesktopRequest(request)) throw new AppError(403, 'local_setup_only', message("errors.create_the_owner_account_from_the_server_computer"));
     const { password } = passwordSchema.parse(request.body);
     // Save the initial policy before committing the owner so a failed write can be retried through setup.
     if (options.database !== ':memory:' && auth.setupRequired()) chatDefaults.initialize();
@@ -341,7 +344,7 @@ export async function createApp(options: {
   const owner = (token?: string) => createHash('sha256').update(token ?? '').digest('hex');
   app.get('/api/downloads/:token', async (request, reply) => {
     const { token } = z.object({ token: downloadTokenSchema }).parse(request.params);
-    const download = downloads.open(token, owner(request.cookies.session));
+    const download = downloads.open(token, owner(request.cookies.session), isDesktopRequest(request));
     reply.type('application/octet-stream')
       .header('Content-Length', download.length)
       .header('Content-Disposition', attachmentDisposition(download.filename));
@@ -374,11 +377,12 @@ export async function createApp(options: {
     return { progress: backupProgress.get(owner(request.cookies.session) + id) ?? null };
   });
   app.post('/api/data/backup', async (request, reply) => {
+    requireDesktop(request);
     const { password, progressId } = protectedFilePasswordSchema.extend({ progressId: progressIdSchema.optional() }).parse(request.body);
     const file = await withBackupProgress(request, progressId, report => backups.export(password, report));
     if (reply.raw.destroyed) { file.cleanup(); return reply; }
     const filename = `ORE-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.orebackup`;
-    if (request.headers.accept === 'application/json') return downloads.add(owner(request.cookies.session), filename, file);
+    if (request.headers.accept === 'application/json') return downloads.add(owner(request.cookies.session), filename, file, 'desktop');
     const stream = createReadStream(file.path);
     stream.once('close', file.cleanup);
     reply.type('application/octet-stream').header('Content-Disposition', `attachment; filename="${filename}"`);
@@ -429,8 +433,12 @@ export async function createApp(options: {
     requireExclusive(request.id);
     const outcome = backups.commit(stageId,owner(request.cookies.session),input); coordinator.changed(); return outcome;
   });
-  app.get('/api/data/wipe-preview', async () => ({ token: backups.persistence.token, digest: '0'.repeat(64) }));
+  app.get('/api/data/wipe-preview', async request => {
+    requireDesktop(request);
+    return { token: backups.persistence.token, digest: '0'.repeat(64) };
+  });
   app.post('/api/data/wipe', async request => {
+    requireDesktop(request);
     const input = dataCommandSchema.parse(request.body);
     const replay = backups.persistence.replay(input.requestId,`wipe:${input.digest}:${input.token}:${input.overwrite}`);
     if (replay) return replay;
@@ -715,11 +723,12 @@ export async function createApp(options: {
   app.post('/api/library/connections/:id/export', async (request, reply) => {
     const { id } = z.object({ id: identity }).parse(request.params);
     const { password, includeApiKey } = connectionExportSchema.parse(request.body);
+    if (includeApiKey) requireDesktop(request);
     const connection = store.connection(id);
     const bytes = await exportConnection(connection, includeApiKey ? store.connectionApiKey(id) : undefined, password);
     if (request.headers.accept === 'application/json') {
       const filename = `${connection.name.replace(/[^a-z0-9_-]/gi, '_')}.oreconnection`;
-      return downloads.add(owner(request.cookies.session), filename, { bytes });
+      return downloads.add(owner(request.cookies.session), filename, { bytes }, includeApiKey ? 'desktop' : 'session');
     }
     return reply.type('application/octet-stream')
       .header('Content-Disposition', 'attachment; filename="ORE-connection.oreconnection"').send(bytes);

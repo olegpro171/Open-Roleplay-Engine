@@ -1,3 +1,4 @@
+import { openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { navigateWorkspace } from './workspace-navigation';
 import { createServer } from 'node:http';
 import { test as isolatedTest } from './isolated-app';
@@ -97,6 +98,18 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
       value: sessionCookie.value, httpOnly: true, secure: false, sameSite: 'Strict',
     });
     expect(renewed?.expires).toBeGreaterThan(tomorrow + 28 * 86_400);
+    await navigateWorkspace(reopened, 'Settings');
+    await expect(reopened.getByRole('heading', { name: 'Import backup', exact: true })).toBeVisible();
+    await expect(reopened.getByRole('heading', { name: 'Save backup', exact: true })).toHaveCount(0);
+    await expect(reopened.getByRole('button', { name: 'Wipe application data', exact: true })).toHaveCount(0);
+    await navigateWorkspace(reopened, 'Libraries');
+    await selectLibraryCategory(reopened, 'Connections');
+    const card = reopened.getByRole('article').filter({ has: reopened.getByRole('heading', { name: 'LAN browser model', exact: true }) });
+    await (await openLibraryActions(reopened, card)).getByRole('menuitem', { name: 'Export...', exact: true }).click();
+    const dialog = reopened.getByRole('dialog', { name: 'Export Connection', exact: true });
+    await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await expect(dialog.getByLabel('Include API key')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     const created = await reopened.evaluate(async () => {
       const response = await fetch('/api/chats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         title: 'Direct IPv4 browser story', targetInputTokens: 10000, connectionId: null, promptId: 'default', characterId: null, personaId: null,

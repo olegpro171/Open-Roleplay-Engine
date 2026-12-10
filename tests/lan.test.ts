@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { AppError } from '../src/core/errors.js';
 import { message } from '../src/shared/localization.js';
 import { chatBehaviorStatusSchema } from '../src/shared/chat-behavior.js';
+import { importConnection } from '../src/server/connection-files.js';
+import { preparedDownloadSchema } from '../src/shared/downloads.js';
 import { createApp } from '../src/server/app.js';
 import { allowedLanHost, allowedLanPeer, isPrivateIPv4, lanInterfaces, lanSubnet } from '../src/server/lan-policy.js';
 import type { PublishLanHostname } from '../src/server/lan-publication.js';
@@ -197,6 +199,53 @@ it.each(['local', 'LAN'] as const)('protects matched API reads and writes on the
   expect(await readSettings()).toMatchObject({ revision: current.revision + 1, settings: update.settings });
 });
 
+it('restricts backups, key-bearing profiles, their downloads and wipes to the local listener', async () => {
+  expect((await save()).statusCode).toBe(200);
+  const address = instance.app.server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected a bound local listener.');
+  const local = `http://127.0.0.1:${address.port}`;
+  const lan = `http://127.0.0.1:${port}`;
+  const id = instance.store.saveLibrary(instance.store.libraryRevision(), 'connections', {
+    name: 'Profile', endpoint: mock.url, model: 'mock', contextWindow: 32000, maxOutputTokens: 1000, customParameters: {},
+  }, undefined, 'synthetic-key');
+  const post = (origin: string, path: string, body: unknown, accept = 'application/json') => fetch(origin + path, {
+    method: 'POST', headers: { cookie, origin, accept, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const get = (origin: string, path: string, method = 'GET') => fetch(origin + path, { method, headers: { cookie } });
+  const profile = `/api/library/connections/${id}/export`;
+  for (const [path, body] of [
+    ['/api/data/backup', { password: '' }],
+    [profile, { password: '', includeApiKey: true }],
+  ] as const) {
+    for (const accept of ['application/json', 'application/octet-stream']) {
+      expect((await post(lan, path, body, accept)).status).toBe(403);
+    }
+    const prepared = await post(local, path, body);
+    expect(prepared.status).toBe(200);
+    const ticket = preparedDownloadSchema.parse(await prepared.json());
+    for (const method of ['HEAD', 'GET']) expect((await get(lan, ticket.url, method)).status).toBe(404);
+    expect((await get(local, ticket.url)).status).toBe(200);
+  }
+  const keyless = await post(lan, profile, { password: '' });
+  expect(keyless.status).toBe(200);
+  const ticket = preparedDownloadSchema.parse(await keyless.json());
+  const file = await get(lan, ticket.url);
+  expect(file.status).toBe(200);
+  const imported = await importConnection(Buffer.from(await file.arrayBuffer()).toString('base64'), '');
+  expect(imported.connection.name).toBe('Profile');
+  expect(imported.apiKey).toBeUndefined();
+
+  const preview = '/api/data/wipe-preview';
+  expect((await get(lan, preview)).status).toBe(403);
+  const localPreview = await get(local, preview);
+  expect(localPreview.status).toBe(200);
+  const wipe = { ...await localPreview.json(), requestId: crypto.randomUUID(), overwrite: true };
+  expect((await post(lan, '/api/data/wipe', wipe)).status).toBe(403);
+  expect(instance.store.connectionApiKey(id)).toBe('synthetic-key');
+  expect((await post(local, '/api/data/wipe', wipe)).status).toBe(200);
+  expect(instance.store.libraries().connections).toHaveLength(0);
+});
+
 it('retains the last committed listener and settings on bind/write failure and rejects stale concurrent saves', async () => {
   expect((await save()).statusCode).toBe(200);
   const before = await status();
@@ -346,9 +395,11 @@ it('disconnects LAN observers on disable while preserving server-owned generatio
   const snapshot = instance.store.snapshot();
   instance.store.saveSettings(snapshot.revision, { name: 'Mock', endpoint: mock.url, model: 'mock', contextWindow: 32000, maxOutputTokens: 1000, customParameters: {} }, snapshot.settings, 'synthetic-key');
   mock.setMode('hold');
-  const sent = await command('/api/turns', { revision: instance.store.snapshot().revision, requestId: crypto.randomUUID(), text: 'Wait at the gate.' }, 'POST');
-  expect(sent.statusCode).toBe(202);
+  const sent = await phone('/api/turns', { authenticated: true, method: 'POST', origin: `http://127.0.0.1:${port}`,
+    body: { revision: instance.store.snapshot().revision, requestId: crypto.randomUUID(), text: 'Wait at the gate.' } });
+  expect(sent.status).toBe(202);
   await expect.poll(() => mock.requests.length).toBe(1);
+  expect(mock.requests[0].authorization).toBe('Bearer synthetic-key');
   const stream = await fetch(`http://127.0.0.1:${port}/api/events`, { headers: { cookie } });
   const reader = stream.body?.getReader();
   if (!reader) throw new Error('Missing observer.');

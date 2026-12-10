@@ -49,7 +49,8 @@ function recoveredCommand(): Command | null {
   try { const saved = localStorage.getItem(commandKey); return saved ? commandSchema.parse(JSON.parse(saved)) : null; }
   catch { return null; }
 }
-export function ApplicationSettings({ serverConnection, serverUnavailable, openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled, presetRevision, presetCatalog, runCommand, onDataCommandRecoveryChange }: {
+export function ApplicationSettings({ desktop, serverConnection, serverUnavailable, openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled, presetRevision, presetCatalog, runCommand, onDataCommandRecoveryChange }: {
+  desktop: boolean;
   serverConnection: number;
   serverUnavailable: boolean;
   openLibraries: () => void;
@@ -301,13 +302,13 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
       <section className="settings-section" aria-labelledby="data-backup-heading">
         <h3 id="data-backup-heading">{t("application_settings.data_backup")}</h3>
         <div className="backup-entry">
-          <section aria-labelledby="save-backup-heading"><div><h4 id="save-backup-heading">{t('application_settings.save_backup')}</h4>
+          {desktop && <section aria-labelledby="save-backup-heading"><div><h4 id="save-backup-heading">{t('application_settings.save_backup')}</h4>
             <p>{t('application_settings.backup_contents')}</p></div>
             <button className="secondary" type="button" disabled={busy || loading} aria-haspopup="dialog" onClick={event => {
               event.currentTarget.focus({ preventScroll: true });
               setError(''); setErrorDetails(''); setFileAction({ kind: 'save' });
             }}><Icon name="SaveOutline" />{t('application_settings.open_save_backup')}</button>
-          </section>
+          </section>}
           <section aria-labelledby="import-backup-heading"><div><h4 id="import-backup-heading" tabIndex={-1}>{t('application_settings.import_backup')}</h4>
             <p>{t('backup.import_help')}</p></div>
             <LibraryImport label={t('application_settings.select_backup_file')} dialogTitle={t('application_settings.import_backup')}
@@ -332,7 +333,7 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
             onConfirm: () => restore({ path: `/data/stages/${review.stageId}/import`, body: { requestId: newId(), digest: review.digest, token: review.token, overwrite: review.overlaps > 0 } }),
           })} />}
       </section>
-      <section className="settings-section settings-danger" aria-labelledby="wipe-data-heading">
+      {desktop && <section className="settings-section settings-danger" aria-labelledby="wipe-data-heading">
         <h3 id="wipe-data-heading">{t("application_settings.wipe_application_data")}</h3>
         <p>{t("application_settings.delete_all_chats_memory_libraries_api_keys")}</p>
         <p>{t("application_settings.save_backup_above_before_continuing")}</p>
@@ -340,7 +341,7 @@ export function ApplicationSettings({ serverConnection, serverUnavailable, openL
           const preview = await api<{ token: string; digest: string }>('/data/wipe-preview');
           confirm({ title: t("application_settings.wipe_application_data_2"),message: t("application_settings.all_saved_story_content_libraries_api_keys"),actionLabel: t("application_settings.wipe_application_data"),onConfirm: () => void run(() => execute({ path: '/data/wipe',body: { ...preview,requestId: newId(),overwrite: true } })) });
         })}>{t("application_settings.wipe_application_data")}</button>
-      </section>
+      </section>}
     </section>
     <About serverConnection={serverConnection} /></div></div>
   {restoreOpen && <BackupRestoreDialog busy={busy} error={error} close={() => { setRestoreOpen(false); setError(''); }} />}

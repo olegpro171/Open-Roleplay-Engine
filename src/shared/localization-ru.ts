@@ -1917,6 +1917,7 @@ export const russianMessages = {
   "errors.open_the_local_address_on_the_server_computer": "Откройте локальный адрес на компьютере с сервером или включите сетевой доступ в настройках приложения.",
   "errors.commands_must_come_from_this_application_with_a": "Команды должны поступать из этого приложения с телом JSON.",
   "errors.sign_in_to_continue": "Войдите, чтобы продолжить.",
+  "errors.desktop_required": "Для этого действия откройте ORE по локальному адресу на компьютере с сервером.",
   "errors.change_lan_settings_from_the_local_address_on": "Меняйте настройки сети по локальному адресу на компьютере с сервером.",
   "errors.create_the_owner_account_locally_before_enabling_lan": "Создайте учётную запись владельца локально перед включением сетевого доступа.",
   "errors.create_the_owner_account_from_the_server_computer": "Сначала создайте учётную запись владельца на компьютере с сервером.",
