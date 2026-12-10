@@ -73,6 +73,9 @@ test('filters literal matches across branch memory and navigates to results beyo
   await expect(dialog.getByText(/No matches for/)).toBeVisible();
   await expect(upper.getByRole('img')).toHaveCount(1);
   await field.fill(query);
+  const filters = dialog.locator('summary').filter({ hasText: 'Filters' });
+  await expect(dialog.getByRole('combobox', { name: 'Source' })).toBeHidden();
+  await filters.press('Enter');
   const history = dialog.getByRole('checkbox', { name: 'Include historical revisions' });
   await expect(history).not.toBeChecked();
   await expect(rows).toHaveCount(7);
@@ -87,7 +90,10 @@ test('filters literal matches across branch memory and navigates to results beyo
   expect(await firstMark.evaluate(el => el.matches(':hover'))).toBe(true);
   await page.mouse.move(track.x + track.width * 1.5 / 90, track.y + track.height / 2);
   expect(await firstMark.evaluate(el => el.matches(':hover'))).toBe(false);
+  await dialog.getByRole('button', { name: 'Whole word', exact: true }).click();
   await history.check();
+  await filters.click();
+  await expect(filters).toContainText('Include historical revisions');
   await expect(rows).toHaveCount(8);
   await expect(rows.filter({ hasText: 'Checkpoint 1.' })).toContainText('Archived');
   await expect(rows.filter({ hasText: 'Checkpoint 89.' })).toContainText('Active');
@@ -105,7 +111,7 @@ test('filters literal matches across branch memory and navigates to results beyo
     });
     expect(saved.ok(), await saved.text()).toBe(true);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    for (const width of theme === 'dark' ? [1280, 541, 540, 390] : [1280, 390]) {
+    for (const width of theme === 'dark' ? [1280, 681, 680, 541, 540, 390, 320] : [1280, 390]) {
       await page.setViewportSize({ width, height: width === 1280 ? 960 : 844 });
       await expect(dialog).toBeInViewport({ ratio: 1 });
       if (width === 1280) {
@@ -114,8 +120,8 @@ test('filters literal matches across branch memory and navigates to results beyo
         expect(bounds.height).toBeGreaterThan(850);
       }
       await expect(field).toBeInViewport({ ratio: 1 });
-      await expect(dialog.getByRole('checkbox', { name: 'Match whole word', exact: true })).toBeInViewport({ ratio: 1 });
-      await expect(dialog.getByRole('checkbox', { name: 'Use Regular Expression', exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole('button', { name: 'Whole word', exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole('button', { name: 'Regex', exact: true })).toBeInViewport({ ratio: 1 });
       await expect(map).toBeInViewport();
       expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`search-${theme}-${width}.png`) });
@@ -127,10 +133,11 @@ test('filters literal matches across branch memory and navigates to results beyo
     await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport({ ratio: 1 });
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await dialog.getByRole('checkbox', { name: 'Match case' }).check();
+  await dialog.getByRole('button', { name: 'Match case' }).click();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('Checkpoint 89.');
-  await dialog.getByRole('checkbox', { name: 'Match case' }).uncheck();
+  await dialog.getByRole('button', { name: 'Match case' }).click();
+  await filters.click();
   await choose(dialog, 'Source', 'Summaries');
   await expect(rows).toHaveCount(4);
   for (const [status, description] of [['Active', 'Mira returned'], ['Archived', 'keeper recorded']]) {
@@ -163,19 +170,19 @@ test('filters literal matches across branch memory and navigates to results beyo
 test('combines match options, reports invalid patterns and retains the query on reopening', async ({ page, browserApp }) => {
   await openStory(page, browserApp.store);
   const { dialog, field, rows } = await openSearch(page);
-  const matchCase = dialog.getByRole('checkbox', { name: 'Match case', exact: true });
-  const wholeWord = dialog.getByRole('checkbox', { name: 'Match whole word', exact: true });
-  const regex = dialog.getByRole('checkbox', { name: 'Use Regular Expression', exact: true });
-  await expect(wholeWord).not.toBeChecked();
-  await expect(regex).not.toBeChecked();
+  const matchCase = dialog.getByRole('button', { name: 'Match case', exact: true });
+  const wholeWord = dialog.getByRole('button', { name: 'Whole word', exact: true });
+  const regex = dialog.getByRole('button', { name: 'Regex', exact: true });
+  await expect(wholeWord).toHaveAttribute('aria-pressed', 'false');
+  await expect(regex).toHaveAttribute('aria-pressed', 'false');
   await field.fill('Checkpoint 1');
   await expect(rows).toHaveCount(11);
   await wholeWord.press('Space');
-  await expect(wholeWord).toBeChecked();
+  await expect(wholeWord).toHaveAttribute('aria-pressed', 'true');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('Checkpoint 1.');
 
-  await regex.check();
+  await regex.click();
   await field.fill('[');
   await expect(dialog.getByRole('alert')).toHaveText('Enter a valid regular expression.');
   await expect(rows).toHaveCount(0);
@@ -184,21 +191,21 @@ test('combines match options, reports invalid patterns and retains the query on 
   await field.fill(pattern);
   await expect(rows).toHaveCount(7);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
-  await matchCase.check();
+  await matchCase.click();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('Checkpoint 89.');
 
   await page.keyboard.press('Escape');
   await openSearch(page);
   await expect(field).toHaveValue(pattern);
-  for (const option of [matchCase, wholeWord, regex]) await expect(option).toBeChecked();
+  for (const option of [matchCase, wholeWord, regex]) await expect(option).toHaveAttribute('aria-pressed', 'true');
   await expect(rows).toHaveCount(1);
 
   await field.fill('(?=lantern)');
   const clear = dialog.getByRole('button', { name: 'Clear filters' });
   await expect(clear).toBeVisible();
   await clear.click();
-  for (const option of [matchCase, wholeWord, regex]) await expect(option).not.toBeChecked();
+  for (const option of [matchCase, wholeWord, regex]) await expect(option).toHaveAttribute('aria-pressed', 'false');
   await expect(field).toHaveValue('(?=lantern)');
 });
 
@@ -218,7 +225,7 @@ test('jumps to an archived turn outside the window and edits the chosen occurren
 
   await openSearch(page);
   await expect(search.field).toHaveValue(query);
-  await search.dialog.getByRole('checkbox', { name: 'Use Regular Expression', exact: true }).check();
+  await search.dialog.getByRole('button', { name: 'Regex', exact: true }).click();
   await search.field.fill('lantern\\[\\d+\\]');
   const replies = search.rows.filter({ hasText: 'The first' });
   await expect(replies).toHaveCount(2);
@@ -241,6 +248,7 @@ test('opens the exact historical summary and saves a correction to the current r
   const original = store.contexts.savedState('main');
   const search = await openSearch(page);
   await search.field.fill(query);
+  await search.dialog.locator('summary').filter({ hasText: 'Filters' }).click();
   await search.dialog.getByRole('checkbox', { name: 'Include historical revisions' }).check();
   await search.rows.filter({ hasText: 'Old account' }).getByRole('button', { name: 'Jump to', exact: true }).click();
   const summary = page.getByRole('region', { name: 'Summary text', exact: true });
@@ -338,16 +346,17 @@ test('opens Russian search by keyboard and clears an empty filtered result at ph
   const dialog = page.getByRole('dialog', { name: 'Поиск по ветке' });
   const field = dialog.getByRole('searchbox', { name: 'Текст для поиска' });
   await expect(field).toBeFocused();
-  const regex = dialog.getByRole('checkbox', { name: 'Использовать регулярное выражение', exact: true });
-  const wholeWord = dialog.getByRole('checkbox', { name: 'Только целые слова', exact: true });
+  const regex = dialog.getByRole('button', { name: 'Рег. выражение', exact: true });
+  const wholeWord = dialog.getByRole('button', { name: 'Слово целиком', exact: true });
   await expect(wholeWord).toBeInViewport({ ratio: 1 });
-  await regex.check();
+  await regex.click();
   await field.fill('[');
   await expect(dialog.getByRole('alert')).toHaveText('Введите корректное регулярное выражение.');
-  await regex.uncheck();
+  await regex.click();
   await field.fill(needle);
   const hits = dialog.getByRole('list', { name: 'Результаты поиска' }).getByRole('listitem');
   await expect(hits).toHaveCount(7);
+  await dialog.locator('summary').filter({ hasText: 'Фильтры' }).click();
   await dialog.getByRole('checkbox', { name: 'Включать прошлые редакции' }).check();
   await expect(hits).toHaveCount(8);
   await choose(dialog, 'Источник', 'Сводки');

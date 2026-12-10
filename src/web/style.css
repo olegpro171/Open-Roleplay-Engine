@@ -60,7 +60,7 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 .editor-disclosure{min-inline-size:0;margin:0;border:1px solid var(--line);border-radius:10px}
 .disclosure-summary{cursor:pointer;overflow-wrap:anywhere;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:10px 14px;list-style:none;border-radius:9px;color:var(--text);font-size:14px;font-weight:550}
 .disclosure-summary::-webkit-details-marker{display:none}
-details[open]:where(:not(.tag-review-list))>.disclosure-summary:not([data-pointer-pressed]){border-end-start-radius:0;border-end-end-radius:0}
+details[open]:where(:not(.tag-review-list,.branch-search-filter-panel))>.disclosure-summary:not([data-pointer-pressed]){border-end-start-radius:0;border-end-end-radius:0}
 .editor-disclosure>summary small{display:block;margin-block-start:2px}
 .disclosure-summary>.ui-icon{width:18px;height:18px;flex:none}
 details:not([open])>.disclosure-summary>.ui-icon{transform:rotate(-90deg)}

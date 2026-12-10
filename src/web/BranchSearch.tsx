@@ -4,6 +4,7 @@ import { branchSearchPageSize, branchSearchQueryLimit, type BranchSearchHit, typ
 import { api, ApiError, datasetChanged } from './api';
 import { BranchSearchMap, searchTurnRange } from './BranchSearchMap';
 import { Dropdown } from './Controls';
+import { DisclosureSummary } from './DisclosureSummary';
 import { dismissModalFromAction, openModal } from './dialog-focus';
 import { Icon } from './Icon';
 import { InlineNotice, ReadFailure } from './InlineNotice';
@@ -16,6 +17,11 @@ import './branch-search.css';
 
 const scopes = { all: 'search.all_sources', turns: 'memory_timeline.turns', summaries: 'search.summaries' } as const;
 const statuses = { all: 'search.all_statuses', active: 'search.active', archived: 'search.archived', retained: 'search.retained' } as const;
+const matchModes = [
+  { key: 'matchCase', label: 'search.match_case', short: 'search.case_short', symbol: 'Aa' },
+  { key: 'wholeWord', label: 'search.whole_word', short: 'search.word_short', symbol: 'ab' },
+  { key: 'regex', label: 'search.regex', short: 'search.regex_short', symbol: '.*' },
+] as const;
 const statusLabels = { active: 'search.status_active', archived: 'search.status_archived', retained: 'search.status_retained' } as const;
 
 type Read = { key: string; requestedOffset: number } & ({ page: BranchSearchPage } | { error: MessageText; queryError: boolean });
@@ -146,7 +152,12 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
     if (alive.current) setReload(value => value + 1);
   }
 
-  const hasFilters = includeHistorical || matchCase || wholeWord || regex || scope !== 'all' || status !== 'all';
+  const scopeLabels = [
+    scope !== 'all' && t(scopes[scope]),
+    status !== 'all' && t(statuses[status]),
+    includeHistorical && scope !== 'turns' && t('search.include_historical'),
+  ].filter(Boolean);
+  const hasFilters = scopeLabels.length > 0 || matchCase || wholeWord || regex;
   const pages = page ? Math.ceil(page.total / branchSearchPageSize) : 0;
   const activeHit = ready && selected !== null ? ready.hits[selected - ready.offset] : undefined;
   const navigationOffset = ready?.offset ?? offset;
@@ -158,30 +169,38 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
         onClick={() => dismissModalFromAction(dialog.current, close)}><Icon name="Close" /></button>
     </header>
     <div className="branch-search-controls">
-      <LibrarySearchField label={t('search.field')} placeholder={t('search.placeholder')} value={query} disabled={opening}
-        change={value => filter({ query: value })} />
-      <div className="branch-search-filters">
-        <Dropdown aria-label={t('search.scope')} value={scope} disabled={opening}
-          options={Object.entries(scopes).map(([value, name]) => ({ value, label: t(name) }))}
-          onChange={value => {
-            if (value === 'all' || value === 'turns' || value === 'summaries') filter({ scope: value, status: value === 'turns' && status === 'retained' ? 'all' : status });
-          }} />
-        <Dropdown aria-label={t('search.status')} value={status} disabled={opening}
-          options={Object.entries(statuses).map(([value, name]) => ({ value, label: t(name), disabled: value === 'retained' && scope === 'turns' }))}
-          onChange={value => {
-            if (value === 'all' || value === 'active' || value === 'archived' || value === 'retained') filter({ status: value });
-          }} />
-        <label className="checkbox"><input type="checkbox" checked={includeHistorical} disabled={opening || scope === 'turns'}
-          onChange={event => filter({ includeHistorical: event.target.checked })} />{t('search.include_historical')}</label>
+      <div className="branch-search-bar">
+        <LibrarySearchField label={t('search.field')} placeholder={t('search.placeholder')} value={query} disabled={opening}
+          change={value => filter({ query: value })} />
+        <div className="branch-search-modes" role="group" aria-label={t('search.match_options')}>
+          {matchModes.map(({ key, label, short, symbol }) =>
+            <button key={key} type="button" className="quiet" aria-pressed={view[key]} disabled={opening}
+              title={t(label)} onClick={() => filter({ [key]: !view[key] })}>
+              <span className={key === 'wholeWord' ? 'whole-word-symbol' : undefined} aria-hidden="true">{symbol}</span>
+              {t(short)}
+            </button>)}
+        </div>
       </div>
-      <div className="branch-search-match-options">
-        <label className="checkbox"><input type="checkbox" checked={matchCase} disabled={opening}
-          onChange={event => filter({ matchCase: event.target.checked })} />{t('search.match_case')}</label>
-        <label className="checkbox"><input type="checkbox" checked={wholeWord} disabled={opening}
-          onChange={event => filter({ wholeWord: event.target.checked })} />{t('search.whole_word')}</label>
-        <label className="checkbox"><input type="checkbox" checked={regex} disabled={opening}
-          onChange={event => filter({ regex: event.target.checked })} />{t('search.regex')}</label>
-      </div>
+      <details className="branch-search-filter-panel">
+        <DisclosureSummary>
+          <span>{t('search.filters')}</span>
+          {scopeLabels.length > 0 && <small>{scopeLabels.join(' · ')}</small>}
+        </DisclosureSummary>
+        <div className="branch-search-filters">
+          <Dropdown aria-label={t('search.scope')} value={scope} disabled={opening}
+            options={Object.entries(scopes).map(([value, name]) => ({ value, label: t(name) }))}
+            onChange={value => {
+              if (value === 'all' || value === 'turns' || value === 'summaries') filter({ scope: value, status: value === 'turns' && status === 'retained' ? 'all' : status });
+            }} />
+          <Dropdown aria-label={t('search.status')} value={status} disabled={opening}
+            options={Object.entries(statuses).map(([value, name]) => ({ value, label: t(name), disabled: value === 'retained' && scope === 'turns' }))}
+            onChange={value => {
+              if (value === 'all' || value === 'active' || value === 'archived' || value === 'retained') filter({ status: value });
+            }} />
+          <label className="checkbox"><input type="checkbox" checked={includeHistorical} disabled={opening || scope === 'turns'}
+            onChange={event => filter({ includeHistorical: event.target.checked })} />{t('search.include_historical')}</label>
+        </div>
+      </details>
     </div>
     <div className="branch-search-body" ref={body} onScroll={event => { if (ready) retained.searchScrollTop = event.currentTarget.scrollTop; }}>
       {failure && (failedRead?.queryError ? <InlineNotice message={failure} /> : <ReadFailure message={failure} retry={retry} />)}
