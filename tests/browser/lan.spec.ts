@@ -174,6 +174,7 @@ test('enables LAN from Application Settings and uses the app over HTTPS with its
     await expect(phoneSettings.getByRole('link', { name: 'Download ORE root certificate' })).toHaveCount(0);
     await expect(phoneSettings.getByLabel('Enable HTTPS access from the local network')).toBeDisabled();
     await expect(phoneSettings).toContainText('Change LAN settings from ORE’s local address');
+    await expect(phoneSettings.getByRole('textbox', { name: 'Local subnet' })).toHaveAccessibleDescription(/VPN/);
     expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await phone.screenshot({ path: testInfo.outputPath('lan-settings-phone.png'), fullPage: true });
   } finally {
@@ -311,13 +312,15 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await expect(certificate).toBeVisible();
       const qr = settings.getByRole('img', { name: 'QR code for the phone’s HTTPS address' });
       await expect.poll(() => qr.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-      await settings.getByText('Linux firewall troubleshooting', { exact: true }).click();
       const subnet = settings.getByRole('textbox', { name: 'Local subnet', exact: true });
+      await expect(subnet).toBeVisible();
+      await expect(subnet).toHaveAccessibleDescription(/VPN/);
       await expect(subnet).toHaveValue('127.0.0.0/8');
       await expect(subnet).toHaveAttribute('readonly', '');
       await subnet.focus();
       await subnet.press('ControlOrMeta+A');
       expect(await subnet.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0))).toBe('127.0.0.0/8');
+      await settings.getByText('Linux firewall troubleshooting', { exact: true }).click();
       await expect(settings.locator('code')).toContainText(`--dry-run allow in on LAN_IFACE proto tcp from PHONE_IPV4 to 127.0.0.1 port ${port}`);
       await expect(settings).toContainText('Hostname — recommended');
       await expect(settings).toContainText('try this if the hostname does not work');
@@ -337,6 +340,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await expect(settings.getByRole('textbox', { name: 'Адрес по сетевому имени', exact: true })).toHaveValue(`https://ore-${'w'.repeat(59)}.local:${port}`);
       await expect(settings).toContainText('Сетевое имя — рекомендуется');
       await expect(settings).toContainText('попробуйте, если адрес по имени не работает');
+      await expect(settings.getByRole('textbox', { name: 'Локальная подсеть' })).toHaveAccessibleDescription(/VPN/);
       await expect(settings.getByRole('link', { name: 'Скачать корневой сертификат ORE' })).toBeVisible();
       if (!await settings.locator('code').isVisible()) {
         await settings.getByText('Брандмауэр в Linux', { exact: true }).click();
@@ -376,12 +380,14 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await save(false);
       await expect(settings.locator('input[readonly]')).toHaveCount(0, { timeout: 8000 });
       await expect(settings.locator('img.lan-qr')).toHaveCount(0);
+      await expect(settings.getByText(/VPN/)).toHaveCount(0);
       const off = await read();
       await page.route('**/api/application/lan', route => route.fulfill({ json: { ...off, settings: { ...off.settings, enabled: true }, runtime: { state: 'unavailable', message: 'Synthetic unavailable transport' } } }));
       await expect(page.getByRole('alert')).toContainText('Synthetic unavailable transport', { timeout: 8000 });
       await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
       await expect(settings.locator('input[readonly]')).toHaveCount(0);
       await expect(settings.getByRole('link', { name: 'Download ORE root certificate' })).toHaveCount(0);
+      await expect(settings.getByText(/VPN/)).toBeVisible();
       await settings.screenshot({ path: testInfo.outputPath('transport-unavailable-en.png') });
     } finally { await save(false); }
   });

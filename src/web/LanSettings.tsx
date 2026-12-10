@@ -63,14 +63,17 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
       </label>
       {status.canConfigure && <details className="lan-firewall">
         <DisclosureSummary>{t('lan_settings.firewall_title')}</DisclosureSummary>
-        <label className="lan-address">{t('lan_settings.local_subnet')}
-          <input className="settings-field" readOnly value={status.runtime.subnet} />
-        </label>
         <p>{t('lan_settings.firewall_intro')}</p>
         <p>{t('lan_settings.ufw_preview')}</p>
         <code>sudo ufw --dry-run allow in on LAN_IFACE proto tcp from PHONE_IPV4 to {address.hostname} port {address.port}</code>
         <p>{t('lan_settings.ufw_apply')}</p>
       </details>}
+    </div>}
+    {draft?.enabled && <div className="settings-row">
+      <p id="lan-vpn-help">{t('lan_settings.vpn_help')}</p>
+      {status?.runtime.state === 'listening' && <label className="lan-address">{t('lan_settings.local_subnet')}
+        <input className="settings-field" readOnly spellCheck={false} aria-describedby="lan-vpn-help" value={status.runtime.subnet} />
+      </label>}
     </div>}
     {status && !draft?.automatic && status.interfaces.length === 0 && <p>{t("lan_settings.no_supported_private_ipv4_network_is_available")}</p>}
   </section>;
