@@ -7,9 +7,10 @@ import { AppError } from '../core/errors.js';
 import { lanCommandSchema, lanInterfaceSchema, lanSettingsSchema, type LanInterface, type LanSettings, type LanStatus } from '../shared/lan.js';
 import { allowedLanHost, allowedLanPeer, lanInterfaces, lanSubnet, sameInterface } from './lan-policy.js';
 import { localLanHostname, normalizeLocalHostname } from './lan-hostname.js';
+import { createLanCertificates } from './lan-certificates.js';
 import { lanBookmarkLabel } from './lan-bookmark.js';
 import { listenLan, type LanRoute, type LanTransport, type ListenLan } from './lan-listener.js';
-import { publishWindowsLanHostname, type PublishLanHostname } from './lan-publication.js';
+import { publishLanHostname, type PublishLanHostname } from './lan-publication.js';
 
 const savedSchema = z.object({
   version: z.literal(2), revision: z.number().int().nonnegative(), settings: lanSettingsSchema, binding: lanInterfaceSchema.nullable(),
@@ -21,22 +22,29 @@ type Publication = { close: () => Promise<void>; retryAt: number };
 type Listener = {
   transport: LanTransport; authority: symbol; binding: LanInterface; port: number;
   hostname: Hostname; computerName: string | null; publication: Publication | null;
-  discoveryDue: number; lastMonitor: number;
+  discoveryDue: number; lastMonitor: number; renewalCheckDue: number; bookmark: string | null;
 };
 type Options = {
   interfaces?: () => LanInterface[];
   hostname?: () => Promise<string>;
   publishHostname?: PublishLanHostname | null;
   listen?: ListenLan;
-  unavailable?: string;
+  unavailable?: LocalizedMessage;
 };
 const monitorInterval = 3000;
+const renewalCheckInterval = 24 * 60 * 60 * 1000;
 const discoveryInterval = 30_000;
 const publicationRetryInterval = 30_000;
 const resumeGap = 15_000;
 
+// Keep raw key/parser/filesystem errors out of HTTP responses and diagnostics.
+async function certificateOperation<T>(operation: () => Promise<T> | T): Promise<T> {
+  try { return await operation(); }
+  catch { throw new AppError(503, 'lan_certificate_failed', message('lan_settings.certificate_failed')); }
+}
+
 async function withdraw(handle: ReturnType<PublishLanHostname>) {
-  // A disconnected interface can prevent goodbye delivery. HTTP authority has already been revoked.
+  // A disconnected interface can prevent goodbye delivery. Request authority has already been revoked.
   try { await handle.close(); } catch { /* Publication never owns the IPv4 listener. */ }
 }
 
@@ -61,10 +69,13 @@ export class LanAccess {
   private publishHostname: PublishLanHostname | null;
   private listen: ListenLan;
 
+  private certificates: ReturnType<typeof createLanCertificates>;
+
   constructor(private file: string, private route: LanRoute, private options: Options = {}) {
+    this.certificates = createLanCertificates(`${file}.tls`);
     this.interfaces = options.interfaces ?? lanInterfaces;
     this.hostname = options.hostname ?? localLanHostname;
-    const { publishHostname = process.platform === 'win32' ? publishWindowsLanHostname : null } = options;
+    const { publishHostname = publishLanHostname } = options;
     this.publishHostname = publishHostname;
     this.listen = options.listen ?? listenLan;
     try {
@@ -102,22 +113,24 @@ export class LanAccess {
     });
   }
 
+  publicRoot() { return certificateOperation(() => this.certificates.publicRoot()); }
+
   isLanRequest(request: IncomingMessage) { return this.accepted.has(request); }
 
   status(canConfigure: boolean): LanStatus {
     this.checkNetwork();
     let runtime: LanStatus['runtime'];
     if (this.options.unavailable) {
-      runtime = { state: 'unavailable', message: this.options.unavailable };
+      runtime = { state: 'unavailable', message: this.options.unavailable.fallback, localized: this.options.unavailable };
     } else if (this.message) {
       runtime = typeof this.message === 'string'
         ? { state: 'unavailable', message: this.message }
         : { state: 'unavailable', message: this.message.fallback, localized: this.message };
     } else if (this.listener) {
       const { binding, port, hostname } = this.listener;
-      const ipv4Url = `http://${binding.address}:${port}`;
+      const ipv4Url = `https://${binding.address}:${port}`;
       const address = hostname.state === 'available'
-        ? { state: 'available' as const, url: `http://${hostname.name}:${port}` }
+        ? { state: 'available' as const, url: `https://${hostname.name}:${port}` }
         : hostname;
       runtime = { state: 'listening', ipv4Url, subnet: lanSubnet(binding), hostname: address, url: address.state === 'available' ? address.url : ipv4Url };
     } else {
@@ -158,7 +171,7 @@ export class LanAccess {
         if (this.listener && this.listener !== previous) {
           if (this.closing.size) await Promise.all(this.closing);
           this.checkNetwork();
-          if (this.listener) this.beginPublication(this.listener);
+          if (this.listener) await this.beginPublication(this.listener);
         }
         // Automatic intent commits even while offline/busy, so recovery needs no
         // later browser action. Manual saves retain prepare-before-commit safety.
@@ -210,8 +223,12 @@ export class LanAccess {
       this.listener = prepared;
       this.preferredInterface = binding.name;
       this.message = null;
-      this.beginPublication(prepared);
+      await this.beginPublication(prepared);
     } catch (error) {
+      if (error instanceof AppError && error.code === 'lan_certificate_failed' && error.localized) {
+        this.message = error.localized;
+        return;
+      }
       this.message = this.failure(error) + (settings.automatic ? ' ORE will retry automatically.' : '');
     }
   }
@@ -248,7 +265,7 @@ export class LanAccess {
       return { state: 'unavailable', localized: error.localized };
     }
   }
-  private beginPublication(listener: Listener) {
+  private async beginPublication(listener: Listener) {
     if (!this.publishHostname || this.closed || this.listener !== listener) return;
     let handle: ReturnType<PublishLanHostname> | undefined;
     let closing = Promise.resolve();
@@ -282,45 +299,69 @@ export class LanAccess {
     try {
       const label = lanBookmarkLabel(`${this.file}.bookmark`);
       expectedName = `${label}.local`;
+      await this.updateIdentity(listener, expectedName, listener.computerName);
+      if (!acceptsUpdates || this.listener !== listener || this.closed) return;
       handle = this.publishHostname(listener.binding, listener.port, label, update);
       if (!acceptsUpdates) void attempt.close(); // A publisher may report failure before returning its handle.
-    } catch { update(null); }
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'lan_certificate_failed' && this.listener === listener) {
+        this.listener = null;
+        this.message = error.localized ?? error.message;
+        await this.retire(listener);
+        return;
+      }
+      update(null);
+    }
   }
   private stopPublication(listener: Listener) {
     const previous = listener.publication;
     listener.publication = null;
     return previous?.close() ?? Promise.resolve();
   }
+  private async updateIdentity(listener: Listener, bookmark: string | null, computerName: string | null) {
+    const identity = await certificateOperation(() => this.certificates.forHostname(bookmark, listener.binding.address, computerName));
+    this.checkNetwork();
+    if (this.listener !== listener || this.closed) return;
+    await certificateOperation(() => listener.transport.setIdentity(identity));
+    listener.bookmark = bookmark;
+    listener.computerName = computerName;
+    listener.renewalCheckDue = Date.now() + renewalCheckInterval;
+  }
   private async refreshHostname(listener: Listener) {
     const now = Date.now();
-    const resumed = now - listener.lastMonitor > resumeGap || now < listener.lastMonitor;
+    const clockRewound = now < listener.lastMonitor;
+    const resumed = now - listener.lastMonitor > resumeGap || clockRewound;
     listener.lastMonitor = now;
     if (resumed || now >= listener.discoveryDue) {
       listener.discoveryDue = now + discoveryInterval;
-      let discovered: Hostname;
-      try { discovered = await this.discoverHostname(); }
-      catch (error) {
+      try {
+        const discovered = await this.discoverHostname();
+        this.checkNetwork();
+        if (this.closed || this.listener !== listener) return;
+        const name = discovered.state === 'available' ? discovered.name : null;
+        if (name !== listener.computerName || now >= listener.renewalCheckDue || clockRewound) {
+          await this.updateIdentity(listener, listener.bookmark, name);
+        }
+        if (!this.publishHostname) listener.hostname = discovered;
+      } catch (error) {
         if (this.closed || this.listener !== listener) return;
         this.listener = null;
         await this.retire(listener);
         throw error;
       }
-      this.checkNetwork();
-      if (this.closed || this.listener !== listener) return;
-      const name = discovered.state === 'available' ? discovered.name : null;
-      listener.computerName = name;
-      if (!this.publishHostname) listener.hostname = discovered;
     }
     const publication = listener.publication;
     if (publication && (resumed || now >= publication.retryAt)) {
       listener.hostname = { state: 'unavailable', localized: message('lan_settings.hostname_publishing') };
       await this.stopPublication(listener);
       this.checkNetwork();
-      this.beginPublication(listener);
+      await this.beginPublication(listener);
     }
   }
   private async open(binding: LanInterface, port: number): Promise<Listener> {
     const hostname = await this.discoverHostname();
+    const computerName = hostname.state === 'available' ? hostname.name : null;
+    const identity = await certificateOperation(() => this.certificates.forHostname(null, binding.address, computerName));
     if (this.closed) throw new AppError(409, 'lan_stopping', message("errors.ore_is_stopping"));
     if (!this.current(binding)) throw new AppError(409, 'lan_network_changed', message('errors.the_local_network_changed'));
     const authority = Symbol('LAN listener');
@@ -342,10 +383,10 @@ export class LanAccess {
       this.listener = null;
       this.message = this.saved.settings.automatic ? 'The LAN listener failed. ORE will retry automatically.' : message('lan_settings.manual_listener_failed');
       void this.retire(previous);
-    });
+    }, identity);
     const now = Date.now();
     const preferred: Hostname = this.publishHostname ? { state: 'unavailable', localized: message('lan_settings.hostname_publishing') } : hostname;
-    return { transport, authority, binding, port, hostname: preferred, computerName: hostname.state === 'available' ? hostname.name : null,
+    return { transport, authority, binding, port, hostname: preferred, computerName, bookmark: null, renewalCheckDue: now + renewalCheckInterval,
       publication: null, discoveryDue: now + discoveryInterval, lastMonitor: now };
   }
   private write(saved: Saved) {

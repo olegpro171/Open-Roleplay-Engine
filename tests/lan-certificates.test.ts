@@ -1,0 +1,114 @@
+import 'reflect-metadata';
+import { AsnConvert } from '@peculiar/asn1-schema';
+import { NameConstraints, id_ce_nameConstraints } from '@peculiar/asn1-x509';
+import { X509Certificate as ParsedCertificate } from '@peculiar/x509';
+import { createPrivateKey, X509Certificate } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer, connect } from 'node:tls';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createLanCertificates } from '../src/server/lan-certificates.js';
+
+let directory: string;
+let path: string;
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'ore-pki-'));
+  path = join(directory, 'tls');
+});
+afterEach(() => { vi.useRealTimers(); rmSync(directory, { recursive: true, force: true }); });
+
+it('binds a short-lived server key to the local names and selected IP under a persistent installation CA', async () => {
+  const ca = createLanCertificates(path);
+  const root = new X509Certificate(await ca.publicRoot());
+  const first = await ca.forHostname('ore-one.local', '192.168.4.7', 'computer.local');
+  const leaf = new X509Certificate(first.cert);
+  const issuer = new X509Certificate(first.cert.slice(first.cert.indexOf('-----END CERTIFICATE-----') + '-----END CERTIFICATE-----'.length).trim());
+  expect(root.ca && issuer.ca && !leaf.ca).toBe(true);
+  const restriction = new ParsedCertificate(issuer.toString()).getExtension(id_ce_nameConstraints);
+  expect(restriction?.critical).toBe(true);
+  if (!restriction) throw new Error('Expected name constraints on the retained issuer.');
+  const permitted = AsnConvert.parse(restriction.value, NameConstraints).permittedSubtrees;
+  expect(permitted?.map(({ base }) => base.dNSName ?? base.iPAddress)).toEqual([
+    '.local', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.1/32',
+  ]);
+  expect(leaf.checkPrivateKey(createPrivateKey(first.key))).toBe(true);
+  expect(issuer.verify(root.publicKey) && leaf.verify(issuer.publicKey)).toBe(true);
+  expect(leaf.checkHost('ore-one.local')).toBe('ore-one.local');
+  expect(leaf.checkHost('computer.local')).toBe('computer.local');
+  expect(leaf.checkHost('another.local')).toBeUndefined();
+  expect(leaf.checkIP('192.168.4.7')).toBe('192.168.4.7');
+  expect(leaf.checkIP('192.168.4.8')).toBeUndefined();
+  if (process.platform !== 'win32') {
+    expect(statSync(path).mode & 0o077).toBe(0);
+    expect(statSync(join(path, 'authority.json')).mode & 0o077).toBe(0);
+  }
+
+  const reopened = createLanCertificates(path);
+  expect(await reopened.publicRoot()).toBe(await ca.publicRoot());
+  const moved = new X509Certificate((await reopened.forHostname('ore-one.local', '192.168.4.8')).cert);
+  expect(moved.verify(issuer.publicKey)).toBe(true);
+  expect(moved.checkIP('192.168.4.8')).toBe('192.168.4.8');
+  expect(moved.checkIP('192.168.4.7')).toBeUndefined();
+  const otherRoot = await createLanCertificates(join(directory, 'other')).publicRoot();
+  expect(issuer.verify(new X509Certificate(otherRoot).publicKey)).toBe(false);
+});
+
+it('renews the leaf while preserving the installed trust anchor and rejects an expired issuer', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const start = new Date('2030-01-15T00:00:00Z').getTime();
+  vi.setSystemTime(start);
+  const ca = createLanCertificates(path);
+  const root = await ca.publicRoot();
+  const leaf = () => ca.forHostname(null, '10.0.0.2');
+  const first = await leaf();
+  expect(await leaf()).toEqual(first);
+  vi.setSystemTime(start + 65 * 86_400_000);
+  const second = await leaf();
+  expect(second.key).not.toBe(first.key);
+  expect(new X509Certificate(second.cert).validToDate.getTime()).toBeGreaterThan(new X509Certificate(first.cert).validToDate.getTime());
+  vi.setSystemTime(start + 86_400_000);
+  const afterRollback = new X509Certificate((await leaf()).cert);
+  expect(afterRollback.validFromDate.getTime()).toBeLessThanOrEqual(Date.now());
+  expect(afterRollback.validToDate.getTime()).toBeGreaterThan(Date.now());
+  expect(await ca.publicRoot()).toBe(root);
+  vi.setSystemTime(start + 3651 * 86_400_000);
+  await expect(leaf()).rejects.toThrow();
+});
+
+it('refuses malformed trust material without replacing it or issuing arbitrary certificates', async () => {
+  const ca = createLanCertificates(path);
+  await expect(ca.forHostname('public.example', '10.0.0.2')).rejects.toThrow();
+  await expect(ca.forHostname('ore-one.local', '8.8.8.8')).rejects.toThrow();
+  await ca.publicRoot();
+  const file = join(path, 'authority.json');
+  writeFileSync(file, '{');
+  await expect(createLanCertificates(path).forHostname('ore-one.local', '10.0.0.2')).rejects.toThrow();
+  expect(readFileSync(file, 'utf8')).toBe('{');
+});
+
+it('accepts a root-verified TLS handshake for the IP alone when hostname discovery fails', async () => {
+  const ca = createLanCertificates(path);
+  const server = createServer(await ca.forHostname(null, '127.0.0.1'), peer => peer.end());
+  const root = await ca.publicRoot();
+  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected loopback TCP listener.');
+    const handshake = (servername?: string) => new Promise<void>((resolve, reject) => {
+      const peer = connect({ host: '127.0.0.1', port: address.port, ca: root, servername },
+        () => { peer.end(); resolve(); });
+      peer.once('error', reject);
+    });
+    await handshake();
+    await expect(handshake('unrelated.local')).rejects.toMatchObject({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+it('keeps a single trust anchor when two initializers race', async () => {
+  const [one, two] = await Promise.all([
+    createLanCertificates(path).publicRoot(), createLanCertificates(path).publicRoot(),
+  ]);
+  expect(one).toBe(two);
+  expect(await createLanCertificates(path).publicRoot()).toBe(one);
+});

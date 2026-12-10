@@ -22,13 +22,14 @@ import { filePasswordFromHeader } from './protected-files.js';
 import { connectionExportSchema, connectionImportSchema } from '../shared/connection-files.js';
 import { exportConnection, importConnection } from './connection-files.js';
 import { createReadStream } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, X509Certificate } from 'node:crypto';
 import { promptDiagnostics } from '../core/prompt-diagnostics.js';
 import { PictureProcessor, pictureAnalysis, pictureBytes, pictureDigest } from './pictures.js';
 import { pictureBase64Schema, pictureModeSchema, pictureBase64Limit } from '../shared/pictures.js';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import staticFiles from '@fastify/static';
+import { renderSVG } from 'uqr';
 import { z, ZodError } from 'zod';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -61,7 +62,7 @@ import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, 
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
 import { trimBoundaryNewlines } from '../shared/text.js';
-import { Auth, sessionSeconds } from './auth.js';
+import { Auth, sessionHash, sessionSeconds } from './auth.js';
 import { GenerationCoordinator } from './coordinator.js';
 import { contextPlan } from '../core/context-plan.js';
 import { inspectPreparation, replayChangesSelection } from '../core/context-replay.js';
@@ -159,11 +160,11 @@ export async function createApp(options: {
   }
   const appearance = new AppearanceSettings(`${options.database}.appearance.json`);
   const languages = new Languages(options.languagesDirectory ?? join(dirname(options.database), 'languages'));
-  const secure = Boolean(options.https);
+  const legacyHttps = Boolean(options.https);
   const app = Fastify({ logger: false, bodyLimit: 1_000_000, ...(options.https ? { https: options.https } : {}) });
   const lan = new LanAccess(options.lan?.settingsFile ?? `${options.database}.lan.json`, (request, response) => app.routing(request, response), {
     interfaces: options.lan?.interfaces, hostname: options.lan?.hostname, publishHostname: options.lan?.publishHostname,
-    unavailable: secure ? 'HTTP LAN settings are unavailable while legacy HTTPS startup is configured.' : undefined,
+    unavailable: legacyHttps ? message('lan_settings.legacy_https') : undefined,
   });
   // The actual listener stays bound through migration. Early HTTP requests must
   // never reach a route (including session setup) before its services are ready.
@@ -213,9 +214,10 @@ export async function createApp(options: {
     store.ensureIdle();
   };
 
-  const sessionCookie = { httpOnly: true, secure, sameSite: 'strict', path: '/' } as const;
-  const setSession = (reply: FastifyReply, token: string, maxAge = sessionSeconds) => {
-    reply.header('Set-Cookie', app.serializeCookie('session', token, { ...sessionCookie, maxAge }));
+  const usesHttps = (request: FastifyRequest) => legacyHttps || lan.isLanRequest(request.raw);
+  const sessionCookie = (request: FastifyRequest) => ({ httpOnly: true, secure: usesHttps(request), sameSite: 'strict', path: '/' } as const);
+  const setSession = (request: FastifyRequest, reply: FastifyReply, token: string, maxAge = sessionSeconds) => {
+    reply.header('Set-Cookie', app.serializeCookie('session', token, { ...sessionCookie(request), maxAge }));
   };
   const renewedSessions = new WeakMap<FastifyRequest, string>();
   const sendRenewedSession = (request: FastifyRequest, reply: FastifyReply) => {
@@ -225,7 +227,7 @@ export async function createApp(options: {
     // A slow response can finish after sign-out or a wipe. Only reissue a live cookie,
     // and use its remaining lifetime so a slow response cannot move the browser deadline past the server's.
     const seconds = auth.remainingSessionSeconds(token);
-    if (seconds > 0) setSession(reply, token, seconds);
+    if (seconds > 0) setSession(request, reply, token, seconds);
   };
   app.addHook('onSend', (request, reply, payload, done) => {
     sendRenewedSession(request, reply);
@@ -237,7 +239,7 @@ export async function createApp(options: {
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Content-Security-Policy', contentSecurityPolicy());
     const hostname = request.hostname;
-    if (!secure && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname) && !lan.isLanRequest(request.raw)) {
+    if (!legacyHttps && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname) && !lan.isLanRequest(request.raw)) {
       throw new AppError(403, 'lan_access_denied', message("errors.open_the_local_address_on_the_server_computer"));
     }
     // The router normalizes the wire URL before dispatch. Access rules must
@@ -246,7 +248,7 @@ export async function createApp(options: {
     if (!path?.startsWith('/api/')) return;
     reply.header('Cache-Control', 'no-store');
     if (!['GET', 'HEAD'].includes(request.method)) {
-      const expectedOrigin = `${secure ? 'https' : 'http'}://${request.host}`;
+      const expectedOrigin = `${usesHttps(request) ? 'https' : 'http'}://${request.host}`;
       const allowsBinary = request.method === 'POST' && binaryRoutes.has(path);
       if (request.headers.origin !== expectedOrigin || !(request.headers['content-type']?.startsWith('application/json') || (allowsBinary && isBinaryUpload(request)))) {
         throw new AppError(403, 'invalid_origin', message("errors.commands_must_come_from_this_application_with_a"));
@@ -314,6 +316,19 @@ export async function createApp(options: {
     if (!isDesktopRequest(request)) throw new AppError(403, 'desktop_required', message('errors.desktop_required'));
   }
   app.get('/api/application/lan', async request => lan.status(isDesktopRequest(request)));
+  app.get('/api/application/lan/certificate', async (request, reply) => {
+    requireDesktop(request);
+    const root = new X509Certificate(await lan.publicRoot());
+    return reply.type('application/x-x509-ca-cert')
+      .header('Content-Disposition', 'attachment; filename="ORE-phone-root.crt"').send(root.raw);
+  });
+  app.get('/api/application/lan/qr', async (request, reply) => {
+    requireDesktop(request);
+    const { runtime } = lan.status(true);
+    if (runtime.state !== 'listening') throw new AppError(409, 'lan_unavailable', message('errors.the_local_network_changed'));
+    // Only the committed listener supplies the destination. The QR carries no credential.
+    return reply.type('image/svg+xml').send(renderSVG(runtime.url, { border: 4, ecc: 'M' }));
+  });
   app.put('/api/application/lan', async request => {
     if (!isDesktopRequest(request)) throw new AppError(403, 'local_settings_only', message("errors.change_lan_settings_from_the_local_address_on"));
     if (auth.setupRequired()) throw new AppError(409, 'owner_required', message("errors.create_the_owner_account_locally_before_enabling_lan"));
@@ -325,23 +340,23 @@ export async function createApp(options: {
     const { password } = passwordSchema.parse(request.body);
     // Save the initial policy before committing the owner so a failed write can be retried through setup.
     if (options.database !== ':memory:' && auth.setupRequired()) chatDefaults.initialize();
-    setSession(reply, await auth.setup(password));
+    setSession(request, reply, await auth.setup(password));
     return { ok: true };
   });
   app.post('/api/login', async (request, reply) => {
     const { password } = passwordSchema.parse(request.body);
-    setSession(reply, await auth.login(password, request.ip));
+    setSession(request, reply, await auth.login(password, request.ip));
     return { ok: true };
   });
   app.post('/api/logout', async (request, reply) => {
     auth.logout(request.cookies.session);
-    reply.clearCookie('session', sessionCookie);
+    reply.clearCookie('session', sessionCookie(request));
     coordinator.changed();
     return { ok: true };
   });
 
   const stageParams = z.object({ stageId: z.string().uuid() });
-  const owner = (token?: string) => createHash('sha256').update(token ?? '').digest('hex');
+  const owner = (token?: string) => sessionHash(token ?? '');
   app.get('/api/downloads/:token', async (request, reply) => {
     const { token } = z.object({ token: downloadTokenSchema }).parse(request.params);
     const download = downloads.open(token, owner(request.cookies.session), isDesktopRequest(request));

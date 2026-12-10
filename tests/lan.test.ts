@@ -1,6 +1,9 @@
 import { seedStory } from './support/story-fixture.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createServer, request } from 'node:http';
+import { createServer } from 'node:http';
+import { request } from 'node:https';
+import { X509Certificate } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,9 +61,24 @@ async function save(settings: Partial<LanSettings> = {}) {
   const before = await status();
   return command('/api/application/lan', { revision: before.revision, ...before.settings, enabled: true, automatic: false, interfaceId: syntheticInterface.id, port, ...settings });
 }
-function phone(path = '/api/session', options: { host?: string; peer?: string; method?: string; body?: unknown; origin?: string; authenticated?: boolean; token?: string; forwarded?: string } = {}) {
+// fetch has no per-request CA option. Use the installation's real public CA on
+// the HTTPS leg, including for the streamed event and binary download checks.
+async function fetchFixture(url: string, options: { method?: string; headers?: Record<string, string>; body?: string } = {}, ca?: string) {
+  if (new URL(url).protocol === 'http:') return fetch(url, options);
+  const root = ca ?? await instance.lan.publicRoot();
+  return new Promise<Response>((resolve, reject) => {
+    const req = request(url, { method: options.method, headers: options.headers, ca: root, agent: false }, response => {
+      const body = options.method === 'HEAD' ? null : Readable.toWeb(response) as ReadableStream<Uint8Array>;
+      resolve(new Response(body, { status: response.statusCode }));
+    });
+    req.on('error', reject);
+    req.end(options.body);
+  });
+}
+async function phone(path = '/api/session', options: { host?: string; servername?: string; peer?: string; method?: string; body?: unknown; origin?: string; authenticated?: boolean; token?: string; forwarded?: string } = {}) {
+  const ca = await instance.lan.publicRoot();
   return new Promise<{ status: number; body: string; headers: import('node:http').IncomingHttpHeaders }>((resolve, reject) => {
-    const outgoing = request({ hostname: syntheticInterface.address, port, path, method: options.method ?? 'GET', localAddress: options.peer ?? '127.0.0.1', agent: false,
+    const outgoing = request({ ca, servername: options.servername ?? '', hostname: syntheticInterface.address, port, path, method: options.method ?? 'GET', localAddress: options.peer ?? '127.0.0.1', agent: false,
       headers: { host: options.host ?? `${syntheticInterface.address}:${port}`, ...(options.token || options.authenticated ? { cookie: options.token ?? cookie } : {}), ...(options.origin ? { origin: options.origin } : {}), ...(options.body ? { 'content-type': 'application/json' } : {}), ...(options.forwarded ? { 'x-forwarded-for': options.forwarded } : {}) } }, response => {
       let body = '';
       response.setEncoding('utf8'); response.on('data', chunk => { body += chunk; });
@@ -98,26 +116,51 @@ it('starts off, requires owner authentication, and applies saved LAN settings wi
   const localAddress = instance.app.server.address();
   const enabled = await save();
   expect(enabled.statusCode).toBe(200);
-  expect(lanStatusSchema.parse(enabled.json()).runtime).toEqual({ state: 'listening', subnet: '127.0.0.0/8', url: `http://ore-fixture.local:${port}`, ipv4Url: `http://127.0.0.1:${port}`, hostname: { state: 'available', url: `http://ore-fixture.local:${port}` } });
+  expect(lanStatusSchema.parse(enabled.json()).runtime).toEqual({ state: 'listening', subnet: '127.0.0.0/8', url: `https://ore-fixture.local:${port}`, ipv4Url: `https://127.0.0.1:${port}`, hostname: { state: 'available', url: `https://ore-fixture.local:${port}` } });
   expect(instance.app.server.address()).toEqual(localAddress);
   expect((await phone('/api/chat')).status).toBe(401);
   expect((await phone('/api/session', { host: `ORE-FIXTURE.LOCAL:${port}` })).status).toBe(200);
-  const login = await phone('/api/login', { method: 'POST', host: `ore-fixture.local:${port}`, origin: `http://ore-fixture.local:${port}`, body: { password: 'synthetic-lan-password' } });
+  const login = await phone('/api/login', { method: 'POST', host: `ore-fixture.local:${port}`, origin: `https://ore-fixture.local:${port}`, body: { password: 'synthetic-lan-password' } });
   expect(login.status).toBe(200);
   expect(login.headers['set-cookie']?.join(';')).toContain('HttpOnly');
   expect(login.headers['set-cookie']?.join(';')).toContain('SameSite=Strict');
-  expect(login.headers['set-cookie']?.join(';')).not.toContain('Secure');
+  expect(login.headers['set-cookie']?.join(';')).toContain('Secure');
   const phoneCookie = login.headers['set-cookie']?.[0]?.split(';')[0];
   expect(phoneCookie).toBeTruthy();
   const snapshot = await phone('/api/chat', { token: phoneCookie });
   expect(snapshot.status).toBe(200);
   expect(JSON.parse(snapshot.body).id).toBe('main');
+  expect(snapshot.headers['set-cookie']?.join(';')).toContain('Secure');
+  const logout = await phone('/api/logout', { method: 'POST', token: phoneCookie, origin: `https://127.0.0.1:${port}`, body: {} });
+  expect(logout.status).toBe(200);
+  expect(logout.headers['set-cookie']?.join(';')).toContain('Secure');
   const remoteStatus = await phone('/api/application/lan', { authenticated: true });
   expect(lanStatusSchema.parse(JSON.parse(remoteStatus.body)).canConfigure).toBe(false);
   expect((await save({ enabled: false })).statusCode).toBe(200);
   await expect(phone()).rejects.toThrow();
   expect((await status()).runtime.state).toBe('off');
   expect(instance.app.server.address()).toEqual(localAddress);
+});
+
+it('requires TLS and a matching trusted certificate, including for the first phone page', async () => {
+  expect((await save()).statusCode).toBe(200);
+  const url = `https://127.0.0.1:${port}/api/session`;
+  await expect(fetch(url)).rejects.toThrow();
+  await expect(fetch(`http://127.0.0.1:${port}/api/session`)).rejects.toThrow();
+  await expect(phone('/api/session', { servername: 'another-device.local' })).rejects.toMatchObject({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+  expect((await phone('/api/session', { servername: 'ore-fixture.local' })).status).toBe(200);
+  expect((await phone('/api/login', { method: 'POST', origin: `http://127.0.0.1:${port}`, body: { password: 'synthetic-lan-password' } })).status).toBe(403);
+  const path = '/api/application/lan/certificate';
+  const root = await instance.app.inject({ url: path, headers: { host: 'localhost', cookie } });
+  expect(root.statusCode).toBe(200);
+  const trusted = new X509Certificate(root.rawPayload);
+  expect(trusted.ca).toBe(true);
+  expect((await fetchFixture(url, {}, trusted.toString())).status).toBe(200);
+  expect((await phone(path, { authenticated: true })).status).toBe(403);
+  const qrPath = '/api/application/lan/qr';
+  expect((await phone(qrPath, { authenticated: true })).status).toBe(403);
+  expect((await instance.app.inject({ url: qrPath, headers: { host: 'localhost', cookie } })).headers['content-type']).toContain('image/svg+xml');
+  expect((await instance.app.inject({ url: path, headers: { host: 'localhost' } })).statusCode).toBe(401);
 });
 
 it('admits a published bookmark for same-origin phone login and withdraws it independently of IPv4 and the legacy computer name', async () => {
@@ -134,8 +177,8 @@ it('admits a published bookmark for same-origin phone login and withdraws it ind
   expect((await phone('/api/session', { host })).status).toBe(403);
   update(name);
   expect((await phone('/api/chat', { host })).status).toBe(401);
-  const login = { host, method: 'POST', origin: `http://${host}`, body: { password: 'synthetic-lan-password' } };
-  expect((await phone('/api/login', { ...login, origin: `http://ore-fixture.local:${port}` })).status).toBe(403);
+  const login = { host, servername: name, method: 'POST', origin: `https://${host}`, body: { password: 'synthetic-lan-password' } };
+  expect((await phone('/api/login', { ...login, origin: `https://ore-fixture.local:${port}` })).status).toBe(403);
   const signedIn = await phone('/api/login', login);
   expect(signedIn.status).toBe(200);
   const token = signedIn.headers['set-cookie']?.[0]?.split(';')[0];
@@ -153,9 +196,9 @@ it('rejects foreign hosts, origins, peers, forwarded addresses, remote setup and
   for (const host of ['attacker.example', `192.168.1.5:${port}`, `127.0.0.1:${port + 1}`, `localhost:${port}`, `127.0.0.1.attacker.example:${port}`, '127.0.0.1', `ore-fixture.local.attacker.example:${port}`, `ore-fixture.local:${port + 1}`]) expect((await phone('/api/session', { host })).status).toBe(403);
   expect((await phone('/api/session', { host: 'attacker.example', forwarded: '127.0.0.1' })).status).toBe(403);
   expect((await phone('/api/login', { method: 'POST', origin: 'http://attacker.example', body: { password: 'synthetic-lan-password' } })).status).toBe(403);
-  expect((await phone('/api/login', { method: 'POST', origin: `http://ore-fixture.local:${port}`, body: { password: 'synthetic-lan-password' } })).status).toBe(403);
-  expect((await phone('/api/setup', { method: 'POST', origin: `http://127.0.0.1:${port}`, body: { password: 'synthetic-lan-password' } })).status).toBe(403);
-  expect((await phone('/api/application/lan', { method: 'PUT', origin: `http://127.0.0.1:${port}`, authenticated: true, body: { revision: 1, enabled: false, automatic: false, interfaceId: null, port } })).status).toBe(403);
+  expect((await phone('/api/login', { method: 'POST', origin: `https://ore-fixture.local:${port}`, body: { password: 'synthetic-lan-password' } })).status).toBe(403);
+  expect((await phone('/api/setup', { method: 'POST', origin: `https://127.0.0.1:${port}`, body: { password: 'synthetic-lan-password' } })).status).toBe(403);
+  expect((await phone('/api/application/lan', { method: 'PUT', origin: `https://127.0.0.1:${port}`, authenticated: true, body: { revision: 1, enabled: false, automatic: false, interfaceId: null, port } })).status).toBe(403);
   const forged = await instance.app.inject({ url: '/api/session', headers: { host: '192.168.1.20:3000', 'x-forwarded-for': '127.0.0.1' } });
   expect(forged.statusCode).toBe(403);
 });
@@ -170,20 +213,20 @@ it.each(['local', 'LAN'] as const)('protects matched API reads and writes on the
   expect((await save()).statusCode).toBe(200);
   const address = instance.app.server.address();
   if (!address || typeof address === 'string') throw new Error('Expected a bound local listener.');
-  const origin = `http://127.0.0.1:${listener === 'local' ? address.port : port}`;
+  const origin = listener === 'local' ? `http://127.0.0.1:${address.port}` : `https://127.0.0.1:${port}`;
   const url = `${origin}/api/application/chat-behavior`;
   const readSettings = async () => {
-    const response = await fetch(url, { headers: { cookie } });
+    const response = await fetchFixture(url, { headers: { cookie } });
     expect(response.status).toBe(200);
     return chatBehaviorStatusSchema.parse(await response.json());
   };
   const current = await readSettings();
   const update = { revision: current.revision, settings: { enterKeyBehavior: 'button-only' } };
-  const write = (headers: Record<string, string>) => fetch(url, {
+  const write = (headers: Record<string, string>) => fetchFixture(url, {
     method: 'PUT', headers: { 'content-type': 'application/json', origin, ...headers }, body: JSON.stringify(update),
   });
 
-  const anonymousRead = await fetch(url);
+  const anonymousRead = await fetchFixture(url);
   expect.soft(anonymousRead.status).toBe(401);
   expect.soft(await anonymousRead.json()).toMatchObject({ code: 'login_required' });
   const anonymousWrite = await write({});
@@ -204,14 +247,14 @@ it('restricts backups, key-bearing profiles, their downloads and wipes to the lo
   const address = instance.app.server.address();
   if (!address || typeof address === 'string') throw new Error('Expected a bound local listener.');
   const local = `http://127.0.0.1:${address.port}`;
-  const lan = `http://127.0.0.1:${port}`;
+  const lan = `https://127.0.0.1:${port}`;
   const id = instance.store.saveLibrary(instance.store.libraryRevision(), 'connections', {
     name: 'Profile', endpoint: mock.url, model: 'mock', contextWindow: 32000, maxOutputTokens: 1000, customParameters: {},
   }, undefined, 'synthetic-key');
-  const post = (origin: string, path: string, body: unknown, accept = 'application/json') => fetch(origin + path, {
+  const post = (origin: string, path: string, body: unknown, accept = 'application/json') => fetchFixture(origin + path, {
     method: 'POST', headers: { cookie, origin, accept, 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
-  const get = (origin: string, path: string, method = 'GET') => fetch(origin + path, { method, headers: { cookie } });
+  const get = (origin: string, path: string, method = 'GET') => fetchFixture(origin + path, { method, headers: { cookie } });
   const profile = `/api/library/connections/${id}/export`;
   for (const [path, body] of [
     ['/api/data/backup', { password: '' }],
@@ -278,7 +321,7 @@ it('retains the last committed listener and settings on bind/write failure and r
     mkdirSync(blockedFile);
     await expect(other.lan.save({ revision: 1, enabled: true, automatic: false, interfaceId: syntheticInterface.id, port: newPort })).rejects.toThrow();
     expect(other.lan.status(true)).toEqual(committed);
-    expect((await fetch(`http://127.0.0.1:${previousPort}/api/session`)).status).toBe(200);
+    expect((await fetchFixture(`https://127.0.0.1:${previousPort}/api/session`, {}, await other.lan.publicRoot())).status).toBe(200);
     await expect(fetch(`http://127.0.0.1:${newPort}/api/session`)).rejects.toThrow();
   } finally { await other.app.close(); }
   const simultaneous = await Promise.all([save({ enabled: false }), save({ enabled: false })]);
@@ -304,6 +347,19 @@ it('validates settings and rejects a changed network before committing a prepare
   expect((await status()).revision).toBe(0);
   expect((await status()).settings.enabled).toBe(false);
   await expect(phone()).rejects.toThrow();
+});
+
+it('keeps the local owner signed in and serves no LAN traffic when its existing issuer is damaged', async () => {
+  expect((await save()).statusCode).toBe(200);
+  const previousRoot = await instance.lan.publicRoot();
+  await instance.app.close();
+  const authorityFile = join(directory, 'chat.sqlite.lan.json.tls', 'authority.json');
+  writeFileSync(authorityFile, 'damaged certificate authority');
+  await start();
+  expect((await status()).runtime).toMatchObject({ state: 'unavailable', localized: { key: 'lan_settings.certificate_failed' } });
+  await expect(fetchFixture(`https://127.0.0.1:${port}/api/session`, {}, previousRoot)).rejects.toThrow();
+  await expect(fetch(`http://127.0.0.1:${port}/api/session`)).rejects.toThrow();
+  expect(readFileSync(authorityFile, 'utf8')).toBe('damaged certificate authority');
 });
 
 it('serves a non-cacheable 503 until saved LAN settings finish loading on the bound local listener', async () => {
@@ -387,7 +443,7 @@ it('keeps local recovery available when the saved LAN port is occupied on restar
   expect((await save({ port: newPort })).statusCode).toBe(200);
   port = newPort;
   expect((await phone()).status).toBe(200);
-  await expect(fetch(`http://127.0.0.1:${previousPort}/api/session`)).rejects.toThrow();
+  await expect(fetchFixture(`https://127.0.0.1:${previousPort}/api/session`)).rejects.toThrow();
 });
 
 it('disconnects LAN observers on disable while preserving server-owned generation', async () => {
@@ -395,12 +451,12 @@ it('disconnects LAN observers on disable while preserving server-owned generatio
   const snapshot = instance.store.snapshot();
   instance.store.saveSettings(snapshot.revision, { name: 'Mock', endpoint: mock.url, model: 'mock', contextWindow: 32000, maxOutputTokens: 1000, customParameters: {} }, snapshot.settings, 'synthetic-key');
   mock.setMode('hold');
-  const sent = await phone('/api/turns', { authenticated: true, method: 'POST', origin: `http://127.0.0.1:${port}`,
+  const sent = await phone('/api/turns', { authenticated: true, method: 'POST', origin: `https://127.0.0.1:${port}`,
     body: { revision: instance.store.snapshot().revision, requestId: crypto.randomUUID(), text: 'Wait at the gate.' } });
   expect(sent.status).toBe(202);
   await expect.poll(() => mock.requests.length).toBe(1);
   expect(mock.requests[0].authorization).toBe('Bearer synthetic-key');
-  const stream = await fetch(`http://127.0.0.1:${port}/api/events`, { headers: { cookie } });
+  const stream = await fetchFixture(`https://127.0.0.1:${port}/api/events`, { headers: { cookie } });
   const reader = stream.body?.getReader();
   if (!reader) throw new Error('Missing observer.');
   await reader.read();
@@ -448,17 +504,17 @@ it.each(['discovery', 'invalid'])('serves authenticated numeric-origin reads and
     : async () => 'ore.local.attacker.example';
   expect((await save()).statusCode).toBe(200);
   const committed = await status();
-  expect(committed.runtime).toMatchObject({ state: 'listening', url: `http://127.0.0.1:${port}`, ipv4Url: `http://127.0.0.1:${port}`, hostname: { state: 'unavailable' } });
+  expect(committed.runtime).toMatchObject({ state: 'listening', url: `https://127.0.0.1:${port}`, ipv4Url: `https://127.0.0.1:${port}`, hostname: { state: 'unavailable' } });
   const saved = readFileSync(join(directory, 'chat.sqlite.lan.json'), 'utf8');
   for (const host of [`ore-fixture.local:${port}`, `ore.local.attacker.example:${port}`, `null:${port}`, `undefined:${port}`, `127.0.0.1:${port + 1}`]) {
     expect((await phone('/api/session', { host })).status).toBe(403);
   }
-  const login = await phone('/api/login', { method: 'POST', origin: `http://127.0.0.1:${port}`, body: { password: 'synthetic-lan-password' } });
+  const login = await phone('/api/login', { method: 'POST', origin: `https://127.0.0.1:${port}`, body: { password: 'synthetic-lan-password' } });
   expect(login.status).toBe(200);
   const token = login.headers['set-cookie']?.[0]?.split(';')[0];
   if (!token) throw new Error('Missing numeric-host session cookie.');
   expect((await phone('/api/chat', { token })).status).toBe(200);
-  const created = await phone('/api/chats', { method: 'POST', origin: `http://127.0.0.1:${port}`, token,
+  const created = await phone('/api/chats', { method: 'POST', origin: `https://127.0.0.1:${port}`, token,
     body: { title: 'Numeric-origin story', targetInputTokens: 10000, connectionId: null, promptId: 'default', characterId: null, personaId: null } });
   expect(created.status).toBe(200);
   const id = JSON.parse(created.body).id;

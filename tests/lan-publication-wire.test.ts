@@ -8,7 +8,7 @@ import { DNSPacket } from '@homebridge/ciao/lib/coder/DNSPacket.js';
 import { ARecord } from '@homebridge/ciao/lib/coder/records/ARecord.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LanAccess } from '../src/server/lan.js';
-import { publishWindowsLanHostname } from '../src/server/lan-publication.js';
+import { publishLanHostname } from '../src/server/lan-publication.js';
 
 const binding = { id: 'Wi-Fi:192.168.14.20', name: 'Wi-Fi', address: '192.168.14.20', netmask: '255.255.255.0', prefix: 24 };
 const multicast = '224.0.0.251';
@@ -113,18 +113,18 @@ afterEach(() => {
   syncBuiltinESMExports();
 });
 
-it.runIf(process.platform === 'win32')('publishes the same bookmark across restarts through the default Windows LAN settings path', async () => {
+it('publishes the same bookmark across restarts through the default LAN settings path', async () => {
   const { sockets } = installNetwork();
   const directory = mkdtempSync(join(os.tmpdir(), 'ore-windows-publication-'));
   const file = join(directory, 'lan.json');
   const settings = { automatic: false, interfaceId: binding.id, port: 3000 };
-  const listen = async () => ({ close: async () => {} });
+  const listen = async () => ({ setIdentity: () => {}, close: async () => {} });
   let lan = new LanAccess(file, () => {}, { listen });
   const readyUrl = () => vi.waitFor(() => {
     const runtime = lan.status(true).runtime;
-    if (runtime.state !== 'listening' || runtime.hostname.state !== 'available') throw new Error('Waiting for Windows LAN bookmark');
-    expect(runtime.ipv4Url).toBe('http://192.168.14.20:3000');
-    expect(runtime.hostname.url).toMatch(/^http:\/\/ore-[0-9a-f]{12}\.local:3000$/);
+    if (runtime.state !== 'listening' || runtime.hostname.state !== 'available') throw new Error('Waiting for LAN bookmark');
+    expect(runtime.ipv4Url).toBe('https://192.168.14.20:3000');
+    expect(runtime.hostname.url).toMatch(/^https:\/\/ore-[0-9a-f]{12}\.local:3000$/);
     return runtime.hostname.url;
   }, { timeout: 9000 });
   try {
@@ -151,7 +151,7 @@ it.runIf(process.platform === 'win32')('publishes the same bookmark across resta
 it('answers a phone hostname lookup with the selected IPv4 and withdraws its address on close', async () => {
   const { sockets, datagrams, families } = installNetwork();
   const changes = vi.fn<(hostname: string | null) => void>();
-  const publication = publishWindowsLanHostname(binding, 3000, bookmarkLabel, changes);
+  const publication = publishLanHostname(binding, 3000, bookmarkLabel, changes);
   try {
     await vi.waitFor(() => expect(changes).toHaveBeenLastCalledWith(hostname), { timeout: 9000 });
     const responder = sockets.find(socket => socket.membership === binding.address && socket.port === 5353);
@@ -188,7 +188,7 @@ it('answers a phone hostname lookup with the selected IPv4 and withdraws its add
 it('withdraws when another device owns the saved name and reclaims that same name once the conflict is gone', async () => {
   const { datagrams, sockets } = installNetwork();
   const changes = vi.fn<(hostname: string | null) => void>();
-  const publication = publishWindowsLanHostname(binding, 3000, bookmarkLabel, changes);
+  const publication = publishLanHostname(binding, 3000, bookmarkLabel, changes);
   try {
     // Inject the existing owner's answer after ORE's first probe, while Ciao is checking name ownership.
     await vi.waitFor(() => {
@@ -212,7 +212,7 @@ it('withdraws when another device owns the saved name and reclaims that same nam
   } finally {
     await publication.close();
   }
-  const reclaimed = publishWindowsLanHostname(binding, 3000, bookmarkLabel, changes);
+  const reclaimed = publishLanHostname(binding, 3000, bookmarkLabel, changes);
   try {
     await vi.waitFor(() => expect(changes.mock.calls).toEqual([[null], [hostname]]), { timeout: 9000 });
   } finally {
@@ -224,7 +224,7 @@ it('stops during address verification and ignores the outstanding positive reply
   const hold = vi.fn((_reply: Buffer) => undefined);
   const { sockets } = installNetwork(hold);
   const changes = vi.fn<(hostname: string | null) => void>();
-  const publication = publishWindowsLanHostname(binding, 3000, bookmarkLabel, changes);
+  const publication = publishLanHostname(binding, 3000, bookmarkLabel, changes);
   try {
     await vi.waitFor(() => expect(hold).toHaveBeenCalled(), { timeout: 9000 });
   } finally {
@@ -241,7 +241,7 @@ it('stops during address verification and ignores the outstanding positive reply
 it('verifies the selected address directly when multicast queries do not loop back to the responder', async () => {
   const { datagrams } = installNetwork(undefined, false);
   const changes = vi.fn<(hostname: string | null) => void>();
-  const publication = publishWindowsLanHostname(binding, 3000, bookmarkLabel, changes);
+  const publication = publishLanHostname(binding, 3000, bookmarkLabel, changes);
   try {
     await vi.waitFor(() => expect(changes).toHaveBeenCalledWith(hostname), { timeout: 9000 });
     expect(datagrams.some(entry => entry.address === binding.address && entry.port === 5353)).toBe(true);
@@ -263,7 +263,7 @@ it.each(['lost reply', 'wrong address'])('keeps the hostname unavailable after a
   });
   const { sockets } = installNetwork(filter);
   const changes = vi.fn<(hostname: string | null) => void>();
-  const publication = publishWindowsLanHostname(binding, 3000, bookmarkLabel, changes);
+  const publication = publishLanHostname(binding, 3000, bookmarkLabel, changes);
   try {
     await vi.waitFor(() => {
       expect(filter).toHaveBeenCalled();

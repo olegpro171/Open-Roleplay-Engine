@@ -73,7 +73,7 @@ Wipe deletes all chats and their children, user libraries, Connections and API k
 
 ORE protects downloaded backups with standard password-derived encryption. The optional password may be empty. A nonempty password must be supplied exactly on import; it is neither embedded in the file nor recoverable by ORE. Password strength still matters against offline guessing. An empty password only deters scanners that look for directly readable API keys. An ORE-aware tool can open empty-password files automatically; targeted extraction need not remain manual.
 
-Protection applies to the entire portable snapshot, including credentials, story text and metadata, and to exported Connection profiles. It does not change the live database, local schema-upgrade recovery snapshots, HTTP LAN transport, or ordinary character/persona/preset exports. Connection keys are excluded from profiles unless explicitly included; the wrapper authenticates the content kind separately from backups.
+Protection applies to the entire portable snapshot, including credentials, story text and metadata, and to exported Connection profiles. It does not change the live database, local schema-upgrade recovery snapshots, or ordinary character/persona/preset exports. Connection keys are excluded from profiles unless explicitly included; the wrapper authenticates the content kind separately from backups.
 
 ### Workflow and transport
 

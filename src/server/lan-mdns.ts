@@ -90,7 +90,7 @@ export const advertiseBookmark: PublishLanHostname = (binding, port, bookmarkLab
     onChange(null);
   }
   async function publish() {
-    service = responder.createService({ name: bookmarkLabel, hostname: bookmarkLabel, type: 'http', port,
+    service = responder.createService({ name: bookmarkLabel, hostname: bookmarkLabel, type: 'https', port,
       restrictedAddresses: [binding.address], disabledIpv6: true });
     // Keep the persisted bookmark through a conflict. An automatically renamed
     // service would send returning phones to a different hostname.

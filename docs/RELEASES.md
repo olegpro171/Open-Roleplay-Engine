@@ -87,6 +87,18 @@ The shared temporary-database startup probe allows 60 seconds for cold startup a
 
 The pinned [Node 24 platform contract](https://github.com/nodejs/node/blob/v24.19.0/BUILDING.md#platform-list) lists Windows x64 starting at Windows 10/Server 2016, subject to vendor support. [sharp’s prebuilt platform requirements](https://sharp.pixelplumbing.com/install/#prebuilt-binaries) include Windows x64. These upstream limits do not qualify every Windows version for ORE. CI verifies the packaged application on its selected Windows runner; pristine accounts, actual Explorer download/trust or organization-policy prompts, older Windows versions and ARM64/emulation need separate observation. A Windows run does not qualify macOS/Linux support.
 
+## Phone access over HTTPS
+
+1. On the desktop, sign in to ORE at its local address. Open **Settings → Access → Phone / LAN access** and enable HTTPS phone access.
+2. Download the ORE root certificate there and transfer it directly to the phone, for example over USB. On iPhone, install the certificate profile and enable full trust for the ORE root under **Settings → General → About → Certificate Trust Settings**. On Android, search Settings for **Install a certificate**, choose the **CA certificate** option and select the file. [Apple certificate trust instructions](https://support.apple.com/en-us/102390)
+3. With both devices on the same LAN, scan the QR in desktop Settings and sign in. Bookmark the HTTPS hostname. It follows the laptop’s address on networks that support local multicast DNS. If discovery is blocked, use the current HTTPS IPv4 address shown on the desktop. A certificate warning means the phone could not verify the installation. Check the address and trusted root before entering the owner password.
+
+The desktop generates a dedicated CA for each installation. Ordinary server certificate renewals and IP changes use that same root. Upgrading from a plaintext-LAN release requires signing in again on both the desktop and phone. Replace any old HTTP bookmark with the HTTPS address.
+
+The directory `<database>.lan.json.tls` contains the private issuing identity. Keep it with the LAN settings and bookmark file when moving the installation, under the owner's filesystem permissions. Portable content backups omit it. Only the downloaded public `.crt` belongs on a phone. To replace an expired, lost or compromised authority, remove its trust on every paired phone, stop ORE, and move the old TLS directory out of the installation if it exists. Restart ORE and repeat setup to trust the new root. The desktop loopback listener remains available for recovery.
+
+On Linux, if the current IPv4 URL is unreachable, check the desktop’s LAN status, the phone’s Wi-Fi address and client isolation first. The firewall troubleshooting section in Settings shows a UFW dry run scoped to the LAN interface, the phone’s source address, and ORE’s current destination address and TCP port. Review existing rules because an older, broader allow rule still takes effect. Router port forwarding is unnecessary for this workflow.
+
 ## Configuration and data identity
 
 The Windows package launcher creates a private empty `ORE-internal/.env` only when absent and read it before update decisions, independently of the terminal directory. It reads only the adjacent installation configuration. Other source/internal entries retain their existing adjacent-file semantics. Files support blank lines, whole-line comments and literal `KEY=value` assignments with optional matching quotes. No execution, expansion, multiline values or inline comments. Explicit environment variables take precedence; Windows source-file values precede installation-file values. Invalid assignments stop with file/line diagnostics. Standalone configuration cannot redefine shell controls or internal `ore_*`, `ORE_HOME`, `ORE_LAUNCH_*` and `ORE_DATABASE_*` coordination settings; such lines fail explicitly. External Node/npm injection and cross-compilation settings are sanitized. Direct npm commands do not read this file.
@@ -97,8 +109,8 @@ The Windows package launcher creates a private empty `ORE-internal/.env` only wh
 | `ORE_OPEN_BROWSER=0` | Show the ready URL and suppress both the default browser and any selected web app shortcut |
 | `ROLEPLAY_PORT` | Local port, default 3000, integer 1–65535 |
 | `ROLEPLAY_DATABASE` | Explicit database override; use absolute paths for repeatability |
-| `ROLEPLAY_HOST` | Local loopback host by default; HTTP LAN uses Settings instead |
-| `ROLEPLAY_TLS_CERT`, `ROLEPLAY_TLS_KEY` | Paired legacy TLS files; provisioning is deferred |
+| `ROLEPLAY_HOST` | Desktop loopback host by default. Enable managed phone access in Settings. |
+| `ROLEPLAY_TLS_CERT`, `ROLEPLAY_TLS_KEY` | Certificate and private key for the legacy startup listener. Managed phone access provisions its own certificates. |
 | `ORE_NO_PAUSE=1` | Suppress Windows pause-on-failure for automation |
 
 Launcher settings saves the browser preference in `ORE-internal/launcher-settings.json` under the installation lease. The external batch opens the selected local `.lnk` through Windows Explorer after its own session signals readiness. The shortcut supplies its web app address and browser profile. Updates and version switches preserve this preference.

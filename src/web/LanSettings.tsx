@@ -1,3 +1,4 @@
+import { DisclosureSummary } from './DisclosureSummary';
 import { ReadFailure } from './InlineNotice';
 import { errorText, t, useLocale } from './localization';
 import { useEffect } from 'react';
@@ -19,6 +20,7 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
   const disabled = !status?.canConfigure;
   const options = [{ value: '', label: t("lan_settings.select_a_local_network") }, ...(status?.interfaces.map(item => ({ value: item.id, label: `${item.name} (${item.address}/${item.prefix})` })) ?? [])];
   if (draft?.interfaceId && !options.some(option => option.value === draft.interfaceId)) options.push({ value: draft.interfaceId, label: `${draft.interfaceId} (unavailable)` });
+  const address = status?.runtime.state === 'listening' ? new URL(status.runtime.ipv4Url) : null;
   return <section className="settings-section lan-settings" aria-labelledby="lan-heading">
     <h3 id="lan-heading">{t("application_settings.phone_lan_access")}</h3>
     <p>{t("lan_settings.use_ore_on_a_phone_connected_to")}</p>
@@ -30,7 +32,7 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
       recovery={status.canConfigure && draft ? { label: t('settings.retry'), run: () => autosave.update(draft, true) } : undefined} />}
     {draft && <div className="settings-rows">
       <div className="settings-row">
-        <label className="checkbox"><input type="checkbox" checked={draft.enabled} disabled={disabled} onChange={event => autosave.update({ enabled: event.target.checked })} />{t("lan_settings.enable_http_access_from_the_local_network")}</label>
+        <label className="checkbox"><input type="checkbox" checked={draft.enabled} disabled={disabled} onChange={event => autosave.update({ enabled: event.target.checked })} />{t("lan_settings.enable_https")}</label>
       </div>
       <div className="settings-row">
         <label className="checkbox"><input type="checkbox" checked={draft.automatic} disabled={disabled} onChange={event => autosave.update({ automatic: event.target.checked, port: event.target.checked ? 3000 : draft.port, interfaceId: event.target.checked ? null : draft.interfaceId ?? status?.interfaces[0]?.id ?? null })} />{t("lan_settings.select_network_automatically")}</label>
@@ -40,21 +42,36 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
         </div>}
       </div>
     </div>}
-    {status?.runtime.state === 'listening' && <div className="settings-row">
+    {status?.runtime.state === 'listening' && status.canConfigure && <div className="settings-row">
+      <h4>{t('lan_settings.phone_setup')}</h4>
+      <p>{t('lan_settings.trust_help')}</p>
+      <a className="lan-certificate-link" href="/api/application/lan/certificate" download>{t('lan_settings.download_root')}</a>
+      <details>
+        <DisclosureSummary>{t('lan_settings.trust_steps')}</DisclosureSummary>
+        <p>{t('lan_settings.trust_ios')}</p>
+        <p>{t('lan_settings.trust_android')}</p>
+      </details>
+      <p>{t('lan_settings.scan_help')}</p>
+      <img className="lan-qr" width={180} height={180} src={`/api/application/lan/qr?url=${encodeURIComponent(status.runtime.url)}`} alt={t('lan_settings.qr_alt')} />
+    </div>}
+    {status?.runtime.state === 'listening' && address && <div className="settings-row">
       {status.runtime.hostname.state === 'available'
         ? <label className="lan-address">{t('lan_settings.hostname_recommended')}<input aria-label={t('lan_settings.hostname_address')} aria-describedby="lan-address-help" type="text" readOnly spellCheck={false} value={status.runtime.hostname.url} /></label>
         : <WarningDetails message={status.runtime.hostname.localized} />}
       <label className="lan-address">{t('lan_settings.ipv4_fallback')}<input aria-label={t('lan_settings.ipv4_address')} aria-describedby="lan-address-help" type="text" readOnly spellCheck={false} value={status.runtime.ipv4Url} />
         <small id="lan-address-help">{t('lan_settings.address_help')}</small>
       </label>
-      <p className="lan-troubleshooting field-help">{t('lan_settings.firewall_help', { port: new URL(status.runtime.ipv4Url).port, subnet: status.runtime.subnet })}</p>
+      {status.canConfigure && <details className="lan-firewall">
+        <DisclosureSummary>{t('lan_settings.firewall_title')}</DisclosureSummary>
+        <label className="lan-address">{t('lan_settings.local_subnet')}
+          <input className="settings-field" readOnly value={status.runtime.subnet} />
+        </label>
+        <p>{t('lan_settings.firewall_intro')}</p>
+        <p>{t('lan_settings.ufw_preview')}</p>
+        <code>sudo ufw --dry-run allow in on LAN_IFACE proto tcp from PHONE_IPV4 to {address.hostname} port {address.port}</code>
+        <p>{t('lan_settings.ufw_apply')}</p>
+      </details>}
     </div>}
-    {draft?.enabled && <fieldset className="settings-row" aria-describedby="lan-vpn-help">
-      <p id="lan-vpn-help" className="lan-troubleshooting">{t('lan_settings.vpn_help')}</p>
-      {status?.runtime.state === 'listening' && <label className="lan-address">{t('lan_settings.local_subnet')}
-        <input className="settings-field" aria-label={t('lan_settings.local_subnet')} aria-describedby="lan-vpn-help" type="text" readOnly spellCheck={false} value={status.runtime.subnet} />
-      </label>}
-    </fieldset>}
     {status && !draft?.automatic && status.interfaces.length === 0 && <p>{t("lan_settings.no_supported_private_ipv4_network_is_available")}</p>}
   </section>;
 }
