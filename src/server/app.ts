@@ -99,6 +99,11 @@ const binaryCardCommand = characterImportCommand.extend({
   digest: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
 const binaryRoutes = new Set(['/api/data/stages', '/api/library/characters/preview', '/api/library/import']);
+const sessionCommands = new Set(['/api/setup', '/api/login', '/api/logout']);
+function isApiMutation(method: string, route: string) {
+  return route.startsWith('/api/') && method !== 'GET' && method !== 'HEAD'
+    && !(method === 'POST' && sessionCommands.has(route));
+}
 const librarySaveRequestLimit = 30_000_000;
 const characterSaveRequestLimit = characterCardLimits.recordBytes + pictureBase64Limit + 100_000;
 
@@ -176,11 +181,8 @@ export async function createApp(options: {
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
   const mutations = new Set<string>();
   const executingMutations = new Set<string>();
-  const isMutation = (request: FastifyRequest) => request.url.startsWith('/api/')
-    && !['GET','HEAD'].includes(request.method)
-    && !['/api/setup','/api/login','/api/logout'].includes(request.url.split('?')[0]);
   const checkEpoch = (request: FastifyRequest) => {
-    if (!request.url.startsWith('/api/data/') && (request.headers['x-ore-epoch'] ?? 'initial') !== backups.persistence.epoch) {
+    if (!request.routeOptions.url?.startsWith('/api/data/') && (request.headers['x-ore-epoch'] ?? 'initial') !== backups.persistence.epoch) {
       throw new AppError(409,'dataset_changed',message("errors.application_data_was_imported_or_wiped_reopen_the"));
     }
   };
@@ -191,18 +193,12 @@ export async function createApp(options: {
   app.addHook('onResponse',async request => { releaseIngress(request.id); });
   app.addHook('onRequestAbort',async request => { releaseIngress(request.id); });
   app.addHook('onTimeout',async request => { releaseIngress(request.id); });
-  app.addHook('onRequest',async (request,reply) => {
-    reply.header('X-ORE-Epoch',backups.persistence.epoch);
-    if (!isMutation(request)) return;
-    checkEpoch(request);
-    mutations.add(request.id);
-  });
   app.addHook('onRoute',route => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
-    if (!route.url.startsWith('/api/') || methods.every(method => ['GET','HEAD'].includes(method)) || ['/api/setup','/api/login','/api/logout'].includes(route.url)) return;
+    if (!methods.some(method => isApiMutation(method, route.url))) return;
     const handler = route.handler;
     route.handler = async function(request,reply) {
-      if (!isMutation(request)) return handler.call(this,request,reply);
+      if (!isApiMutation(request.method, route.url)) return handler.call(this,request,reply);
       chatDefaults.recoverReplacement(store);
       // Recheck after body parsing/prehandlers, including interrupted ingress.
       checkEpoch(request);
@@ -236,6 +232,7 @@ export async function createApp(options: {
     done(null, payload);
   });
   app.addHook('onRequest', async (request, reply) => {
+    reply.header('X-ORE-Epoch', backups.persistence.epoch);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Content-Security-Policy', contentSecurityPolicy());
@@ -243,9 +240,11 @@ export async function createApp(options: {
     if (!secure && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname) && !lan.isLanRequest(request.raw)) {
       throw new AppError(403, 'lan_access_denied', message("errors.open_the_local_address_on_the_server_computer"));
     }
-    if (!request.url.startsWith('/api/')) return;
+    // The router normalizes the wire URL before dispatch. Access rules must
+    // follow the registered handler, including when URL spellings differ.
+    const path = request.routeOptions.url;
+    if (!path?.startsWith('/api/')) return;
     reply.header('Cache-Control', 'no-store');
-    const path = request.url.split('?')[0];
     if (!['GET', 'HEAD'].includes(request.method)) {
       const expectedOrigin = `${secure ? 'https' : 'http'}://${request.host}`;
       const allowsBinary = request.method === 'POST' && binaryRoutes.has(path);
@@ -253,14 +252,19 @@ export async function createApp(options: {
         throw new AppError(403, 'invalid_origin', message("errors.commands_must_come_from_this_application_with_a"));
       }
     }
-    const publicLanguageRead = request.method === 'GET' && /^\/api\/localization(?:\/[A-Za-z0-9-]+)?$/.test(path);
-    if (publicLanguageRead || path === '/api/setup' || path === '/api/login') return;
+    const publicLanguageRead = request.method === 'GET' && (path === '/api/localization' || path === '/api/localization/:locale');
+    const publicSessionCommand = request.method === 'POST' && (path === '/api/setup' || path === '/api/login');
+    if (publicLanguageRead || publicSessionCommand) return;
     const token = request.cookies.session;
-    const logout = path === '/api/logout';
+    const logout = request.method === 'POST' && path === '/api/logout';
     if (token && (logout ? auth.authenticated(token) : auth.renewSession(token))) {
       if (!logout) renewedSessions.set(request, token);
-    } else if (path !== '/api/session') {
+    } else if (path !== '/api/session' || !['GET', 'HEAD'].includes(request.method)) {
       throw new AppError(401, 'login_required', message("errors.sign_in_to_continue"));
+    }
+    if (isApiMutation(request.method, path)) {
+      checkEpoch(request);
+      mutations.add(request.id);
     }
   });
   app.setErrorHandler((error, request, reply) => {
@@ -1260,6 +1264,9 @@ export async function createApp(options: {
     });
     write(': connected\n\n');
   });
+  // Keep the API namespace protected even when only the static wildcard or
+  // the single-page app fallback would otherwise match.
+  app.all('/api/*', async (_request, reply) => reply.code(404).send({ message: 'Not found.' }));
   if (options.staticDirectory && existsSync(options.staticDirectory)) {
     const index = readFileSync(join(options.staticDirectory, 'index.html'), 'utf8');
     // Authorize only the fixed first-paint script shipped in the client document.
@@ -1293,7 +1300,7 @@ export async function createApp(options: {
     await app.register(staticFiles, { root: options.staticDirectory, preCompressed: true });
     app.get('/', async (_request, reply) => sendIndex(reply));
     app.get('/index.html', async (_request, reply) => sendIndex(reply));
-    app.setNotFoundHandler((request, reply) => request.url.startsWith('/api/') ? reply.code(404).send({ message: 'Not found.' }) : sendIndex(reply));
+    app.setNotFoundHandler((_request, reply) => sendIndex(reply));
   }
   app.addHook('preClose', async () => { cardUploadShutdown.abort(); regexSearch.close(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
   app.addHook('onClose', async () => { try { downloads.close(); await services?.backups.close(); } finally { services?.store.close(); } });

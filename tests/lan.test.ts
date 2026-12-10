@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppError } from '../src/core/errors.js';
 import { message } from '../src/shared/localization.js';
+import { chatBehaviorStatusSchema } from '../src/shared/chat-behavior.js';
 import { createApp } from '../src/server/app.js';
 import { allowedLanHost, allowedLanPeer, isPrivateIPv4, lanInterfaces, lanSubnet } from '../src/server/lan-policy.js';
 import type { PublishLanHostname } from '../src/server/lan-publication.js';
@@ -29,13 +30,18 @@ async function unusedPort() {
   await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   return address.port;
 }
-async function start({ fresh = false, publishHostname = null }: { fresh?: boolean; publishHostname?: PublishLanHostname | null } = {}) {
+async function start({ fresh = false, publishHostname = null, beforeListen }: {
+  fresh?: boolean;
+  publishHostname?: PublishLanHostname | null;
+  beforeListen?: (app: typeof instance.app) => void;
+} = {}) {
   instance = await createApp({
     database: join(directory, 'chat.sqlite'),
     databaseMustExist: !fresh,
     lan: { interfaces: () => available, hostname: () => hostname(), publishHostname },
   });
   if (fresh) seedStory(instance.store);
+  beforeListen?.(instance.app);
   await instance.app.listen({ host: '127.0.0.1', port: 0 });
 }
 function command(url: string, payload: unknown, method: 'PUT' | 'POST' = 'PUT') {
@@ -150,6 +156,45 @@ it('rejects foreign hosts, origins, peers, forwarded addresses, remote setup and
   expect((await phone('/api/application/lan', { method: 'PUT', origin: `http://127.0.0.1:${port}`, authenticated: true, body: { revision: 1, enabled: false, automatic: false, interfaceId: null, port } })).status).toBe(403);
   const forged = await instance.app.inject({ url: '/api/session', headers: { host: '192.168.1.20:3000', 'x-forwarded-for': '127.0.0.1' } });
   expect(forged.statusCode).toBe(403);
+});
+
+it.each(['local', 'LAN'] as const)('protects matched API reads and writes on the %s listener', async listener => {
+  await instance.app.close();
+  await start({ beforeListen: app => {
+    // Model a transport URL that differs from the matched API route. The router
+    // still dispatches ordinary HTTP requests to the real settings handlers.
+    app.decorateRequest('url', { getter: () => '/transport-fixture' });
+  } });
+  expect((await save()).statusCode).toBe(200);
+  const address = instance.app.server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected a bound local listener.');
+  const origin = `http://127.0.0.1:${listener === 'local' ? address.port : port}`;
+  const url = `${origin}/api/application/chat-behavior`;
+  const readSettings = async () => {
+    const response = await fetch(url, { headers: { cookie } });
+    expect(response.status).toBe(200);
+    return chatBehaviorStatusSchema.parse(await response.json());
+  };
+  const current = await readSettings();
+  const update = { revision: current.revision, settings: { enterKeyBehavior: 'button-only' } };
+  const write = (headers: Record<string, string>) => fetch(url, {
+    method: 'PUT', headers: { 'content-type': 'application/json', origin, ...headers }, body: JSON.stringify(update),
+  });
+
+  const anonymousRead = await fetch(url);
+  expect.soft(anonymousRead.status).toBe(401);
+  expect.soft(await anonymousRead.json()).toMatchObject({ code: 'login_required' });
+  const anonymousWrite = await write({});
+  expect.soft(anonymousWrite.status).toBe(401);
+  expect.soft(await anonymousWrite.json()).toMatchObject({ code: 'login_required' });
+  expect.soft((await write({ cookie, origin: 'http://foreign.example' })).status).toBe(403);
+  const stale = await write({ cookie, 'x-ore-epoch': 'stale' });
+  expect(stale.status).toBe(409);
+  expect(await stale.json()).toMatchObject({ code: 'dataset_changed' });
+  expect(await readSettings()).toEqual(current);
+
+  expect((await write({ cookie })).status).toBe(200);
+  expect(await readSettings()).toMatchObject({ revision: current.revision + 1, settings: update.settings });
 });
 
 it('retains the last committed listener and settings on bind/write failure and rejects stale concurrent saves', async () => {

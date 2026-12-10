@@ -123,6 +123,25 @@ it('keeps public reads and rejected origins from refreshing the cookie', async (
   expect((await get('/api/session', session)).json().authenticated).toBe(false);
 });
 
+it('limits pre-login exceptions to the registered route and method', async () => {
+  const { app } = await open();
+  // A more specific route in the language namespace must not inherit the
+  // public language-pack reader's permission. The same holds for new verbs.
+  app.get('/api/localization/review', async () => ({ reviewed: true }));
+  app.put('/api/session', async () => ({ updated: true }));
+  const session = await signIn();
+  expect((await get('/api/localization/en')).statusCode).toBe(200);
+  expect((await get('/api/session')).json().authenticated).toBe(false);
+  expect((await get('/api/localization/review')).statusCode).toBe(401);
+  expect((await get('/api/localization/review', session)).json()).toEqual({ reviewed: true });
+  const update = (cookie: string) => app.inject({ method: 'PUT', url: '/api/session',
+    headers: { host: 'localhost', origin: 'http://localhost', cookie }, payload: {} });
+  expect((await update('')).statusCode).toBe(401);
+  expect((await update(session)).json()).toEqual({ updated: true });
+  expect((await get('/api/unknown')).statusCode).toBe(401);
+  expect((await get('/api/unknown', session)).statusCode).toBe(404);
+});
+
 it('preserves the Secure attribute when refreshing a cookie in HTTPS mode', async () => {
   await open(true);
   const setup = await post('/api/setup', { password }, '', 'https://localhost');
