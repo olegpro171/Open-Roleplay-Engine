@@ -305,6 +305,55 @@ test('saved-key discovery sends only the Connection identity; removal overrides 
   expect(calls[1]).toEqual({ ...calls[0], apiKey: '' });
 });
 
+for (const theme of themeSchema.options) {
+  test(`${theme} keeps entered and saved keys scoped to the editor URL`, async ({ page, browserApp }, testInfo) => {
+    const endpoint = await editor(page);
+    const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(r => r.json()));
+    expect((await page.request.put('/api/application/appearance', { headers: { Origin: browserApp.url },
+      data: { revision: appearance.revision, settings: { ...appearance.settings, theme } } })).ok()).toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+
+    const url = page.getByLabel('API base URL', { exact: true });
+    const key = page.getByLabel('API key', { exact: true });
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    const edit = page.getByRole('article').getByRole('heading').getByRole('button');
+    await key.fill('synthetic-draft');
+    await url.fill(endpoint + '/different');
+    await expect(key).toHaveValue('');
+    await expect(key).toHaveAccessibleDescription(/cleared the key you typed/);
+    await url.fill(endpoint);
+    await key.fill('synthetic-original');
+    await chooseModel(page, 'synthetic-roleplay');
+    await save.click();
+    await edit.click();
+    await url.fill(endpoint + '/new');
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(key).toHaveAccessibleDescription(/Remove the saved API key/);
+      await expect(key).toHaveValue('');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.locator('.connection-provider-fields').screenshot({ path: testInfo.outputPath(`key-binding-${width}.png`) });
+    }
+    await page.getByRole('tab', { name: 'Request parameters', exact: true }).click();
+    await save.click();
+    await expect(key).toBeFocused();
+    expect(await readConnections(page)).toMatchObject([{ endpoint, hasApiKey: true }]);
+
+    await key.fill('synthetic-discarded');
+    await url.fill(endpoint + '/newer');
+    await expect(key).toHaveValue('');
+    await key.fill('synthetic-replacement');
+    await save.click();
+    await edit.click();
+    expect(await readConnections(page)).toMatchObject([{ endpoint: endpoint + '/newer', hasApiKey: true }]);
+    await url.fill(endpoint);
+    await page.getByLabel('Remove the saved API key', { exact: true }).check();
+    await save.click();
+    await expect(edit).toBeVisible();
+    expect(await readConnections(page)).toMatchObject([{ endpoint, hasApiKey: false }]);
+  });
+}
+
 test('Russian picker preserves literal model identifiers and rejects malformed discovery data safely', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await editor(page);

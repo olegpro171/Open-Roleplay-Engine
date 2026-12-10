@@ -1,3 +1,4 @@
+import { providerBaseUrl } from '../shared/provider-endpoint';
 import { InlineNotice } from './InlineNotice';
 import { ZodError } from 'zod';
 import { useWorkspaceReads } from './retained-reads';
@@ -778,6 +779,8 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   const [promptTab, setPromptTab] = useState<PromptEditorTab>(initial.view?.kind === 'prompts' ? initial.view.tab : 'main');
   const outputConflict = connection !== undefined && numberDraft.values.contextWindow === undefined && numberDraft.values.maxOutputTokens === undefined
     && !outputFitsContextWindow(connection);
+  const savedKeyEndpointChanged = Boolean(initial.hasApiKey && connection && 'endpoint' in initial.data
+    && providerBaseUrl(connection.endpoint) !== providerBaseUrl(initial.data.endpoint));
   const keyOmitted = !removeKey && key !== '';
   const draft = useMemo<StandardDraft>(() => {
     const target = { id: initial.id, revision: initial.revision, numbers: numberDraft.values };
@@ -861,7 +864,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
     <legend className="sr-only">{libraryEditorTitle(initial.kind, Boolean(initial.id))}</legend>
     {contextPreset ? <ContextPresetFields value={contextPreset} change={setData} connections={connections} /> : connection ? <>
       <ConnectionFields libraryRevision={currentRevision} value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
-        apiKey={key} setApiKey={setKey} removeKey={Boolean(removeKey)} setRemoveKey={setRemoveKey}
+        savedKeyEndpointChanged={savedKeyEndpointChanged} apiKey={key} setApiKey={setKey} removeKey={Boolean(removeKey)} setRemoveKey={setRemoveKey}
         windowSource={windowSource} setWindowSource={setWindowSource} baselineWindow={baselineWindow}
         numberDraft={numberDraft} outputConflict={outputConflict} busy={busy}
         reportWindow={rememberModelWindow} tab={connectionTab} selectTab={setConnectionTab} parameters={parameters} setParameters={setParameters}

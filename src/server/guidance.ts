@@ -43,7 +43,7 @@ export class GuidanceCoordinator {
     let usage: TokenUsage | undefined;
     let applying = false;
     try {
-      const { connection } = this.store.chatHeader(chat);
+      const { connection, settings } = this.store.chatHeader(chat);
       if (!connection) throw new Error('Missing Connection');
       const comparison = part === 'user' ? 'Compare the player message before and after the edit.' : 'Compare the response before and after the player’s edit.';
       const messages: Message[] = [{ role: 'system', content: `${comparison} ${instruction}` }, { role: 'user', content: JSON.stringify({
@@ -55,7 +55,7 @@ export class GuidanceCoordinator {
         budget: { ...measurement, targetInputTokens, contextWindow: connection.contextWindow, reservedOutputTokens: connection.maxOutputTokens } };
       if (measurement.inputTokens > targetInputTokens) throw new Error('Input exceeds capacity');
       this.store.guidance.recordRequest(chat,id,request);
-      const { text, completion } = await stream.read(this.provider, request, this.store.apiKey(chat), signal,
+      const { text, completion } = await stream.read(this.provider, request, this.store.keyForProviderRequest(settings.connectionId ?? 'main', request.endpoint, 'chat/completions'), signal,
         attemptRecorder(this.store.sqlite, 'guidance', chat, id));
       if (signal.aborted) return;
       usage = completion?.usage;

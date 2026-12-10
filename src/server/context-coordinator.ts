@@ -282,7 +282,7 @@ export class ContextCoordinator {
           if (signal.aborted || this.stopping) break;
           let text: string;
           try {
-            text = prepared.request && connectionId ? await generateSummary(this.provider, prepared.request, this.store.connectionApiKey(connectionId), signal, phase => {
+            text = prepared.request && connectionId ? await generateSummary(this.provider, prepared.request, this.store.keyForProviderRequest(connectionId, prepared.request.endpoint, 'chat/completions'), signal, phase => {
               if (this.phases.get(id) === phase) return;
               this.phases.set(id, phase);
               this.changed(chatId);

@@ -103,7 +103,7 @@ export class GenerationCoordinator {
           }, 250 - (Date.now() - lastPublished));
         }
       };
-      const { completion } = await operation.stream.read(this.provider, request, this.store.apiKey(chatId), operation.controller.signal,
+      const { completion } = await operation.stream.read(this.provider, request, this.store.keyForProviderRequest(snapshot.settings.connectionId ?? 'main', request.endpoint, 'chat/completions'), operation.controller.signal,
         attemptRecorder(this.store.sqlite, 'generation', chatId, id), publish);
       if (!this.stopping && !operation.controller.signal.aborted) {
         usage = completion?.usage ?? null;

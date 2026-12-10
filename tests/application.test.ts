@@ -491,6 +491,46 @@ describe('persistent chat and generation', () => {
     expect(await state()).toEqual(before);
   });
 
+  it.each(['library', 'settings'] as const)('binds saved credentials to their API base URL on %s edits', async route => {
+    const before = await state();
+    const save = async (endpoint: string, apiKey?: string) => route === 'library'
+      ? command('/api/library/main', { kind: 'connections', revision: instance.store.libraryRevision(),
+        data: { ...connection, endpoint }, apiKey }, 'PUT')
+      : command('/api/settings', { revision: (await state()).revision, settings: before.settings,
+        connection: { ...connection, endpoint }, apiKey }, 'PUT');
+    const other = await startMockProvider();
+    try {
+      const revision = instance.store.libraryRevision();
+      for (const endpoint of [mock.url + '/other', other.url]) {
+        const refused = await save(endpoint);
+        expect(refused.statusCode).toBe(422);
+        expect(refused.json().code).toBe('saved_key_endpoint_changed');
+      }
+      expect(instance.store.libraryRevision()).toBe(revision);
+      expect(await state()).toEqual(before);
+      expect((await save(mock.url + '/')).statusCode).toBe(200);
+      const models = (endpoint: string) => command('/api/models', { endpoint, connectionId: 'main' });
+      expect((await models(mock.url)).statusCode).toBe(200);
+      expect(mock.modelRequests.at(-1)?.authorization).toBe('Bearer synthetic-api-secret');
+
+      expect((await save(other.url, 'synthetic-replacement')).statusCode).toBe(200);
+      expect((await models(mock.url)).statusCode).toBe(422);
+      // A completion prepared before the edit cannot acquire the replacement credential.
+      expect(() => instance.store.keyForProviderRequest('main', mock.url + '/chat/completions', 'chat/completions'))
+        .toThrow(expect.objectContaining({ code: 'saved_key_endpoint_changed' }));
+      expect((await submit()).statusCode).toBe(202);
+      await waitForIdle();
+      expect(other.requests.map(request => request.authorization)).toEqual(['Bearer synthetic-replacement']);
+      expect(mock.requests).toHaveLength(0);
+      expect((await models(other.url)).statusCode).toBe(200);
+      expect(other.modelRequests.at(-1)?.authorization).toBe('Bearer synthetic-replacement');
+      expect((await save(mock.url, '')).statusCode).toBe(200);
+      expect((await models(mock.url)).statusCode).toBe(200);
+      expect(mock.modelRequests.at(-1)?.authorization).toBeUndefined();
+      expect((await save(other.url)).statusCode).toBe(200);
+    } finally { await other.close(); }
+  });
+
   it('keeps a saved window report through legacy settings edits for the same model and endpoint', async () => {
     const modelWindowReport = { endpoint: mock.url, model: connection.model, tokens: 16_384 };
     const saved = await command('/api/library/main', {

@@ -1,3 +1,4 @@
+import { providerUrl } from '../shared/provider-endpoint.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { z } from 'zod';
@@ -132,7 +133,7 @@ const nanoGptCatalogs = new Set(['/api/v1/models', '/api/subscription/v1/models'
 
 export async function fetchModels(endpoint: string, apiKey: string): Promise<DiscoveredModel[]> {
   try {
-    const url = new URL(`${endpoint.replace(/\/+$/, '')}/models`);
+    const url = new URL(providerUrl(endpoint, 'models'));
     const nanoGpt = (url.origin === 'https://api.nano-gpt.com' || url.origin === 'https://nano-gpt.com') && nanoGptCatalogs.has(url.pathname);
     if (nanoGpt) url.searchParams.set('detailed', 'true');
     const response = await fetch(url.href, {

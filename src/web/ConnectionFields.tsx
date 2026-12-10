@@ -1,5 +1,6 @@
-import { useId } from 'react';
-import type { ConnectionRecord, DiscoveredModel } from '../shared/contracts';
+import { providerBaseUrl } from '../shared/provider-endpoint';
+import { useId, useState } from 'react';
+import { connectionSchema, type ConnectionRecord, type DiscoveredModel } from '../shared/contracts';
 import type { DraftOf } from './library-draft';
 import type { ConnectionField, ConnectionFieldError, ConnectionParameterDraft } from './connection-parameter-draft';
 import { ConnectionParameters } from './ConnectionParameters';
@@ -15,7 +16,7 @@ type WindowSource = DraftOf<'connections'>['contextWindowSource'];
 
 type Props = {
   value: ConnectionRecord; change: (value: ConnectionRecord) => void; id?: string; busy: boolean;
-  hasApiKey?: boolean; apiKey: string; setApiKey: (key: string) => void;
+  hasApiKey?: boolean; savedKeyEndpointChanged: boolean; apiKey: string; setApiKey: (key: string) => void;
   removeKey: boolean; setRemoveKey: (remove: boolean) => void;
   windowSource: WindowSource; setWindowSource: (source: WindowSource) => void; baselineWindow: number;
   numberDraft: ReturnType<typeof useNumberDraft>; outputConflict: boolean;
@@ -26,10 +27,11 @@ type Props = {
   fieldError?: ConnectionFieldError; clearFieldError: (field: ConnectionField) => void;
 };
 
-export function ConnectionFields({ libraryRevision, value, change, id, busy, hasApiKey, apiKey, setApiKey, removeKey, setRemoveKey,
+export function ConnectionFields({ libraryRevision, value, change, id, busy, hasApiKey, savedKeyEndpointChanged, apiKey, setApiKey, removeKey, setRemoveKey,
   windowSource, setWindowSource, baselineWindow, numberDraft, outputConflict, reportWindow,
   tab, selectTab, parameters, setParameters, fieldError, clearFieldError }: Props) {
   const fieldId = useId();
+  const [draftKeyCleared, setDraftKeyCleared] = useState(false);
   useLocale();
   const reportedWindow = value.modelWindowReport?.tokens;
   const matchesReport = reportedWindow !== undefined && value.contextWindow === reportedWindow
@@ -40,6 +42,10 @@ export function ConnectionFields({ libraryRevision, value, change, id, busy, has
   const endpointError = fieldError?.field === 'endpoint' ? formatMessage(fieldError.localized) : undefined;
   const keyError = fieldError?.field === 'apiKey' ? formatMessage(fieldError.localized) : undefined;
   const endpointErrorId = `${fieldId}-endpoint-error`;
+  const needsReplacementKey = savedKeyEndpointChanged && !removeKey && connectionSchema.shape.endpoint.safeParse(value.endpoint).success;
+  const keyHelp = !removeKey && !apiKey && (needsReplacementKey ? t('libraries.key_for_changed_endpoint')
+    : draftKeyCleared && !hasApiKey ? t('libraries.draft_key_cleared') : undefined);
+  const keyHelpId = `${fieldId}-key-help`;
   const keyErrorId = `${fieldId}-key-error`;
 
   function replaceContextWindow(next: ConnectionRecord, source?: WindowSource, contextWindow = baselineWindow) {
@@ -49,6 +55,10 @@ export function ConnectionFields({ libraryRevision, value, change, id, busy, has
   }
   function changeEndpoint(endpoint: string) {
     if (endpoint === value.endpoint) return;
+    if (apiKey && providerBaseUrl(endpoint) !== providerBaseUrl(value.endpoint)) {
+      setApiKey('');
+      setDraftKeyCleared(true);
+    }
     clearFieldError('endpoint');
     if (fieldError?.localized.key === 'errors.enter_an_api_key_for_the_changed_endpoint') clearFieldError('apiKey');
     const next = { ...value, endpoint, modelWindowReport: undefined };
@@ -89,9 +99,11 @@ export function ConnectionFields({ libraryRevision, value, change, id, busy, has
           </label>
           <div className="connection-key-field">
             <label>{t('libraries.api_key')}<input name="apiKey" type="password" autoComplete="new-password" disabled={removeKey}
-              aria-label={t('libraries.api_key')} aria-invalid={keyError ? true : undefined} aria-describedby={keyError ? keyErrorId : undefined}
-              placeholder={t(hasApiKey ? 'libraries.saved_leave_blank_to_keep_it' : 'libraries.optional_for_endpoints_without_authentication')}
-              value={apiKey} onChange={event => { clearFieldError('apiKey'); setApiKey(event.target.value); }} />
+              required={needsReplacementKey} aria-label={t('libraries.api_key')} aria-invalid={keyError ? true : undefined}
+              aria-describedby={keyError ? keyErrorId : keyHelp ? keyHelpId : undefined}
+              placeholder={t(savedKeyEndpointChanged ? 'libraries.new_api_key' : hasApiKey ? 'libraries.saved_leave_blank_to_keep_it' : 'libraries.optional_for_endpoints_without_authentication')}
+              value={apiKey} onChange={event => { clearFieldError('apiKey'); setDraftKeyCleared(false); setApiKey(event.target.value); }} />
+              {keyHelp && !keyError && <small className="muted" id={keyHelpId}>{keyHelp}</small>}
               <EditorFieldError id={keyErrorId} error={keyError} />
             </label>
             {hasApiKey && <label className="checkbox"><input type="checkbox" checked={removeKey}

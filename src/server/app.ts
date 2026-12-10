@@ -1,3 +1,4 @@
+import { providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { builtinCatalogToken } from '../persistence/builtin-presets.js';
 import { inspectedReasoning, inspectedRequest, inspectedResponse } from '../persistence/request-history.js';
 import { savedResponseSchema } from '../shared/request-response.js';
@@ -464,29 +465,24 @@ export async function createApp(options: {
 
   const identity = z.string().min(1).max(100);
   const chatId = (params: unknown) => z.object({ chatId: identity.optional() }).parse(params ?? {}).chatId ?? 'main';
-  const connectionKey = (input: { endpoint: string; connectionId?: string; apiKey?: string }) => {
-    if (input.apiKey !== undefined) return input.apiKey;
-    if (!input.connectionId) return '';
-    const savedKey = store.connectionApiKey(input.connectionId);
-    if (!savedKey) return '';
-    const saved = store.libraries().connections.find(connection => connection.id === input.connectionId);
-    if (!saved || saved.endpoint.replace(/\/+$/, '') !== input.endpoint.replace(/\/+$/, '')) throw new AppError(422, 'saved_key_endpoint_changed', message("errors.enter_an_api_key_for_the_changed_endpoint"));
-    return savedKey;
-  };
+  const connectionKey = (input: { connectionId?: string; apiKey?: string }, url: string, resource: ProviderResource) =>
+    input.apiKey ?? (input.connectionId ? store.keyForProviderRequest(input.connectionId, url, resource) : '');
+  const discoverModels = (endpoint: string, input: { connectionId?: string; apiKey?: string }) =>
+    fetchModels(endpoint, connectionKey(input, providerUrl(endpoint, 'models'), 'models'));
   app.post('/api/models', async request => {
     const input = z.object({ endpoint: connectionSchema.shape.endpoint, connectionId: identity.optional(), apiKey: saveSettingsSchema.shape.apiKey }).strict().parse(request.body);
-    return { models: await fetchModels(input.endpoint, connectionKey(input)) };
+    return { models: await discoverModels(input.endpoint, input) };
   });
   app.post('/api/connections/diagnose', async request => {
     const input = z.object({ action: z.enum(['check', 'test']), connection: connectionSchema, connectionId: identity.optional(), apiKey: saveSettingsSchema.shape.apiKey }).strict().parse(request.body);
-    const apiKey = connectionKey({ ...input, endpoint: input.connection.endpoint });
     if (input.action === 'check') {
-      await fetchModels(input.connection.endpoint, apiKey);
+      await discoverModels(input.connection.endpoint, input);
       const localized = message('libraries.connection_check_completed');
       return { message: localized.fallback, localized };
     }
     const connection = input.connection;
     const preview = assembleRequest(connection, { title: 'Connection test', instructions: '', character: '', persona: '', targetInputTokens: connection.contextWindow - connection.maxOutputTokens }, [{ id: 'test', position: 1, complete: false, user: { id: 'test-user', revision: 0, text: 'Hi' }, assistant: { id: 'test-assistant', revision: 0, text: '' } }]);
+    const apiKey = connectionKey(input, preview.endpoint, 'chat/completions');
     let response = '';
     let completion;
     try {
