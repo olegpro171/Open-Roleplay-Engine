@@ -329,10 +329,17 @@ for (const theme of themeSchema.options) {
     await url.fill(endpoint + '/new');
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
+      await save.click();
+      await expect(key).toBeFocused();
+      await expect(key).toHaveAccessibleErrorMessage('Fill in this field.');
+      await expect(page.getByRole('alert').filter({ hasText: 'Fill in this field.' })).toBeInViewport();
       await expect(key).toHaveAccessibleDescription(/Remove the saved API key/);
       await expect(key).toHaveValue('');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.locator('.connection-provider-fields').screenshot({ path: testInfo.outputPath(`key-binding-${width}.png`) });
+      await page.screenshot({ path: testInfo.outputPath(`key-binding-${width}.png`) });
+      await key.press('Escape');
+      await expect(key).toBeFocused();
+      await expect(key).not.toHaveAttribute('aria-errormessage');
     }
     await page.getByRole('tab', { name: 'Request parameters', exact: true }).click();
     await save.click();
@@ -340,6 +347,7 @@ for (const theme of themeSchema.options) {
     expect(await readConnections(page)).toMatchObject([{ endpoint, hasApiKey: true }]);
 
     await key.fill('synthetic-discarded');
+    await expect(page.getByRole('alert').filter({ hasText: 'Fill in this field.' })).toHaveCount(0);
     await url.fill(endpoint + '/newer');
     await expect(key).toHaveValue('');
     await key.fill('synthetic-replacement');
@@ -353,6 +361,29 @@ for (const theme of themeSchema.options) {
     expect(await readConnections(page)).toMatchObject([{ endpoint, hasApiKey: false }]);
   });
 }
+
+test('required prompts follow the ORE language and focus the first incomplete field', async ({ page }) => {
+  await editor(page);
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.reload();
+  await navigateWorkspace(page, 'Библиотека');
+  const name = page.getByLabel('Имя', { exact: true });
+  const url = page.getByLabel('Базовый URL API', { exact: true });
+  const save = page.getByRole('button', { name: 'Сохранить', exact: true });
+  await name.fill('');
+  await url.fill('');
+  await save.click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleErrorMessage('Заполните это поле.');
+  await name.fill('Черновик');
+  await expect(page.getByRole('alert').filter({ hasText: 'Заполните это поле.' })).toHaveCount(0);
+  await save.click();
+  await expect(url).toBeFocused();
+  await expect(url).toHaveAccessibleErrorMessage('Заполните это поле.');
+  await name.focus();
+  await expect(url).not.toHaveAttribute('aria-errormessage');
+  expect(await readConnections(page)).toEqual([]);
+});
 
 test('Russian picker preserves literal model identifiers and rejects malformed discovery data safely', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });

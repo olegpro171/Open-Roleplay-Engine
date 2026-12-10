@@ -846,6 +846,17 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .connection-window-status>.text-link{display:flex;align-items:start;min-block-size:44px;font:inherit}
 .connection-output-status{min-block-size:1lh}
 .connection-error,.editor-field-error,.connection-output-status[role=alert]{color:var(--danger-text)}
+input[aria-errormessage][aria-invalid=true], textarea[aria-errormessage][aria-invalid=true], select[aria-errormessage][aria-invalid=true] {
+  border-color:var(--danger-border);
+}
+.required-field-prompt {
+  position:fixed; z-index:200; pointer-events:none;
+  display:flex; align-items:center; gap:6px; width:max-content; padding:5px 9px;
+  border:1px solid var(--danger-border); border-radius:6px;
+  background:var(--surface-raised); color:var(--danger-text); box-shadow:0 4px 14px var(--shadow);
+  font-size:13px; line-height:1.4; overflow-wrap:anywhere;
+}
+.required-field-prompt > .ui-icon { flex:none; width:16px; height:16px; }
 .editor-field-error{font-size:13px;font-weight:400;overflow-wrap:anywhere}
 .connection-tools .connection-help{margin:14px 0 18px}.connection-success{color:var(--success)}
 :root:is([data-theme="light"],[data-theme="porcelain"]) .connection-success{color:var(--success-text)}

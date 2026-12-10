@@ -853,6 +853,7 @@ export const russianMessages = {
   "chat_workspace.input_capacity": "Лимит ввода",
   "chat_workspace.input_target": "Цель ввода",
   "confirmation.confirmationprovider_is_missing": "Отсутствует ConfirmationProvider.",
+  "controls.fill_in_this_field": "Заполните это поле.",
   "controls.enter_a_whole_number_from_to": "Введите целое число от {{value}} до {{value2}}.",
   "controls.range_default_percent": "По умолчанию: {{value}}%",
   "editor_actions.save": "Сохранить",

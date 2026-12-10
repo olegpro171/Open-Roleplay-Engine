@@ -842,6 +842,7 @@ export const englishMessages = {
   "chat_workspace.input_capacity": "Input capacity",
   "chat_workspace.input_target": "Input target",
   "confirmation.confirmationprovider_is_missing": "ConfirmationProvider is missing.",
+  "controls.fill_in_this_field": "Fill in this field.",
   "controls.enter_a_whole_number_from_to": "Enter a whole number from {{value}} to {{value2}}.",
   "controls.range_default_percent": "Default: {{value}}%",
   "editor_actions.save": "Save",
