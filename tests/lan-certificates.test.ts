@@ -3,7 +3,7 @@ import { AsnConvert } from '@peculiar/asn1-schema';
 import { NameConstraints, id_ce_nameConstraints } from '@peculiar/asn1-x509';
 import { X509Certificate as ParsedCertificate } from '@peculiar/x509';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, connect } from 'node:tls';
@@ -12,11 +12,38 @@ import { createLanCertificates } from '../src/server/lan-certificates.js';
 
 let directory: string;
 let path: string;
+vi.mock('node:fs', async original => {
+  const actual = await original<typeof import('node:fs')>();
+  return { ...actual, renameSync: vi.fn(actual.renameSync) };
+});
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'ore-pki-'));
   path = join(directory, 'tls');
 });
-afterEach(() => { vi.useRealTimers(); rmSync(directory, { recursive: true, force: true }); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.mocked(renameSync).mockReset();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+it.skipIf(process.platform !== 'win32')('publishes the authority after transient Windows sharing errors', async () => {
+  vi.mocked(renameSync).mockImplementationOnce(() => { throw Object.assign(new Error('Sharing violation'), { code: 'EPERM' }); });
+  const root = await createLanCertificates(path).publicRoot();
+  expect(new X509Certificate(root).ca).toBe(true);
+  expect(await createLanCertificates(path).publicRoot()).toBe(root);
+  expect(readdirSync(directory)).toEqual(['tls']);
+});
+
+it.skipIf(process.platform !== 'win32')('cleans up an authority that could not be published and permits an explicit retry', async () => {
+  const ca = createLanCertificates(path);
+  const denied = Object.assign(new Error('Access denied'), { code: 'EACCES' });
+  await vi.mocked(renameSync).withImplementation(() => { throw denied; }, async () => {
+    await expect(ca.publicRoot()).rejects.toBe(denied);
+  });
+  expect(readdirSync(directory)).toEqual([]);
+  const root = await ca.publicRoot();
+  expect(await createLanCertificates(path).publicRoot()).toBe(root);
+});
 
 it('binds a short-lived server key to the local names and selected IP under a persistent installation CA', async () => {
   const ca = createLanCertificates(path);

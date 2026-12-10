@@ -26,7 +26,10 @@ describe('provider reasoning stream', () => {
       { reasoning_details: [{ type: 'reasoning.text', text: 'Third thought. ' }, { type: 'reasoning.encrypted', data: 'private-encrypted-data' }, { type: 'reasoning.summary', summary: 'Conclusion.' }] },
     ]);
     const reply: string[] = [], reasoning: string[] = [];
-    await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, text => reply.push(text), text => reasoning.push(text))).resolves.toEqual({ finishReason: 'stop' });
+    await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, text => reply.push(text), text => reasoning.push(text))).resolves.toMatchObject({
+      finishReason: 'stop',
+      details: { finishReason: 'stop', httpStatus: 200, streamDone: true },
+    });
     expect(reply).toEqual(['The lantern flickers.']);
     expect(reasoning).toEqual(['First thought. ', 'Second thought. ', 'Third thought. Conclusion.']);
   });
@@ -56,7 +59,15 @@ describe('provider reasoning stream', () => {
   });
 
   it('bounds total reasoning independently of reply length', async () => {
-    stream(Array.from({ length: 7 }, () => ({ reasoning: 'x'.repeat(600_000) })));
-    await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), vi.fn())).rejects.toThrow('Reasoning too large.');
+    const chunk = 'x'.repeat(600_000);
+    stream(Array.from({ length: 7 }, () => ({ reasoning: chunk })));
+    const reply = vi.fn(), reasoning = vi.fn();
+    await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, reply, reasoning)).rejects.toMatchObject({
+      code: 'response_limit',
+      localized: { key: 'diagnostics.provider_response_limit' },
+      details: { httpStatus: 200, streamDone: false, failure: 'response_limit' },
+    });
+    expect(reasoning.mock.calls).toEqual(Array.from({ length: 6 }, () => [chunk]));
+    expect(reply).not.toHaveBeenCalled();
   });
 });

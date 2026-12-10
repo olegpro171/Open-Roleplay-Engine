@@ -178,7 +178,9 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   const chat = snapshot.chats.find(item => item.title === 'Lore browser story');
   expect(chat).toBeDefined();
   if (!chat) throw new Error('Missing browser chat.');
-  const saved: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  const chatState = (): Promise<ChatSnapshot> => page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  await expect.poll(async () => (await chatState()).generations[0]?.status).toBe('succeeded');
+  const saved = await chatState();
   expect(saved.settings.connectionId).toBe(connection.id);
   const generation = saved.generations[0];
   if (!generation) throw new Error('Missing saved generation.');
@@ -196,7 +198,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await expect(deletion).toHaveCount(0);
   expect(saved.settings.lorebookId).toBe(originalBook?.id);
   expect((await library(page)).characters.find(card => card.name === 'Moon keeper')?.lorebookId).toBe(saved.settings.lorebookId);
-  const afterCancel: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  const afterCancel = await chatState();
   expect(afterCancel.settings.lorebookId).toBe(saved.settings.lorebookId);
   await bookRow.getByRole('heading').getByRole('button').click();
   await page.getByLabel('Lore content', { exact: true }).fill('The Moon Gate now bears a golden sun.');
@@ -210,7 +212,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await region.getByText('Moon Gate memory, admitted', { exact: false }).click();
   await expect(region).toContainText('silver crescent');
   await expect(region).not.toContainText('golden sun');
-  const after: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  const after = await chatState();
   expect(after.generations[0]?.request).toEqual(saved.generations[0]?.request);
   expect(await page.request.get(`/api/chats/${chat.id}/generations/${generation.id}/request`).then(response => response.json())).toEqual(historical);
   await navigateWorkspace(page, 'Story');
@@ -220,7 +222,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await choose(page, 'Lorebook', 'None selected');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Your next turn' })).toBeVisible();
-  const unlinked: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  const unlinked = await chatState();
   expect(unlinked.settings.lorebookId).toBeNull();
   expect(unlinked.turns).toEqual(after.turns);
   expect(unlinked.generations[0]?.request).toEqual(saved.generations[0]?.request);

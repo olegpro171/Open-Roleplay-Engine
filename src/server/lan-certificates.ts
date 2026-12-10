@@ -1,12 +1,16 @@
 import { createPrivateKey, generateKeyPairSync, randomBytes, X509Certificate } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { normalizeLocalHostname } from './lan-hostname.js';
 import { isPrivateIPv4 } from './lan-policy.js';
 
 const day = 86_400_000;
 const authorityFile = 'authority.json';
+const installRetries = 3;
+const installRetryDelay = 100;
 const authoritySchema = z.object({
   version: z.literal(1),
   root: z.string(),
@@ -33,17 +37,29 @@ async function generateAuthority(now: number): Promise<Authority> {
     key: issuerKey.export({ format: 'pem', type: 'pkcs8' }).toString() };
 }
 
+async function installAuthorityDirectory(staging: string, directory: string) {
+  for (let attempt = 0; ; attempt++) {
+    try { renameSync(staging, directory); return; }
+    catch (error) {
+      // Another initializer can publish its complete directory first.
+      if (lstatSync(directory, { throwIfNoEntry: false })) return;
+      if (process.platform !== 'win32' || attempt >= installRetries || !(error instanceof Error)
+          || !('code' in error) || !['EPERM', 'EACCES', 'EBUSY'].includes(String(error.code))) throw error;
+      // Windows can briefly deny renaming the directory after its record is flushed.
+      await delay(installRetryDelay);
+    }
+  }
+}
+
 async function loadOrCreateAuthority(directory: string): Promise<Authority> {
   if (!lstatSync(directory, { throwIfNoEntry: false })) {
     const staging = mkdtempSync(`${directory}.install-`);
     try {
       const authority = await generateAuthority(Date.now());
       writeFileSync(join(staging, authorityFile), JSON.stringify(authority), { flag: 'wx', mode: 0o600, flush: true });
-      // Atomically publish both private key and certificate chain. A second
-      // initializer cannot replace a populated destination directory.
-      try { renameSync(staging, directory); }
-      catch (error) { if (!lstatSync(directory, { throwIfNoEntry: false })) throw error; }
-    } finally { rmSync(staging, { recursive: true, force: true }); }
+      // Atomically publish both private key and certificate chain.
+      await installAuthorityDirectory(staging, directory);
+    } finally { await rm(staging, { recursive: true, force: true, maxRetries: installRetries, retryDelay: installRetryDelay }); }
   }
   return readRecord(directory);
 }
