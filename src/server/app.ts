@@ -323,6 +323,10 @@ export async function createApp(options: {
     return reply.type('application/x-x509-ca-cert')
       .header('Content-Disposition', 'attachment; filename="ORE-phone-root.crt"').send(root.raw);
   });
+  app.post('/api/application/lan/certificate', async request => {
+    requireDesktop(request);
+    return lan.manageCertificate(request.body);
+  });
   app.get('/api/application/lan/qr', async (request, reply) => {
     requireDesktop(request);
     const { runtime } = lan.status(true);

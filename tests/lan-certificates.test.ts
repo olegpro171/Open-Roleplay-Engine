@@ -54,6 +54,15 @@ it('binds a short-lived server key to the local names and selected IP under a pe
   expect(issuer.verify(new X509Certificate(otherRoot).publicKey)).toBe(false);
 });
 
+it('keeps the installed authority and live identity if a replacement cannot commit', async () => {
+  const ca = createLanCertificates(path);
+  const original = await ca.publicRoot();
+  const identity = await ca.forHostname(null, '127.0.0.1');
+  await expect(ca.replace(() => { throw new Error('Settings write failed'); })).rejects.toThrow('Settings write failed');
+  expect(await ca.forHostname(null, '127.0.0.1')).toEqual(identity);
+  expect(await createLanCertificates(path).publicRoot()).toBe(original);
+});
+
 it('renews the leaf while preserving the installed trust anchor and rejects an expired issuer', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   const start = new Date('2030-01-15T00:00:00Z').getTime();

@@ -30,6 +30,9 @@ export const lanStatusSchema = z.object({
     }),
     z.object({ state: z.literal('unavailable'), message: z.string(), localized: localizedMessageSchema.optional() }),
   ]),
+  hasCertificate: z.boolean(),
+  fingerprint: z.string().nullable(),
+  certificateRequired: z.boolean(),
   canConfigure: z.boolean(),
 });
 export type LanSettings = z.infer<typeof lanSettingsSchema>;

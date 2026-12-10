@@ -13,7 +13,7 @@ import { listenLan, type LanRoute, type LanTransport, type ListenLan } from './l
 import { publishLanHostname, type PublishLanHostname } from './lan-publication.js';
 
 const savedSchema = z.object({
-  version: z.literal(2), revision: z.number().int().nonnegative(), settings: lanSettingsSchema, binding: lanInterfaceSchema.nullable(),
+  certificateRequired: z.literal(true).optional(), version: z.literal(2), revision: z.number().int().nonnegative(), settings: lanSettingsSchema, binding: lanInterfaceSchema.nullable(),
 }).strict();
 const legacySchema = savedSchema.extend({ version: z.literal(1), settings: lanSettingsSchema.omit({ automatic: true }) });
 type Saved = z.infer<typeof savedSchema>;
@@ -108,12 +108,55 @@ export class LanAccess {
         try { this.write(this.saved); this.upgradePending = false; }
         catch (error) { this.invalidFile = true; this.message = this.failure(error); }
       }
+      if (this.saved.certificateRequired) {
+        try { this.certificates.remove(); }
+        catch { this.message = message('lan_settings.certificate_failed'); }
+      }
       await this.reconcile();
       this.watch();
     });
   }
 
-  publicRoot() { return certificateOperation(() => this.certificates.publicRoot()); }
+  publicRoot() {
+    return this.exclusive(() => certificateOperation(async () => {
+      if (this.saved.certificateRequired || !this.certificates.fingerprint()) throw new Error();
+      return this.certificates.publicRoot();
+    }));
+  }
+
+  manageCertificate(value: unknown) {
+    const { action, revision } = z.object({ action: z.enum(['create', 'replace', 'delete']), revision: z.number().int().nonnegative() }).strict().parse(value);
+    return this.exclusive(async () => {
+      if (!this.started || this.closed || this.options.unavailable || this.invalidFile || revision !== this.saved.revision)
+        throw new AppError(409, 'lan_conflict', message('errors.lan_settings_changed_reload_lan_settings_before_saving'));
+      const exists = !this.saved.certificateRequired && this.certificates.exists();
+      if (action === 'create' ? exists : !exists) throw new AppError(409, 'lan_conflict', message('errors.lan_settings_changed_reload_lan_settings_before_saving'));
+      const next: Saved = { ...this.saved, certificateRequired: action === 'delete' ? true : undefined,
+        revision: revision + 1, settings: { ...this.saved.settings, enabled: action === 'replace' && this.saved.settings.enabled } };
+      const commit = () => { this.write(next); this.saved = next; };
+      await certificateOperation(async () => {
+        if (action === 'replace') {
+          await this.certificates.replace(commit);
+        } else if (action === 'create') {
+          // A crash after disabling LAN can leave the retired key on disk.
+          if (this.saved.certificateRequired) this.certificates.remove();
+          await this.certificates.publicRoot();
+          try { commit(); }
+          catch (error) { this.certificates.remove(); throw error; }
+        } else {
+          commit();
+        }
+        const listener = this.listener;
+        this.listener = null;
+        this.message = null;
+        if (listener) await this.retire(listener);
+        if (action === 'delete') this.certificates.remove();
+      });
+      await this.reconcile();
+      this.watch();
+      return this.status(true);
+    });
+  }
 
   isLanRequest(request: IncomingMessage) { return this.accepted.has(request); }
 
@@ -136,7 +179,11 @@ export class LanAccess {
     } else {
       runtime = { state: 'off' };
     }
-    return { revision: this.saved.revision, settings: { ...this.saved.settings }, interfaces: this.interfaces(), runtime, canConfigure: canConfigure && !this.options.unavailable };
+    let fingerprint = null;
+    if (canConfigure && !this.saved.certificateRequired) {
+      try { fingerprint = this.certificates.fingerprint(); } catch { /* The owner can delete a damaged authority. */ }
+    }
+    return { hasCertificate: !this.saved.certificateRequired && this.certificates.exists(), fingerprint, certificateRequired: !!this.saved.certificateRequired, revision: this.saved.revision, settings: { ...this.saved.settings }, interfaces: this.interfaces(), runtime, canConfigure: canConfigure && !this.options.unavailable };
   }
 
   save(value: unknown): Promise<LanStatus> {
@@ -145,10 +192,12 @@ export class LanAccess {
     return this.exclusive(async () => {
       if (this.closed || !this.started || this.options.unavailable) throw new AppError(409, 'lan_unavailable', this.options.unavailable ?? 'LAN settings are unavailable while ORE is starting or stopping.');
       if (revision !== this.saved.revision) throw new AppError(409, 'lan_conflict', message("errors.lan_settings_changed_reload_lan_settings_before_saving"));
+      if (settings.enabled && this.saved.certificateRequired) throw new AppError(409, 'lan_certificate_required', message('lan_settings.create_first'));
       this.checkNetwork();
       let prepared: Listener | null = null;
       try {
         const binding = settings.interfaceId ? this.interfaces().find(item => item.id === settings.interfaceId) ?? null : null;
+        if (settings.enabled && settings.automatic && !this.certificates.exists()) await certificateOperation(() => this.certificates.publicRoot());
         if (settings.enabled && !settings.automatic) {
           if (!binding) throw new AppError(409, 'lan_network_missing', message("errors.select_an_available_local_network_before_enabling_lan"));
           const active = this.listener;
@@ -156,7 +205,7 @@ export class LanAccess {
           if (!this.current(binding)) throw new AppError(409, 'lan_network_changed', message("errors.the_local_network_changed_while_saving_reload_lan"));
         }
         if (this.closed) throw new AppError(409, 'lan_stopping', message("errors.ore_is_stopping_lan_settings_were_not_saved"));
-        const next: Saved = { version: 2, revision: revision + 1, settings, binding };
+        const next: Saved = { ...this.saved, revision: revision + 1, settings, binding };
         this.write(next);
         const previous = this.listener;
         this.saved = next;
@@ -196,7 +245,7 @@ export class LanAccess {
   }
 
   private async reconcile() {
-    if (this.closed || !this.started || this.invalidFile || this.options.unavailable || !this.saved.settings.enabled) return;
+    if (this.closed || !this.started || this.invalidFile || this.options.unavailable || this.saved.certificateRequired || !this.saved.settings.enabled) return;
     const settings = this.saved.settings;
     try {
       this.checkNetwork();

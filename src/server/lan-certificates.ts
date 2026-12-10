@@ -1,5 +1,5 @@
 import { createPrivateKey, generateKeyPairSync, randomBytes, X509Certificate } from 'node:crypto';
-import { lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { normalizeLocalHostname } from './lan-hostname.js';
@@ -45,6 +45,10 @@ async function loadOrCreateAuthority(directory: string): Promise<Authority> {
       catch (error) { if (!lstatSync(directory, { throwIfNoEntry: false })) throw error; }
     } finally { rmSync(staging, { recursive: true, force: true }); }
   }
+  return readRecord(directory);
+}
+
+function readRecord(directory: string) {
   if (!lstatSync(directory).isDirectory()) throw new Error('Invalid LAN authority directory.');
   const file = join(directory, authorityFile);
   const stat = lstatSync(file);
@@ -79,6 +83,33 @@ export function createLanCertificates(directory: string) {
   }
 
   return {
+    exists() { return !!lstatSync(directory, { throwIfNoEntry: false }); },
+    fingerprint() {
+      if (!lstatSync(directory, { throwIfNoEntry: false })) return null;
+      return new X509Certificate(readRecord(directory).root).fingerprint256;
+    },
+    async replace(commitRevision: () => void) {
+      if (!lstatSync(directory).isDirectory()) throw new Error('Invalid LAN authority directory.');
+      const record = await generateAuthority(Date.now());
+      const temp = join(directory, 'authority.next');
+      rmSync(temp, { force: true });
+      try {
+        writeFileSync(temp, JSON.stringify(record), { flag: 'wx', mode: 0o600, flush: true });
+        commitRevision();
+        renameSync(temp, join(directory, authorityFile));
+        authority = undefined;
+        cached = undefined;
+      } finally { rmSync(temp, { force: true }); }
+    },
+    remove() {
+      if (!lstatSync(directory, { throwIfNoEntry: false })) return;
+      if (!lstatSync(directory).isDirectory()) throw new Error('Invalid LAN authority directory.');
+      rmSync(join(directory, 'authority.next'), { force: true });
+      rmSync(join(directory, authorityFile), { force: true });
+      rmdirSync(directory);
+      authority = undefined;
+      cached = undefined;
+    },
     async publicRoot() { return (await currentAuthority()).root.toString(); },
     async forHostname(hostname: string | null, ipv4: string, computerName?: string | null) {
       const dns = [...new Set([hostname, computerName].filter((name): name is string => name != null))];

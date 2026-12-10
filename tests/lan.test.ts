@@ -142,6 +142,45 @@ it('starts off, requires owner authentication, and applies saved LAN settings wi
   expect(instance.app.server.address()).toEqual(localAddress);
 });
 
+it('creates offline, rotates live trust, and keeps deletion effective across restart and attempted enables', async () => {
+  const path = '/api/application/lan/certificate';
+  const manage = async (action: string) => command(path, { action, revision: (await status()).revision }, 'POST');
+  await expect(instance.lan.publicRoot()).rejects.toThrow();
+  expect((await manage('create')).statusCode).toBe(200);
+  const first = await instance.lan.publicRoot();
+  expect((await status()).runtime.state).toBe('off');
+  expect((await save()).statusCode).toBe(200);
+  expect((await phone(path, { authenticated: true, method: 'POST', origin: `https://127.0.0.1:${port}`, body: { action: 'delete', revision: (await status()).revision } })).status).toBe(403);
+  const revisionBeforeReplace = (await status()).revision;
+  expect((await manage('replace')).statusCode).toBe(200);
+  const second = await instance.lan.publicRoot();
+  expect(second).not.toBe(first);
+  expect((await status()).fingerprint).toBe(new X509Certificate(second).fingerprint256);
+  expect((await command(path, { action: 'replace', revision: revisionBeforeReplace }, 'POST')).statusCode).toBe(409);
+  const tlsDirectory = join(directory, 'chat.sqlite.lan.json.tls');
+  const retiredRecord = readFileSync(join(tlsDirectory, 'authority.json'));
+  const url = `https://127.0.0.1:${port}/api/session`;
+  await expect(fetchFixture(url, {}, first)).rejects.toThrow();
+  expect((await fetchFixture(url, {}, second)).status).toBe(200);
+  expect((await manage('delete')).statusCode).toBe(200);
+  expect(() => statSync(tlsDirectory)).toThrow();
+  await expect(fetchFixture(url, {}, second)).rejects.toThrow();
+  await instance.app.close();
+  // Simulate a stop after the disabled settings commit but before key cleanup.
+  mkdirSync(tlsDirectory);
+  writeFileSync(join(tlsDirectory, 'authority.json'), retiredRecord);
+  await start();
+  await instance.lan.refresh();
+  expect(() => statSync(tlsDirectory)).toThrow();
+  expect(await status()).toMatchObject({ certificateRequired: true, settings: { enabled: false }, runtime: { state: 'off' } });
+  expect((await save({ automatic: true })).statusCode).toBe(409);
+  await expect(instance.lan.publicRoot()).rejects.toThrow();
+  expect((await manage('create')).statusCode).toBe(200);
+  expect((await status()).runtime.state).toBe('off');
+  expect(await instance.lan.publicRoot()).not.toBe(second);
+  expect((await save()).statusCode).toBe(200);
+});
+
 it('requires TLS and a matching trusted certificate, including for the first phone page', async () => {
   expect((await save()).statusCode).toBe(200);
   const url = `https://127.0.0.1:${port}/api/session`;

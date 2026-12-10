@@ -1,8 +1,10 @@
 import { DisclosureSummary } from './DisclosureSummary';
 import { ReadFailure } from './InlineNotice';
-import { errorText, t, useLocale } from './localization';
-import { useEffect } from 'react';
-import { lanSettingsSchema, type LanSettings as Settings, type LanStatus } from '../shared/lan';
+import { errorText, formatMessage, t, useLocale } from './localization';
+import { api } from './api';
+import { useConfirmation } from './Confirmation';
+import { useEffect, useState } from 'react';
+import { lanStatusSchema, lanSettingsSchema, type LanSettings as Settings, type LanStatus } from '../shared/lan';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 import { Dropdown, NumberInput } from './Controls';
 import type { SettingsAutosave } from './settings-autosave';
@@ -17,7 +19,27 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
     const timer = setInterval(() => void autosave.refresh(), 5000);
     return () => clearInterval(timer);
   }, [autosave, serverUnavailable]);
-  const disabled = !status?.canConfigure;
+  const confirm = useConfirmation();
+  const [busy, setBusy] = useState(false);
+  const [certificateError, setCertificateError] = useState<unknown>(null);
+  const disabled = !status?.canConfigure || busy;
+  function manage(action: 'create' | 'delete' | 'replace') {
+    if (!status || pending || disabled) return;
+    const revision = status.revision;
+    async function submit() {
+      setBusy(true);
+      setCertificateError(null);
+      try {
+        autosave.observe(lanStatusSchema.parse(await api('/application/lan/certificate', 'POST', { action, revision })));
+      } catch (error) {
+        setCertificateError(error);
+        await autosave.refresh();
+      } finally { setBusy(false); }
+    }
+    if (action === 'create') { void submit(); return; }
+    const title = t(action === 'delete' ? 'lan_settings.delete_cert' : 'lan_settings.replace_cert');
+    confirm({ title, actionLabel: title, message: t(action === 'delete' ? 'lan_settings.delete_help' : 'lan_settings.replace_help'), onConfirm: () => void submit() });
+  }
   const options = [{ value: '', label: t("lan_settings.select_a_local_network") }, ...(status?.interfaces.map(item => ({ value: item.id, label: `${item.name} (${item.address}/${item.prefix})` })) ?? [])];
   if (draft?.interfaceId && !options.some(option => option.value === draft.interfaceId)) options.push({ value: draft.interfaceId, label: `${draft.interfaceId} (unavailable)` });
   const address = status?.runtime.state === 'listening' ? new URL(status.runtime.ipv4Url) : null;
@@ -32,7 +54,7 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
       recovery={status.canConfigure && draft ? { label: t('settings.retry'), run: () => autosave.update(draft, true) } : undefined} />}
     {draft && <div className="settings-rows">
       <div className="settings-row">
-        <label className="checkbox"><input type="checkbox" checked={draft.enabled} disabled={disabled} onChange={event => autosave.update({ enabled: event.target.checked })} />{t("lan_settings.enable_https")}</label>
+        <label className="checkbox"><input type="checkbox" checked={draft.enabled} disabled={disabled || (status?.certificateRequired && !draft.enabled)} onChange={event => autosave.update({ enabled: event.target.checked })} />{t(status?.canConfigure && !status.hasCertificate && !status.certificateRequired ? 'lan_settings.create_enable' : 'lan_settings.enable_https')}</label>
       </div>
       <div className="settings-row">
         <label className="checkbox"><input type="checkbox" checked={draft.automatic} disabled={disabled} onChange={event => autosave.update({ automatic: event.target.checked, port: event.target.checked ? 3000 : draft.port, interfaceId: event.target.checked ? null : draft.interfaceId ?? status?.interfaces[0]?.id ?? null })} />{t("lan_settings.select_network_automatically")}</label>
@@ -42,7 +64,12 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
         </div>}
       </div>
     </div>}
-    {status?.runtime.state === 'listening' && status.canConfigure && <div className="settings-row">
+    {certificateError != null && <p role="alert">{formatMessage(errorText(certificateError))}</p>}
+    {status?.canConfigure && !status.hasCertificate && <div className="settings-row">
+      {status.certificateRequired && <p>{t('lan_settings.create_first')}</p>}
+      <button disabled={busy || pending} onClick={() => manage('create')}>{t('lan_settings.create_cert')}</button>
+    </div>}
+    {status?.hasCertificate && status.canConfigure && <div className="settings-row">
       <h4>{t('lan_settings.phone_setup')}</h4>
       <p>{t('lan_settings.trust_help')}</p>
       <a className="lan-certificate-link" href="/api/application/lan/certificate" download>{t('lan_settings.download_root')}</a>
@@ -51,6 +78,16 @@ export function LanSettings({ autosave, serverUnavailable }: { serverUnavailable
         <p>{t('lan_settings.trust_ios')}</p>
         <p>{t('lan_settings.trust_android')}</p>
       </details>
+      {status.fingerprint && <p className="lan-fingerprint">{t('lan_settings.fingerprint')} <code>{status.fingerprint}</code></p>}
+      <details>
+        <DisclosureSummary>{t('lan_settings.manage_cert')}</DisclosureSummary>
+        <div className="actions">
+          <button className="secondary" disabled={busy || pending} onClick={() => manage('replace')}>{t('lan_settings.replace_cert')}</button>
+          <button className="danger" disabled={busy || pending} onClick={() => manage('delete')}>{t('lan_settings.delete_cert')}</button>
+        </div>
+      </details>
+    </div>}
+    {status?.runtime.state === 'listening' && status.canConfigure && <div className="settings-row">
       <p>{t('lan_settings.scan_help')}</p>
       <img className="lan-qr" width={180} height={180} src={`/api/application/lan/qr?url=${encodeURIComponent(status.runtime.url)}`} alt={t('lan_settings.qr_alt')} />
     </div>}

@@ -1483,8 +1483,9 @@ label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-
 .lan-address + .lan-address { margin-block-start:12px; }
 .lan-certificate-link { display:inline-block; padding-block:10px; color:var(--text); }
 .lan-qr { display:block; max-width:100%; height:auto; }
+.lan-settings .actions { flex-wrap:wrap; }
 .lan-firewall { margin-block-start:12px; }
-.lan-firewall code { overflow-wrap:anywhere; }
+.lan-fingerprint, .lan-firewall code { overflow-wrap:anywhere; }
 .settings-panel h3, .settings-panel h4, .settings-panel h5 { font-size: 16px; font-weight: 550; }
 @media(max-width:800px) {
   .application-settings { display:grid; grid-template: auto minmax(0,1fr) / minmax(0,1fr); overflow:hidden; }
