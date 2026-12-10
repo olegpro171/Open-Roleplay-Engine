@@ -7,7 +7,7 @@ import type { GuideVersion } from '../shared/guidance';
 import type { BuildInfo } from '../shared/build-info';
 import type { BranchSearchQuery } from '../shared/branch-search';
 
-export type BranchSearchView = Pick<BranchSearchQuery, 'query' | 'matchCase' | 'includeHistorical' | 'scope' | 'status'> & {
+export type BranchSearchView = Pick<BranchSearchQuery, 'query' | 'matchCase' | 'wholeWord' | 'regex' | 'includeHistorical' | 'scope' | 'status'> & {
   offset: number;
   selected: number | null;
   revision: number | null;
@@ -48,7 +48,8 @@ export class SuggestionReads {
 // App replaces this object on branch, authenticated-session and dataset changes.
 // Streams, failed reads, and full live prompt previews have no retained slot.
 export class BranchReads {
-  search: BranchSearchView = { query: '', includeHistorical: false, matchCase: false, scope: 'all', status: 'all', offset: 0, selected: null, revision: null };
+  search: BranchSearchView = { query: '', includeHistorical: false, matchCase: false, wholeWord: false, regex: false,
+    scope: 'all', status: 'all', offset: 0, selected: null, revision: null };
   searchScrollTop = 0;
   estimates = new RecentReads<RequestEstimate>(3);
   memory = new RecentReads<{ snapshot: MemorySnapshot; refreshId: number }>(1, 1_000_000);

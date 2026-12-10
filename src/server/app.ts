@@ -53,6 +53,7 @@ import { prunePreUpgradeSnapshots } from '../persistence/schema-backup.js';
 import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
 import { searchBranch } from '../persistence/branch-search.js';
+import { BranchRegexSearch } from './branch-search-work.js';
 import { branchSearchQuerySchema } from '../shared/branch-search.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
 import { fetchModels, OpenAICompatibleProvider, ProviderResponseError, type Provider } from '../provider/openai.js';
@@ -171,6 +172,7 @@ export async function createApp(options: {
   app.addHook('onReady', async () => { if (acceptingRequests) await lan.start(); });
   await app.register(cookie);
   const downloads = new Downloads();
+  const regexSearch = new BranchRegexSearch();
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
   const mutations = new Set<string>();
   const executingMutations = new Set<string>();
@@ -910,7 +912,20 @@ export async function createApp(options: {
       page: { ...snapshot.page, generations: snapshot.page.generations.map(generation => live(generation)) } };
   }
   app.get('/api/chats/:chatId/story', async request => readStory(chatId(request.params), request.query));
-  app.post('/api/chats/:chatId/search', async request => searchBranch(store, chatId(request.params), branchSearchQuerySchema.parse(request.body)));
+  app.post('/api/chats/:chatId/search', async (request, reply) => {
+    const id = chatId(request.params);
+    const query = branchSearchQuerySchema.parse(request.body);
+    if (!query.regex || !query.query) return searchBranch(store.sqlite, id, query);
+    const controller = new AbortController();
+    const disconnected = () => { if (!reply.raw.writableEnded) controller.abort(); };
+    reply.raw.once('close', disconnected);
+    if (reply.raw.destroyed) disconnected();
+    try {
+      const result = await regexSearch.read(store.sqlite, id, query, controller.signal);
+      store.checkRevision(result.revision, id);
+      return result;
+    } finally { reply.raw.removeListener('close', disconnected); }
+  });
   app.get('/api/chats/:chatId/suggestions/:sessionId', async request => {
     const { sessionId } = z.object({ sessionId: z.string().uuid() }).parse(request.params);
     const { selected, version } = z.object({
@@ -1280,7 +1295,7 @@ export async function createApp(options: {
     app.get('/index.html', async (_request, reply) => sendIndex(reply));
     app.setNotFoundHandler((request, reply) => request.url.startsWith('/api/') ? reply.code(404).send({ message: 'Not found.' }) : sendIndex(reply));
   }
-  app.addHook('preClose', async () => { cardUploadShutdown.abort(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
+  app.addHook('preClose', async () => { cardUploadShutdown.abort(); regexSearch.close(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
   app.addHook('onClose', async () => { try { downloads.close(); await services?.backups.close(); } finally { services?.store.close(); } });
   try {
     if (options.listen) {

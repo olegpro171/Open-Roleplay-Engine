@@ -77,6 +77,8 @@ Branch copies remap local identities and dependencies while preserving retained 
 
 Story uses indexed, revision-checked windows of whole turns. Generation, memory and full-input estimates need the branch’s actual sources, including relevant archived ones. Never use the rendered transcript as a substitute for engine history. Read request descriptors separately from bodies and load full reasoning, memory provenance and saved requests on demand. A retained request’s outcome and whether its result was applied are independent. [Story reader](src/persistence/story-reader.ts), [Request history](src/persistence/request-history.ts)
 
+Branch search counts matches and reads the requested page in one SQLite snapshot. Regex scans run in a time-limited child process with a read-only connection. Disconnect stops the scan, and the server rechecks the branch revision before returning results. [Search reader](src/persistence/branch-search.ts), [Regex search worker](src/server/branch-search-work.ts)
+
 Notifications invalidate specific scopes. The browser coalesces reads, preserves scroll anchors and guards pending responses by branch, session and dataset. Reconcile on reconnect or resume. An acknowledgement can reuse an in-flight read only if it observes the committed revision. Superseded reads cannot replace newer edits or the currently selected chat. [Refresh queue](src/web/refresh-queue.ts), [Retained reads](src/web/retained-reads.ts)
 
 ## Settings, editing and browser state

@@ -114,6 +114,8 @@ test('filters literal matches across branch memory and navigates to results beyo
         expect(bounds.height).toBeGreaterThan(850);
       }
       await expect(field).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole('checkbox', { name: 'Match whole word', exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole('checkbox', { name: 'Use Regular Expression', exact: true })).toBeInViewport({ ratio: 1 });
       await expect(map).toBeInViewport();
       expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`search-${theme}-${width}.png`) });
@@ -158,6 +160,48 @@ test('filters literal matches across branch memory and navigates to results beyo
   expect(await page.request.get('/__test/requests').then(response => response.json())).toEqual([]);
 });
 
+test('combines match options, reports invalid patterns and retains the query on reopening', async ({ page, browserApp }) => {
+  await openStory(page, browserApp.store);
+  const { dialog, field, rows } = await openSearch(page);
+  const matchCase = dialog.getByRole('checkbox', { name: 'Match case', exact: true });
+  const wholeWord = dialog.getByRole('checkbox', { name: 'Match whole word', exact: true });
+  const regex = dialog.getByRole('checkbox', { name: 'Use Regular Expression', exact: true });
+  await expect(wholeWord).not.toBeChecked();
+  await expect(regex).not.toBeChecked();
+  await field.fill('Checkpoint 1');
+  await expect(rows).toHaveCount(11);
+  await wholeWord.press('Space');
+  await expect(wholeWord).toBeChecked();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Checkpoint 1.');
+
+  await regex.check();
+  await field.fill('[');
+  await expect(dialog.getByRole('alert')).toHaveText('Enter a valid regular expression.');
+  await expect(rows).toHaveCount(0);
+  await expect(field).toHaveValue('[');
+  const pattern = 'lantern\\[\\d+\\]';
+  await field.fill(pattern);
+  await expect(rows).toHaveCount(7);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await matchCase.check();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Checkpoint 89.');
+
+  await page.keyboard.press('Escape');
+  await openSearch(page);
+  await expect(field).toHaveValue(pattern);
+  for (const option of [matchCase, wholeWord, regex]) await expect(option).toBeChecked();
+  await expect(rows).toHaveCount(1);
+
+  await field.fill('(?=lantern)');
+  const clear = dialog.getByRole('button', { name: 'Clear filters' });
+  await expect(clear).toBeVisible();
+  await clear.click();
+  for (const option of [matchCase, wholeWord, regex]) await expect(option).not.toBeChecked();
+  await expect(field).toHaveValue('(?=lantern)');
+});
+
 test('jumps to an archived turn outside the window and edits the chosen occurrence while preserving the next-turn draft', async ({ page, browserApp }) => {
   await openStory(page, browserApp.store);
   const draft = page.getByRole('textbox', { name: 'Your next turn' });
@@ -174,6 +218,8 @@ test('jumps to an archived turn outside the window and edits the chosen occurren
 
   await openSearch(page);
   await expect(search.field).toHaveValue(query);
+  await search.dialog.getByRole('checkbox', { name: 'Use Regular Expression', exact: true }).check();
+  await search.field.fill('lantern\\[\\d+\\]');
   const replies = search.rows.filter({ hasText: 'The first' });
   await expect(replies).toHaveCount(2);
   await replies.last().getByRole('button', { name: 'Edit', exact: true }).click();
@@ -292,6 +338,13 @@ test('opens Russian search by keyboard and clears an empty filtered result at ph
   const dialog = page.getByRole('dialog', { name: 'Поиск по ветке' });
   const field = dialog.getByRole('searchbox', { name: 'Текст для поиска' });
   await expect(field).toBeFocused();
+  const regex = dialog.getByRole('checkbox', { name: 'Использовать регулярное выражение', exact: true });
+  const wholeWord = dialog.getByRole('checkbox', { name: 'Только целые слова', exact: true });
+  await expect(wholeWord).toBeInViewport({ ratio: 1 });
+  await regex.check();
+  await field.fill('[');
+  await expect(dialog.getByRole('alert')).toHaveText('Введите корректное регулярное выражение.');
+  await regex.uncheck();
   await field.fill(needle);
   const hits = dialog.getByRole('list', { name: 'Результаты поиска' }).getByRole('listitem');
   await expect(hits).toHaveCount(7);

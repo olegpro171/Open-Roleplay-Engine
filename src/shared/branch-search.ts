@@ -7,6 +7,8 @@ export const branchSearchQuerySchema = z.strictObject({
   query: z.string().max(branchSearchQueryLimit),
   includeHistorical: z.boolean().default(false),
   matchCase: z.boolean().default(false),
+  wholeWord: z.boolean().default(false),
+  regex: z.boolean().default(false),
   scope: z.enum(['all', 'turns', 'summaries']).default('all'),
   status: z.enum(['all', 'active', 'archived', 'retained']).default('all'),
   mapBins: z.number().int().min(1).max(24).default(24),

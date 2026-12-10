@@ -22,16 +22,16 @@
   padding: 8px var(--search-inset) 14px;
   border-block-end: 1px solid var(--line);
 }
-.branch-search-filters {
+.branch-search-filters, .branch-search-match-options {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0 10px;
-  margin-block-start: 8px;
 }
+.branch-search-filters { margin-block-start: 8px; }
 .branch-search-filters > .dropdown { width: auto; max-width: 45%; min-width: 0; }
 .branch-search-filters .select-trigger { min-height: 44px; font-size: 13px; }
-.branch-search-filters .checkbox {
+.branch-search-controls .checkbox {
   min-height: 44px;
   font-size: 13px;
   color: var(--text-secondary);
@@ -178,7 +178,7 @@ button.branch-search-marker {
 @media (max-width: 540px) {
   .catalog-dialog.branch-search-dialog { width: calc(100vw - 12px); height: calc(100dvh - 16px); }
   .branch-search-controls .library-search input { font-size: 16px; }
-  .branch-search-filters { column-gap: 6px; }
+  .branch-search-filters, .branch-search-match-options { column-gap: 8px; }
   .branch-search-filters .select-trigger { padding-inline: 8px; gap: 6px; }
   .branch-search-filters .dropdown + .checkbox { margin-inline-start: 0; }
   .branch-search-map { padding: 8px 10px; }

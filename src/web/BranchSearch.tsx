@@ -1,12 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { branchSearchPageSize, branchSearchQueryLimit, type BranchSearchHit, type BranchSearchPage } from '../shared/branch-search';
-import { api, datasetChanged } from './api';
+import { api, ApiError, datasetChanged } from './api';
 import { BranchSearchMap, searchTurnRange } from './BranchSearchMap';
 import { Dropdown } from './Controls';
 import { dismissModalFromAction, openModal } from './dialog-focus';
 import { Icon } from './Icon';
-import { ReadFailure } from './InlineNotice';
+import { InlineNotice, ReadFailure } from './InlineNotice';
 import { LibrarySearchField } from './LibrarySearchField';
 import { locale, message, errorText, t, useLocale, type MessageText } from './localization';
 import { ModalDialog } from './ModalDialog';
@@ -18,7 +18,7 @@ const scopes = { all: 'search.all_sources', turns: 'memory_timeline.turns', summ
 const statuses = { all: 'search.all_statuses', active: 'search.active', archived: 'search.archived', retained: 'search.retained' } as const;
 const statusLabels = { active: 'search.status_active', archived: 'search.status_archived', retained: 'search.status_retained' } as const;
 
-type Read = { key: string; requestedOffset: number } & ({ page: BranchSearchPage } | { error: MessageText });
+type Read = { key: string; requestedOffset: number } & ({ page: BranchSearchPage } | { error: MessageText; queryError: boolean });
 
 export function BranchSearch({ branch, revision, locked, close, refresh, openResult }: {
   branch: string; revision: number; locked: boolean; close: () => void; refresh: () => Promise<unknown>;
@@ -40,16 +40,16 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
   const reveal = useRef<'map' | 'result' | null>(null);
   const alive = useRef(false);
   const lastQuery = useRef('');
-  const { query, matchCase, includeHistorical, scope, status } = view;
+  const { query, matchCase, wholeWord, regex, includeHistorical, scope, status } = view;
   const offset = view.revision === revision ? view.offset : 0;
   const selected = view.revision === revision ? view.selected : null;
   const validQuery = query.length > 0 && query.length <= branchSearchQueryLimit;
-  const key = JSON.stringify([branch, revision, query, matchCase, includeHistorical, scope, status, mapBins, reload]);
+  const key = JSON.stringify([branch, revision, query, matchCase, wholeWord, regex, includeHistorical, scope, status, mapBins, reload]);
   const current = read?.key === key ? read : undefined;
   const page = current && 'page' in current ? current.page : undefined;
   const mapPage = page ?? (overview?.revision === revision ? overview : undefined);
   const ready = current?.requestedOffset === offset ? page : undefined;
-  const readError = current?.requestedOffset === offset && 'error' in current ? current.error : undefined;
+  const failedRead = current?.requestedOffset === offset && 'error' in current ? current : undefined;
 
   useLayoutEffect(() => {
     const node = dialog.current;
@@ -70,17 +70,20 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
     const timer = window.setTimeout(() => {
       lastQuery.current = query;
       void api<BranchSearchPage>(`/chats/${encodeURIComponent(branch)}/search`, 'POST',
-        { query: validQuery ? query : '', matchCase, includeHistorical, scope, status, revision, offset, mapBins }, controller.signal).then(result => {
+        { query: validQuery ? query : '', matchCase, wholeWord, regex, includeHistorical, scope, status, revision, offset, mapBins }, controller.signal).then(result => {
         if (!controller.signal.aborted && !datasetChanged()) {
           setOverview(result);
           setRead({ key, requestedOffset: offset, page: result });
         }
       }).catch(error => {
-        if (!controller.signal.aborted && !datasetChanged()) setRead({ key, requestedOffset: offset, error: errorText(error, message('search.failed')) });
+        if (!controller.signal.aborted && !datasetChanged()) {
+          const queryError = error instanceof ApiError && (error.code === 'invalid_search_regex' || error.code === 'search_regex_timeout');
+          setRead({ key, requestedOffset: offset, error: errorText(error, message('search.failed')), queryError });
+        }
       });
     }, query === lastQuery.current ? 0 : 200);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [branch, key, matchCase, includeHistorical, mapBins, offset, query, revision, scope, status, validQuery]);
+  }, [branch, key, matchCase, wholeWord, regex, includeHistorical, mapBins, offset, query, revision, scope, status, validQuery]);
 
   useLayoutEffect(() => {
     if (!ready || !body.current) return;
@@ -96,8 +99,8 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
   }, [ready, selected, retained, revision, view]);
 
   useLayoutEffect(() => {
-    if (openError || readError) body.current?.scrollTo(0, 0);
-  }, [openError, readError]);
+    if (openError || failedRead) body.current?.scrollTo(0, 0);
+  }, [openError, failedRead]);
 
   function updateView(next: Partial<BranchSearchView>) {
     const updated = { ...view, offset, selected, revision, ...next };
@@ -143,11 +146,11 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
     if (alive.current) setReload(value => value + 1);
   }
 
-  const hasFilters = includeHistorical || matchCase || scope !== 'all' || status !== 'all';
+  const hasFilters = includeHistorical || matchCase || wholeWord || regex || scope !== 'all' || status !== 'all';
   const pages = page ? Math.ceil(page.total / branchSearchPageSize) : 0;
   const activeHit = ready && selected !== null ? ready.hits[selected - ready.offset] : undefined;
   const navigationOffset = ready?.offset ?? offset;
-  const failure = openError || readError;
+  const failure = openError || failedRead?.error;
   return createPortal(<ModalDialog ref={dialog} className="catalog-dialog branch-search-dialog" aria-labelledby={title} onDismiss={close}>
     <header className="catalog-dialog-heading">
       <h2 id={title}>{t('search.title')}</h2>
@@ -170,18 +173,24 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
           }} />
         <label className="checkbox"><input type="checkbox" checked={includeHistorical} disabled={opening || scope === 'turns'}
           onChange={event => filter({ includeHistorical: event.target.checked })} />{t('search.include_historical')}</label>
+      </div>
+      <div className="branch-search-match-options">
         <label className="checkbox"><input type="checkbox" checked={matchCase} disabled={opening}
           onChange={event => filter({ matchCase: event.target.checked })} />{t('search.match_case')}</label>
+        <label className="checkbox"><input type="checkbox" checked={wholeWord} disabled={opening}
+          onChange={event => filter({ wholeWord: event.target.checked })} />{t('search.whole_word')}</label>
+        <label className="checkbox"><input type="checkbox" checked={regex} disabled={opening}
+          onChange={event => filter({ regex: event.target.checked })} />{t('search.regex')}</label>
       </div>
     </div>
     <div className="branch-search-body" ref={body} onScroll={event => { if (ready) retained.searchScrollTop = event.currentTarget.scrollTop; }}>
-      {failure && <ReadFailure message={failure} retry={retry} />}
+      {failure && (failedRead?.queryError ? <InlineNotice message={failure} /> : <ReadFailure message={failure} retry={retry} />)}
       {page && page.total > 0 && <>
           <button type="button" className="quiet branch-search-skip" disabled={!ready || opening}
             onClick={() => goTo(page.offset, true)}>{t('search.skip_map')}</button>
         </>}
       {mapPage && <BranchSearchMap page={mapPage} showMatches={Boolean(page)} selected={activeHit} disabled={opening} choose={index => goTo(index, true)} />}
-      {!readError && <>
+      {!failedRead && <>
         {ready && ready.total > 0 ? <ol className="branch-search-results" aria-label={t('search.results')} start={ready.offset + 1}>
           {ready.hits.map((hit, localIndex) => {
             const index = ready.offset + localIndex;
@@ -214,7 +223,7 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
         </ol> : <div className="branch-search-state">
           <p role="status">{!query ? t('search.initial') : !validQuery ? t('search.over_limit', { limit: branchSearchQueryLimit })
             : ready ? t('search.empty', { query }) : t('search.loading')}</p>
-          {ready?.total === 0 && hasFilters && <button type="button" className="quiet" onClick={() => filter({ scope: 'all', status: 'all', matchCase: false, includeHistorical: false })}>
+          {ready?.total === 0 && hasFilters && <button type="button" className="quiet" onClick={() => filter({ scope: 'all', status: 'all', matchCase: false, wholeWord: false, regex: false, includeHistorical: false })}>
             {t('libraries.clear_filters')}
           </button>}
         </div>}

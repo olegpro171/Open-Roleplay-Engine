@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
-import { branchSearchPageSize, type BranchSearchPage } from '../src/shared/branch-search.js';
+import { afterEach, expect, it, vi } from 'vitest';
+import { BranchRegexSearch } from '../src/server/branch-search-work.js';
+import { branchSearchPageSize, branchSearchQuerySchema, type BranchSearchPage } from '../src/shared/branch-search.js';
 import { defaultContextPreset } from '../src/shared/context.js';
 import type { SummaryFile } from '../src/shared/summary-file.js';
 import { createStoryApp } from './support/story-fixture.js';
@@ -92,10 +93,58 @@ it('finds literal occurrences in exact branch text and approved summary revision
   expect(overview.summarySpans).toHaveLength(6);
   expect(overview.summarySpans.every(span => span.count === 0)).toBe(true);
   expect((await search({ query, matchCase: true })).hits).toEqual([page.hits[1]]);
+  const expression = 'ключ\\[\\.\\*\\]';
+  expect(await search({ query: expression, regex: true, wholeWord: true, includeHistorical: true })).toEqual(page);
+  expect((await search({ query: expression, regex: true, matchCase: true })).hits).toEqual([page.hits[1]]);
   expect((await search({ query, scope: 'summaries', status: 'archived' })).hits).toEqual(summaries.filter(hit => hit.status === 'archived'));
   expect((await search({ query: 'OTHER CONTENT KEY' })).total).toBe(0);
   expect((await search({ query: 'OTHER CONTENT KEY' }, 'main')).hits).toMatchObject([{ kind: 'turn', part: 'user' }]);
   expect(store.chatHeader(branch).revision).toBe(unchangedRevision);
+});
+
+it('matches whole words using Unicode boundaries on both sides of the match', async () => {
+  const { branch, store, search } = await fixture();
+  seedTranscript(store, store.chatHeader(branch).revision, branch, [
+    { user: 'КЛЮЧ, ключ! ключик сверхключ ключ_2', assistant: 'Mira, admiral, Mira2, Mira’s key.', complete: true },
+    { user: 'Café café cafe. 🪶bar — foobar, barista, bar.', assistant: '', complete: true },
+  ]);
+  expect((await search({ query: 'ключ' })).total).toBe(5);
+  expect((await search({ query: 'ключ', wholeWord: true })).hits.map(hit => hit.match)).toEqual(['КЛЮЧ', 'ключ']);
+  expect((await search({ query: 'mira', wholeWord: true })).hits.map(hit => hit.match)).toEqual(['Mira', 'Mira']);
+  expect((await search({ query: 'cafe', wholeWord: true })).hits.map(hit => hit.after)).toEqual(['. 🪶bar — foobar, barista, bar.']);
+  expect((await search({ query: 'bar', wholeWord: true })).hits.map(hit => hit.start)).toEqual([19, 42]);
+});
+
+it('finds regex text ranges and skips empty matches', async () => {
+  const { branch, store, search } = await fixture();
+  seedTranscript(store, store.chatHeader(branch).revision, branch, [
+    { user: '🪶Mira took Key7, key42, and monkey2.', assistant: 'She checked KEYS and the key\\d+ label.', complete: true },
+  ]);
+  const query = 'key\\d+';
+  expect((await search({ query })).hits.map(hit => hit.match)).toEqual([query]);
+  const matches = await search({ query, regex: true });
+  expect(matches.hits.map(({ match, start, end }) => ({ match, start, end }))).toEqual([
+    { match: 'Key7', start: 12, end: 16 },
+    { match: 'key42', start: 18, end: 23 },
+    { match: 'key2', start: 32, end: 36 },
+  ]);
+  expect((await search({ query, regex: true, wholeWord: true, matchCase: true })).hits).toEqual([matches.hits[1]]);
+  const alternatives = await search({ query: 'Mira|key42', regex: true, wholeWord: true });
+  expect(alternatives.hits.map(hit => hit.match)).toEqual(['Mira', 'key42']);
+  expect((await search({ query: '^|Key7|$', regex: true, matchCase: true })).hits).toEqual([matches.hits[0]]);
+  expect((await search({ query: '(?=.)', regex: true })).total).toBe(0);
+  expect((await search({ query: '', regex: true })).total).toBe(0);
+});
+
+it('validates regex syntax and match flags at the search endpoint', async () => {
+  const { request } = await fixture();
+  for (const query of ['[', 'key)|(?:Mira']) {
+    const response = await request({ query, regex: true, wholeWord: true });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'invalid_search_regex', localized: { key: 'search.invalid_regex' } });
+  }
+  expect((await request({ query: 'key', regex: 'yes' })).statusCode).toBe(400);
+  expect((await request({ query: 'key', wholeWord: 1 })).statusCode).toBe(400);
 });
 
 it('bounds dense matches and the full-branch map, pages exact offsets and rejects old revisions', async () => {
@@ -114,6 +163,7 @@ it('bounds dense matches and the full-branch map, pages exact offsets and reject
   expect(mapJump.hits[0]).toMatchObject({ firstTurn: 151, start: 2, end: 3 });
   const next = await search({ ...query, revision: page.revision, offset: page.hits.length });
   expect(next.hits[0]).toMatchObject({ firstTurn: 1, start: 62, end: 63 });
+  expect(await search({ ...query, query: '\\+', regex: true, revision: page.revision, offset: page.hits.length })).toEqual(next);
   const beyond = await search({ ...query, offset: 1_000_000 });
   expect(beyond.hits.at(-1)).toMatchObject({ firstTurn: 180, start: 149, end: 150 });
   expect((await request({ query: '', mapBins: 0 })).statusCode).toBe(400);
@@ -125,7 +175,31 @@ it('bounds dense matches and the full-branch map, pages exact offsets and reject
   const [first] = store.readTurnSources(branch);
   store.editPart(page.revision, first.turnId, 'user', 'Waves break.', branch);
   expect((await request({ ...query, revision: page.revision, offset: 20 })).statusCode).toBe(409);
+  expect((await request({ ...query, query: '\\+', regex: true, revision: page.revision, offset: 20 })).statusCode).toBe(409);
   expect((await search(query)).total).toBe(page.total - repeats);
+});
+
+it('stops disconnected and expired regex reads and frees their slots for the next search', async () => {
+  const { branch, store } = await fixture();
+  const revision = seedTranscript(store, store.chatHeader(branch).revision, branch, [
+    { user: 'The keeper took key42.', assistant: '', complete: false },
+  ]);
+  const reader = new BranchRegexSearch();
+  const controller = new AbortController();
+  const query = branchSearchQuerySchema.parse({ query: 'key\\d+', regex: true, revision });
+  const read = (signal = new AbortController().signal) => reader.read(store.sqlite, branch, query, signal);
+  try {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const cancelled = expect(read(controller.signal)).rejects.toMatchObject({ code: 'search_cancelled' });
+      const expired = expect(read()).rejects.toMatchObject({ code: 'search_regex_timeout' });
+      await expect(read()).rejects.toMatchObject({ code: 'search_regex_busy' });
+      controller.abort();
+      vi.runOnlyPendingTimers();
+      await Promise.all([cancelled, expired]);
+    } finally { vi.useRealTimers(); }
+    await expect(read()).resolves.toMatchObject({ revision, total: 1, hits: [{ match: 'key42' }] });
+  } finally { reader.close(); }
 });
 
 it('preserves disjoint locations within a crowded map slot and refuses inconsistent saved replies', async () => {

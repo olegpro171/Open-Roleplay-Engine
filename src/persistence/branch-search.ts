@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import type Database from 'better-sqlite3';
 import { representedSummaryKeys } from '../core/context-corrections.js';
 import { AppError } from '../core/errors.js';
 import {
@@ -7,8 +7,9 @@ import {
 } from '../shared/branch-search.js';
 import { refKey, type ContextState, type SummaryNode } from '../shared/context.js';
 import { message } from '../shared/localization.js';
-import { chats, turns } from './schema.js';
-import { checkSelectedReply, type Store } from './store.js';
+import { readApprovedSummaryText } from './context-store.js';
+import type { turns } from './schema.js';
+import { checkSelectedReply } from './store.js';
 
 type MatchGroup = { source: BranchSearchSource; count: number };
 type SummaryLocation = Omit<Extract<BranchSearchSource, { kind: 'summary' }>, 'latest' | 'status'>;
@@ -17,10 +18,35 @@ type SearchTurn = Pick<typeof turns.$inferSelect, 'id' | 'userRevision' | 'assis
   user: string; assistant: string; complete: number; selected: string | null;
 };
 
+function compilePattern(query: BranchSearchQuery): RegExp {
+  const flags = query.matchCase ? 'gu' : 'giu';
+  const source = query.regex ? query.query : query.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const compile = (pattern: string) => {
+    try { return new RegExp(pattern, flags); }
+    catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new AppError(400, 'invalid_search_regex', message('search.invalid_regex'));
+    }
+  };
+  // Validate the query before adding the boundary wrapper.
+  const pattern = compile(source);
+  if (!query.wholeWord) return pattern;
+  // Unicode word constituents include combining marks and connectors such as underscores.
+  const word = String.raw`[\p{L}\p{M}\p{N}\p{Pc}]`;
+  return compile(`(?<!${word})(?:${source})(?!${word})`);
+}
+
+function* textMatches(text: string, pattern: RegExp) {
+  // matchAll advances by a Unicode code point after an empty match. Only text
+  // ranges that can be highlighted and selected become branch-search results.
+  for (const match of text.matchAll(pattern)) {
+    if (match[0].length) yield match;
+  }
+}
+
 function matchCount(text: string, pattern: RegExp): number {
-  pattern.lastIndex = 0;
   let count = 0;
-  while (pattern.test(text)) count++;
+  for (const _match of textMatches(text, pattern)) count++;
   return count;
 }
 
@@ -31,16 +57,16 @@ function sourceOrder(a: BranchSearchSource, b: BranchSearchSource): number {
   return a.level - b.level || turn || a.lastTurn - b.lastTurn || a.id.localeCompare(b.id) || b.revision - a.revision;
 }
 
-function collectGroups(store: Store, chatId: string, query: BranchSearchQuery, pattern: RegExp) {
+function collectGroups(sqlite: Database.Database, chatId: string, query: BranchSearchQuery, pattern: RegExp) {
   const groups: MatchGroup[] = [];
-  const row = store.sqlite.prepare<[string], { data: string }>('SELECT data FROM context_states WHERE chat_id = ?').get(chatId);
+  const row = sqlite.prepare<[string], { data: string }>('SELECT data FROM context_states WHERE chat_id = ?').get(chatId);
   const { archivedTurnIds = [], selected = [] }: Partial<Selection> = row ? JSON.parse(row.data) : {};
   const archived = new Set(archivedTurnIds);
   const needsTurns = query.query && query.scope !== 'summaries' && query.status !== 'retained';
   const ordinals = new Map<string, number>();
   if (needsTurns) {
     // SQLite yields one turn at a time. Never materialize the full transcript or variant history.
-    const rows = store.sqlite.prepare<[string], SearchTurn>(`
+    const rows = sqlite.prepare<[string], SearchTurn>(`
       SELECT t.id, t.user_text AS user, t.assistant_text AS assistant, t.user_revision AS userRevision,
         t.assistant_revision AS assistantRevision, t.selected_variant_id AS selectedVariantId,
         t.complete, v.text AS selected
@@ -62,7 +88,7 @@ function collectGroups(store: Store, chatId: string, query: BranchSearchQuery, p
       }
     }
   } else {
-    for (const { id } of store.sqlite.prepare<[string], { id: string }>('SELECT id FROM turns WHERE chat_id = ? ORDER BY position').iterate(chatId)) {
+    for (const { id } of sqlite.prepare<[string], { id: string }>('SELECT id FROM turns WHERE chat_id = ? ORDER BY position').iterate(chatId)) {
       ordinals.set(id, ordinals.size + 1);
     }
   }
@@ -70,7 +96,7 @@ function collectGroups(store: Store, chatId: string, query: BranchSearchQuery, p
     const links = new Map<string, Pick<SummaryNode, 'children' | 'corrections'>>();
     const latest = new Map<string, number>();
     const summaries: { source: SummaryLocation; count: number }[] = [];
-    const rows = store.sqlite.prepare<[string], { data: string }>('SELECT data FROM summaries WHERE chat_id = ? ORDER BY id, revision DESC').iterate(chatId);
+    const rows = sqlite.prepare<[string], { data: string }>('SELECT data FROM summaries WHERE chat_id = ? ORDER BY id, revision DESC').iterate(chatId);
     for (const row of rows) {
       const node: SummaryNode = JSON.parse(row.data);
       if (!node.approved) continue;
@@ -127,37 +153,37 @@ function addMapBins(bins: Map<string, BranchSearchBin>, group: MatchGroup, first
 }
 
 function addHits(hits: BranchSearchHit[], source: BranchSearchSource, text: string, pattern: RegExp, skip: number) {
-  pattern.lastIndex = 0;
-  for (let i = 0; i < skip; i++) pattern.test(text);
-  let match: RegExpExecArray | null;
-  while (hits.length < branchSearchPageSize && (match = pattern.exec(text)) !== null) {
-    const start = match.index, end = pattern.lastIndex;
+  for (const match of textMatches(text, pattern)) {
+    if (skip > 0) { skip--; continue; }
+    const start = match.index, end = start + match[0].length;
     // Keep an astral character intact when cropping the surrounding excerpt.
     let left = Math.max(0, start - 65), right = Math.min(text.length, end + 85);
     if (left > 0 && /[\uDC00-\uDFFF]/u.test(text[left])) left--;
     if (right < text.length && /[\uDC00-\uDFFF]/u.test(text[right])) right++;
     hits.push({ ...source, start, end, before: (left ? '…' : '') + text.slice(left, start),
       match: match[0], after: text.slice(end, right) + (right < text.length ? '…' : '') });
+    if (hits.length >= branchSearchPageSize) break;
   }
 }
 
 /** Search the same saved branch revision for both the overview and its page of excerpts. */
-export function searchBranch(store: Store, chatId: string, query: BranchSearchQuery): BranchSearchPage {
-  return store.sqlite.transaction(() => {
-    const chat = store.db.select({ revision: chats.revision }).from(chats).where(eq(chats.id, chatId)).get();
+export function searchBranch(sqlite: Database.Database, chatId: string, query: BranchSearchQuery): BranchSearchPage {
+  return sqlite.transaction(() => {
+    const chat = sqlite.prepare<[string], { revision: number }>('SELECT revision FROM chats WHERE id = ?').get(chatId);
     if (!chat) throw new AppError(404, 'chat_not_found', message('errors.chat_not_found'));
-    if (query.revision !== undefined) store.checkRevision(query.revision, chatId);
-    const escaped = query.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = new RegExp(escaped, query.matchCase ? 'gu' : 'giu');
-    const { totalTurns, groups } = collectGroups(store, chatId, query, pattern);
+    if (query.revision !== undefined && chat.revision !== query.revision) {
+      throw new AppError(409, 'revision_conflict', message('errors.the_chat_changed_on_another_device_review_the'));
+    }
+    const pattern = compilePattern(query);
+    const { totalTurns, groups } = collectGroups(sqlite, chatId, query, pattern);
     const total = groups.reduce((sum, group) => sum + group.count, 0);
     const finalPage = Math.max(0, Math.floor((total - 1) / branchSearchPageSize)) * branchSearchPageSize;
     const offset = query.offset < total ? query.offset : finalPage;
     const bins = new Map<string, BranchSearchBin>();
     const slotCount = Math.min(totalTurns, query.mapBins);
     const hits: BranchSearchHit[] = [];
-    const readTurn = store.db.select({ user: turns.userText, assistant: turns.assistantText }).from(turns)
-      .where(and(eq(turns.chatId, chatId), eq(turns.id, sql.placeholder('id')))).prepare();
+    const readTurn = sqlite.prepare<[string, string], Pick<SearchTurn, 'user' | 'assistant'>>(
+      'SELECT user_text AS user, assistant_text AS assistant FROM turns WHERE chat_id = ? AND id = ?');
     const spans = new Map<string, SummarySpan>();
     let index = 0;
     for (const group of groups) {
@@ -175,7 +201,7 @@ export function searchBranch(store: Store, chatId: string, query: BranchSearchQu
       if (index + group.count > offset && hits.length < branchSearchPageSize) {
         const { source } = group;
         // A matched turn is still present in this same SQLite read transaction.
-        const text = source.kind === 'summary' ? store.contexts.approvedSummaryText(chatId, source) : readTurn.get({ id: source.id })![source.part];
+        const text = source.kind === 'summary' ? readApprovedSummaryText(sqlite, chatId, source) : readTurn.get(chatId, source.id)![source.part];
         addHits(hits, source, text, pattern, Math.max(0, offset - index));
       }
       index += group.count;
