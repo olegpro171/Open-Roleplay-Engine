@@ -291,7 +291,7 @@ export function ApplicationSettings({ desktop, serverConnection, serverUnavailab
     </section>
     <section className="settings-group" aria-labelledby="access-heading">
       <h2 id="access-heading" tabIndex={-1}>{t('application_settings.access')}</h2>
-      <LanSettings autosave={lan} serverUnavailable={serverUnavailable} />
+      <LanSettings desktop={desktop} autosave={lan} serverUnavailable={serverUnavailable} />
       <section className="settings-section settings-session" aria-labelledby="session-heading">
         <h3 id="session-heading">{t('application_settings.session')}</h3>
         <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>

@@ -65,7 +65,7 @@ if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
     console.log(`LAN: ${status.runtime.ipv4Url}`);
   }
   else if (status.runtime.state === 'unavailable') console.log(`LAN: ${status.runtime.message}`);
-  else console.log('LAN access is off. Enable it in Application Settings → Access → Phone / LAN access.');
+  else console.log('LAN access is off. Enable it in Application Settings → Access → Phone access.');
 }
 function stop() {
   if (stopping) return;
