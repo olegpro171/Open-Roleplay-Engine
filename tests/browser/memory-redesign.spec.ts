@@ -1,7 +1,7 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
-import type { ChatSnapshot } from '../../src/shared/contracts';
+import type { ChatSnapshot, RequestEstimate } from '../../src/shared/contracts';
 import { defaultContextPreset, type ContextJobDetails, type ContextPlan } from '../../src/shared/context';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import type { StorySnapshot } from '../../src/shared/transcript';
@@ -75,13 +75,14 @@ async function memoryStory(page: Page, url: string, title: string, length: numbe
   return { path, state, read, write, library, presetId: preset.id };
 }
 
-test('updates Memory and Chat Details while preparation is waiting on the next summary', async ({ page, browserApp }) => {
+test('shows progress in Memory and hides the sidebar estimate during manual preparation', async ({ page, browserApp }, testInfo) => {
   const { path, state, read, write } = await memoryStory(page, browserApp.url, 'Live memory selection', 12);
   const plan = () => read<ContextPlan>(`${path}/context/plan`);
   const calls = () => read<unknown[]>('/__test/requests');
   const initial = await plan();
   await openChatTool(page, 'Inspect memory');
-  const sidebarEstimate = page.locator('.chat-details .sidebar-request dd');
+  const nextRequest = page.locator('.chat-details .sidebar-request');
+  const sidebarEstimate = nextRequest.locator('dd');
   const memoryEstimate = page.getByText(/^Estimated input: [\d,]+ \/ 200$/);
   const format = (input: number) => input.toLocaleString('en');
   await expect(page.locator('.chat-details .sidebar-limit')).toHaveText('Input target200');
@@ -111,7 +112,9 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
       await expect(memoryEstimate).toHaveText(`Estimated input: ${format(progress.inputTokens)} / 200`);
       if (width === 390) await toggle.click();
       await expect(sidebarEstimate).toBeVisible();
-      await expect(sidebarEstimate).toHaveText(`≈ ${format(progress.inputTokens)} tokens`);
+      await expect(sidebarEstimate).toHaveText('—');
+      await expect(nextRequest.getByRole('meter')).toHaveCount(0);
+      await nextRequest.screenshot({ path: testInfo.outputPath(`preparing-${theme}-${width}.png`) });
       if (width === 390) await toggle.click();
     }
   }
@@ -120,6 +123,61 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
   await expect.poll(async () => (await state()).context.jobs[0].status).toBe('cancelled');
   expect((await state()).context.selected).toEqual(active.context.selected);
   await expect(memoryEstimate).toHaveText(`Estimated input: ${format(progress.inputTokens)} / 200`);
+  await toggle.click();
+  await expect(sidebarEstimate).toHaveText(`≈ ${format(progress.inputTokens)} tokens`);
+  await expect(nextRequest.getByRole('meter')).toBeVisible();
+  expect(await calls()).toHaveLength(2);
+});
+
+test('hides the next request estimate until post-reply preparation and counting finish', async ({ page, browserApp }) => {
+  const { path, state, read, write } = await memoryStory(page, browserApp.url, 'Post-reply budget', 3);
+  const initial = await state();
+  const { budget } = await write<RequestEstimate>('POST', `${path}/preview`, { revision: initial.revision, detail: 'estimate', inspection: true });
+  const { title, connectionId, promptId, characterId, personaId, contextPresetId } = initial.settings;
+  await write('PUT', `${path}/selections`, {
+    revision: initial.revision,
+    settings: { title, connectionId, promptId, characterId, personaId, contextPresetId, targetInputTokens: budget.inputTokens },
+  });
+  const nextRequest = page.locator('.chat-details .sidebar-request');
+  const estimate = nextRequest.locator('dd');
+  const meter = nextRequest.getByRole('meter');
+  await expect(meter).toHaveAttribute('aria-valuemax', String(budget.inputTokens));
+
+  await write('POST', '/__test/mode', { mode: 'hold' });
+  await page.getByLabel('Your next turn').fill('Mira keeps watch.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const calls = () => read<unknown[]>('/__test/requests');
+  await expect.poll(async () => (await calls()).length).toBe(1);
+  await write('POST', '/__test/finish', {});
+  await expect.poll(async () => (await calls()).length).toBe(2);
+  const preparation = page.locator('.memory-preparation-status');
+  await expect(preparation).toContainText('Preparing memory…');
+  const active = await state();
+  expect(active.generations[0].status).toBe('succeeded');
+  expect(active.context.jobs[0]).toMatchObject({ automatic: true, status: 'running' });
+  await expect(estimate).toHaveText('—');
+  await expect(meter).toHaveCount(0);
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**${path}/preview`, async route => {
+    if (route.request().postDataJSON().continuationTurnId) await gate;
+    await route.continue();
+  });
+  const refreshed = page.waitForResponse(response => response.url().endsWith(`${path}/preview`)
+    && response.ok() && response.request().postDataJSON().continuationTurnId);
+  try {
+    await write('POST', '/__test/finish', {});
+    await expect(preparation).toHaveCount(0);
+    const finished = await state();
+    expect(finished.context.jobs[0].status).toBe('succeeded');
+    expect(finished.context.archivedTurnIds).toHaveLength(2);
+    await expect(estimate).toHaveText('—');
+    await expect(meter).toHaveCount(0);
+  } finally { release(); }
+  const { budget: final } = await (await refreshed).json() as RequestEstimate;
+  await expect(estimate).toHaveText(`≈ ${final.inputTokens.toLocaleString('en')} tokens`);
+  await expect(meter).toBeVisible();
   expect(await calls()).toHaveLength(2);
 });
 

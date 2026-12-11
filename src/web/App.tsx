@@ -1370,6 +1370,8 @@ export function App() {
     : snapshot?.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history');
   const coverageBesideTitle = sidebarBudget?.memoryMode === 'maximum' || (summariesEnabled && Boolean(snapshot?.memory.selectedCount));
   const activeTurns = currentRequest?.history?.verbatimTurns ?? (snapshot ? snapshot.totalTurns - snapshot.memory.archivedCount : 0);
+  // Wait for an estimate of the committed branch revision after preparation ends.
+  const nextRequestEstimate = preparing || (preparation && !preview.estimateAtRevision) ? null : currentRequest;
   const sidebar = snapshot && <>
     <p className="eyebrow">{t('app.current_chat')}</p>
     {displayPortrait && <ChatCharacterPortrait key={`${snapshot.id}:${selectedCharacterPicture?.key ?? ''}`} picture={selectedCharacterPicture} />}
@@ -1386,10 +1388,10 @@ export function App() {
       </div>
       <div className="sidebar-request">
         <dt>{t('app.current_request')}</dt>
-        <dd className={currentRequest && sidebarLimit && currentRequest.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : undefined}>
-          {currentRequest ? <><strong>≈ {currentRequest.budget.inputTokens.toLocaleString(locale())}</strong>{' '}
-            {t('prompt_peek.token_unit', { count: currentRequest.budget.inputTokens })}</> : <strong>—</strong>}
-          {currentRequest && sidebarLimit && <InputMeter input={currentRequest.budget.inputTokens} {...sidebarLimit} />}
+        <dd className={nextRequestEstimate && sidebarLimit && nextRequestEstimate.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : undefined}>
+          {nextRequestEstimate ? <><strong>≈ {nextRequestEstimate.budget.inputTokens.toLocaleString(locale())}</strong>{' '}
+            {t('prompt_peek.token_unit', { count: nextRequestEstimate.budget.inputTokens })}</> : <strong>—</strong>}
+          {nextRequestEstimate && sidebarLimit && <InputMeter input={nextRequestEstimate.budget.inputTokens} {...sidebarLimit} />}
         </dd>
       </div>
       <div className="sidebar-stat-row sidebar-limit">

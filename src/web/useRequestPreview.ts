@@ -6,7 +6,10 @@ import { api, datasetChanged } from './api';
 import { errorText, type MessageText } from './localization';
 import type { RecentReads } from './retained-reads';
 
-type Inspection = { owner: RecentReads<RequestEstimate>; chatId: string | null; key: string; estimate: RequestEstimate | null; request: RequestPreview | null; error: MessageText };
+type Inspection = {
+  owner: RecentReads<RequestEstimate>; chatId: string | null; key: string; estimateRevision?: number;
+  estimate: RequestEstimate | null; request: RequestPreview | null; error: MessageText;
+};
 
 export function useRequestPreview(estimates: RecentReads<RequestEstimate>, snapshot: StorySnapshot | null, draft: string, enabled: boolean, full: boolean, instruction?: TurnInstruction) {
   const pending = snapshot?.latestTurn?.complete === false;
@@ -40,7 +43,7 @@ export function useRequestPreview(estimates: RecentReads<RequestEstimate>, snaps
     if (previous.key === key && !previous.error && (!full || previous.request)) return;
     const saved = estimates.get(key);
     if (!full && saved) {
-      const next = { owner: estimates, chatId: snapshot.id, key, estimate: saved, request: null, error: '' };
+      const next = { owner: estimates, chatId: snapshot.id, key, estimateRevision: snapshot.revision, estimate: saved, request: null, error: '' };
       cached.current = next;
       setInspection(next);
       return;
@@ -53,13 +56,14 @@ export function useRequestPreview(estimates: RecentReads<RequestEstimate>, snaps
       if (controller.signal.aborted || datasetChanged()) return;
       const estimate = 'body' in result ? requestEstimate(result) : result;
       estimates.save(key, estimate);
-      const next = { owner: estimates, chatId: snapshot.id, key, estimate, request: 'body' in result ? result : null, error: '' };
+      const next = { owner: estimates, chatId: snapshot.id, key, estimateRevision: snapshot.revision, estimate, request: 'body' in result ? result : null, error: '' };
       cached.current = next;
       setInspection(next);
     }).catch(error => {
       if (controller.signal.aborted || datasetChanged()) return;
       const retained = cached.current.chatId === snapshot.id ? cached.current : null;
-      const next = { owner: estimates, chatId: snapshot.id, key, estimate: retained?.estimate ?? null, request: retained?.request ?? null, error: errorText(error) };
+      const next = { owner: estimates, chatId: snapshot.id, key, estimateRevision: retained?.estimateRevision,
+        estimate: retained?.estimate ?? null, request: retained?.request ?? null, error: errorText(error) };
       cached.current = next;
       setInspection(next);
     });
@@ -71,6 +75,7 @@ export function useRequestPreview(estimates: RecentReads<RequestEstimate>, snaps
   return {
     estimate: savedEstimate ?? (matching ? inspection.estimate : null),
     estimateCurrent: Boolean(savedEstimate || (exact && inspection.estimate)),
+    estimateAtRevision: Boolean(savedEstimate || (matching && inspection.estimate && inspection.estimateRevision === snapshot?.revision)),
     request: matching ? inspection.request : null,
     current: (!full && Boolean(savedEstimate)) || (exact && (!full || Boolean(inspection.request))),
     error: matching && inspection.key === key ? inspection.error : '',
