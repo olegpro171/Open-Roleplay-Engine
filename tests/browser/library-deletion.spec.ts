@@ -32,6 +32,48 @@ async function enterLibrary(page: Page, category: string) {
   await selectLibraryCategory(page, category);
 }
 
+test('fits short deletion confirmations across Library categories and groups the footer actions', async ({ page, browserApp }) => {
+  const f = await fixture(page, browserApp.url);
+  const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
+  const lorebookId = await f.save('lorebooks', { ...newLorebook(), name: 'Character lore' });
+  const character = { description: '', personality: '', scenario: '', first_mes: '', mes_example: '' };
+  await f.save('characters', { ...character, name: 'Solo Character' });
+  await f.save('characters', { ...character, name: 'Character with lore', lorebookId });
+  await f.save('personas', { name: 'Unused Persona', description: '' });
+  await f.save('lorebooks', { ...newLorebook(), name: 'Unused Lorebook' });
+  await f.save('connections', { name: 'Unused Connection', endpoint, model: 'mock', contextWindow: 8192, maxOutputTokens: 256, customParameters: {} });
+  await f.save('prompts', { ...defaultPrompt, name: 'Unused prompt' });
+  await f.save('contexts', { ...defaultContextPreset, name: 'Unused memory preset' });
+
+  await page.goto('/');
+  await navigateWorkspace(page, 'Libraries');
+  const dialog = page.getByRole('dialog', { name: 'Delete library item?' });
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  const confirm = dialog.getByRole('button', { name: 'Delete', exact: true });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 730 });
+    for (const [category, name] of [
+      ['Characters', 'Solo Character'], ['Characters', 'Character with lore'], ['Personas', 'Unused Persona'],
+      ['Lorebooks', 'Unused Lorebook'], ['Connections', 'Unused Connection'], ['Prompts', 'Unused prompt'],
+      ['Memory presets', 'Unused memory preset'],
+    ]) {
+      await selectLibraryCategory(page, category);
+      const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
+      await (await openLibraryActions(page, card)).getByRole('menuitem', { name: /^Delete(?: |$)/ }).click();
+      await expect(confirm).toBeEnabled();
+      await expect(dialog.getByText('Before deleting', { exact: true })).toHaveCount(0);
+      const [bounds, left, right] = await Promise.all([dialog.boundingBox(), cancel.boundingBox(), confirm.boundingBox()]);
+      if (!bounds || !left || !right) throw new Error(`Missing confirmation or footer for ${name}`);
+      expect(bounds.height, `${category} at ${width}px`).toBeLessThan(320);
+      expect(right.x - (left.x + left.width)).toBeGreaterThan(0);
+      expect(right.x - (left.x + left.width)).toBeLessThan(20);
+      expect(right.y).toBe(left.y);
+      expect(bounds.x + bounds.width - (right.x + right.width)).toBeLessThan(32);
+      await cancel.click();
+    }
+  }
+});
+
 test('requires choosing the replacement by name before deleting a linked prompt', async ({ page, browserApp }, testInfo) => {
   const f = await fixture(page, browserApp.url);
   const name = 'Prompt to remove';
@@ -67,7 +109,7 @@ test('requires choosing the replacement by name before deleting a linked prompt'
   expect((await f.story(chatId)).settings.promptId).toBe('default');
 });
 
-test('keeps a Character’s Lorebook by default and supports deleting both', async ({ page, browserApp }, testInfo) => {
+test('keeps a Character’s Lorebook by default and supports deleting both', async ({ page, browserApp, browserName }, testInfo) => {
   const f = await fixture(page, browserApp.url);
   const card = { description: '', personality: '', scenario: '', first_mes: '', mes_example: '' };
   const keepBook = await f.save('lorebooks', { ...newLorebook(), name: 'Lore to keep' });
@@ -91,7 +133,7 @@ test('keeps a Character’s Lorebook by default and supports deleting both', asy
   expect(kept.characters.some(card => card.id === keepCharacter)).toBe(false);
   expect(kept.lorebooks.some(book => book.id === keepBook)).toBe(true);
 
-  for (const theme of ['dark', 'light', 'midnight-black'] as const) {
+  for (const theme of themeSchema.options) {
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     await f.send('/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } }, 'PUT');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -106,44 +148,63 @@ test('keeps a Character’s Lorebook by default and supports deleting both', asy
   }
   const option = dialog.getByRole('checkbox', { name: 'Also delete the Lorebook “Lore to remove”' });
   const progress = dialog.getByText('Checking linked items…', { exact: true });
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  const geometry = async () => ({ dialog: await dialog.boundingBox(), cancel: await cancel.boundingBox(), confirm: await confirm.boundingBox() });
   await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
   await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
   let release = () => {};
   let gate: Promise<void>;
   const hold = () => { gate = new Promise<void>(resolve => { release = resolve; }); };
   let reviews = 0;
-  hold();
   await page.route(`**/api/library/${deleteCharacter}/deletion?*`, async route => {
     reviews++;
     await gate;
     await route.continue();
   });
   try {
-    await open('Second Keeper');
-    await expect.poll(() => reviews).toBe(1);
-    const loadingBounds = await dialog.boundingBox();
-    await page.clock.runFor(999);
-    await expect(progress).toHaveCount(0);
-    release();
-    await expect(confirm).toBeEnabled();
-    expect(await dialog.boundingBox()).toEqual(loadingBounds);
-    await page.clock.runFor(1);
-    await expect(progress).toHaveCount(0);
+    const waiting = page.getByRole('dialog', { name: 'Checking linked items…', exact: true });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 730 });
+      const initialRead = reviews + 1;
+      hold();
+      await open('Second Keeper');
+      await expect.poll(() => reviews).toBe(initialRead);
+      await expect(dialog).toHaveCount(0);
+      await page.clock.runFor(999);
+      await expect(waiting.getByRole('status')).toHaveCount(0);
+      await page.clock.runFor(1);
+      await expect(waiting.getByRole('status')).toHaveText('Checking linked items…');
+      if (width === 1280) {
+        await waiting.getByRole('button', { name: 'Cancel' }).click();
+        release();
+        await expect(waiting).toHaveCount(0);
+        await expect(dialog).toHaveCount(0);
+        await open('Second Keeper');
+      } else release();
+      await expect(confirm).toBeEnabled();
+      const ready = await geometry();
+      expect(ready.dialog?.height).toBeLessThan(320);
 
-    hold();
-    await page.keyboard.press('Tab');
-    await expect(option).toBeFocused();
-    await option.press('Space');
-    await expect(option).toBeChecked();
-    await expect.poll(() => reviews).toBe(2);
-    await page.clock.runFor(999);
-    await expect(progress).toHaveCount(0);
-    await expect(confirm).toBeDisabled();
-    await page.clock.runFor(1);
-    await expect(progress).toBeVisible();
-    release();
-    await expect(confirm).toBeEnabled();
-    await expect(progress).toHaveCount(0);
+      const choiceRead = reviews + 1;
+      hold();
+      // macOS WebKit uses Option+Tab to include checkboxes and buttons.
+      await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+      await expect(option).toBeFocused();
+      await option.press('Space');
+      await expect(option).toBeChecked();
+      await expect.poll(() => reviews).toBe(choiceRead);
+      await page.clock.runFor(999);
+      await expect(progress).toHaveCount(0);
+      await expect(confirm).toBeDisabled();
+      await page.clock.runFor(1);
+      await expect(progress).toBeInViewport();
+      expect(await geometry()).toEqual(ready);
+      release();
+      await expect(confirm).toBeEnabled();
+      await expect(progress).toHaveCount(0);
+      expect(await geometry()).toEqual(ready);
+      if (width === 1280) await cancel.click();
+    }
   } finally {
     release();
     await page.clock.resume();
@@ -156,7 +217,7 @@ test('keeps a Character’s Lorebook by default and supports deleting both', asy
   expect(saved.lorebooks.map(book => book.id)).not.toContain(deleteBook);
 });
 
-test('reviews all 300 saved Connection users with bounded search, visible actions and bilingual theme coverage', async ({ page, browserApp }, testInfo) => {
+test('reviews all 300 saved Connection users with bounded search, visible actions and bilingual theme coverage', async ({ page, browserApp, browserName }, testInfo) => {
   test.setTimeout(75_000);
   const f = await fixture(page, browserApp.url);
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
@@ -176,11 +237,12 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   const trigger = card.getByRole('button', { name: /^Actions for / });
   const dialog = page.getByRole('dialog', { name: 'Delete library item?' });
   const query = dialog.getByRole('searchbox', { name: 'Search linked items' });
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
   const open = async () => {
     await (await openLibraryActions(page, card)).getByRole('menuitem', { name: 'Delete', exact: true }).click();
     await expect(dialog.getByRole('heading', { name: 'Chats (300)', exact: true })).toBeVisible();
   };
-  for (const theme of ['dark', 'light', 'midnight-black'] as const) {
+  for (const theme of themeSchema.options) {
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     await f.send('/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } }, 'PUT');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
@@ -205,7 +267,7 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   await open();
   const more = dialog.getByRole('button', { name: 'Show more', exact: true });
   await query.focus();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab);
   await expect(more).toBeFocused();
   await more.press('Enter');
   await expect(dialog.getByRole('listitem')).toHaveCount(61);
@@ -217,11 +279,11 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   await query.fill('Linked story 299');
   await expect(dialog.getByRole('listitem')).toHaveCount(1);
   const clearSearch = dialog.getByRole('button', { name: 'Clear search', exact: true });
-  await query.press('Tab');
+  await query.press(tab);
   await expect(clearSearch).toBeFocused();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab);
   await expect(dialog.getByRole('radio', { name: 'Clear selections' })).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press(`Shift+${tab}`);
   await expect(clearSearch).toBeFocused();
   await clearSearch.press('Enter');
   await expect(query).toBeFocused();
@@ -299,8 +361,13 @@ test('deletion retries review failures, requires fresh confirmation for stale da
   });
   await (await openLibraryActions(page, row)).getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('Could not check linked items. Try again.');
+  const originalBounds = await dialog.boundingBox();
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  const cancelPosition = (await cancel.boundingBox())?.y;
   await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(dialog.getByText('First linked story', { exact: true })).toBeVisible();
+  expect(await dialog.boundingBox()).toEqual(originalBounds);
+  expect((await cancel.boundingBox())?.y).toBe(cancelPosition);
   await dialog.getByRole('radio', { name: 'Replace with another item' }).check();
   await dialog.getByRole('combobox', { name: 'Replacement', exact: true }).click();
   await dialog.getByRole('option', { name: 'Second companion', exact: true }).click();
@@ -314,6 +381,8 @@ test('deletion retries review failures, requires fresh confirmation for stale da
   await expect(dialog.getByText('First linked story', { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('combobox', { name: 'Replacement', exact: true })).toHaveText('Second companion');
   await expect(confirm).toBeEnabled();
+  expect(await dialog.boundingBox()).toEqual(originalBounds);
+  expect((await cancel.boundingBox())?.y).toBe(cancelPosition);
   expect((await f.story(second)).settings.personaId).toBe(persona);
   expect(commands).toHaveLength(1);
 
