@@ -223,7 +223,7 @@ test('a stalled save becomes retryable and cannot leave Send permanently locked'
   await expect(more).toBeDisabled();
   await expect(more).not.toHaveAccessibleDescription('Show composer notices');
   await page.clock.runFor(15000);
-  const failed = page.getByRole('alert').filter({ hasText: 'timed out' });
+  const failed = page.getByRole('alert').filter({ hasText: 'The ORE server did not respond in time.' });
   const retry = failed.getByRole('button', { name: 'Retry', exact: true });
   await expect(retry).toBeEnabled();
   await failed.getByRole('button', { name: 'Dismiss', exact: true }).click();

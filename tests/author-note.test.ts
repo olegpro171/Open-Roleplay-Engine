@@ -216,7 +216,7 @@ it('times out an unresponsive note save and clears its timer for recovery', asyn
     init.signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
   })));
   const request = authorNoteRequest('/chats/main/author-note', { revision: 0, settings: note });
-  const assertion = expect(request).rejects.toThrow('timed out');
+  const assertion = expect(request).rejects.toMatchObject({ localized: { key: 'author_note.timeout' } });
   await vi.advanceTimersByTimeAsync(15000);
   await assertion;
   expect(vi.getTimerCount()).toBe(0);

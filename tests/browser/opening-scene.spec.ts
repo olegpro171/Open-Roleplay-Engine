@@ -80,7 +80,7 @@ test('previews an opening, retries provider failures through the response select
   await setMode(302);
   await next.click();
   await expect(status.getByText('Response stopped', { exact: true })).toBeVisible();
-  await expect(status.getByText('ORE could not connect to the provider or lost the connection before the response finished.', { exact: true })).toBeVisible();
+  await expect(status.getByText('The connection to the provider failed.', { exact: true })).toBeVisible();
   expect((await state()).generations[0]).toMatchObject({ status: 'failed', request: { response: { failure: 'transport_error' } } });
   await expect(version).toHaveValue('0');
   await expect(next).toBeEnabled();

@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 import { z } from 'zod';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { test } from './isolated-app';
@@ -58,10 +58,10 @@ for (const theme of themeSchema.options) {
     const composer = page.getByRole('textbox', { name: 'Ваш следующий ход' });
     const send = page.getByRole('button', { name: 'Отправить', exact: true });
     const regenerate = turn.getByRole('button', { name: 'Повтор', exact: true });
-    const variants = turn.getByRole('group', { name: 'Версии ответа', exact: true });
-    const version = variants.getByRole('textbox', { name: 'Версия ответа', exact: true });
-    const next = variants.getByRole('button', { name: 'Следующий ответ', exact: true });
-    const total = variants.getByLabel('Версий ответа: 0', { exact: true });
+    const variants = turn.getByRole('group', { name: 'Варианты ответа', exact: true });
+    const version = variants.getByRole('textbox', { name: 'Номер варианта ответа', exact: true });
+    const next = variants.getByRole('button', { name: 'Следующий вариант ответа', exact: true });
+    const total = variants.getByLabel('Вариантов ответа: 0', { exact: true });
     await composer.fill('My next message stays in the composer.');
     await expect(send).toBeDisabled();
     await expect(page.locator('.composer-notices')).toBeHidden();
@@ -91,13 +91,40 @@ for (const theme of themeSchema.options) {
     await next.click();
     await expect(turn.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
     await expect(version).toHaveValue('1');
-    await expect(variants.getByLabel('Версий ответа: 1', { exact: true })).toBeVisible();
+    await expect(variants.getByLabel('Вариантов ответа: 1', { exact: true })).toBeVisible();
     await expect(page.getByText(input, { exact: true })).toHaveCount(1);
     await expect(diagnostic).toHaveCount(0);
     await expect(send).toBeEnabled();
     await expect(composer).toHaveValue('My next message stays in the composer.');
     await expect(composer).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('composer-after-retry.png') });
+
+    async function checkNoticeLayout(notice: Locator, filename: string) {
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(notice).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.screenshot({ path: testInfo.outputPath(`${filename}-${width}.png`) });
+      }
+    }
+
+    await post('/__test/mode', { mode: 302 });
+    await next.click();
+    const regeneration = page.getByRole('status').filter({ hasText: 'Не удалось создать вариант ответа' });
+    await expect(regeneration).toContainText('Сбой связи с провайдером.');
+    await expect(version).toHaveValue('1');
+    await expect(turn.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
+    await checkNoticeLayout(regeneration, 'failed-regeneration');
+
+    await page.getByRole('button', { name: 'Действия с черновиком', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Написать за меня', exact: true }).click();
+    const suggestion = page.getByRole('region', { name: 'Предложенный ход', exact: true });
+    const suggestionFailure = suggestion.getByRole('status').filter({ hasText: 'Не удалось создать вариант хода' });
+    await expect(suggestionFailure).toContainText('Сбой связи с провайдером.');
+    await expect(suggestion.getByRole('button', { name: 'Отправить', exact: true })).toBeDisabled();
+    await expect(composer).toHaveValue('My next message stays in the composer.');
+    await checkNoticeLayout(suggestionFailure, 'failed-suggestion');
+    await suggestion.getByRole('button', { name: 'Закрыть', exact: true }).click();
 
     await navigateWorkspace(page, 'Библиотека');
     await selectLibraryCategory(page, 'Подключения', 'Разделы библиотеки');

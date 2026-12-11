@@ -79,17 +79,22 @@ Maintain English and Russian in the same change whenever interface meaning chang
 | English | Russian | Meaning |
 | --- | --- | --- |
 | Connection | Подключение | Reusable endpoint, credentials, model and limits |
+| Connection to the provider / ORE server | Связь с провайдером / сервером ORE | Network communication during a request |
 | Prompt preset | Шаблон промпта | Ordered text blocks and markers |
 | Memory preset | Пресет памяти | Reusable memory configuration |
 | Character / Persona | Персонаж / Персона | Model’s identity / user’s identity |
 | Lorebook / lore | Лорбук / лор | Conditional world information |
 | Turn / message | Ход / сообщение | Whole user/assistant pair / one part |
+| Response version / suggested turn | Вариант ответа / вариант хода | Alternatives for the model's response / suggestions for the player |
+| Author’s note / automatic guidance | Заметка автора / автоматические указания | Manually written note / saved writing guidance |
 | Summary | Сводка | Saved narrative representation of sources |
 | Prepare chat / repair summaries | Подготовить чат / исправить сводки | Budget preparation / reviewed dependency repair |
 | Verbatim / archived | Дословно / архив | Original text in input / represented through memory |
 | Archived / inactive | Архив / неактивно | Timeline legend for archived original turns and saved summaries not active in model input |
 | Promotion | Объединение на следующем уровне | Compress a fixed group of summaries |
 | Stale / fresh | Устарело / актуально | Structural dependency freshness, not factual quality |
+
+Use «версия» for the revision history of a summary or automatic guidance. When a warning directs the user to a control, quote its current label.
 
 Use complete messages with named parameters, avoiding English grammatical fragments in parameters. All Russian cardinal groups require `one`, `few`, `many`, and `other`. Compile-time coverage and tests prevent omissions and malformed substitutions; linguistic accuracy still requires contextual review.
 

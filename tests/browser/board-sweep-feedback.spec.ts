@@ -34,7 +34,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await expect(page.getByText('Удалить все чаты, память, библиотеки, API-ключи, теги и остальные данные. Учётная запись владельца сохранится.', { exact: true })).toHaveCount(1);
     await navigateWorkspace(page, 'Библиотека');
     await navigateWorkspace(page, 'Настройки');
-    await expect(alert).toContainText('Не удалось связаться с сервером. Проверьте соединение и повторите попытку.');
+    await expect(alert).toContainText('Нет связи с сервером ORE. Проверьте сетевое соединение и повторите попытку.');
     await expect(alert).not.toContainText('Load failed');
     for (const width of [1280, 801, 800, 390, 320]) {
       await page.setViewportSize({ width, height: 850 });
