@@ -99,7 +99,7 @@ The directory `<database>.lan.json.tls` contains the private issuing identity. W
 
 On Windows, **Can’t connect? → Windows firewall troubleshooting** shows the current address and TCP port to check in the inbound rule for ORE’s runtime. Scope the rule to the phone’s Wi-Fi address on the trusted Private network. [Windows network profiles](https://support.microsoft.com/en-gb/windows/experience/connectivity-networking/essential-network-settings-and-tasks-in-windows), [Windows Firewall rules](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure)
 
-On Linux, if the current IPv4 URL is unreachable, check the desktop’s LAN status, the phone’s Wi-Fi address and client isolation first. **Can’t connect? → Linux firewall troubleshooting** shows a UFW dry run scoped to the LAN interface, the phone’s source address, and ORE’s current destination address and TCP port. Review existing rules because an older, broader allow rule still takes effect. Router port forwarding is unnecessary for this workflow.
+On Linux, if the current IPv4 URL is unreachable, check the desktop’s LAN status, the phone’s Wi-Fi address and client isolation first. **Can’t connect? → Linux firewall troubleshooting** provides copyable UFW commands to allow the listener’s TCP port from its current subnet on its active interface and to delete that exact rule. Save the undo command before changing networks or ports. The rule survives address changes within the subnet and can also match another network using the same interface and subnet. Review existing rules because an older, broader allow rule still takes effect. Router port forwarding is unnecessary for this workflow.
 
 ## Configuration and data identity
 

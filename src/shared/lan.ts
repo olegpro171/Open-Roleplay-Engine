@@ -20,6 +20,7 @@ export const lanStatusSchema = z.object({
     z.object({ state: z.literal('off') }),
     z.object({
       state: z.literal('listening'),
+      interfaceName: z.string(),
       // Retained for existing consumers: prefer the hostname when available.
       url: z.string().url(),
       ipv4Url: z.string().url(),

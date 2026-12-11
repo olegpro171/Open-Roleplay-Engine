@@ -217,7 +217,7 @@ export class LanAccess {
       const address = hostname.state === 'available'
         ? { state: 'available' as const, url: `https://${hostname.name}:${port}` }
         : hostname;
-      runtime = { state: 'listening', ipv4Url, subnet: lanSubnet(binding), hostname: address, url: address.state === 'available' ? address.url : ipv4Url };
+      runtime = { state: 'listening', interfaceName: binding.name, ipv4Url, subnet: lanSubnet(binding), hostname: address, url: address.state === 'available' ? address.url : ipv4Url };
     } else {
       runtime = { state: 'off' };
     }

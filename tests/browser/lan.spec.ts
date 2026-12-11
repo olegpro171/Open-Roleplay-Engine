@@ -424,14 +424,27 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await subnet.press('ControlOrMeta+A');
       expect(await subnet.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0))).toBe('127.0.0.0/8');
       const windows = process.platform === 'win32';
-      const hasFirewallHelp = windows || process.platform === 'linux';
       const firewall = settings.locator('.lan-firewall');
-      const firewallRule = windows ? firewall.locator('p').last() : firewall.locator('code');
-      if (hasFirewallHelp) {
-        await firewall.getByText(windows ? 'Windows firewall troubleshooting' : 'Linux firewall troubleshooting', { exact: true }).click();
-        await expect(firewallRule).toContainText(windows ? `TCP connections at 127.0.0.1 on port ${port}` : `--dry-run allow in on LAN_IFACE proto tcp from PHONE_IPV4 to 127.0.0.1 port ${port}`);
-        await firewall.screenshot({ path: testInfo.outputPath('firewall-en.png') });
-      } else await expect(firewall).toHaveCount(0);
+      if (!windows && process.platform !== 'linux') {
+        await expect(firewall).toHaveCount(0);
+        // Exercise Linux presentation on macOS while retaining the actual listener metadata.
+        await page.route('**/api/application/lan', async route => {
+          const response = await route.fetch();
+          await route.fulfill({ response, json: { ...await response.json(), firewallHelp: 'linux' } });
+        });
+      }
+      const firewallRule = windows ? firewall.locator('p').last() : firewall.locator('code').first();
+      const rule = (port: number) => `allow in on browser-fixture proto tcp from 127.0.0.0/8 to any port ${port}`;
+      await firewall.getByText(windows ? 'Windows firewall troubleshooting' : 'Linux firewall troubleshooting', { exact: true }).click();
+      await expect(firewallRule).toContainText(windows ? `TCP connections at 127.0.0.1 on port ${port}` : `sudo ufw ${rule(port)}`);
+      if (!windows) {
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        for (const [name, command] of [['Copy allow command', `sudo ufw ${rule(port)}`], ['Copy undo command', `sudo ufw delete ${rule(port)}`]]) {
+          await firewall.getByRole('button', { name, exact: true }).click();
+          await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+        }
+      }
+      await firewall.screenshot({ path: testInfo.outputPath('firewall-en.png') });
       await expect(settings).toContainText('Address to bookmark');
       await expect(settings).toContainText('try this if the hostname does not work');
       await settings.getByRole('textbox', { name: 'Address to bookmark', exact: true }).focus();
@@ -452,11 +465,9 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await expect(settings).toContainText('попробуйте, если адрес по имени не работает');
       await expect(settings.getByRole('textbox', { name: 'Локальная подсеть' })).toHaveAccessibleDescription(/VPN/);
       await expect(settings.getByRole('link', { name: 'Скачать корневой сертификат ORE' })).toBeVisible();
-      if (hasFirewallHelp) {
-        if (!await firewallRule.isVisible()) await firewall.getByText(windows ? 'Брандмауэр в Windows' : 'Брандмауэр в Linux', { exact: true }).click();
-        await expect(firewallRule).toBeVisible();
-        await expect(firewallRule).toContainText(windows ? `127.0.0.1 и порт ${port}` : `from PHONE_IPV4 to 127.0.0.1 port ${port}`);
-      }
+      if (!await firewallRule.isVisible()) await firewall.getByText(windows ? 'Брандмауэр в Windows' : 'Брандмауэр в Linux', { exact: true }).click();
+      await expect(firewallRule).toBeVisible();
+      await expect(firewallRule).toContainText(windows ? `127.0.0.1 и порт ${port}` : rule(port));
       await settings.getByRole('textbox', { name: /Локальный IPv4/ }).focus();
       expect(await settings.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       await settings.getByRole('img', { name: 'QR-код с HTTPS-адресом для телефона' }).scrollIntoViewIfNeeded();
@@ -467,8 +478,9 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       const fallbackPort = await freeLanPort();
       await save(true, fallbackPort);
       await expect(settings.getByRole('textbox', { name: 'Адрес локального IPv4', exact: true })).toHaveValue(`https://127.0.0.1:${fallbackPort}`, { timeout: 8000 });
-      if (hasFirewallHelp) await expect(firewallRule).toContainText(windows ? `127.0.0.1 и порт ${fallbackPort}` : `from PHONE_IPV4 to 127.0.0.1 port ${fallbackPort}`);
+      await expect(firewallRule).toContainText(windows ? `127.0.0.1 и порт ${fallbackPort}` : rule(fallbackPort));
       await expect(settings.getByRole('textbox', { name: 'Адрес для закладки', exact: true })).toHaveCount(0);
+      if (!windows) await expect(firewall.locator('code').last()).toHaveText(`sudo ufw delete ${rule(fallbackPort)}`);
       const fallbackQr = settings.getByRole('img', { name: 'QR-код с HTTPS-адресом для телефона' });
       expect(new URL(await fallbackQr.getAttribute('src') ?? '', browserApp.url).searchParams.get('url')).toBe(`https://127.0.0.1:${fallbackPort}`);
       await expect(page.getByRole('alert')).toHaveCount(0);

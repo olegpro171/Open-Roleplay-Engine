@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { lanSettingsSchema, lanStatusSchema, type LanSettings as Settings, type LanStatus } from '../shared/lan';
 import { api } from './api';
 import { useConfirmation } from './Confirmation';
+import { CopyText } from './CopyText';
 import { Dropdown, NumberInput } from './Controls';
 import { DisclosureSummary } from './DisclosureSummary';
 import { InlineNotice, ReadFailure } from './InlineNotice';
@@ -46,6 +47,26 @@ function PhoneAddress({ listener, desktop }: { listener: Listener; desktop: bool
   </div>;
 }
 
+function LinuxFirewallHelp({ listener }: { listener: Listener }) {
+  // Only render literal interface names safe for both a shell and UFW (which supports wildcard interfaces).
+  const safeName = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}$/.test(listener.interfaceName);
+  const rule = `allow in on ${listener.interfaceName} proto tcp from ${listener.subnet} to any port ${new URL(listener.ipv4Url).port}`;
+  const allow = `sudo ufw ${rule}`;
+  const undo = `sudo ufw delete ${rule}`;
+  return <details className="lan-firewall">
+    <DisclosureSummary>{t('lan_settings.firewall_title')}</DisclosureSummary>
+    <p>{t('lan_settings.firewall_intro')}</p>
+    {safeName ? <div key={rule}>
+      <p>{t('lan_settings.ufw_scope')}</p>
+      <code>{allow}</code>
+      <CopyText text={() => allow} label={t('lan_settings.copy_allow')} manualLabel={t('lan_settings.copy_manually')} />
+      <p>{t('lan_settings.ufw_undo')}</p>
+      <code>{undo}</code>
+      <CopyText text={() => undo} label={t('lan_settings.copy_undo')} manualLabel={t('lan_settings.copy_manually')} />
+    </div> : <p>{t('lan_settings.ufw_unavailable')}</p>}
+  </details>;
+}
+
 function ConnectionHelp({ listener, desktop, firewallHelp }: {
   listener: Listener | null; desktop: boolean; firewallHelp: LanStatus['firewallHelp'];
 }) {
@@ -67,12 +88,7 @@ function ConnectionHelp({ listener, desktop, firewallHelp }: {
         <p>{t('lan_settings.windows_network_profile')}</p>
         <p>{t('lan_settings.windows_inbound_rule', { address: address.hostname, port: address.port })}</p>
       </details>}
-      {desktop && address && firewallHelp === 'linux' && <details className="lan-firewall">
-        <DisclosureSummary>{t('lan_settings.firewall_title')}</DisclosureSummary>
-        <p>{t('lan_settings.firewall_intro')}</p><p>{t('lan_settings.ufw_preview')}</p>
-        <code>sudo ufw --dry-run allow in on LAN_IFACE proto tcp from PHONE_IPV4 to {address.hostname} port {address.port}</code>
-        <p>{t('lan_settings.ufw_apply')}</p>
-      </details>}
+      {desktop && listener && firewallHelp === 'linux' && <LinuxFirewallHelp listener={listener} />}
     </div>
   </details>;
 }

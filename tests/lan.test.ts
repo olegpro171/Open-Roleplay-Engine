@@ -116,7 +116,7 @@ it('starts off, requires owner authentication, and applies saved LAN settings wi
   const localAddress = instance.app.server.address();
   const enabled = await save();
   expect(enabled.statusCode).toBe(200);
-  expect(lanStatusSchema.parse(enabled.json()).runtime).toEqual({ state: 'listening', subnet: '127.0.0.0/8', url: `https://ore-fixture.local:${port}`, ipv4Url: `https://127.0.0.1:${port}`, hostname: { state: 'available', url: `https://ore-fixture.local:${port}` } });
+  expect(lanStatusSchema.parse(enabled.json()).runtime).toEqual({ state: 'listening', interfaceName: syntheticInterface.name, subnet: '127.0.0.0/8', url: `https://ore-fixture.local:${port}`, ipv4Url: `https://127.0.0.1:${port}`, hostname: { state: 'available', url: `https://ore-fixture.local:${port}` } });
   expect(instance.app.server.address()).toEqual(localAddress);
   expect((await phone('/api/chat')).status).toBe(401);
   expect((await phone('/api/session', { host: `ORE-FIXTURE.LOCAL:${port}` })).status).toBe(200);
