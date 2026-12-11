@@ -1298,7 +1298,7 @@ export async function createApp(options: {
     const startupScriptHash = startupScript && createHash('sha256').update(startupScript.replace(/\r\n?/g, '\n')).digest('base64');
     const defaultFavicon = faviconLinks('dark');
     const defaultInstall = installIconLinks('dark');
-    const sendIndex = (reply: FastifyReply) => {
+    const sendIndex = (request: FastifyRequest, reply: FastifyReply) => {
       const nonce = randomBytes(24).toString('base64');
       reply.header('Content-Security-Policy', contentSecurityPolicy(nonce, startupScriptHash));
       reply.header('Cache-Control', 'no-store');
@@ -1312,8 +1312,10 @@ export async function createApp(options: {
       // Browsers can select the icons before client code applies appearance settings.
       const favicon = faviconLinks(settings.theme);
       const install = installIconLinks(settings.appIconTheme ?? settings.theme);
+      const speakerLayout = !settings.showSpeakerNames && auth.authenticated(request.cookies.session)
+        ? ' data-hide-story-speaker-names' : '';
       const document = index
-        .replace('<html lang="en">', `<html lang="en" data-theme="${settings.theme}">`)
+        .replace('<html lang="en">', `<html lang="en" data-theme="${settings.theme}"${speakerLayout}>`)
         .replace('<head>', `<head><meta name="csp-nonce" content="${nonce}">`)
         .replace(`href="${defaultFavicon.svg}"`, `href="${favicon.svg}"`)
         .replace(`href="${defaultFavicon.png}"`, `href="${favicon.png}"`)
@@ -1322,9 +1324,9 @@ export async function createApp(options: {
       return reply.type('text/html').send(document);
     };
     await app.register(staticFiles, { root: options.staticDirectory, preCompressed: true });
-    app.get('/', async (_request, reply) => sendIndex(reply));
-    app.get('/index.html', async (_request, reply) => sendIndex(reply));
-    app.setNotFoundHandler((_request, reply) => sendIndex(reply));
+    app.get('/', async (request, reply) => sendIndex(request, reply));
+    app.get('/index.html', async (request, reply) => sendIndex(request, reply));
+    app.setNotFoundHandler(sendIndex);
   }
   app.addHook('preClose', async () => { cardUploadShutdown.abort(); regexSearch.close(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
   app.addHook('onClose', async () => { try { downloads.close(); await services?.backups.close(); } finally { services?.store.close(); } });

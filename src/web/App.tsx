@@ -120,7 +120,12 @@ export function App() {
   const [chatId, setChatId] = useState<string | null>(lastChat);
   const confirmCloseChat = useConfirmation(chatId);
   const [branchSelections, setBranchSelections] = useState(readBranchSelections);
-  const [appearance, setAppearance] = useState<AppearanceStatus>({ revision: 0, settings: defaultAppearance });
+  const [appearance, setAppearance] = useState<AppearanceStatus>(() => ({
+    revision: 0,
+    // Match the document skeleton until the authenticated appearance read completes.
+    settings: document.documentElement.hasAttribute('data-hide-story-speaker-names')
+      ? { ...defaultAppearance, showSpeakerNames: false } : defaultAppearance,
+  }));
   const [appearanceLoaded, setAppearanceLoaded] = useState(false);
   useLayoutEffect(() => { if (appearanceLoaded) applyTheme(appearance.settings.theme); }, [appearanceLoaded, appearance.settings.theme]);
   const installIconTheme = appearance.settings.appIconTheme ?? appearance.settings.theme;
