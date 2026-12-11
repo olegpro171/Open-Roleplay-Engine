@@ -756,14 +756,18 @@ describe('durable imported-session preparation', () => {
   });
 
   it('prepares imported history, promotes uneven results, and resumes the exact committed selection', async () => {
-    const f = fixture();
+    // A lower target reaches promotion with fewer durable writes on Windows runners.
+    const f = fixture(16, 380);
     const original = f.state().turns;
     expect((await f.idle(f.start())).status).toBe('succeeded');
     const saved = f.state();
     expect(contextPlan(saved).ready).toBe(true);
     expect(saved.turns).toEqual(original);
-    expect(Math.max(...saved.context.summaries.map(node => node.level))).toBeGreaterThan(1);
-    expect(selectedContext(saved.turns, saved.context).summaries.flatMap(node => node.turns.map(source => source.turnId))).toEqual(saved.context.archivedTurnIds);
+    const extractionLengths = new Set(saved.context.summaries.filter(node => node.level === 1).map(node => node.text.length));
+    expect(extractionLengths.size).toBeGreaterThan(1);
+    const selected = selectedContext(saved.turns, saved.context).summaries;
+    expect(selected.some(node => node.level > 1)).toBe(true);
+    expect(selected.flatMap(node => node.turns.map(source => source.turnId))).toEqual(saved.context.archivedTurnIds);
     expect(f.calls.every(call => call.apiKey === 'summary-secret')).toBe(true);
     expect(JSON.stringify(saved)).not.toContain('summary-secret');
     const steps = f.store.contexts.steps(saved.context.jobs[0].id);
@@ -772,7 +776,8 @@ describe('durable imported-session preparation', () => {
     expect(f.state().context.selected).toEqual(saved.context.selected);
     expect(f.state().context.archivedTurnIds).toEqual(saved.context.archivedTurnIds);
     const calls = f.calls.length;
-    await f.idle(f.start()); expect(f.calls).toHaveLength(calls);
+    expect((await f.idle(f.start())).status).toBe('succeeded');
+    expect(f.calls).toHaveLength(calls);
   });
 
   it('automatically prepares before a roleplay request, using separate credentials and saved coverage', async () => {
