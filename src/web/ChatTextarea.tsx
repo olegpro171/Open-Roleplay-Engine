@@ -1,7 +1,9 @@
 import type { ChatTextScale } from '../shared/appearance';
 import { useLocale } from './localization';
 import { directSpeechRanges } from './direct-speech';
-import { ComposerViewportScroll } from './ComposerViewportScroll';
+import { ComposerViewportScroll, withTextLines } from './ComposerViewportScroll';
+import type { SearchRange } from './remark-search-match';
+import { resetTextUndo } from './text-undo';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type TextareaHTMLAttributes } from 'react';
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'defaultValue' | 'onChange'> & {
@@ -33,6 +35,7 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
     textarea.current = field;
     typedEmDash.current = null;
     if (!field) return;
+    resetTextUndo(field);
     // React's beforeinput is synthesized from textInput/keypress. Use the native
     // event to distinguish typing from paste, replacements and IME updates.
     const beforeInput = (event: InputEvent) => {
@@ -43,8 +46,7 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
       const extend = previousDash?.value === value && previousDash.caret === start && start === end;
       if (!extend && (value[start - 1] !== '-' || value[start - 2] === '-' || value[end] === '-')) return;
 
-      // Replacing through the browser's editor keeps this edit in native Undo.
-      // Its input event also publishes the final value through the usual onChange.
+      // Use the browser's editor so the substitution follows the same input path as typing.
       field.setSelectionRange(start - 1, end);
       if (document.execCommand('insertText', false, extend ? '---' : '—')) {
         event.preventDefault();
@@ -163,6 +165,19 @@ export function focusComposerAtEnd(field: HTMLTextAreaElement) {
   field.focus({ preventScroll: true });
   field.setSelectionRange(field.value.length, field.value.length);
   scrollComposer(field, 'end');
+}
+
+export function focusSearchRange(field: HTMLTextAreaElement, source: string, match: SearchRange) {
+  // The textarea API counts LF where an imported source can contain CRLF.
+  const start = source.slice(0, match.start).replace(/\r\n/g, '\n').length;
+  const end = start + source.slice(match.start, match.end).replace(/\r\n/g, '\n').length;
+  field.focus({ preventScroll: true });
+  field.setSelectionRange(start, end);
+  const port = field.closest('.composer-scrollport') ?? field;
+  withTextLines(field, (lineAt, _halfLine, top) => {
+    const goal = lineAt(start) - top - port.clientHeight / 2;
+    scrollComposer(field, Math.max(0, goal));
+  });
 }
 
 export function readComposerPosition(field: HTMLTextAreaElement) {

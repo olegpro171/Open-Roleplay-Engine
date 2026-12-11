@@ -20,6 +20,7 @@ export function lanInterfaces(interfaces = networkInterfaces()): LanInterface[] 
   for (const [name, addresses] of Object.entries(interfaces)) {
     // Common tunnel/virtual adapters are not phone-facing LAN interfaces.
     if (/^(utun|tun|tap|tailscale|wg|zt|docker|veth|br-|virbr|vmnet|vboxnet|awdl|llw)/i.test(name)) continue;
+    if (/^(?:VMware Network Adapter VMnet\d+\b|VirtualBox Host-Only\b|AmneziaVPN\b|Radmin VPN\b)/i.test(name)) continue;
     for (const address of addresses ?? []) {
       if (address.internal || address.family !== 'IPv4' || !isPrivateIPv4(address.address) || !isIPv4(address.netmask)) continue;
       const bits = ipv4Number(address.netmask).toString(2).padStart(32, '0');

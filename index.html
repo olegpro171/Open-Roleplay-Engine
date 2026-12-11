@@ -19,6 +19,9 @@
       (() => {
         const story = document.querySelector('#root .story-skeleton');
         if (!story) return;
+        if (document.documentElement.hasAttribute('data-hide-story-speaker-names')) {
+          for (const heading of story.querySelectorAll('.part-heading')) heading.remove();
+        }
         const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
           || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         story.querySelector('.composer').classList.toggle('composer-ios', ios);

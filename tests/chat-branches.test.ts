@@ -84,7 +84,7 @@ test('forks safely through a turn, reuses fitting saved memory and isolates futu
       before: { archivedTurnIds: [], selected: [] }, after: { archivedTurnIds: [one.id], selected: [{ id: first.id, revision: 0 }] },
       inputBefore: 2000, inputAfter: 1400, createdAt: first.createdAt };
     store.sqlite.prepare('INSERT INTO context_jobs VALUES (?, ?, ?, ?, ?)').run(job.id, 'main', randomUUID(), '{}', JSON.stringify(job));
-    store.sqlite.prepare('INSERT INTO context_steps VALUES (?, ?, ?)').run(step.id, job.id, JSON.stringify(step));
+    store.sqlite.prepare('INSERT INTO context_steps (id,job_id,data) VALUES (?, ?, ?)').run(step.id, job.id, JSON.stringify(step));
     store.sqlite.prepare('INSERT INTO lore_states (chat_id, book_id, epoch, data) VALUES (?, ?, ?, ?)')
       .run('main', lorebookId, store.loreState('main').epoch, JSON.stringify({ [entry.id]: { fingerprint: 'synthetic', matches: 2 } }));
     const sourceBeforeImport = store.snapshot();

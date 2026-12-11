@@ -52,8 +52,37 @@ function Use-OrePreparedUpdate([hashtable]$Current, [string]$Prepared, [int]$Lau
     } finally { if (!$retain) { Remove-OrePackageStage $Prepared } }
 }
 
+function Set-OreUpdateStatus([string]$Installation, [string]$Path, [string]$Phase) {
+    if (!$Path) { return }
+    try {
+        $path = Assert-OrePath $Installation $Path
+        if (!$Phase) { [IO.File]::Delete($path); return }
+        # A check can finish before a download stage exists.
+        $temp = Assert-OrePath $Installation ($path+'.tmp')
+        [IO.File]::WriteAllText($temp,$Phase,[Text.Encoding]::ASCII)
+        if ([IO.File]::Exists($path)) { [IO.File]::Replace($temp,$path,[NullString]::Value) }
+        else { [IO.File]::Move($temp,$path) }
+    } catch {
+        Write-Verbose ('Cannot publish update status: '+$_.Exception.Message)
+        if ($Phase -in @('ready','finished')) { Set-OreUpdateStatus $Installation $Path }
+    }
+}
+
+function Remove-OreAbandonedUpdateStatuses([string]$Installation) {
+    # Called under the lease before this session checks for a new release.
+    try {
+        $cache = Assert-OrePath $Installation (Join-Path $Installation 'cache')
+        foreach ($path in [IO.Directory]::EnumerateFiles($cache,'update-*.status*')) {
+            if ([IO.Path]::GetFileName($path) -cmatch '^update-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.status(?:\.tmp)?\z') {
+                Set-OreUpdateStatus $Installation $path
+            }
+        }
+    } catch { Write-Verbose ('Cannot clean up old update status files: '+$_.Exception.Message) }
+}
+
 function Invoke-OreUpdateCheck([string]$Installation, [string]$Commit, [int]$LauncherVersion) {
     $stage = $null
+    $terminalPhase = 'finished'
     $failureMessage = 'updateCheckFailed'
     try {
         Assert-OrePath $Installation (Join-Path $Installation 'cache/prepared-update') | Out-Null
@@ -66,7 +95,9 @@ function Invoke-OreUpdateCheck([string]$Installation, [string]$Commit, [int]$Lau
         $failureMessage = 'backgroundUpdateFailed'
         Write-OreDiagnostic ('Resolved package release '+$release.Commit)
         Assert-OreForwardRelease $Commit $release.Commit $stage
+        Set-OreUpdateStatus $Installation $env:ORE_LAUNCH_UPDATE_STATUS 'preparing'
         Install-OreRelease $release $stage $Installation -Prepare
+        $terminalPhase = 'ready'
         Show-OreMessage 'updateReadyOnRestart'
     } catch {
         if (!(Test-OreCancellation)) {
@@ -76,7 +107,10 @@ function Invoke-OreUpdateCheck([string]$Installation, [string]$Commit, [int]$Lau
             Show-OreMessage $failureMessage
             if ($script:OreReport) { Show-OreMessage 'logFile' @{absolutePath=$script:OreReport} }
         }
-    } finally { Remove-OrePackageStage $stage }
+    } finally {
+        Set-OreUpdateStatus $Installation $env:ORE_LAUNCH_UPDATE_STATUS $terminalPhase
+        Remove-OrePackageStage $stage
+    }
 }
 
 function Invoke-OreBuildCleanup([string]$Installation, [hashtable]$Selection) {
@@ -120,6 +154,7 @@ $ProgressPreference = 'SilentlyContinue'
 $script:OreReport = $null
 try {
     Open-OrePackageReport -Quiet -Prefix 'update'
+    Remove-OreAbandonedUpdateStatuses $installation
     # Sweep under the same lease, before preparing another payload in this runspace.
     Invoke-OreBuildCleanup $installation $selection
     if ($checkForUpdate -and !(Test-OreCancellation)) {
@@ -127,7 +162,10 @@ try {
         Invoke-OreUpdateCheck $installation $info.commit $launcherVersion
     }
 } catch {
-    if ($checkForUpdate -and !(Test-OreCancellation)) { Show-OreMessage 'backgroundUpdateFailed' }
+    if ($checkForUpdate -and !(Test-OreCancellation)) {
+        Set-OreUpdateStatus $installation $env:ORE_LAUNCH_UPDATE_STATUS 'finished'
+        Show-OreMessage 'backgroundUpdateFailed'
+    }
     throw
 }
 '@).AddArgument($Installation).AddArgument($Selection).AddArgument($LauncherVersion).AddArgument($CheckForUpdate)

@@ -12,6 +12,7 @@ export const lanInterfaceSchema = z.object({
   id: z.string(), name: z.string(), address: z.ipv4(), netmask: z.ipv4(), prefix: z.number().int().min(8).max(30),
 }).strict();
 export const lanStatusSchema = z.object({
+  firewallHelp: z.enum(['win32', 'linux']).nullable().default(null),
   revision: z.number().int().nonnegative(),
   settings: lanSettingsSchema,
   interfaces: z.array(lanInterfaceSchema),
@@ -19,6 +20,7 @@ export const lanStatusSchema = z.object({
     z.object({ state: z.literal('off') }),
     z.object({
       state: z.literal('listening'),
+      interfaceName: z.string(),
       // Retained for existing consumers: prefer the hostname when available.
       url: z.string().url(),
       ipv4Url: z.string().url(),
@@ -30,6 +32,9 @@ export const lanStatusSchema = z.object({
     }),
     z.object({ state: z.literal('unavailable'), message: z.string(), localized: localizedMessageSchema.optional() }),
   ]),
+  hasCertificate: z.boolean(),
+  fingerprint: z.string().nullable(),
+  certificateRequired: z.boolean(),
   canConfigure: z.boolean(),
 });
 export type LanSettings = z.infer<typeof lanSettingsSchema>;

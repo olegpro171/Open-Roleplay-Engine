@@ -12,6 +12,8 @@ import { contextPlan, summaryRequest } from '../core/context-plan.js';
 import { replayChangesSelection, PreparationReplay, type ReplayFrame } from '../core/context-replay.js';
 import { belowMinimumTail, minimumTailDiagnostic, nextRepair } from '../core/context.js';
 import { generateSummary, RefusedSummaryError } from './summarizer.js';
+import { RecordedStream } from './response-inspection.js';
+import { attemptRecorder } from '../persistence/request-history.js';
 import type { Store } from '../persistence/store.js';
 import type { Provider } from '../provider/openai.js';
 import type { ContextJob, PreparationDeletionPreview, RepairAction, SummaryRetry, SummaryNode, SummaryPhase, ContextJobProgress } from '../shared/context.js';
@@ -21,7 +23,7 @@ import { resolveRequestLore } from './lore-resolution.js';
 import type { LoreResolution } from '../shared/lorebook.js';
 
 export class ContextCoordinator {
-  private active = new Map<string, { controller: AbortController; task: Promise<void>; generationId: string | null }>();
+  private active = new Map<string, { controller: AbortController; task: Promise<void>; generationId: string | null; stream: RecordedStream }>();
   private phases = new Map<string, SummaryPhase>();
   private retrying = new Set<string>();
   private deletionReviews = new Map<string, { token: string; preview: Omit<PreparationDeletionPreview, 'token'>; replay?: ReplayFrame; resume: () => void }>();
@@ -81,6 +83,7 @@ export class ContextCoordinator {
     return { jobId: job.id };
   }
   repairAction(id: string, revision: number, requestId: string, action: RepairAction, text?: string) {
+    if (action === 'close') this.active.get(id)?.stream.flush();
     const result = this.store.contexts.repairAction(id, revision, requestId, action, text);
     if (result.fresh && action === 'close') this.active.get(id)?.controller.abort();
     if (result.fresh && result.job.status === 'running') void this.dispatch(id);
@@ -111,9 +114,10 @@ export class ContextCoordinator {
     const { chatId, generationId } = this.store.contexts.job(id);
     const controller = new AbortController();
     const signal = parentSignal ? AbortSignal.any([parentSignal, controller.signal]) : controller.signal;
-    const task = Promise.resolve().then(() => this.run(id, chatId, signal))
+    const stream = new RecordedStream();
+    const task = Promise.resolve().then(() => this.run(id, chatId, signal, stream))
       .finally(() => { if (this.active.get(id)?.controller === controller) this.active.delete(id); });
-    this.active.set(id, { controller, task, generationId });
+    this.active.set(id, { controller, task, generationId, stream });
     this.changed(chatId);
     return task;
   }
@@ -192,7 +196,7 @@ export class ContextCoordinator {
       throw error;
     }
   }
-  private async run(id: string, chatId: string, signal: AbortSignal) {
+  private async run(id: string, chatId: string, signal: AbortSignal, stream: RecordedStream) {
     let replay: PreparationReplay | undefined;
     let reusedCount = 0;
     let consideredReuseCount = 0;
@@ -278,15 +282,16 @@ export class ContextCoordinator {
           if (signal.aborted || this.stopping) break;
           let text: string;
           try {
-            text = prepared.request && connectionId ? await generateSummary(this.provider, prepared.request, this.store.connectionApiKey(connectionId), signal, phase => {
+            text = prepared.request && connectionId ? await generateSummary(this.provider, prepared.request, this.store.keyForProviderRequest(connectionId, prepared.request.endpoint, 'chat/completions'), signal, phase => {
               if (this.phases.get(id) === phase) return;
               this.phases.set(id, phase);
               this.changed(chatId);
-            }, () => this.store.contexts.recordRequestSuccess(step)) : '';
+            }, attemptRecorder(this.store.sqlite, 'memory', chatId, step.id), stream) : '';
           } catch (error) {
             // Retry only provider/output failures. Planning and commit failures need user action.
             if (signal.aborted || this.stopping || !(error instanceof AppError) || error.status !== 502) throw error;
-            this.store.contexts.failAttempt(step, error.localized ?? error.message, repairing && error instanceof RefusedSummaryError ? error.rejectedText : undefined);
+            this.store.contexts.failAttempt(step, error.localized ?? error.message,
+              repairing && error instanceof RefusedSummaryError ? error.rejectedText : undefined);
             if (retries >= maxRetries) throw error;
             retries++;
             this.phases.delete(id);
@@ -324,6 +329,7 @@ export class ContextCoordinator {
     const operation = this.active.get(id), job = this.store.contexts.job(id);
     if (!operation || job.status !== 'running') throw new AppError(409, 'inactive_context_job', message("errors.this_memory_operation_is_no_longer_running"));
     if (job.generationId) throw new AppError(409, 'response_owns_preparation', message("errors.cancel_the_running_response_to_stop_its_memory"));
+    operation.stream.flush();
     this.store.contexts.finish(id, 'cancelled', message("interface.preparation_stopped_previously_saved_replacements_remain_selected_resume"));
     operation.controller.abort();
     this.changed(job.chatId);
@@ -333,6 +339,7 @@ export class ContextCoordinator {
       if (operation.generationId !== generationId) continue;
       const job = this.store.contexts.job(id);
       if (job.generationId !== generationId || job.status !== 'running') continue;
+      operation.stream.flush();
       operation.controller.abort();
       this.store.contexts.finish(id, 'cancelled', message("interface.the_owning_response_was_cancelled_committed_memory_remains"));
     }
@@ -340,7 +347,10 @@ export class ContextCoordinator {
   async shutdown() {
     this.stopping = true;
     for (const controller of this.preflights) controller.abort();
-    for (const operation of this.active.values()) operation.controller.abort();
+    for (const operation of this.active.values()) {
+      operation.stream.flush();
+      operation.controller.abort();
+    }
     await Promise.allSettled([...this.active.values()].map(operation => operation.task));
   }
 }

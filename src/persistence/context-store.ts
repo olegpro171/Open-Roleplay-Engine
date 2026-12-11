@@ -1,6 +1,7 @@
 import { minimumVerbatimTurns } from '../core/memory-tail.js';
 import { message, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { createHash, randomUUID } from 'node:crypto';
+import type Database from 'better-sqlite3';
 import type { Store } from './store.js';
 import { AppError } from '../core/errors.js';
 import { contextPlan, earlierMemoryPrefix } from '../core/context-plan.js';
@@ -33,6 +34,15 @@ const reviewPayload = z.object({
   earlier_memory: z.array(summaryInput).optional(), corrections: z.array(summaryInput).optional(),
   changes: z.array(z.object({ kind: z.string(), label: z.string(), before: z.string().nullable(), after: z.string().nullable(), beforeRevision: z.number().nullable() })).optional(),
 });
+export function readApprovedSummaryText(sqlite: Database.Database, chatId: string, ref: SummaryRef): string {
+  const row = sqlite.prepare<[string, string, number], { text: string }>(`
+    SELECT json_extract(data, '$.text') AS text FROM summaries
+    WHERE chat_id = ? AND id = ? AND revision = ? AND json_extract(data, '$.approved') = 1
+  `).get(chatId, ref.id, ref.revision);
+  if (!row) throw new AppError(404, 'summary_revision_not_found', message('summary_inspection.revision_not_found'));
+  return row.text;
+}
+
 export class ContextStore {
   constructor(private store: Store) {}
   private get sqlite() { return this.store.sqlite; }
@@ -45,12 +55,7 @@ export class ContextStore {
     return { ...emptyContextState(), ...(row ? JSON.parse(row.data) as ContextState : {}), revision: row?.revision ?? 0, summaries };
   }
   approvedSummaryText(chatId: string, ref: SummaryRef): string {
-    const row = this.sqlite.prepare<[string, string, number], { text: string }>(`
-      SELECT json_extract(data, '$.text') AS text FROM summaries
-      WHERE chat_id = ? AND id = ? AND revision = ? AND json_extract(data, '$.approved') = 1
-    `).get(chatId, ref.id, ref.revision);
-    if (!row) throw new AppError(404, 'summary_revision_not_found', message('summary_inspection.revision_not_found'));
-    return row.text;
+    return readApprovedSummaryText(this.sqlite, chatId, ref);
   }
   selectionCheckpoint(chatId: string) {
     const row = this.sqlite.prepare("SELECT revision, json_array_length(data, '$.archivedTurnIds') AS archivedCount FROM context_states WHERE chat_id = ?")
@@ -329,17 +334,14 @@ export class ContextStore {
     if (!step || step.status !== 'running') throw new AppError(409, 'duplicate_context_result', message("errors.this_summary_step_has_already_been_resolved"));
     return step;
   }
-  recordRequestSuccess(step: ContextStep) {
-    const saved = this.pendingStep(step.jobId, step.id);
-    this.saveStep({ ...saved, requestStatus: 'succeeded' });
-  }
   failAttempt(step: ContextStep, error: string | LocalizedMessage, rejectedText?: string) {
     const outcome = outcomeMessage(error);
     this.sqlite.transaction(() => {
       const job = this.job(step.jobId);
       this.current(job);
       const saved = this.pendingStep(job.id, step.id);
-      this.saveStep({ ...saved, status: 'failed', ...outcome, ...(job.mode === 'repair' && rejectedText !== undefined ? { rejectedText } : {}) });
+      this.saveStep({ ...saved, status: 'failed', ...outcome,
+        ...(job.mode === 'repair' && rejectedText !== undefined ? { rejectedText } : {}) });
     })();
   }
   completeStep(attempt: ContextStep, text: string, prior: SummaryRef[], replay?: ReplayFrame): { node: SummaryNode } & ReplayRevisions {

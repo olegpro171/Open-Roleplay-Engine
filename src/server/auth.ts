@@ -7,7 +7,9 @@ import { owners, sessions } from '../persistence/schema.js';
 import { AppError } from '../core/errors.js';
 
 const derive = promisify(scrypt);
-const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+// Pre-HTTPS releases stored bare SHA-256 token hashes and could send the
+// same session over the LAN in cleartext. No old row records its transport.
+export const sessionHash = (value: string) => createHash('sha256').update('ore-session-v2\0').update(value).digest('hex');
 export const sessionSeconds = 30 * 24 * 60 * 60;
 
 export class Auth {
@@ -18,13 +20,13 @@ export class Auth {
     return Boolean(token && this.remainingSessionSeconds(token) > 0);
   }
   remainingSessionSeconds(token: string) {
-    const session = this.store.db.select({ expiresAt: sessions.expiresAt }).from(sessions).where(eq(sessions.hash, digest(token))).get();
+    const session = this.store.db.select({ expiresAt: sessions.expiresAt }).from(sessions).where(eq(sessions.hash, sessionHash(token))).get();
     return session ? Math.max(0, Math.ceil((session.expiresAt - Date.now()) / 1000)) : 0;
   }
   renewSession(token: string) {
     const now = Date.now();
     const result = this.store.db.update(sessions).set({ expiresAt: now + sessionSeconds * 1000 })
-      .where(and(eq(sessions.hash, digest(token)), gt(sessions.expiresAt, now))).run();
+      .where(and(eq(sessions.hash, sessionHash(token)), gt(sessions.expiresAt, now))).run();
     return result.changes > 0;
   }
   async setup(password: string) {
@@ -51,8 +53,8 @@ export class Auth {
     const token = randomBytes(32).toString('base64url');
     const now = Date.now();
     this.store.db.delete(sessions).where(lte(sessions.expiresAt, now)).run();
-    this.store.db.insert(sessions).values({ hash: digest(token), expiresAt: now + sessionSeconds * 1000 }).run();
+    this.store.db.insert(sessions).values({ hash: sessionHash(token), expiresAt: now + sessionSeconds * 1000 }).run();
     return token;
   }
-  logout(token?: string) { if (token) this.store.db.delete(sessions).where(eq(sessions.hash, digest(token))).run(); }
+  logout(token?: string) { if (token) this.store.db.delete(sessions).where(eq(sessions.hash, sessionHash(token))).run(); }
 }

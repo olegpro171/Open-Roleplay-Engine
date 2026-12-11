@@ -152,7 +152,7 @@ it.each(themeSchema.options)('renders %s before login without exposing saved app
   fs.mkdirSync(staticDirectory);
   fs.writeFileSync(join(staticDirectory, 'index.html'), '<!doctype html><html lang="en"><head></head><body></body></html>');
   const settings = new AppearanceSettings(`${database}.appearance.json`);
-  settings.save({ revision: 0, settings: { ...defaultAppearance, theme, characterSpeechColor: '#123456' } });
+  settings.save({ revision: 0, settings: { ...defaultAppearance, theme, characterSpeechColor: '#123456', showSpeakerNames: false } });
   const instance = await createApp({ database, staticDirectory });
   try {
     for (const url of ['/', '/index.html']) {
@@ -161,6 +161,7 @@ it.each(themeSchema.options)('renders %s before login without exposing saved app
       expect(response.headers['cache-control']).toBe('no-store');
       expect(response.body).toContain(`<html lang="en" data-theme="${theme}">`);
       expect(response.body).not.toContain('#123456');
+      expect(response.body).not.toContain('data-hide-story-speaker-names');
       expect(response.headers['content-security-policy']).toContain("script-src 'self'");
     }
     fs.writeFileSync(`${database}.appearance.json`, 'malformed');

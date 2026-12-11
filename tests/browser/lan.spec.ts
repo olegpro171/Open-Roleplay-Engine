@@ -1,13 +1,18 @@
+import { openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { navigateWorkspace } from './workspace-navigation';
 import { createServer } from 'node:http';
+import { createHash, X509Certificate } from 'node:crypto';
+import { connect } from 'node:tls';
+import { readFile } from 'node:fs/promises';
 import { test as isolatedTest } from './isolated-app';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './appearance-test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import { lanStatusSchema } from '../../src/shared/lan';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { startBrowserApp } from '../support/browser-app';
 
-test('enables LAN from Application Settings and uses the app on an insecure phone origin', async ({ page, browser, request }, testInfo) => {
+test('enables LAN from Application Settings and uses the app over HTTPS with its downloaded CA', async ({ page, browser, request, setAppearance }, testInfo) => {
   const session = await request.get('/api/session').then(response => response.json());
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
@@ -23,8 +28,24 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
   const connection = await command('/api/library', { revision: library.revision, kind: 'connections', data: { name: 'LAN browser model', endpoint, model: 'synthetic-roleplay', contextWindow: 32000, maxOutputTokens: 1000, customParameters: {} } });
   const chat = await command('/api/chats', { title: 'LAN browser proof', targetInputTokens: 10000, connectionId: connection.id, promptId: 'default', characterId: null, personaId: null });
   await navigateWorkspace(page, 'Settings');
-  const settings = page.getByRole('region', { name: 'Phone / LAN access', exact: true });
-  await expect(settings.getByLabel('Enable HTTP access from the local network')).not.toBeChecked();
+  const settings = page.getByRole('region', { name: 'Phone access', exact: true });
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
+  const turnOn = settings.getByRole('button', { name: 'Turn on phone access' });
+  const turnOff = settings.getByRole('button', { name: 'Turn off access' });
+  const network = settings.getByText('Network settings', { exact: true });
+  const setup = settings.getByText('Set up a new phone', { exact: true });
+  const prepare = settings.getByText('Prepare a phone while access is off', { exact: true });
+  const download = settings.getByRole('link', { name: 'Download ORE root certificate' });
+  await expect(turnOn).toBeEnabled();
+  await expect(settings.getByLabel('Select network automatically')).toBeHidden();
+  await turnOn.focus();
+  await page.keyboard.press('Tab');
+  await expect(prepare).toBeFocused();
+  await expect(prepare).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Enter');
+  await expect(settings.getByRole('button', { name: 'Create certificate', exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await network.click();
   await expect(settings.getByLabel('Select network automatically')).toBeChecked();
   await expect(settings.getByRole('combobox', { name: 'Local network' })).toHaveCount(0);
   await expect(settings.getByLabel('LAN port', { exact: true })).toHaveCount(0);
@@ -51,7 +72,10 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
   let statusReadHeld = false, statusReadReleased = false;
   let releaseStatusRead: () => void = () => {};
   const heldRead = new Promise<void>(resolve => { releaseStatusRead = resolve; });
+  let releaseEnable!: () => void;
+  const heldEnable = new Promise<void>(resolve => { releaseEnable = resolve; });
   await page.route('**/api/application/lan', async route => {
+    if (route.request().method() === 'PUT') await heldEnable;
     if (route.request().method() !== 'GET' || statusReadHeld) { await route.continue(); return; }
     statusReadHeld = true;
     await heldRead;
@@ -60,23 +84,56 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
   });
   try {
     await expect.poll(() => statusReadHeld, { timeout: 8000 }).toBe(true);
-    await settings.getByLabel('Enable HTTP access from the local network').check();
-    await expect(settings.getByRole('textbox', { name: 'Hostname address' })).toHaveValue('http://ore-browser.local:4174');
-  } finally { releaseStatusRead(); }
+    await turnOn.click();
+    await expect(turnOn).toBeDisabled();
+    await expect(settings.getByText('Off', { exact: true })).toBeVisible();
+    await expect(settings.getByRole('img')).toHaveCount(0);
+    await expect(download).toBeHidden();
+    releaseEnable();
+    await expect(settings.getByRole('textbox', { name: 'Address to bookmark' })).toHaveValue('https://ore-browser.local:4174');
+  } finally { releaseEnable(); releaseStatusRead(); }
   await expect.poll(() => statusReadReleased).toBe(true);
   await expect(page.getByRole('alert')).toHaveCount(0);
   const status = lanStatusSchema.parse(await page.request.get('/api/application/lan').then(response => response.json()));
   if (status.runtime.state !== 'listening') throw new Error('LAN listener did not start.');
   const lanUrl = status.runtime.url;
-  await expect(settings.getByRole('textbox', { name: 'Hostname address' })).toHaveValue(lanUrl);
-  await expect(settings.getByRole('textbox', { name: 'Hostname address' })).toHaveAttribute('readonly', '');
-  await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue('http://127.0.0.1:4174');
-  await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveAttribute('readonly', '');
-  await expect(settings).toContainText('Hostname — recommended');
+  await expect(settings.getByRole('textbox', { name: 'Address to bookmark' })).toHaveValue(lanUrl);
+  await expect(settings.getByRole('textbox', { name: 'Address to bookmark' })).toHaveAttribute('readonly', '');
+  await expect(download).toBeVisible();
+  await settings.getByText('iPhone instructions', { exact: true }).click();
+  await expect(settings.getByText(/enable full trust/)).toBeVisible();
+  await expect(settings.getByText(/Menu names vary/)).toBeHidden();
+  await settings.getByText('Android instructions', { exact: true }).click();
+  await expect(settings.getByText(/Menu names vary/)).toBeVisible();
+  await expect(settings.getByRole('textbox', { name: /Local IPv4/ })).toBeHidden();
+  await settings.getByText('Can’t connect?', { exact: true }).click();
+  await expect(settings.getByRole('textbox', { name: /Local IPv4/ })).toHaveValue('https://127.0.0.1:4174');
+  await expect(settings.getByRole('textbox', { name: /Local IPv4/ })).toHaveAttribute('readonly', '');
+  await expect(settings).toContainText('Address to bookmark');
   await expect(settings).toContainText('try this if the hostname does not work');
   // No routing or header rewriting: browser cookies and Origin belong to the
   // actual numeric URL and the request passes through the LAN listener.
-  const numericContext = await browser.newContext();
+  const downloadEvent = page.waitForEvent('download');
+  await settings.getByRole('link', { name: 'Download ORE root certificate' }).click();
+  const downloaded = await downloadEvent;
+  const ca = new X509Certificate(await readFile((await downloaded.path())!));
+  expect(ca.ca).toBe(true);
+  const address = new URL(status.runtime.ipv4Url);
+  const spki = await new Promise<string>((resolve, reject) => {
+    const socket = connect({ host: address.hostname, port: Number(address.port), ca: ca.toString() }, () => {
+      const peer = socket.getPeerX509Certificate()!;
+      resolve(createHash('sha256').update(peer.publicKey.export({ type: 'spki', format: 'der' })).digest('base64'));
+      socket.end();
+    });
+    socket.on('error', reject);
+  });
+  // Chromium trusts only this test leaf; the native TLS connection above verified
+  // the actual chain and IP against the certificate from the desktop download.
+  const phoneBrowser = await browser.browserType().launch({ args: [
+    `--ignore-certificate-errors-spki-list=${spki}`,
+    `--host-resolver-rules=MAP ${new URL(lanUrl).hostname} 127.0.0.1`,
+  ] });
+  const numericContext = await phoneBrowser.newContext();
   try {
     const numeric = await numericContext.newPage();
     await numeric.goto(status.runtime.ipv4Url);
@@ -94,9 +151,21 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     await expect(reopened.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     const renewed = (await numericContext.cookies(numericUrl)).find(cookie => cookie.name === 'session');
     expect(renewed, 'Reopening renews the stored cookie without signing in again').toMatchObject({
-      value: sessionCookie.value, httpOnly: true, secure: false, sameSite: 'Strict',
+      value: sessionCookie.value, httpOnly: true, secure: true, sameSite: 'Strict',
     });
     expect(renewed?.expires).toBeGreaterThan(tomorrow + 28 * 86_400);
+    await navigateWorkspace(reopened, 'Settings');
+    await expect(reopened.getByRole('heading', { name: 'Import backup', exact: true })).toBeVisible();
+    await expect(reopened.getByRole('heading', { name: 'Save backup', exact: true })).toHaveCount(0);
+    await expect(reopened.getByRole('button', { name: 'Wipe application data', exact: true })).toHaveCount(0);
+    await navigateWorkspace(reopened, 'Libraries');
+    await selectLibraryCategory(reopened, 'Connections');
+    const card = reopened.getByRole('article').filter({ has: reopened.getByRole('heading', { name: 'LAN browser model', exact: true }) });
+    await (await openLibraryActions(reopened, card)).getByRole('menuitem', { name: 'Export...', exact: true }).click();
+    const dialog = reopened.getByRole('dialog', { name: 'Export Connection', exact: true });
+    await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    await expect(dialog.getByLabel('Include API key')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     const created = await reopened.evaluate(async () => {
       const response = await fetch('/api/chats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         title: 'Direct IPv4 browser story', targetInputTokens: 10000, connectionId: null, promptId: 'default', characterId: null, personaId: null,
@@ -104,36 +173,25 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
       return { status: response.status, body: await response.json() };
     });
     expect(created.status).toBe(200);
-    const read = await numericContext.request.get(`${status.runtime.ipv4Url}/api/chats/${created.body.id}`);
-    expect(read.ok()).toBe(true);
-    expect((await read.json()).settings.title).toBe('Direct IPv4 browser story');
+    const title = await reopened.evaluate(async id => {
+      const response = await fetch(`/api/chats/${id}`);
+      return (await response.json()).settings.title;
+    }, created.body.id);
+    expect(title).toBe('Direct IPv4 browser story');
   } finally { await numericContext.close(); }
   await page.screenshot({ path: testInfo.outputPath('lan-settings-desktop.png'), fullPage: true });
   await page.reload();
   await navigateWorkspace(page, 'Settings');
-  await expect(settings.getByLabel('Enable HTTP access from the local network')).toBeChecked();
+  await expect(turnOff).toBeEnabled();
+  await expect(download).toBeHidden();
+  await expect(settings.getByRole('img', { name: /QR code/ })).toBeVisible();
 
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  // Route a synthetic, genuinely insecure origin to the owned LAN listener.
-  // Host/origin admission is tested separately over real sockets in lan.test.ts.
-  await context.route('http://ore-phone.invalid/**', async route => {
-    const source = new URL(route.request().url());
-    if (source.pathname === '/api/events') {
-      await route.fulfill({ contentType: 'text/event-stream', body: 'data: {}\n\n' });
-      return;
-    }
-    const headers = await route.request().allHeaders();
-    headers.host = new URL(lanUrl).host;
-    if (headers.origin) headers.origin = lanUrl;
-    const target = `http://127.0.0.1:${new URL(lanUrl).port}`;
-    const response = await route.fetch({ url: `${target}${source.pathname}${source.search}`, headers });
-    await route.fulfill({ response });
-  });
+  const context = await phoneBrowser.newContext({ viewport: { width: 390, height: 844 } });
   const phone = await context.newPage();
   try {
-    await phone.goto('http://ore-phone.invalid/');
-    expect(await phone.evaluate(() => window.isSecureContext)).toBe(false);
-    expect(await phone.evaluate(() => typeof crypto.randomUUID)).toBe('undefined');
+    await phone.goto(lanUrl);
+    expect(await phone.evaluate(() => window.isSecureContext)).toBe(true);
+    expect(await phone.evaluate(() => typeof crypto.randomUUID)).toBe('function');
     await phone.getByLabel('Owner password').fill('browser-synthetic-password');
     await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
     await navigateWorkspace(phone, 'Libraries');
@@ -147,17 +205,50 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     await phone.reload();
     await expect(phone.getByRole('article', { name: 'Turn 1', exact: true })).toContainText('The lantern flickers.');
     await navigateWorkspace(phone, 'Settings');
-    const phoneSettings = phone.getByRole('region', { name: 'Phone / LAN access', exact: true });
-    await expect(phoneSettings.getByLabel('Enable HTTP access from the local network')).toBeDisabled();
-    await expect(phoneSettings).toContainText('Change LAN settings from ORE’s local address');
+    const phoneSettings = phone.getByRole('region', { name: 'Phone access', exact: true });
+    await expect(phoneSettings.getByRole('link', { name: 'Download ORE root certificate' })).toHaveCount(0);
+    await phone.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
+    await expect(phoneSettings).toContainText('Connected over HTTPS');
+    await expect(phoneSettings).toContainText('Manage phone access from ORE’s local address');
+    await expect(phoneSettings.getByRole('button')).toHaveCount(0);
+    await expect(phoneSettings.getByRole('checkbox')).toHaveCount(0);
+    await expect(phoneSettings.getByRole('img')).toHaveCount(0);
+    await expect(phoneSettings.getByRole('textbox', { name: 'Address to bookmark' })).toHaveValue(lanUrl);
+    for (const theme of themeSchema.options) {
+      await setAppearance({ theme });
+      await expect(phone.locator('html')).toHaveAttribute('data-theme', theme);
+      await phoneSettings.screenshot({ path: testInfo.outputPath(`phone-readonly-${theme}.png`) });
+    }
+    await phoneSettings.getByText('Connection details', { exact: true }).click();
+    await expect(phoneSettings.getByRole('textbox', { name: 'Local subnet' })).toHaveValue(status.runtime.subnet);
+    await expect(phoneSettings.getByRole('textbox', { name: 'Local IPv4 address' })).toHaveValue(status.runtime.ipv4Url);
     expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await phone.screenshot({ path: testInfo.outputPath('lan-settings-phone.png'), fullPage: true });
   } finally {
-    await context.close();
-    await settings.getByLabel('Enable HTTP access from the local network').uncheck();
+    await phoneBrowser.close();
+    await turnOff.click();
     await expect(settings.locator('input[readonly]')).toHaveCount(0);
   }
+  await settings.getByText('Certificate details', { exact: true }).click();
+  const fingerprint = settings.locator('.lan-fingerprint code');
+  const previousFingerprint = await fingerprint.innerText();
+  await settings.getByRole('button', { name: 'Replace certificate' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(fingerprint).toHaveText(previousFingerprint);
+  await settings.getByRole('button', { name: 'Replace certificate' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace certificate' }).click();
+  await expect(fingerprint).not.toHaveText(previousFingerprint);
+  await settings.getByRole('button', { name: 'Delete certificate and disable LAN' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete certificate and disable LAN' }).click();
+  await expect(turnOn).toHaveCount(0);
+  await settings.getByRole('button', { name: 'Create certificate', exact: true }).click();
+  await expect(turnOn).toBeEnabled();
+  await expect(download).toBeVisible();
+  await expect(settings.getByRole('img')).toHaveCount(0);
+  await setup.click();
+  await expect(download).toBeHidden();
   expect(lanStatusSchema.parse(await page.request.get('/api/application/lan').then(response => response.json())).runtime.state).toBe('off');
+  await network.click();
   await settings.getByLabel('Select network automatically').check();
   await expect(settings.getByRole('combobox', { name: 'Local network' })).toHaveCount(0);
   await expect(settings.getByLabel('LAN port', { exact: true })).toHaveCount(0);
@@ -165,6 +256,7 @@ test('enables LAN from Application Settings and uses the app on an insecure phon
     .toEqual({ enabled: false, automatic: true, interfaceId: null, port: 3000 });
   await page.reload();
   await navigateWorkspace(page, 'Settings');
+  await network.click();
   await expect(settings.getByLabel('Select network automatically')).toBeChecked();
   await expect(settings.getByLabel('LAN port', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('lan-settings-automatic.png'), fullPage: true });
@@ -205,9 +297,9 @@ test('Windows bookmark appears after publication recovers while IPv4 stays avail
     const categories = page.getByRole('navigation', { name: 'Settings categories' });
     await categories.getByRole('button', { name: 'Access', exact: true }).click();
     const settings = page.locator('.lan-settings');
-    const numericUrl = `http://127.0.0.1:${port}`;
+    const numericUrl = `https://127.0.0.1:${port}`;
     await expect(settings.getByRole('textbox', { name: 'Local IPv4 address' })).toHaveValue(numericUrl);
-    await expect(settings.getByRole('textbox', { name: 'Hostname address' })).toHaveCount(0);
+    await expect(settings.getByRole('textbox', { name: 'Address to bookmark' })).toHaveCount(0);
     await settings.getByRole('button', { name: 'Review warnings' }).click();
     const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
     await expect(warning).toContainText('ORE is preparing the address you can bookmark.');
@@ -216,7 +308,7 @@ test('Windows bookmark appears after publication recovers while IPv4 stays avail
     expect(first.name).toMatch(/^ore-[0-9a-f]{12}\.local$/);
     first.report(null);
     await expect(warning).toContainText('Use the local IPv4 address while ORE retries.', { timeout: 8000 });
-    expect((await page.request.get(`${numericUrl}/api/session`)).ok()).toBe(true);
+    expect((await page.request.get(`${numericUrl}/api/session`, { ignoreHTTPSErrors: true })).ok()).toBe(true);
     await page.keyboard.press('Escape');
 
     await categories.getByRole('button', { name: 'Interface', exact: true }).click();
@@ -246,10 +338,11 @@ test('Windows bookmark appears after publication recovers while IPv4 stays avail
     expect(retry.name).toBe(first.name);
     await expect(translated).toContainText('ORE готовит адрес для закладки.', { timeout: 8000 });
     retry.report(retry.name);
-    await expect(settings.getByRole('textbox', { name: 'Адрес по сетевому имени' })).toHaveValue(`http://${first.name}:${port}`, { timeout: 8000 });
+    await expect(settings.getByRole('textbox', { name: 'Адрес для закладки' })).toHaveValue(`https://${first.name}:${port}`, { timeout: 8000 });
     await expect(translated).toHaveCount(0);
     await expect(settings.getByRole('button', { name: 'Посмотреть предупреждения' })).toHaveCount(0);
-    await expect(settings.getByRole('textbox', { name: 'Адрес локального IPv4' })).toHaveValue(numericUrl);
+    await settings.getByText('Не удаётся подключиться?', { exact: true }).click();
+    await expect(settings.getByRole('textbox', { name: /Локальный IPv4/ })).toHaveValue(numericUrl);
   } finally {
     try { await page.context().close(); }
     finally { await app.close(); }
@@ -276,29 +369,90 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       const response = await page.request.put('/api/application/lan', { headers, data: { revision: before.revision, enabled, automatic: false, interfaceId: before.interfaces[0].id, port: activePort } });
       expect(response.ok(), await response.text()).toBe(true);
     };
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
+    // Keep the region locator valid while the mounted interface changes languages.
+    const settings = page.locator('.lan-settings');
+    await expect(settings.getByRole('button', { name: 'Turn on phone access' })).toBeEnabled();
+    await settings.screenshot({ path: testInfo.outputPath('first-use.png') });
+    await settings.getByText('Prepare a phone while access is off').click();
+    await settings.getByRole('button', { name: 'Create certificate', exact: true }).click();
+    await expect(settings.getByRole('link', { name: 'Download ORE root certificate' })).toBeVisible();
+    expect((await read()).runtime.state).toBe('off');
+    await navigateWorkspace(page, 'Libraries');
     await save(true);
     try {
       await navigateWorkspace(page, 'Settings');
       await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
-      const settings = page.locator('.lan-settings');
-      await expect(settings.getByRole('textbox', { name: 'Hostname address', exact: true })).toHaveValue(`http://ore-${'w'.repeat(59)}.local:${port}`);
-      await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue(`http://127.0.0.1:${port}`);
+      await expect(settings.getByRole('textbox', { name: 'Address to bookmark', exact: true })).toHaveValue(`https://ore-${'w'.repeat(59)}.local:${port}`);
+      await expect(settings.getByRole('textbox', { name: /Local IPv4/ })).toBeHidden();
+      await settings.screenshot({ path: testInfo.outputPath('returning-desktop.png') });
+      const qr = settings.getByRole('img', { name: 'QR code for the phone’s HTTPS address' });
+      const bookmark = settings.getByRole('textbox', { name: 'Address to bookmark' });
+      async function expectAddressLayout(stacked: boolean) {
+        const qrBox = (await qr.boundingBox())!;
+        const addressBox = (await bookmark.boundingBox())!;
+        if (stacked) expect(addressBox.y).toBeGreaterThanOrEqual(qrBox.y + qrBox.height);
+        else expect(addressBox.x).toBeGreaterThanOrEqual(qrBox.x + qrBox.width);
+      }
+      await expectAddressLayout(width === 390);
+      if (width === 390 && theme === 'dark') {
+        const gutter = width - (await settings.boundingBox())!.width;
+        for (const panelWidth of [512, 513]) {
+          await page.setViewportSize({ width: panelWidth + gutter, height: 1000 });
+          await expectAddressLayout(panelWidth === 512);
+        }
+        await page.setViewportSize({ width, height: 1000 });
+      }
+      await settings.getByText('Can’t connect?', { exact: true }).click();
+      await settings.getByText('Set up a new phone', { exact: true }).click();
+      await expect(settings.getByRole('textbox', { name: /Local IPv4/ })).toHaveValue(`https://127.0.0.1:${port}`);
+      const certificate = settings.getByRole('link', { name: 'Download ORE root certificate' });
+      await expect(certificate).toBeVisible();
+      const manage = settings.locator('details').filter({ has: page.getByText('Certificate details', { exact: true }) });
+      await manage.locator('summary').click();
+      await expect(manage.getByRole('button', { name: 'Replace certificate' })).toBeVisible();
+      await expect(manage.getByRole('button', { name: 'Delete certificate and disable LAN' })).toBeVisible();
+      await manage.screenshot({ path: testInfo.outputPath('certificate-controls.png') });
+      await expect.poll(() => qr.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
       const subnet = settings.getByRole('textbox', { name: 'Local subnet', exact: true });
+      await expect(subnet).toBeVisible();
+      await expect(subnet).toHaveAccessibleDescription(/VPN/);
       await expect(subnet).toHaveValue('127.0.0.0/8');
-      await expect(settings).toContainText(`TCP connections from 127.0.0.0/8 to port ${port}.`);
       await expect(subnet).toHaveAttribute('readonly', '');
-      await expect(settings).toContainText('Wherever a VPN is active, add this subnet to its exclusions (split tunneling).');
       await subnet.focus();
       await subnet.press('ControlOrMeta+A');
       expect(await subnet.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0))).toBe('127.0.0.0/8');
-      await expect(settings).toContainText('Hostname — recommended');
+      const windows = process.platform === 'win32';
+      const firewall = settings.locator('.lan-firewall');
+      if (!windows && process.platform !== 'linux') {
+        await expect(firewall).toHaveCount(0);
+        // Exercise Linux presentation on macOS while retaining the actual listener metadata.
+        await page.route('**/api/application/lan', async route => {
+          const response = await route.fetch();
+          await route.fulfill({ response, json: { ...await response.json(), firewallHelp: 'linux' } });
+        });
+      }
+      const firewallRule = windows ? firewall.locator('p').last() : firewall.locator('code').first();
+      const rule = (port: number) => `allow in on browser-fixture proto tcp from 127.0.0.0/8 to any port ${port}`;
+      await firewall.getByText(windows ? 'Windows firewall troubleshooting' : 'Linux firewall troubleshooting', { exact: true }).click();
+      await expect(firewallRule).toContainText(windows ? `TCP connections at 127.0.0.1 on port ${port}` : `sudo ufw ${rule(port)}`);
+      if (!windows) {
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        for (const [name, command] of [['Copy allow command', `sudo ufw ${rule(port)}`], ['Copy undo command', `sudo ufw delete ${rule(port)}`]]) {
+          await firewall.getByRole('button', { name, exact: true }).click();
+          await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+        }
+      }
+      await firewall.screenshot({ path: testInfo.outputPath('firewall-en.png') });
+      await expect(settings).toContainText('Address to bookmark');
       await expect(settings).toContainText('try this if the hostname does not work');
-      await settings.getByRole('textbox', { name: 'Hostname address', exact: true }).focus();
-      await expect(settings.getByRole('textbox', { name: 'Hostname address', exact: true })).toBeFocused();
+      await settings.getByRole('textbox', { name: 'Address to bookmark', exact: true }).focus();
+      await expect(settings.getByRole('textbox', { name: 'Address to bookmark', exact: true })).toBeFocused();
       expect(await settings.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await subnet.scrollIntoViewIfNeeded();
-      await expect(subnet).toBeInViewport();
+      await qr.scrollIntoViewIfNeeded();
+      await expect(qr).toBeInViewport();
       await settings.screenshot({ path: testInfo.outputPath('addresses-en.png') });
       const language = page.getByRole('combobox', { name: 'Interface language', exact: true });
       await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Interface', exact: true }).click();
@@ -306,24 +460,29 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await page.getByRole('option', { name: 'Русский', exact: true }).click();
       await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
       await page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button', { name: 'Доступ', exact: true }).click();
-      await expect(settings.getByRole('textbox', { name: 'Адрес по сетевому имени', exact: true })).toHaveValue(`http://ore-${'w'.repeat(59)}.local:${port}`);
-      await expect(settings).toContainText('Сетевое имя — рекомендуется');
+      await expect(settings.getByRole('textbox', { name: 'Адрес для закладки', exact: true })).toHaveValue(`https://ore-${'w'.repeat(59)}.local:${port}`);
+      await expect(settings).toContainText('Адрес для закладки');
       await expect(settings).toContainText('попробуйте, если адрес по имени не работает');
-      await expect(settings.getByRole('textbox', { name: 'Локальная подсеть', exact: true })).toHaveValue('127.0.0.0/8');
-      await expect(settings).toContainText(`TCP-подключения из подсети 127.0.0.0/8 на порт ${port}.`);
-      await expect(settings).toContainText('На каждом устройстве с активным VPN добавьте эту подсеть в исключения');
-      await settings.getByRole('textbox', { name: 'Адрес локального IPv4', exact: true }).focus();
+      await expect(settings.getByRole('textbox', { name: 'Локальная подсеть' })).toHaveAccessibleDescription(/VPN/);
+      await expect(settings.getByRole('link', { name: 'Скачать корневой сертификат ORE' })).toBeVisible();
+      if (!await firewallRule.isVisible()) await firewall.getByText(windows ? 'Брандмауэр в Windows' : 'Брандмауэр в Linux', { exact: true }).click();
+      await expect(firewallRule).toBeVisible();
+      await expect(firewallRule).toContainText(windows ? `127.0.0.1 и порт ${port}` : rule(port));
+      await settings.getByRole('textbox', { name: /Локальный IPv4/ }).focus();
       expect(await settings.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-      await settings.getByRole('textbox', { name: 'Локальная подсеть', exact: true }).scrollIntoViewIfNeeded();
+      await settings.getByRole('img', { name: 'QR-код с HTTPS-адресом для телефона' }).scrollIntoViewIfNeeded();
       await settings.screenshot({ path: testInfo.outputPath('addresses-ru.png') });
       // A real rebind changes metadata. Polling must show IP-only service and
       // remove the old hostname without requiring a page reload.
       browserApp.setLanHostname(null);
       const fallbackPort = await freeLanPort();
       await save(true, fallbackPort);
-      await expect(settings.getByRole('textbox', { name: 'Адрес локального IPv4', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`, { timeout: 8000 });
-      await expect(settings).toContainText(`TCP-подключения из подсети 127.0.0.0/8 на порт ${fallbackPort}.`);
-      await expect(settings.getByRole('textbox', { name: 'Адрес по сетевому имени', exact: true })).toHaveCount(0);
+      await expect(settings.getByRole('textbox', { name: 'Адрес локального IPv4', exact: true })).toHaveValue(`https://127.0.0.1:${fallbackPort}`, { timeout: 8000 });
+      await expect(firewallRule).toContainText(windows ? `127.0.0.1 и порт ${fallbackPort}` : rule(fallbackPort));
+      await expect(settings.getByRole('textbox', { name: 'Адрес для закладки', exact: true })).toHaveCount(0);
+      if (!windows) await expect(firewall.locator('code').last()).toHaveText(`sudo ufw delete ${rule(fallbackPort)}`);
+      const fallbackQr = settings.getByRole('img', { name: 'QR-код с HTTPS-адресом для телефона' });
+      expect(new URL(await fallbackQr.getAttribute('src') ?? '', browserApp.url).searchParams.get('url')).toBe(`https://127.0.0.1:${fallbackPort}`);
       await expect(page.getByRole('alert')).toHaveCount(0);
       await settings.getByRole('button', { name: 'Посмотреть предупреждения', exact: true }).click();
       const warning = page.getByRole('dialog', { name: 'Предупреждение', exact: true });
@@ -337,20 +496,25 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
       await settings.getByRole('button', { name: 'Review warnings', exact: true }).click();
       await expect(page.getByRole('dialog', { name: 'Warning', exact: true })).toContainText('The computer’s local hostname could not be read');
       await page.keyboard.press('Escape');
-      await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`);
+      await expect(settings.getByRole('textbox', { name: /Local IPv4/ })).toHaveValue(`https://127.0.0.1:${fallbackPort}`);
       await page.reload();
       await navigateWorkspace(page, 'Settings');
       await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
-      await expect(settings.getByRole('textbox', { name: 'Local IPv4 address', exact: true })).toHaveValue(`http://127.0.0.1:${fallbackPort}`);
+      await expect(settings.getByRole('textbox', { name: /Local IPv4/ })).toHaveValue(`https://127.0.0.1:${fallbackPort}`);
       await save(false);
       await expect(settings.locator('input[readonly]')).toHaveCount(0, { timeout: 8000 });
-      await expect(settings).not.toContainText('Wherever a VPN is active');
+      await expect(settings.locator('img.lan-qr')).toHaveCount(0);
+      await expect(settings.getByText(/VPN/)).toHaveCount(0);
       const off = await read();
       await page.route('**/api/application/lan', route => route.fulfill({ json: { ...off, settings: { ...off.settings, enabled: true }, runtime: { state: 'unavailable', message: 'Synthetic unavailable transport' } } }));
       await expect(page.getByRole('alert')).toContainText('Synthetic unavailable transport', { timeout: 8000 });
-      await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
+      await expect(settings.getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
+      await expect(settings.getByRole('img')).toHaveCount(0);
+      await settings.getByText('Set up a new phone', { exact: true }).click();
+      await settings.getByText('Can’t connect?', { exact: true }).click();
       await expect(settings.locator('input[readonly]')).toHaveCount(0);
-      await expect(settings).toContainText('Wherever a VPN is active');
+      await expect(settings.getByRole('link', { name: 'Download ORE root certificate' })).toBeVisible();
+      await expect(settings.getByText(/VPN/)).toBeVisible();
       await settings.screenshot({ path: testInfo.outputPath('transport-unavailable-en.png') });
     } finally { await save(false); }
   });

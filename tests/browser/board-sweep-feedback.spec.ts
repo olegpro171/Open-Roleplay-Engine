@@ -30,7 +30,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     expect((await read()).settings.displayCharacterPicture).toBe(initial.settings.displayCharacterPicture);
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
-    await expect(page.getByRole('checkbox', { name: 'Разрешить доступ из локальной сети', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Включить доступ с телефона', exact: true })).toBeVisible();
     await expect(page.getByText('Удалить все чаты, память, библиотеки, API-ключи, теги и остальные данные. Учётная запись владельца сохранится.', { exact: true })).toHaveCount(1);
     await navigateWorkspace(page, 'Библиотека');
     await navigateWorkspace(page, 'Настройки');

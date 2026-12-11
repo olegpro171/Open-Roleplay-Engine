@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { launcherUpdateSchema } from '../../src/shared/launcher-update';
 import launcherMessages from '../../scripts/release/launcher-messages.json' with { type: 'json' };
 import { inventory } from '../../scripts/release/stage.mjs';
 import { minimumLauncherVersion, readLauncherVersion } from '../../scripts/release/windows-launcher-version.mjs';
@@ -54,10 +55,12 @@ await new Promise<void>(accept => reservation.close(() => accept()));
 const transport = `
 function Get-OreHttps([string]$Url,[string]$Output,[int]$Seconds) {
  [IO.File]::AppendAllText($env:ORE_PACKAGE_TEST_CALLS,$Url+"\n")
- if($Url.EndsWith('.zip') -and [IO.File]::Exists($env:ORE_PACKAGE_TEST_HOLD)) {
+ if([IO.File]::Exists($env:ORE_PACKAGE_TEST_HOLD) -and $Url.EndsWith([IO.File]::ReadAllText($env:ORE_PACKAGE_TEST_HOLD))) {
   [IO.File]::WriteAllText($env:ORE_PACKAGE_TEST_ENTERED,[string]$PID)
-  while(!(Test-OreCancellation)){Start-Sleep -Milliseconds 25}
-  throw 'Synthetic interrupted download'
+  while([IO.File]::Exists($env:ORE_PACKAGE_TEST_HOLD)){
+   if(Test-OreCancellation){throw 'Synthetic interrupted download'}
+   Start-Sleep -Milliseconds 25
+  }
  }
  if([IO.File]::Exists($env:ORE_PACKAGE_TEST_OFFLINE)){throw 'Synthetic network unavailable'}
  if($Url.Contains('/releases?per_page=5&page=')){$name='catalogue.json'}
@@ -182,6 +185,37 @@ async function waitFor(run: Run, matches: () => boolean, expectation: string) {
 }
 function waitForMessage(run: Run, expected: RegExp, expectation: string) {
  return waitFor(run, () => expected.test(run.output()), expectation);
+}
+async function* eventFrames() {
+ const response = await fetch(origin+'/api/events', { headers: { cookie }, signal: AbortSignal.timeout(30000) });
+ assert(response.ok && response.body);
+ const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+ let pending = '';
+ try {
+  for (;;) {
+   const chunk = await reader.read();
+   assert(!chunk.done, 'Update stream closed before the expected phase');
+   pending += chunk.value;
+   const frames = pending.split('\n\n');
+   pending = frames.pop() ?? '';
+   yield* frames;
+  }
+ } finally { await reader.cancel(); }
+}
+async function waitForUpdatePhase(phase: 'preparing' | 'ready' | null) {
+ for await (const frame of eventFrames()) {
+  if (!frame.startsWith('event: launcher-update\n')) continue;
+  const data = launcherUpdateSchema.parse(JSON.parse(frame.slice(frame.indexOf('data: ') + 6)));
+  if (data.phase === phase) return data.launchId;
+ }
+ throw Error('Update stream ended');
+}
+async function assertNoUpdateEvents() {
+ for await (const frame of eventFrames()) {
+  assert(!frame.startsWith('event: launcher-update\n'), 'Paused launch advertised an update phase');
+  if (frame.startsWith('event: heartbeat\n')) return;
+ }
+ throw Error('Paused stream did not send its heartbeat');
 }
 async function launch(directory = parent) {
  const run = current = start(directory);
@@ -375,6 +409,11 @@ try {
 
  const beforeRepair = readFileSync(calls, 'utf8').length;
  assert.match(await launch(), /Acceptance helper: cutover/u);
+ assert(current);
+ await waitForMessage(current, message('upToDate'), 'Same-release check did not finish');
+ const sameLaunch = await waitForUpdatePhase(null);
+ const sameStatus = join(home, 'cache', 'update-'+sameLaunch+'.status');
+ await waitFor(current, () => existsSync(sameStatus) && readFileSync(sameStatus, 'ascii') === 'finished', 'Same-release check did not publish completion');
  const selected = selection();
  assert.equal(selected.split('\n')[0], 'release-'+originalCommit);
  assert.match(readFileSync(calls, 'utf8').slice(beforeRepair), /\/compare\/.*\?per_page=1&page=2\n/u);
@@ -430,16 +469,24 @@ try {
  // Use the replacement across corrupt, interrupted, and successful preparation.
  const checksumFile = join(later, 'ORE-windows-x64.zip.sha256'), checksum = readFileSync(checksumFile);
  writeFileSync(checksumFile, 'corrupted');
+ writeFileSync(hold, '.zip.sha256');
  await launch();
  assert(current);
+ await waitFor(current, () => existsSync(entered), 'Corrupt update did not reach package transfer');
+ const failedLaunch = await waitForUpdatePhase('preparing');
+ rmSync(hold);
  await waitForMessage(current, message('backgroundUpdateFailed'), 'Corrupt update did not fail');
+ assert.equal(await waitForUpdatePhase(null), failedLaunch);
  assert.equal(selection(), selected);
  assert.deepEqual(await content(), saved);
  await stop();
  writeFileSync(checksumFile, checksum);
- writeFileSync(hold, '');
+ rmSync(entered);
+ writeFileSync(hold, '.zip');
  const interrupted = current = start();
  await waitFor(interrupted, () => existsSync(entered), 'Update did not reach archive transfer');
+ const interruptedLaunch = await waitForUpdatePhase('preparing');
+ assert.notEqual(interruptedLaunch, failedLaunch);
  const ready = message('ready');
  assert.match(interrupted.output(), ready);
  assert(interrupted.output().search(ready) < interrupted.output().search(message('checkingUpdates')));
@@ -453,6 +500,9 @@ try {
  assert.match(await launch(), /Acceptance helper: cutover/u);
  assert(current);
  await waitFor(current, () => existsSync(join(prepared, 'current')), 'Update was not prepared');
+ const preparedLaunch = await waitForUpdatePhase('ready');
+ assert.notEqual(preparedLaunch, interruptedLaunch);
+ assert(!existsSync(join(home, 'cache', 'update-'+interruptedLaunch+'.status')));
  const updated = readFileSync(join(prepared, 'current'), 'utf8');
  assert.equal(selection(), selected);
  assert.equal(readFileSync(join(home, 'recovery/current'), 'utf8'), selected);
@@ -466,6 +516,8 @@ try {
  assert.match(await launch(), message('updatesPaused'));
  assert(current);
  await waitFor(current, () => obsolete.every(directory => !existsSync(directory)), 'Ready launcher did not prune obsolete builds');
+ assert(!existsSync(join(home, 'cache', 'update-'+preparedLaunch+'.status')));
+ await assertNoUpdateEvents();
  assert.equal(selection(), selected);
  assert(existsSync(prepared));
  assert(existsSync(join(home, 'app', updated.split('\n')[0])));

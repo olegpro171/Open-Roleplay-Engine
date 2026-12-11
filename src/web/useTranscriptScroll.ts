@@ -120,13 +120,18 @@ export function useTranscriptScroll(chatId: string | null, content: unknown) {
     };
   }, [chatId, follow]);
 
-  const jumpToTurn = useCallback((turnId: string) => {
+  const jumpToTurn = useCallback((turnId: string, focusMatch = false) => {
     const node = transcript.current;
-    if (!node?.querySelector(`[data-turn-id="${CSS.escape(turnId)}"]`)) return;
+    const turn = node?.querySelector<HTMLElement>(`[data-turn-id="${CSS.escape(turnId)}"]`);
+    if (!node || !turn) return;
     // Align through the same transcript-only scroll path as anchor restoration.
     // scrollIntoView can also scroll the overflow-hidden document in WebKit.
     follow.following = false;
-    anchor.current = { turnId, offset: 0, progress: 0, width: node.clientWidth };
+    const mark = focusMatch && turn.querySelector<HTMLElement>('mark.story-search-match');
+    const rect = turn.getBoundingClientRect();
+    const offset = mark ? Math.max(0, mark.getBoundingClientRect().top - rect.top - (node.parentElement?.clientHeight ?? node.clientHeight) / 3) : 0;
+    anchor.current = { turnId, offset, progress: rect.height ? offset / rect.height : 0, width: node.clientWidth };
+    if (mark) mark.focus({ preventScroll: true });
     restoreRef.current(false);
     // Near the end the scroller can clamp the requested alignment.
     captureRef.current();

@@ -1,14 +1,38 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { InitialStoryShell } from './src/web/StorySkeleton.js';
 
+function serializeTokenizerVocabulary(): Plugin {
+  const vocabularyModule = normalizePath(fileURLToPath(import.meta.resolve('gpt-tokenizer/bpeRanks/o200k_base')));
+  return {
+    name: 'serialize-tokenizer-vocabulary',
+    enforce: 'pre',
+    async load(id) {
+      // Vite's development server appends a version query to dependency URLs.
+      if (id.split('?', 1)[0] !== vocabularyModule) return;
+      // WebKit exhausts its stack compiling the large array literals in the worker.
+      // JSON parsing keeps the same vocabulary and rank indices without those literals.
+      const { default: ranks } = await import('gpt-tokenizer/bpeRanks/o200k_base');
+      const missingRanks: number[] = [];
+      for (const index of ranks.keys()) {
+        if (!(index in ranks)) missingRanks.push(index);
+      }
+      const json = JSON.stringify(JSON.stringify(ranks));
+      const restoreHoles = missingRanks.length ? `for (const index of ${JSON.stringify(missingRanks)}) delete ranks[index];` : '';
+      return `const ranks = JSON.parse(${json}); ${restoreHoles} export default ranks;`;
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
+    serializeTokenizerVocabulary(),
     {
       name: 'render-initial-story-shell',
       transformIndexHtml(html) {
@@ -37,5 +61,8 @@ export default defineConfig({
     },
   ],
   build: { outDir: 'dist/client', chunkSizeWarningLimit: 1_300 },
+  worker: { plugins: () => [serializeTokenizerVocabulary()] },
+  // Keep the vocabulary visible to the plugin in Vite's development server too.
+  optimizeDeps: { exclude: ['gpt-tokenizer/encoding/o200k_base'] },
   server: { proxy: { '/api': 'http://127.0.0.1:3000' } },
 });

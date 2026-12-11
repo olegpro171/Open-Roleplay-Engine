@@ -96,7 +96,7 @@ export class GuidanceStore {
   recordRequest(chat: string, id: string, request: RequestPreview) {
     this.db.prepare("UPDATE guidance_operations SET request=? WHERE chat_id=? AND id=? AND status='running'").run(JSON.stringify({ ...request, recordedAt: new Date().toISOString() }),chat,id);
   }
-  finish(chat: string, id: string, status: 'failed' | 'cancelled' | 'interrupted' | 'succeeded', next: string | null = null, usage?: TokenUsage, inspection?: { responseReceived: true } | { requestError: LocalizedMessage }) {
+  finish(chat: string, id: string, status: 'failed' | 'cancelled' | 'interrupted' | 'succeeded', next: string | null = null, usage?: TokenUsage, requestError?: LocalizedMessage) {
     return this.db.transaction(() => {
       const row = z.object({ source_revision: z.number(), guide_version: z.number(), ordinal: z.number(), revision: z.number() }).optional().parse(
         this.db.prepare(`SELECT op.source_revision,op.guide_version,op.ordinal,c.revision FROM guidance_operations op
@@ -112,8 +112,11 @@ export class GuidanceStore {
           outcome = 'updated';
         }
       }
-      this.db.prepare('UPDATE guidance_operations SET status=?,result_version=?,usage=?,request=coalesce(json_patch(request, ?), request) WHERE chat_id=? AND id=?')
-        .run(outcome,version,usage ? JSON.stringify(usage) : null,inspection ? JSON.stringify(inspection) : null,chat,id);
+      const diagnostic = requestError ? JSON.stringify(requestError) : null;
+      this.db.prepare(`UPDATE guidance_operations SET status=@outcome,result_version=@version,usage=@usage,
+        request=CASE WHEN @diagnostic IS NULL THEN request ELSE json_insert(request,'$.requestError',json(@diagnostic)) END
+        WHERE chat_id=@chat AND id=@id`)
+        .run({ outcome, version, usage: usage ? JSON.stringify(usage) : null, diagnostic, chat, id });
       this.store.bumpRevision(chat);
       return true;
     })();

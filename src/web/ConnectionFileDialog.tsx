@@ -14,7 +14,8 @@ export type ConnectionFileAction =
   | { kind: 'export'; id: string; name: string }
   | { kind: 'import'; file: File; revision: number };
 
-export function ConnectionFileDialog({ action, cancel, complete }: {
+export function ConnectionFileDialog({ desktop, action, cancel, complete }: {
+  desktop: boolean;
   action: ConnectionFileAction;
   cancel: () => void;
   complete: (kind: ConnectionFileAction['kind']) => void;
@@ -44,7 +45,7 @@ export function ConnectionFileDialog({ action, cancel, complete }: {
     setBusy(true); setError('');
     try {
       if (action.kind === 'export') {
-        const prepared = await api<unknown>(`/library/connections/${encodeURIComponent(action.id)}/export`, 'POST', { password, includeApiKey });
+        const prepared = await api<unknown>(`/library/connections/${encodeURIComponent(action.id)}/export`, 'POST', { password, includeApiKey: desktop && includeApiKey });
         if (!mounted.current) return;
         startDownload(prepared);
       } else {
@@ -75,7 +76,7 @@ export function ConnectionFileDialog({ action, cancel, complete }: {
         <label className="full">{t(exporting ? 'connection_files.export_password' : 'connection_files.import_password')}
           <input type="password" autoComplete={exporting ? 'new-password' : 'off'} maxLength={filePasswordMaxLength} value={password} disabled={busy} aria-describedby={description} onChange={event => setPassword(event.target.value)} />
         </label>
-        {exporting && <label className="checkbox full"><input ref={keyOption} type="checkbox" checked={includeApiKey} disabled={busy} onChange={event => {
+        {exporting && desktop && <label className="checkbox full"><input ref={keyOption} type="checkbox" checked={includeApiKey} disabled={busy} onChange={event => {
           setIncludeApiKey(event.target.checked);
           setWarnAboutKey(event.target.checked);
         }} />{t('connection_files.include_key')}</label>}

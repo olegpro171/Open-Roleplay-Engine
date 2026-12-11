@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { GenerationDescriptor, RequestPreview } from './contracts.js';
+import type { LocalizedMessage } from './localization.js';
+import type { SavedResponse } from './request-response.js';
 
 export const inspectorSourceSchema = z.enum(['generation', 'memory', 'guidance']);
 export type InspectorSource = z.infer<typeof inspectorSourceSchema>;
@@ -24,6 +26,8 @@ export type InspectorAttempt = Pick<GenerationDescriptor, 'turnOrdinal' | 'reque
   kind: NonNullable<GenerationDescriptor['kind']> | 'extract' | 'promote' | 'repair' | 'guidance';
   status: GenerationDescriptor['status'];
   createdAt: string | null;
+  resultStatus: 'saved' | 'removed' | 'awaiting_review' | 'discarded' | 'updated' | 'unchanged' | 'stale' | 'rejected' | 'interrupted' | 'cancelled' | null;
+  resultError?: LocalizedMessage | string;
 };
 export type InspectorHistoryPage = {
   items: InspectorAttempt[];
@@ -31,4 +35,5 @@ export type InspectorHistoryPage = {
   page: number;
   totalPages: number;
 };
-export type InspectorSavedUtility = { request: RequestPreview; rejectedText?: string };
+export type InspectorSavedRequest = { request: RequestPreview; rejectedText?: string };
+export type InspectorResponse = SavedResponse & { reasoningAvailable: boolean };

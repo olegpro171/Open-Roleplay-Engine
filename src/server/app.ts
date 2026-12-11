@@ -1,5 +1,8 @@
+import { providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { builtinCatalogToken } from '../persistence/builtin-presets.js';
-import { inspectedUtility } from '../persistence/request-history.js';
+import { inspectedReasoning, inspectedRequest, inspectedResponse } from '../persistence/request-history.js';
+import { savedResponseSchema } from '../shared/request-response.js';
+import { captureResponse } from './response-inspection.js';
 import { inspectorHistoryQuery, inspectorSourceSchema } from '../shared/request-history.js';
 import { Readable } from 'node:stream';
 import { diagnosticMessage, message } from '../shared/localization.js';
@@ -10,6 +13,7 @@ import { refreshContext } from '../core/context-refresh.js';
 import { contextPresetSchema, summaryRetrySchema } from '../shared/context.js';
 import { memoryImpactTokenSchema } from '../shared/memory-cleanup.js';
 import { buildInfo } from './installation.js';
+import { LauncherUpdateObserver, type LauncherUpdateFile } from './launcher-update.js';
 import { BackupService } from './backups.js';
 import { attachmentDisposition, Downloads } from './downloads.js';
 import { downloadTokenSchema } from '../shared/downloads.js';
@@ -19,13 +23,14 @@ import { filePasswordFromHeader } from './protected-files.js';
 import { connectionExportSchema, connectionImportSchema } from '../shared/connection-files.js';
 import { exportConnection, importConnection } from './connection-files.js';
 import { createReadStream } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, X509Certificate } from 'node:crypto';
 import { promptDiagnostics } from '../core/prompt-diagnostics.js';
 import { PictureProcessor, pictureAnalysis, pictureBytes, pictureDigest } from './pictures.js';
 import { pictureBase64Schema, pictureModeSchema, pictureBase64Limit } from '../shared/pictures.js';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import staticFiles from '@fastify/static';
+import { renderSVG } from 'uqr';
 import { z, ZodError } from 'zod';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -49,13 +54,16 @@ import { isOpeningTurn } from '../core/opening.js';
 import { prunePreUpgradeSnapshots } from '../persistence/schema-backup.js';
 import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
+import { searchBranch } from '../persistence/branch-search.js';
+import { BranchRegexSearch } from './branch-search-work.js';
+import { branchSearchQuerySchema } from '../shared/branch-search.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
-import { fetchModels, OpenAICompatibleProvider, type Provider } from '../provider/openai.js';
+import { fetchModels, OpenAICompatibleProvider, ProviderResponseError, type Provider } from '../provider/openai.js';
 import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
 import { trimBoundaryNewlines } from '../shared/text.js';
-import { Auth, sessionSeconds } from './auth.js';
+import { Auth, sessionHash, sessionSeconds } from './auth.js';
 import { GenerationCoordinator } from './coordinator.js';
 import { contextPlan } from '../core/context-plan.js';
 import { inspectPreparation, replayChangesSelection } from '../core/context-replay.js';
@@ -93,15 +101,22 @@ const binaryCardCommand = characterImportCommand.extend({
   digest: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
 const binaryRoutes = new Set(['/api/data/stages', '/api/library/characters/preview', '/api/library/import']);
+const sessionCommands = new Set(['/api/setup', '/api/login', '/api/logout']);
+function isApiMutation(method: string, route: string) {
+  return route.startsWith('/api/') && method !== 'GET' && method !== 'HEAD'
+    && !(method === 'POST' && sessionCommands.has(route));
+}
 const librarySaveRequestLimit = 30_000_000;
 const characterSaveRequestLimit = characterCardLimits.recordBytes + pictureBase64Limit + 100_000;
 
 export async function createApp(options: {
   database: string; databaseMustExist?: boolean; staticDirectory?: string; migrationsDirectory?: string; languagesDirectory?: string;
   provider?: Provider; https?: ServerOptions;
+  launcherUpdate?: LauncherUpdateFile;
   listen?: { host: string; port: number; signal: AbortSignal; onBound: () => void };
   lan?: { interfaces?: () => LanInterface[]; hostname?: () => Promise<string>; publishHostname?: PublishLanHostname | null; settingsFile?: string };
 }) {
+  const launcherUpdates = options.launcherUpdate && new LauncherUpdateObserver(options.launcherUpdate);
   const pictures = new PictureProcessor();
   const cardUploadShutdown = new AbortController();
   let processingCard = false;
@@ -146,11 +161,11 @@ export async function createApp(options: {
   }
   const appearance = new AppearanceSettings(`${options.database}.appearance.json`);
   const languages = new Languages(options.languagesDirectory ?? join(dirname(options.database), 'languages'));
-  const secure = Boolean(options.https);
+  const legacyHttps = Boolean(options.https);
   const app = Fastify({ logger: false, bodyLimit: 1_000_000, ...(options.https ? { https: options.https } : {}) });
   const lan = new LanAccess(options.lan?.settingsFile ?? `${options.database}.lan.json`, (request, response) => app.routing(request, response), {
     interfaces: options.lan?.interfaces, hostname: options.lan?.hostname, publishHostname: options.lan?.publishHostname,
-    unavailable: secure ? 'HTTP LAN settings are unavailable while legacy HTTPS startup is configured.' : undefined,
+    unavailable: legacyHttps ? message('lan_settings.legacy_https') : undefined,
   });
   // The actual listener stays bound through migration. Early HTTP requests must
   // never reach a route (including session setup) before its services are ready.
@@ -164,14 +179,12 @@ export async function createApp(options: {
   app.addHook('onReady', async () => { if (acceptingRequests) await lan.start(); });
   await app.register(cookie);
   const downloads = new Downloads();
+  const regexSearch = new BranchRegexSearch();
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
   const mutations = new Set<string>();
   const executingMutations = new Set<string>();
-  const isMutation = (request: FastifyRequest) => request.url.startsWith('/api/')
-    && !['GET','HEAD'].includes(request.method)
-    && !['/api/setup','/api/login','/api/logout'].includes(request.url.split('?')[0]);
   const checkEpoch = (request: FastifyRequest) => {
-    if (!request.url.startsWith('/api/data/') && (request.headers['x-ore-epoch'] ?? 'initial') !== backups.persistence.epoch) {
+    if (!request.routeOptions.url?.startsWith('/api/data/') && (request.headers['x-ore-epoch'] ?? 'initial') !== backups.persistence.epoch) {
       throw new AppError(409,'dataset_changed',message("errors.application_data_was_imported_or_wiped_reopen_the"));
     }
   };
@@ -182,18 +195,12 @@ export async function createApp(options: {
   app.addHook('onResponse',async request => { releaseIngress(request.id); });
   app.addHook('onRequestAbort',async request => { releaseIngress(request.id); });
   app.addHook('onTimeout',async request => { releaseIngress(request.id); });
-  app.addHook('onRequest',async (request,reply) => {
-    reply.header('X-ORE-Epoch',backups.persistence.epoch);
-    if (!isMutation(request)) return;
-    checkEpoch(request);
-    mutations.add(request.id);
-  });
   app.addHook('onRoute',route => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
-    if (!route.url.startsWith('/api/') || methods.every(method => ['GET','HEAD'].includes(method)) || ['/api/setup','/api/login','/api/logout'].includes(route.url)) return;
+    if (!methods.some(method => isApiMutation(method, route.url))) return;
     const handler = route.handler;
     route.handler = async function(request,reply) {
-      if (!isMutation(request)) return handler.call(this,request,reply);
+      if (!isApiMutation(request.method, route.url)) return handler.call(this,request,reply);
       chatDefaults.recoverReplacement(store);
       // Recheck after body parsing/prehandlers, including interrupted ingress.
       checkEpoch(request);
@@ -208,9 +215,10 @@ export async function createApp(options: {
     store.ensureIdle();
   };
 
-  const sessionCookie = { httpOnly: true, secure, sameSite: 'strict', path: '/' } as const;
-  const setSession = (reply: FastifyReply, token: string, maxAge = sessionSeconds) => {
-    reply.header('Set-Cookie', app.serializeCookie('session', token, { ...sessionCookie, maxAge }));
+  const usesHttps = (request: FastifyRequest) => legacyHttps || lan.isLanRequest(request.raw);
+  const sessionCookie = (request: FastifyRequest) => ({ httpOnly: true, secure: usesHttps(request), sameSite: 'strict', path: '/' } as const);
+  const setSession = (request: FastifyRequest, reply: FastifyReply, token: string, maxAge = sessionSeconds) => {
+    reply.header('Set-Cookie', app.serializeCookie('session', token, { ...sessionCookie(request), maxAge }));
   };
   const renewedSessions = new WeakMap<FastifyRequest, string>();
   const sendRenewedSession = (request: FastifyRequest, reply: FastifyReply) => {
@@ -220,38 +228,46 @@ export async function createApp(options: {
     // A slow response can finish after sign-out or a wipe. Only reissue a live cookie,
     // and use its remaining lifetime so a slow response cannot move the browser deadline past the server's.
     const seconds = auth.remainingSessionSeconds(token);
-    if (seconds > 0) setSession(reply, token, seconds);
+    if (seconds > 0) setSession(request, reply, token, seconds);
   };
   app.addHook('onSend', (request, reply, payload, done) => {
     sendRenewedSession(request, reply);
     done(null, payload);
   });
   app.addHook('onRequest', async (request, reply) => {
+    reply.header('X-ORE-Epoch', backups.persistence.epoch);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Content-Security-Policy', contentSecurityPolicy());
     const hostname = request.hostname;
-    if (!secure && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname) && !lan.isLanRequest(request.raw)) {
+    if (!legacyHttps && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname) && !lan.isLanRequest(request.raw)) {
       throw new AppError(403, 'lan_access_denied', message("errors.open_the_local_address_on_the_server_computer"));
     }
-    if (!request.url.startsWith('/api/')) return;
+    // The router normalizes the wire URL before dispatch. Access rules must
+    // follow the registered handler, including when URL spellings differ.
+    const path = request.routeOptions.url;
+    if (!path?.startsWith('/api/')) return;
     reply.header('Cache-Control', 'no-store');
-    const path = request.url.split('?')[0];
     if (!['GET', 'HEAD'].includes(request.method)) {
-      const expectedOrigin = `${secure ? 'https' : 'http'}://${request.host}`;
+      const expectedOrigin = `${usesHttps(request) ? 'https' : 'http'}://${request.host}`;
       const allowsBinary = request.method === 'POST' && binaryRoutes.has(path);
       if (request.headers.origin !== expectedOrigin || !(request.headers['content-type']?.startsWith('application/json') || (allowsBinary && isBinaryUpload(request)))) {
         throw new AppError(403, 'invalid_origin', message("errors.commands_must_come_from_this_application_with_a"));
       }
     }
-    const publicLanguageRead = request.method === 'GET' && /^\/api\/localization(?:\/[A-Za-z0-9-]+)?$/.test(path);
-    if (publicLanguageRead || path === '/api/setup' || path === '/api/login') return;
+    const publicLanguageRead = request.method === 'GET' && (path === '/api/localization' || path === '/api/localization/:locale');
+    const publicSessionCommand = request.method === 'POST' && (path === '/api/setup' || path === '/api/login');
+    if (publicLanguageRead || publicSessionCommand) return;
     const token = request.cookies.session;
-    const logout = path === '/api/logout';
+    const logout = request.method === 'POST' && path === '/api/logout';
     if (token && (logout ? auth.authenticated(token) : auth.renewSession(token))) {
       if (!logout) renewedSessions.set(request, token);
-    } else if (path !== '/api/session') {
+    } else if (path !== '/api/session' || !['GET', 'HEAD'].includes(request.method)) {
       throw new AppError(401, 'login_required', message("errors.sign_in_to_continue"));
+    }
+    if (isApiMutation(request.method, path)) {
+      checkEpoch(request);
+      mutations.add(request.id);
     }
   });
   app.setErrorHandler((error, request, reply) => {
@@ -296,39 +312,59 @@ export async function createApp(options: {
     coordinator.changed({ kind: 'settings', setting: 'appearance' });
     return result;
   });
-  const localNetworkAdmin = (request: FastifyRequest) => isLoopback(request.ip) && !lan.isLanRequest(request.raw);
-  app.get('/api/application/lan', async request => lan.status(localNetworkAdmin(request)));
+  const isDesktopRequest = (request: FastifyRequest) => isLoopback(request.ip) && !lan.isLanRequest(request.raw);
+  function requireDesktop(request: FastifyRequest) {
+    if (!isDesktopRequest(request)) throw new AppError(403, 'desktop_required', message('errors.desktop_required'));
+  }
+  app.get('/api/application/lan', async request => lan.status(isDesktopRequest(request)));
+  app.get('/api/application/lan/certificate', async (request, reply) => {
+    requireDesktop(request);
+    const root = new X509Certificate(await lan.publicRoot());
+    return reply.type('application/x-x509-ca-cert')
+      .header('Content-Disposition', 'attachment; filename="ORE-phone-root.crt"').send(root.raw);
+  });
+  app.post('/api/application/lan/certificate', async request => {
+    requireDesktop(request);
+    return lan.manageCertificate(request.body);
+  });
+  app.get('/api/application/lan/qr', async (request, reply) => {
+    requireDesktop(request);
+    const { runtime } = lan.status(true);
+    if (runtime.state !== 'listening') throw new AppError(409, 'lan_unavailable', message('errors.the_local_network_changed'));
+    // Only the committed listener supplies the destination. The QR carries no credential.
+    return reply.type('image/svg+xml').send(renderSVG(runtime.url, { border: 4, ecc: 'M' }));
+  });
   app.put('/api/application/lan', async request => {
-    if (!localNetworkAdmin(request)) throw new AppError(403, 'local_settings_only', message("errors.change_lan_settings_from_the_local_address_on"));
+    if (!isDesktopRequest(request)) throw new AppError(403, 'local_settings_only', message("errors.change_lan_settings_from_the_local_address_on"));
     if (auth.setupRequired()) throw new AppError(409, 'owner_required', message("errors.create_the_owner_account_locally_before_enabling_lan"));
     return lan.save(request.body);
   });
-  app.get('/api/session', async (request) => ({ setupRequired: auth.setupRequired(), authenticated: auth.authenticated(request.cookies.session) }));
+  app.get('/api/session', async (request) => ({ setupRequired: auth.setupRequired(), authenticated: auth.authenticated(request.cookies.session), desktop: isDesktopRequest(request) }));
   app.post('/api/setup', async (request, reply) => {
-    if (!isLoopback(request.ip) || lan.isLanRequest(request.raw)) throw new AppError(403, 'local_setup_only', message("errors.create_the_owner_account_from_the_server_computer"));
+    if (!isDesktopRequest(request)) throw new AppError(403, 'local_setup_only', message("errors.create_the_owner_account_from_the_server_computer"));
     const { password } = passwordSchema.parse(request.body);
     // Save the initial policy before committing the owner so a failed write can be retried through setup.
     if (options.database !== ':memory:' && auth.setupRequired()) chatDefaults.initialize();
-    setSession(reply, await auth.setup(password));
+    setSession(request, reply, await auth.setup(password));
     return { ok: true };
   });
   app.post('/api/login', async (request, reply) => {
     const { password } = passwordSchema.parse(request.body);
-    setSession(reply, await auth.login(password, request.ip));
+    setSession(request, reply, await auth.login(password, request.ip));
     return { ok: true };
   });
   app.post('/api/logout', async (request, reply) => {
     auth.logout(request.cookies.session);
-    reply.clearCookie('session', sessionCookie);
+    reply.clearCookie('session', sessionCookie(request));
     coordinator.changed();
     return { ok: true };
   });
 
   const stageParams = z.object({ stageId: z.string().uuid() });
-  const owner = (token?: string) => createHash('sha256').update(token ?? '').digest('hex');
+  const owner = (token?: string) => sessionHash(token ?? '');
   app.get('/api/downloads/:token', async (request, reply) => {
     const { token } = z.object({ token: downloadTokenSchema }).parse(request.params);
-    const download = downloads.open(token, owner(request.cookies.session));
+    const download = downloads.open(token, owner(request.cookies.session), isDesktopRequest(request));
     reply.type('application/octet-stream')
       .header('Content-Length', download.length)
       .header('Content-Disposition', attachmentDisposition(download.filename));
@@ -361,11 +397,12 @@ export async function createApp(options: {
     return { progress: backupProgress.get(owner(request.cookies.session) + id) ?? null };
   });
   app.post('/api/data/backup', async (request, reply) => {
+    requireDesktop(request);
     const { password, progressId } = protectedFilePasswordSchema.extend({ progressId: progressIdSchema.optional() }).parse(request.body);
     const file = await withBackupProgress(request, progressId, report => backups.export(password, report));
     if (reply.raw.destroyed) { file.cleanup(); return reply; }
     const filename = `ORE-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.orebackup`;
-    if (request.headers.accept === 'application/json') return downloads.add(owner(request.cookies.session), filename, file);
+    if (request.headers.accept === 'application/json') return downloads.add(owner(request.cookies.session), filename, file, 'desktop');
     const stream = createReadStream(file.path);
     stream.once('close', file.cleanup);
     reply.type('application/octet-stream').header('Content-Disposition', `attachment; filename="${filename}"`);
@@ -416,8 +453,12 @@ export async function createApp(options: {
     requireExclusive(request.id);
     const outcome = backups.commit(stageId,owner(request.cookies.session),input); coordinator.changed(); return outcome;
   });
-  app.get('/api/data/wipe-preview', async () => ({ token: backups.persistence.token, digest: '0'.repeat(64) }));
+  app.get('/api/data/wipe-preview', async request => {
+    requireDesktop(request);
+    return { token: backups.persistence.token, digest: '0'.repeat(64) };
+  });
   app.post('/api/data/wipe', async request => {
+    requireDesktop(request);
     const input = dataCommandSchema.parse(request.body);
     const replay = backups.persistence.replay(input.requestId,`wipe:${input.digest}:${input.token}:${input.overwrite}`);
     if (replay) return replay;
@@ -428,35 +469,33 @@ export async function createApp(options: {
 
   const identity = z.string().min(1).max(100);
   const chatId = (params: unknown) => z.object({ chatId: identity.optional() }).parse(params ?? {}).chatId ?? 'main';
-  const connectionKey = (input: { endpoint: string; connectionId?: string; apiKey?: string }) => {
-    if (input.apiKey !== undefined) return input.apiKey;
-    if (!input.connectionId) return '';
-    const savedKey = store.connectionApiKey(input.connectionId);
-    if (!savedKey) return '';
-    const saved = store.libraries().connections.find(connection => connection.id === input.connectionId);
-    if (!saved || saved.endpoint.replace(/\/+$/, '') !== input.endpoint.replace(/\/+$/, '')) throw new AppError(422, 'saved_key_endpoint_changed', message("errors.enter_an_api_key_for_the_changed_endpoint"));
-    return savedKey;
-  };
+  const connectionKey = (input: { connectionId?: string; apiKey?: string }, url: string, resource: ProviderResource) =>
+    input.apiKey ?? (input.connectionId ? store.keyForProviderRequest(input.connectionId, url, resource) : '');
+  const discoverModels = (endpoint: string, input: { connectionId?: string; apiKey?: string }) =>
+    fetchModels(endpoint, connectionKey(input, providerUrl(endpoint, 'models'), 'models'));
   app.post('/api/models', async request => {
     const input = z.object({ endpoint: connectionSchema.shape.endpoint, connectionId: identity.optional(), apiKey: saveSettingsSchema.shape.apiKey }).strict().parse(request.body);
-    return { models: await fetchModels(input.endpoint, connectionKey(input)) };
+    return { models: await discoverModels(input.endpoint, input) };
   });
   app.post('/api/connections/diagnose', async request => {
     const input = z.object({ action: z.enum(['check', 'test']), connection: connectionSchema, connectionId: identity.optional(), apiKey: saveSettingsSchema.shape.apiKey }).strict().parse(request.body);
-    const apiKey = connectionKey({ ...input, endpoint: input.connection.endpoint });
     if (input.action === 'check') {
-      await fetchModels(input.connection.endpoint, apiKey);
+      await discoverModels(input.connection.endpoint, input);
       const localized = message('libraries.connection_check_completed');
       return { message: localized.fallback, localized };
     }
     const connection = input.connection;
     const preview = assembleRequest(connection, { title: 'Connection test', instructions: '', character: '', persona: '', targetInputTokens: connection.contextWindow - connection.maxOutputTokens }, [{ id: 'test', position: 1, complete: false, user: { id: 'test-user', revision: 0, text: 'Hi' }, assistant: { id: 'test-assistant', revision: 0, text: '' } }]);
+    const apiKey = connectionKey(input, preview.endpoint, 'chat/completions');
     let response = '';
     let completion;
     try {
       completion = await provider.stream(preview, apiKey, AbortSignal.timeout(30_000), text => { response += text; });
     } catch (error) {
       // Diagnostics have no saved turn to retry or delete.
+      if (error instanceof ProviderResponseError && error.unexpected) {
+        throw new AppError(500, 'request_failed', message('errors.request_could_not_be_completed'));
+      }
       if (error instanceof AppError) {
         if (error.code === 'incomplete_stream') throw new AppError(502, error.code, message('errors.connection_test_incomplete_stream'));
         if (error.code === 'empty_response') throw new AppError(502, error.code, message('errors.connection_test_empty_response'));
@@ -699,11 +738,12 @@ export async function createApp(options: {
   app.post('/api/library/connections/:id/export', async (request, reply) => {
     const { id } = z.object({ id: identity }).parse(request.params);
     const { password, includeApiKey } = connectionExportSchema.parse(request.body);
+    if (includeApiKey) requireDesktop(request);
     const connection = store.connection(id);
     const bytes = await exportConnection(connection, includeApiKey ? store.connectionApiKey(id) : undefined, password);
     if (request.headers.accept === 'application/json') {
       const filename = `${connection.name.replace(/[^a-z0-9_-]/gi, '_')}.oreconnection`;
-      return downloads.add(owner(request.cookies.session), filename, { bytes });
+      return downloads.add(owner(request.cookies.session), filename, { bytes }, includeApiKey ? 'desktop' : 'session');
     }
     return reply.type('application/octet-stream')
       .header('Content-Disposition', 'attachment; filename="ORE-connection.oreconnection"').send(bytes);
@@ -900,6 +940,20 @@ export async function createApp(options: {
       page: { ...snapshot.page, generations: snapshot.page.generations.map(generation => live(generation)) } };
   }
   app.get('/api/chats/:chatId/story', async request => readStory(chatId(request.params), request.query));
+  app.post('/api/chats/:chatId/search', async (request, reply) => {
+    const id = chatId(request.params);
+    const query = branchSearchQuerySchema.parse(request.body);
+    if (!query.regex || !query.query) return searchBranch(store.sqlite, id, query);
+    const controller = new AbortController();
+    const disconnected = () => { if (!reply.raw.writableEnded) controller.abort(); };
+    reply.raw.once('close', disconnected);
+    if (reply.raw.destroyed) disconnected();
+    try {
+      const result = await regexSearch.read(store.sqlite, id, query, controller.signal);
+      store.checkRevision(result.revision, id);
+      return result;
+    } finally { reply.raw.removeListener('close', disconnected); }
+  });
   app.get('/api/chats/:chatId/suggestions/:sessionId', async request => {
     const { sessionId } = z.object({ sessionId: z.string().uuid() }).parse(request.params);
     const { selected, version } = z.object({
@@ -952,8 +1006,8 @@ export async function createApp(options: {
     return store.requestHistory(chat, inspectorHistoryQuery.parse(request.query));
   });
   app.get('/api/chats/:chatId/requests/:source/:id', async request => {
-    const { source, id } = z.object({ source: inspectorSourceSchema.exclude(['generation']), id: generationIdentitySchema }).parse(request.params);
-    const saved = inspectedUtility(store.sqlite, chatId(request.params), source, id);
+    const { source, id } = z.object({ source: inspectorSourceSchema, id: generationIdentitySchema }).parse(request.params);
+    const saved = inspectedRequest(store.sqlite, chatId(request.params), source, id);
     if (!saved) throw new AppError(404, 'request_not_found', message('errors.saved_response_request_not_found'));
     return { ...saved, request: withRequestMessageTokens(saved.request) };
   });
@@ -978,6 +1032,23 @@ export async function createApp(options: {
     const generation = store.generation(id);
     if (!generation || generation.chatId !== chatId(request.params)) throw new AppError(404, 'generation_not_found', message("errors.saved_response_request_not_found"));
     return generation.request ? withRequestMessageTokens(generation.request) : null;
+  });
+  const responseParams = z.object({ source: inspectorSourceSchema.default('generation'), id: generationIdentitySchema });
+  function readResponse(params: unknown) {
+    const { source, id } = responseParams.parse(params);
+    const chat = chatId(params);
+    const saved = inspectedResponse(store.sqlite, chat, source, id);
+    if (!saved) throw new AppError(404, 'request_not_found', message('errors.saved_response_request_not_found'));
+    const response = saved.value ? savedResponseSchema.parse(JSON.parse(saved.value)) : captureResponse(saved.text ?? '', store.apiKey(chat));
+    return { ...response, reasoningAvailable: Boolean(saved.reasoningAvailable) };
+  }
+  app.get('/api/chats/:chatId/generations/:id/response', async request => readResponse(request.params));
+  app.get('/api/chats/:chatId/requests/:source/:id/response', async request => readResponse(request.params));
+  app.get('/api/chats/:chatId/requests/:source/:id/reasoning', async request => {
+    const { source, id } = responseParams.parse(request.params);
+    const text = inspectedReasoning(store.sqlite, chatId(request.params), source, id);
+    if (text == null) throw new AppError(404, 'request_not_found', message('errors.response_reasoning_not_found'));
+    return { text };
   });
   app.get('/api/chats/:chatId/generations/:id/reasoning', async request => {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);
@@ -1197,22 +1268,29 @@ export async function createApp(options: {
     reply.hijack();
     reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     const write = (frame: string) => {
+      if (reply.raw.destroyed || reply.raw.writableEnded) return;
       if (!auth.authenticated(request.cookies.session)) { reply.raw.end(); return; }
-      if (!reply.raw.destroyed) reply.raw.write(frame);
+      reply.raw.write(frame);
     };
     const changed = (change: Change = { kind: 'all' }) => write(`data: ${JSON.stringify(change)}\n\n`);
     const shutdown = () => reply.raw.end();
+    const unsubscribeLauncher = launcherUpdates?.subscribe(
+      update => write(`event: launcher-update\ndata: ${JSON.stringify(update)}\n\n`));
     // A named event proves liveness without triggering a data refresh.
     const ping = setInterval(() => write('event: heartbeat\ndata: {}\n\n'), eventHeartbeatMs);
     coordinator.events.on('changed', changed);
     coordinator.events.on('shutdown', shutdown);
     reply.raw.on('close', () => {
       clearInterval(ping);
+      unsubscribeLauncher?.();
       coordinator.events.off('changed', changed);
       coordinator.events.off('shutdown', shutdown);
     });
     write(': connected\n\n');
   });
+  // Keep the API namespace protected even when only the static wildcard or
+  // the single-page app fallback would otherwise match.
+  app.all('/api/*', async (_request, reply) => reply.code(404).send({ message: 'Not found.' }));
   if (options.staticDirectory && existsSync(options.staticDirectory)) {
     const index = readFileSync(join(options.staticDirectory, 'index.html'), 'utf8');
     // Authorize only the fixed first-paint script shipped in the client document.
@@ -1220,7 +1298,7 @@ export async function createApp(options: {
     const startupScriptHash = startupScript && createHash('sha256').update(startupScript.replace(/\r\n?/g, '\n')).digest('base64');
     const defaultFavicon = faviconLinks('dark');
     const defaultInstall = installIconLinks('dark');
-    const sendIndex = (reply: FastifyReply) => {
+    const sendIndex = (request: FastifyRequest, reply: FastifyReply) => {
       const nonce = randomBytes(24).toString('base64');
       reply.header('Content-Security-Policy', contentSecurityPolicy(nonce, startupScriptHash));
       reply.header('Cache-Control', 'no-store');
@@ -1234,8 +1312,10 @@ export async function createApp(options: {
       // Browsers can select the icons before client code applies appearance settings.
       const favicon = faviconLinks(settings.theme);
       const install = installIconLinks(settings.appIconTheme ?? settings.theme);
+      const speakerLayout = !settings.showSpeakerNames && auth.authenticated(request.cookies.session)
+        ? ' data-hide-story-speaker-names' : '';
       const document = index
-        .replace('<html lang="en">', `<html lang="en" data-theme="${settings.theme}">`)
+        .replace('<html lang="en">', `<html lang="en" data-theme="${settings.theme}"${speakerLayout}>`)
         .replace('<head>', `<head><meta name="csp-nonce" content="${nonce}">`)
         .replace(`href="${defaultFavicon.svg}"`, `href="${favicon.svg}"`)
         .replace(`href="${defaultFavicon.png}"`, `href="${favicon.png}"`)
@@ -1244,11 +1324,11 @@ export async function createApp(options: {
       return reply.type('text/html').send(document);
     };
     await app.register(staticFiles, { root: options.staticDirectory, preCompressed: true });
-    app.get('/', async (_request, reply) => sendIndex(reply));
-    app.get('/index.html', async (_request, reply) => sendIndex(reply));
-    app.setNotFoundHandler((request, reply) => request.url.startsWith('/api/') ? reply.code(404).send({ message: 'Not found.' }) : sendIndex(reply));
+    app.get('/', async (request, reply) => sendIndex(request, reply));
+    app.get('/index.html', async (request, reply) => sendIndex(request, reply));
+    app.setNotFoundHandler(sendIndex);
   }
-  app.addHook('preClose', async () => { cardUploadShutdown.abort(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
+  app.addHook('preClose', async () => { cardUploadShutdown.abort(); regexSearch.close(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
   app.addHook('onClose', async () => { try { downloads.close(); await services?.backups.close(); } finally { services?.store.close(); } });
   try {
     if (options.listen) {

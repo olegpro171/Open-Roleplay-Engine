@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/server/app.js';
+import { sessionHash } from '../src/server/auth.js';
 
 const day = 86_400_000;
 const start = Date.UTC(2026, 0, 1);
@@ -74,7 +75,7 @@ it('renews the same cookie on session checks and API activity, including after r
 
   now = start + 29 * day;
   const check = await get('/api/session', original);
-  expect(check.json()).toEqual({ setupRequired: false, authenticated: true });
+  expect(check.json()).toEqual({ setupRequired: false, authenticated: true, desktop: true });
   expectRenewal(check, original);
 
   await app.close();
@@ -84,7 +85,7 @@ it('renews the same cookie on session checks and API activity, including after r
 
   now += 30 * day;
   const expired = await get('/api/session', original);
-  expect(expired.json()).toEqual({ setupRequired: false, authenticated: false });
+  expect(expired.json()).toEqual({ setupRequired: false, authenticated: false, desktop: true });
   expect(expired.cookies).toEqual([]);
   const denied = await get('/api/application/appearance', original);
   expect(denied.statusCode).toBe(401);
@@ -97,9 +98,9 @@ it('extends a still-valid seven-day session on use and leaves an expired one exp
   const { store } = await open();
   const active = await signIn();
   const expired = await signIn('/api/login');
-  // Both sessions were issued by the previous version, one day apart.
+  // Exercise the shorter server deadlines independently of the issued cookie.
   const ageCookie = (cookie: string, days: number) => store.sqlite.prepare('UPDATE sessions SET expires_at = ? WHERE hash = ?')
-    .run(start + days * day, createHash('sha256').update(cookie.slice('session='.length)).digest('hex'));
+    .run(start + days * day, sessionHash(cookie.slice('session='.length)));
   ageCookie(active, 7);
   ageCookie(expired, 6);
 
@@ -121,6 +122,37 @@ it('keeps public reads and rejected origins from refreshing the cookie', async (
 
   now += day;
   expect((await get('/api/session', session)).json().authenticated).toBe(false);
+});
+
+it('rejects bearer tokens retained from the plaintext LAN release', async () => {
+  const { store } = await open();
+  const current = await signIn();
+  const previous = 'synthetic-previous-owner-session';
+  store.sqlite.prepare('INSERT INTO sessions (hash, expires_at) VALUES (?, ?)')
+    .run(createHash('sha256').update(previous).digest('hex'), start + day);
+  const oldCookie = `session=${previous}`;
+  expect((await get('/api/session', oldCookie)).json().authenticated).toBe(false);
+  expect((await get('/api/application/appearance', oldCookie)).statusCode).toBe(401);
+  expectRenewal(await get('/api/application/appearance', current), current);
+});
+
+it('limits pre-login exceptions to the registered route and method', async () => {
+  const { app } = await open();
+  // A more specific route in the language namespace must not inherit the
+  // public language-pack reader's permission. The same holds for new verbs.
+  app.get('/api/localization/review', async () => ({ reviewed: true }));
+  app.put('/api/session', async () => ({ updated: true }));
+  const session = await signIn();
+  expect((await get('/api/localization/en')).statusCode).toBe(200);
+  expect((await get('/api/session')).json().authenticated).toBe(false);
+  expect((await get('/api/localization/review')).statusCode).toBe(401);
+  expect((await get('/api/localization/review', session)).json()).toEqual({ reviewed: true });
+  const update = (cookie: string) => app.inject({ method: 'PUT', url: '/api/session',
+    headers: { host: 'localhost', origin: 'http://localhost', cookie }, payload: {} });
+  expect((await update('')).statusCode).toBe(401);
+  expect((await update(session)).json()).toEqual({ updated: true });
+  expect((await get('/api/unknown')).statusCode).toBe(401);
+  expect((await get('/api/unknown', session)).statusCode).toBe(404);
 });
 
 it('preserves the Secure attribute when refreshing a cookie in HTTPS mode', async () => {

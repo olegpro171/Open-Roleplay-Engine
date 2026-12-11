@@ -16,6 +16,8 @@ data/
 *.log
 *.lan.json
 *.lan.json.bookmark
+*.lan.json.tls/
+*.lan.json.tls.install-*/
 *.appearance.json*
 *.chat-defaults.json*
 *.chat-behavior.json*

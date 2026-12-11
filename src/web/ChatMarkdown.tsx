@@ -4,6 +4,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { SpeechOptions } from './direct-speech';
 import { remarkDirectSpeech } from './remark-direct-speech';
+import { remarkSearchMatch, type SearchRange } from './remark-search-match';
 import type { ChatTextScale } from '../shared/appearance';
 
 // Russian detection can be disabled here independently of quotation styling.
@@ -29,11 +30,11 @@ function safeUrl(url: string, key: string): string {
   return /^(?:https?:|mailto:|#)/iu.test(url) ? defaultUrlTransform(url) : '';
 }
 
-export const ChatMarkdown = memo(function ChatMarkdown({ text, speech = defaultSpeechOptions, speechColor = 'var(--speech-character)', textScale = 100, children }: { children?: ReactNode; text: string; speech?: SpeechOptions; speechColor?: string; textScale?: ChatTextScale }) {
+export const ChatMarkdown = memo(function ChatMarkdown({ text, speech = defaultSpeechOptions, speechColor = 'var(--speech-character)', textScale = 100, children, match }: { children?: ReactNode; text: string; speech?: SpeechOptions; speechColor?: string; textScale?: ChatTextScale; match?: SearchRange }) {
   useLocale();
   const style: CSSProperties & { '--direct-speech-color': string } = { '--direct-speech-color': speechColor, fontSize: `${15 * textScale / 100}px` };
   return <div className="chat-markdown" style={style}><Markdown
-    remarkPlugins={[remarkGfm, [remarkDirectSpeech, speech]]}
+    remarkPlugins={match ? [remarkGfm, [remarkSearchMatch, match], [remarkDirectSpeech, speech]] : [remarkGfm, [remarkDirectSpeech, speech]]}
     components={components}
     urlTransform={safeUrl}
   >{text}</Markdown>{children}</div>;

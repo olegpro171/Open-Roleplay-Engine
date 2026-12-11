@@ -11,6 +11,8 @@ import { staleSummarySources } from '../core/context';
 import { Dropdown } from './Controls';
 import { api, datasetChanged } from './api';
 import { EditorTokenEstimates, EditorTokenLabel } from './EditorTokenEstimate';
+import type { BranchSearchHit } from '../shared/branch-search';
+import { focusSearchRange } from './ChatTextarea';
 
 function SummarySource({ chatId, revision, turnId, ordinal }: {
   chatId: string; revision: number; turnId: string; ordinal?: number;
@@ -39,26 +41,43 @@ function SummarySource({ chatId, revision, turnId, ordinal }: {
   </details>;
 }
 
-export function SummaryInspection({ reportDirty, snapshot, node, historical, selected, locked, inspect, saved, run, previewDelete }: {
+export type SummarySearchTarget = { hit: Extract<BranchSearchHit, { kind: 'summary' }>; branchRevision: number; edit: boolean };
+
+export function SummaryInspection({ initialSearch, reportDirty, snapshot, node, historical, selected, locked, inspect, saved, run, previewDelete }: {
+  initialSearch: SummarySearchTarget | null;
   reportDirty: (dirty: boolean) => void; snapshot: MemorySnapshot; node: SummaryNode; historical: boolean; selected: Set<string>; locked: boolean;
   inspect: (node: SummaryNode) => void; saved: () => void; run: (action: () => Promise<unknown>) => Promise<boolean>;
   previewDelete: (node: SummaryNode) => void;
 }) {
   useLocale();
   const estimateId = useId();
-  const [edit, setEdit] = useState<{ summary: string; text: string; revision: number } | null>(null);
   const summaryKey = refKey(node);
+  const versions = snapshot.context.summaries.filter(version => version.id === node.id && version.approved).sort((a, b) => b.revision - a.revision);
+  const latest = versions[0]?.revision === node.revision;
+  const canEdit = latest && !historical && !locked;
+  const [match, setMatch] = useState(initialSearch?.hit);
+  if (match && refKey(match) !== summaryKey) setMatch(undefined);
+  const [edit, setEdit] = useState<{ summary: string; text: string; revision: number } | null>(() => initialSearch?.edit && canEdit
+    ? { summary: summaryKey, text: node.text, revision: snapshot.revision } : null);
   if (edit && edit.summary !== summaryKey) setEdit(null);
   const dirty = Boolean(edit && edit.summary === summaryKey && edit.text !== node.text);
   useLayoutEffect(() => { reportDirty(dirty); return () => reportDirty(false); }, [dirty, reportDirty]);
   const summaryText = useRef<HTMLDivElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const arrival = useRef(initialSearch);
   useLayoutEffect(() => { summaryText.current?.scrollTo(0, 0); }, [summaryKey]);
+  useLayoutEffect(() => {
+    if (!arrival.current) return;
+    const target = editor.current ?? summaryText.current?.querySelector<HTMLElement>('mark');
+    target?.scrollIntoView({ block: 'center' });
+    if (editor.current) focusSearchRange(editor.current, node.text, arrival.current.hit);
+    else target?.focus({ preventScroll: true });
+    arrival.current = null;
+  }, [node.text]);
   const countPath = `/chats/${snapshot.id}/context/summaries/${node.id}/versions/${node.revision}/token-count`;
   const retained = useBranchReads();
   const count = useRetainedRead(retained.counts, countPath, async signal =>
     (await api<SummaryTokenCount>(countPath, 'GET', undefined, signal)).tokens);
-  const versions = snapshot.context.summaries.filter(version => version.id === node.id && version.approved).sort((a, b) => b.revision - a.revision);
-  const latest = versions[0]?.revision === node.revision;
   const stale = staleSummarySources(snapshot.turnSources, snapshot.context).has(refKey(node));
   const represented = selectionRepresents(snapshot.context, node);
   const summariesEnabled = snapshot.summariesEnabled;
@@ -92,13 +111,15 @@ export function SummaryInspection({ reportDirty, snapshot, node, historical, sel
     }}>
       <label>
         <EditorTokenLabel id={estimateId} label={t('summary_inspection.summary_text')} value={edit.text} options={{ omitBlank: true }} />
-        <textarea className="summary-edit-text" aria-label={t('summary_inspection.summary_text')} aria-describedby={estimateId}
+        <textarea ref={editor} className="summary-edit-text" aria-label={t('summary_inspection.summary_text')} aria-describedby={estimateId}
           required maxLength={1_000_000} value={edit.text} onChange={event => setEdit({ ...edit, text: event.target.value })} />
       </label>
       <p className="field-help small muted">{t("summary_inspection.an_unchanged_save_does_nothing_changed_text")}</p>
       <div className="actions"><button disabled={locked || edit.revision !== snapshot.revision || !edit.text.trim()}>{t("summary_inspection.save_summary_edit")}</button><button type="button" className="quiet" onClick={() => setEdit(null)}>{t("app.cancel_edit")}</button></div>
       {edit.revision !== snapshot.revision && <p role="status">{t("summary_inspection.the_chat_changed_cancel_and_reopen_the")}</p>}
-    </form></EditorTokenEstimates> : <><div ref={summaryText} className="prose summary-text" role="region" aria-label={t("summary_inspection.summary_text")} tabIndex={0}>{node.text}</div>{!historical && latest && <button type="button" className="quiet" disabled={locked} onClick={() => setEdit({ summary: summaryKey, text: node.text, revision: snapshot.revision })}>{t("summary_inspection.edit_summary")}</button>}</>}
+    </form></EditorTokenEstimates> : <><div ref={summaryText} className="prose summary-text" role="region" aria-label={t("summary_inspection.summary_text")} tabIndex={0}>{match
+      ? <>{node.text.slice(0, match.start)}<mark className="story-search-match" tabIndex={-1}>{node.text.slice(match.start, match.end)}</mark>{node.text.slice(match.end)}</>
+      : node.text}</div>{!historical && latest && <button type="button" className="quiet" disabled={locked} onClick={() => setEdit({ summary: summaryKey, text: node.text, revision: snapshot.revision })}>{t("summary_inspection.edit_summary")}</button>}</>}
     {!historical && latest && !edit && <button type="button" className="quiet" disabled={locked} onClick={() => previewDelete(node)}>{t("summary_inspection.delete_summary")}</button>}
     <details><DisclosureSummary>{t("summary_inspection.source_turns_and_dependencies")}</DisclosureSummary><pre>{JSON.stringify({ id: node.id, turns: node.turns, children: node.children, earlierContext: node.prior, reconciledCorrections: node.corrections ?? [] }, null, 2)}</pre>
       {node.turns.slice(0, 30).map(source => <SummarySource key={source.turnId} chatId={snapshot.id}

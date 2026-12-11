@@ -140,7 +140,7 @@ it('interrupts running work, discards unapproved repair candidates, and makes no
   db.sqlite.prepare('INSERT INTO summaries (id,revision,chat_id,data) VALUES (?,?,?,?)').run(nodeId,0,chatId,JSON.stringify(node));
   const job: ContextJob = { id: jobId,chatId,status: 'awaiting_review',mode: 'repair',generationId: null,config: requireValue(snap.context.preset),sourceRevision: snap.revision,historyTurnIds: snap.turns.map(turn => turn.id),stepCount: 1,error: null,createdAt: '',updatedAt: '' };
   db.sqlite.prepare('INSERT INTO context_jobs VALUES (?,?,?,?,?)').run(jobId,chatId,randomUUID(),'{}',JSON.stringify(job));
-  db.sqlite.prepare('INSERT INTO context_steps VALUES (?,?,?)').run(stepId,jobId,JSON.stringify({ id: stepId,jobId,operation: { level: 1,turnIds: [],children: [] },request: null,status: 'candidate',result: { id: nodeId,revision: 0 },before: { selected: [],archivedTurnIds: [] },after: null,inputBefore: 1,inputAfter: null,error: null,createdAt: '' }));
+  db.sqlite.prepare('INSERT INTO context_steps (id,job_id,data) VALUES (?,?,?)').run(stepId,jobId,JSON.stringify({ id: stepId,jobId,operation: { level: 1,turnIds: [],children: [] },request: null,status: 'candidate',result: { id: nodeId,revision: 0 },before: { selected: [],archivedTurnIds: [] },after: null,inputBefore: 1,inputAfter: null,error: null,createdAt: '' }));
   const generation = db.begin(db.snapshot(chatId).revision,randomUUID(),'Pending input',chatId); db.checkpoint(generation.id,'Partial reply','Partial reasoning');
   const portable = await exported(backups); expect(portable.includes(Buffer.from('UNAPPROVED_REPAIR_TEXT'))).toBe(false);
   db.finish(generation.id,'cancelled','Partial reply',null,null,'Partial reasoning');

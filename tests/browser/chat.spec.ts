@@ -1,7 +1,7 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { enterModel } from './model-picker-helpers';
 import { chooseNewMarker, confirmLeaveEditor, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
-import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
+import { openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
 import { expect, devices, type Page } from '@playwright/test';
 import { test as isolatedTest } from './isolated-app';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
@@ -72,10 +72,11 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
-  await expect(page.getByTestId('request-body')).toBeHidden();
-  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  await expect(page.getByTestId('request-body')).toContainText('I enter the tower.');
-  const preview = JSON.parse((await page.getByTestId('request-body').textContent())!);
+  await expect(page.getByRole('tabpanel', { name: 'Request', exact: true })).toBeHidden();
+  await page.getByRole('tab', { name: 'Request', exact: true }).click();
+  const previewField = await revealRequestJson(page);
+  await expect(previewField).toHaveValue(/I enter the tower\./);
+  const preview = JSON.parse(await previewField.inputValue());
   await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const firstTurn = page.getByRole('article', { name: 'Turn 1', exact: true });
@@ -103,12 +104,12 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
 
   await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Request inspector');
-  await expect(phone.getByTestId('request-body')).toBeHidden();
-  await phone.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  await expect(phone.getByTestId('request-body')).toContainText('I enter the tower.');
+  await expect(phone.getByRole('tabpanel', { name: 'Request', exact: true })).toBeHidden();
+  await phone.getByRole('tab', { name: 'Request', exact: true }).click();
+  await expect(await revealRequestJson(phone)).toHaveValue(/I enter the tower\./);
   await phone.getByRole('button', { name: 'Inspect request', exact: true }).click();
   await phone.getByRole('dialog').getByRole('button', { name: /succeeded/ }).first().click();
-  const saved = JSON.parse((await phone.getByTestId('request-body').textContent())!);
+  const saved = JSON.parse(await (await revealRequestJson(phone)).inputValue());
   await expect(firstTurn.locator('.turn-usage')).toHaveCount(0);
   const captured = await request.get('/__test/requests').then((response) => response.json());
   expect(saved).toEqual(preview);
@@ -242,8 +243,8 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  const preview = JSON.parse((await page.getByTestId('request-body').textContent())!);
+  await page.getByRole('tab', { name: 'Request', exact: true }).click();
+  const preview = JSON.parse(await (await revealRequestJson(page)).inputValue());
   expect(preview.messages[0].content).toBe('Play Moon in a story with Visitor.');
   expect(preview.messages.at(-2).content).toBe('Character profile:\nScenario:\nAn observatory');
   expect(preview.messages.at(-1).content).toBe('After history: Moon answers.');

@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { openChatTool } from './chat-tools';
+import { openChatTool, revealRequestJson } from './chat-tools';
 import { test, expect } from '@playwright/test';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import type { ContextJobDetails } from '../../src/shared/context';
@@ -225,8 +225,8 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
   await expect(inspector.getByRole('button', { name: 'Inspect request', exact: true }))
     .toHaveAttribute('aria-description', /Repair summary.*succeeded/i);
-  await inspector.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  expect(JSON.parse(await inspector.getByTestId('request-body').innerText())).toEqual(lastModelCheck!.request!.body);
+  await inspector.getByRole('tab', { name: 'Request', exact: true }).click();
+  expect(JSON.parse(await (await revealRequestJson(page)).inputValue())).toEqual(lastModelCheck!.request!.body);
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   expect(securityErrors).toEqual([]);
 });

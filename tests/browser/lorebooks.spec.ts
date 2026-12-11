@@ -1,7 +1,7 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { dismissWarning } from './warning-dialog';
 import { confirmLeaveEditor, openLibraryActions, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
-import { openChatTool, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
+import { openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
 import { test, expect, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -166,10 +166,11 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await openChatTool(page, 'Request inspector');
   await page.getByRole('tab', { name: 'Context', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory, admitted');
-  await page.getByRole('tab', { name: 'Request JSON', exact: true }).click();
-  await expect(page.getByTestId('request-body')).toContainText('silver crescent');
-  await expect(page.getByTestId('request-body')).not.toContainText('@@role');
-  await expect(page.getByTestId('request-body')).not.toContainText('human-only');
+  await page.getByRole('tab', { name: 'Request', exact: true }).click();
+  const body = await revealRequestJson(page);
+  await expect(body).toHaveValue(/silver crescent/);
+  await expect(body).not.toHaveValue(/@@role/);
+  await expect(body).not.toHaveValue(/human-only/);
   await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByLabel('Your next turn')).toBeEnabled();
@@ -177,7 +178,9 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   const chat = snapshot.chats.find(item => item.title === 'Lore browser story');
   expect(chat).toBeDefined();
   if (!chat) throw new Error('Missing browser chat.');
-  const saved: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  const chatState = (): Promise<ChatSnapshot> => page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  await expect.poll(async () => (await chatState()).generations[0]?.status).toBe('succeeded');
+  const saved = await chatState();
   expect(saved.settings.connectionId).toBe(connection.id);
   const generation = saved.generations[0];
   if (!generation) throw new Error('Missing saved generation.');
@@ -195,7 +198,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await expect(deletion).toHaveCount(0);
   expect(saved.settings.lorebookId).toBe(originalBook?.id);
   expect((await library(page)).characters.find(card => card.name === 'Moon keeper')?.lorebookId).toBe(saved.settings.lorebookId);
-  const afterCancel: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  const afterCancel = await chatState();
   expect(afterCancel.settings.lorebookId).toBe(saved.settings.lorebookId);
   await bookRow.getByRole('heading').getByRole('button').click();
   await page.getByLabel('Lore content', { exact: true }).fill('The Moon Gate now bears a golden sun.');
@@ -209,7 +212,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await region.getByText('Moon Gate memory, admitted', { exact: false }).click();
   await expect(region).toContainText('silver crescent');
   await expect(region).not.toContainText('golden sun');
-  const after: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  const after = await chatState();
   expect(after.generations[0]?.request).toEqual(saved.generations[0]?.request);
   expect(await page.request.get(`/api/chats/${chat.id}/generations/${generation.id}/request`).then(response => response.json())).toEqual(historical);
   await navigateWorkspace(page, 'Story');
@@ -219,7 +222,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await choose(page, 'Lorebook', 'None selected');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Your next turn' })).toBeVisible();
-  const unlinked: ChatSnapshot = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
+  const unlinked = await chatState();
   expect(unlinked.settings.lorebookId).toBeNull();
   expect(unlinked.turns).toEqual(after.turns);
   expect(unlinked.generations[0]?.request).toEqual(saved.generations[0]?.request);

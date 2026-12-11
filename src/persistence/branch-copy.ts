@@ -116,7 +116,7 @@ export function copyBranchContent(db: Database.Database, source: EngineSnapshot,
         before: copySelection(step.before), after: step.after && copySelection(step.after),
         request: step.request && requestWithLocalSources(step.request),
       };
-      insertRow(db, 'context_steps', { id: copy.id, job_id: id, data: JSON.stringify(copy) });
+      insertRow(db, 'context_steps', { ...row, id: copy.id, job_id: id, data: JSON.stringify(copy) });
     }
   }
   db.prepare(`INSERT INTO guidance_versions SELECT ?,version,text,kind,source,NULL,updated_at

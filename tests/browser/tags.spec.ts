@@ -45,7 +45,15 @@ test('filters with AND, preserves character drafts through catalog edits, and ma
   await page.getByLabel('Character description', { exact: true }).fill('Draft survives catalog operations');
   await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
   await openManager(page);
-  await manager(page).getByRole('button', { name: 'New tag', exact: true }).click(); await manager(page).getByLabel('New tag name', { exact: true }).fill('tag-new, punctuation'); await manager(page).getByRole('button', { name: 'Create tag', exact: true }).click();
+  await manager(page).getByRole('button', { name: 'New tag', exact: true }).click();
+  await manager(page).getByRole('button', { name: 'Create tag', exact: true }).click();
+  const newTag = manager(page).getByLabel('New tag name', { exact: true });
+  await expect(newTag).toBeFocused();
+  await expect(manager(page).getByRole('alert')).toHaveText('Fill in this field.');
+  await newTag.press('Escape');
+  await expect(newTag).toBeFocused();
+  await expect(manager(page).getByRole('alert')).toHaveCount(0);
+  await newTag.fill('tag-new, punctuation'); await manager(page).getByRole('button', { name: 'Create tag', exact: true }).click();
   await expect(manager(page).getByRole('checkbox', { name: 'tag-new, punctuation', exact: true })).toBeVisible();
   await manager(page).getByRole('checkbox', { name: 'tag-adventure', exact: true }).check();
   await manager(page).getByRole('button', { name: 'Rename', exact: true }).click();

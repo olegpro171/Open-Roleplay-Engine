@@ -12,6 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { inspectedReasoning, inspectedRequest } from '../src/persistence/request-history.js';
 import { Store } from '../src/persistence/store.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import type { Provider } from '../src/provider/openai.js';
@@ -37,12 +38,17 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
   const calls: { request: RequestPreview; apiKey: string }[] = [];
   type OutputMode = 'normal' | 'uniform' | 'unchanged' | 'near' | 'placeholder' | 'refusal' | 'russian-refusal' | 'length' | 'huge' | 'transport';
   let mode: OutputMode = 'normal';
+  let emitReasoning = false;
   let storyReply = 'Leon pockets the brass key.';
   let nextModes: OutputMode[] = [];
   let holdAt = -1, release: (() => void) | null = null;
-  const provider: Provider = { async stream(request, apiKey, _signal, onText) {
+  const provider: Provider = { async stream(request, apiKey, _signal, onText, onReasoning) {
     calls.push({ request, apiKey });
     const summary = request.body.model === 'summary-model';
+    if (emitReasoning) {
+      onReasoning?.('Considering ');
+      onReasoning?.(apiKey + ' privately.');
+    }
     const outcome = nextModes.shift() ?? mode;
     if (summary && outcome === 'transport') throw new Error('private-upstream-body');
     let old: string | undefined;
@@ -74,6 +80,7 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
   };
   cleanup.push(async () => { release?.(); await coordinator.shutdown(); store.close(); rmSync(directory, { recursive: true, force: true }); });
   return { get store() { return store; }, get coordinator() { return coordinator; }, state, start, idle, resume, calls, imported, chatId, connectionId, contextId, behavior,
+    enableReasoning() { emitReasoning = true; },
     setStoryReply(text: string) { storyReply = text; },
     setNextModes(values: typeof nextModes) { nextModes = [...values]; },
     setMode(value: typeof mode) { mode = value; }, holdNext(offset = 1) { holdAt = calls.length + offset; }, release() { release?.(); release = null; holdAt = -1; },
@@ -146,6 +153,7 @@ it('uses English for extraction and promotion, and keeps the existing language w
 
 it('pages Story and memory attempts together without showing reused steps or loading bodies', async () => {
   const f = fixture(8);
+  f.enableReasoning();
   await f.idle(f.start('step'));
   const step = f.store.contexts.details(f.state().context.jobs[0].id).steps[0];
   const previous = f.state();
@@ -154,6 +162,7 @@ it('pages Story and memory attempts together without showing reused steps or loa
   const story = f.coordinator.start(f.state().revision, randomUUID(), 'Mira turns toward the door.', f.chatId);
   await expect.poll(() => f.store.generation(story.generationId)?.status).toBe('succeeded');
   const first = f.store.requestHistory(f.chatId, { page: 1, limit: 1, selected: `memory:${step.id}` });
+  expect(f.store.generation(story.generationId)?.request?.response).toMatchObject({ finishReason: 'stop', text: 'Leon pockets the brass key.' });
   expect(first).toMatchObject({
     totalPages: expect.any(Number),
     items: [{ source: 'generation', kind: 'response', requestAvailable: true }],
@@ -162,6 +171,12 @@ it('pages Story and memory attempts together without showing reused steps or loa
   const second = f.store.requestHistory(f.chatId, { page: 2, limit: 1 });
   expect(second.items).toMatchObject([{ id: `memory:${step.id}`, source: 'memory' }]);
   expect(second.items[0]).not.toHaveProperty('request');
+  for (const attempt of [first.items[0], second.items[0]]) {
+    expect(attempt.resultStatus).toBe('saved');
+    expect(inspectedReasoning(f.store.sqlite, f.chatId, attempt.source, attempt.requestId)).toBe('Considering … privately.');
+    expect(inspectedReasoning(f.store.sqlite, 'main', attempt.source, attempt.requestId)).toBeUndefined();
+    expect(JSON.stringify(inspectedRequest(f.store.sqlite, f.chatId, attempt.source, attempt.requestId))).not.toContain('Considering');
+  }
   const unrelated = f.store.requestHistory('main', { page: 1, limit: 20, selected: `memory:${step.id}` });
   expect(unrelated.selected).toBeNull();
   const before = f.calls.length;
@@ -169,18 +184,31 @@ it('pages Story and memory attempts together without showing reused steps or loa
   expect(f.calls).toHaveLength(before);
 });
 
-it.each([['placeholder', 'succeeded'], ['huge', 'succeeded'], ['transport', 'failed'], ['length', 'failed']] as const)(
+it.each([['placeholder', 'succeeded'], ['huge', 'succeeded'], ['transport', 'failed'], ['length', 'succeeded']] as const)(
   'reports the request result for %s independently of whether a summary was saved', async (mode, status) => {
     const f = fixture(8);
+    f.enableReasoning();
     f.setMode(mode);
     const id = f.start('step');
     expect((await f.idle(id)).status).toBe('failed');
     const before = f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items;
     expect(before).toMatchObject([{ status, error: status === 'succeeded' ? null : expect.any(String) }]);
+    expect(inspectedReasoning(f.store.sqlite, f.chatId, 'memory', before[0].requestId)).toBe('Considering … privately.');
+    expect(before[0].resultStatus).toBe(status === 'succeeded' ? 'rejected' : null);
     expect(JSON.stringify(before)).not.toContain('private-upstream-body');
     await f.resume();
     expect(f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items).toEqual(before);
   });
+
+it('does not repeat a paid Memory request when saving its response fails', async () => {
+  const f = fixture(8);
+  f.store.sqlite.exec(`CREATE TEMP TRIGGER fail_recording BEFORE UPDATE OF reasoning_text ON context_steps
+    BEGIN SELECT RAISE(ABORT,'synthetic write failure'); END`);
+  const job = await f.idle(f.start('step', { maxRetries: 1 }));
+  expect(job).toMatchObject({ status: 'failed', errorMessage: { key: 'inspector.recording_failed' } });
+  expect(f.calls).toHaveLength(1);
+  expect(f.state().context.summaries).toHaveLength(0);
+});
 
 it('records a completed suggested-turn request even if the answer exceeds the editor limit', async () => {
   const f = fixture(1, 2_500);
@@ -822,7 +850,7 @@ describe('durable imported-session preparation', () => {
   });
 
   it('stops during a later request, retains saved progress and ignores late results', async () => {
-    const f = fixture(); f.holdNext(2);
+    const f = fixture(); f.enableReasoning(); f.holdNext(2);
     const id = f.start();
     await expect.poll(() => f.calls.length).toBe(2);
     const saved = f.state().context;
@@ -835,6 +863,9 @@ describe('durable imported-session preparation', () => {
     expect(f.state().context.selected).toEqual(saved.selected);
     expect(f.store.requestHistory(f.chatId, { page: 1, limit: 10 }).items.map(step => step.status))
       .toEqual(['cancelled', 'succeeded']);
+    const cancelled = f.store.contexts.steps(id).at(-1)!;
+    expect(inspectedReasoning(f.store.sqlite, f.chatId, 'memory', cancelled.id)).toBe('Considering … privately.');
+    expect(cancelled.request?.response?.text).toBeUndefined();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(f.state().context.summaries).toHaveLength(1);
     expect((await f.idle(f.start())).status).toBe('succeeded');
@@ -842,7 +873,7 @@ describe('durable imported-session preparation', () => {
   });
 
   it('recovers interrupted preparation without issuing another model request', async () => {
-    const f = fixture(); await f.idle(f.start('step')); f.holdNext();
+    const f = fixture(); await f.idle(f.start('step')); f.enableReasoning(); f.holdNext();
     const id = f.start(), selected = f.state().context.selected;
     await expect.poll(() => f.calls.length).toBe(2);
     // Shut down while the provider still holds the request, then release the late result.
@@ -850,7 +881,10 @@ describe('durable imported-session preparation', () => {
     await f.resume();
     expect(f.store.contexts.job(id).status).toBe('interrupted');
     expect(f.state().context.selected).toEqual(selected); expect(f.calls).toHaveLength(2);
-    expect(f.store.contexts.steps(id)[0].status).toBe('interrupted');
+    const [step] = f.store.contexts.steps(id);
+    expect(step.status).toBe('interrupted');
+    expect(inspectedReasoning(f.store.sqlite, f.chatId, 'memory', step.id)).toBe('Considering … privately.');
+    expect(step.request?.response?.text).toBeUndefined();
   });
 
   it('ignores a late cancelled result after clearing memory', async () => {

@@ -311,7 +311,9 @@ describe('durable response variants', () => {
       { role: 'user', content: 'Options for Character:\n\n1. Original A.\n\n2. Edited B. {{user}}\n\nTry again, You.\n\nKeep ' + guidance },
       { role: 'assistant', content: 'Post-history.' },
     ]);
-    expect(f.calls.at(-1)).toEqual(request);
+    const { recordedAt, response, responseReceived, ...assembled } = request;
+    expect(assembled).toEqual(f.calls.at(-1));
+    expect({ recordedAt, response, responseReceived }).toMatchObject({ recordedAt: expect.any(String), responseReceived: true, response: { finishReason: 'stop' } });
     const exported = prepareTranscriptExport(f.store, tmpdir(), 'main', f.state().revision);
     try {
       expect(readFileSync(exported.source.path, 'utf8').trim().split('\n').slice(1).map(line => JSON.parse(line).mes))
@@ -380,7 +382,8 @@ describe('durable response variants', () => {
     expect(f.regen(id, undefined, false)).toBe(attempt);
     expect(() => f.regen(id)).toThrow('identity');
     expect(f.calls).toHaveLength(1);
-    expect(f.store.generation(attempt)?.request).toEqual(f.calls[0]);
+    expect(f.store.generation(attempt)?.request).toEqual({ ...f.calls[0], recordedAt: expect.any(String),
+      responseReceived: true, response: expect.objectContaining({ finishReason: 'stop' }) });
   });
 
   it('reserves the action before choosing the recent-history suffix', async () => {

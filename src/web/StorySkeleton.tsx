@@ -69,7 +69,7 @@ export function StorySkeleton({ sidebarVisible, showCharacterPicture, showSpeake
           </div>
         </div>
         <div className="chat-page-actions">
-          {[0, 1, 2, 3, 4, 5, 6].map(row => <div className="story-skeleton-action" key={row}>
+          {[0, 1, 2, 3, 4, 5, 6, 7].map(row => <div className="story-skeleton-action" key={row}>
             <span className="story-skeleton-line story-skeleton-icon" /><span className="story-skeleton-line story-skeleton-action-label" />
           </div>)}
         </div>

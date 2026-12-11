@@ -38,13 +38,13 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
   const skeleton = page.locator('.story-skeleton');
   const loadingText = page.getByText('Loading your story…', { exact: true });
   const conversation = page.getByRole('region', { name: 'Conversation' });
-  const layout = async ({ theme, displayCharacterPicture, sidebarVisible, chatId = chat.id, fail = false, capture = false, open }: {
+  const layout = async ({ theme, displayCharacterPicture, sidebarVisible, showSpeakerNames = true, chatId = chat.id, fail = false, capture = false, open }: {
     theme: Theme; displayCharacterPicture: boolean; sidebarVisible: boolean;
-    chatId?: string; fail?: boolean; capture?: boolean; open?: () => Promise<void>;
+    showSpeakerNames?: boolean; chatId?: string; fail?: boolean; capture?: boolean; open?: () => Promise<void>;
   }) => {
     const current = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     const saved = await page.request.put('/api/application/appearance', { headers, data: {
-      revision: current.revision, settings: { ...current.settings, theme, displayCharacterPicture },
+      revision: current.revision, settings: { ...current.settings, theme, displayCharacterPicture, showSpeakerNames },
     } });
     expect(saved.ok(), await saved.text()).toBe(true);
     if (!open) await page.evaluate(({ chatId, sidebarVisible }) => {
@@ -110,7 +110,9 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
     if (!fail) await page.unroute(path);
   };
 
-  const checkReloadLayout = async (pictured: boolean, sidebarVisible = true) => {
+  const checkReloadLayout = async ({ pictured, sidebarVisible = true, showSpeakerNames = true }: {
+    pictured: boolean; sidebarVisible?: boolean; showSpeakerNames?: boolean;
+  }) => {
     await page.setViewportSize({ width: 1440, height: 844 });
     const theme = await page.locator('html').getAttribute('data-theme');
     const sidebar = page.getByRole('complementary', { name: 'Current chat' });
@@ -121,6 +123,17 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
     }
     if (pictured) sections.push('.chat-character-portrait');
     const loadedSections = sidebarVisible ? await Promise.all(sections.map(selector => sidebar.locator(selector).boundingBox())) : [];
+    const loadedActions = await sidebar.locator('.chat-page-actions > button').count();
+    const expectedNames = showSpeakerNames ? 4 : 0;
+    const checkTranscript = async () => {
+      await expect(skeleton.locator('.part-heading:visible')).toHaveCount(expectedNames);
+      return skeleton.locator('.story-skeleton-prose').evaluateAll(parts => parts.map(part => part.getBoundingClientRect().top));
+    };
+    const checkTranscriptPosition = async (firstPaint: number[]) => {
+      const actual = await checkTranscript();
+      expect(actual).toHaveLength(firstPaint.length);
+      for (const [index, y] of actual.entries()) expect(Math.abs(y - firstPaint[index])).toBeLessThan(2);
+    };
     if (sidebarVisible) expect(loadedSections[1]?.height).toBeGreaterThan(34);
     const checkSidebar = async () => {
       const loadingSidebar = skeleton.locator('.chat-details');
@@ -128,7 +141,7 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
         await expect(loadingSidebar).toBeHidden();
         return;
       }
-      await expect(loadingSidebar.locator('.chat-page-actions > *')).toHaveCount(7);
+      await expect(loadingSidebar.locator('.chat-page-actions > *')).toHaveCount(loadedActions);
       if (!pictured) await expect(loadingSidebar.locator('.chat-character-portrait')).toHaveCount(0);
       for (const [index, selector] of sections.entries()) {
         const expected = loadedSections[index];
@@ -163,24 +176,33 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
       await expect(skeleton).toBeVisible();
       await expect(skeleton).toHaveCSS('display', 'grid');
       await checkSidebar();
+      const desktopTranscript = await checkTranscript();
       const variant = !sidebarVisible ? 'sidebar-hidden' : pictured ? 'pictured' : 'without-picture';
       await page.screenshot({ path: testInfo.outputPath(`story-first-paint-${theme}-${variant}-1440.png`) });
+      let phoneTranscript: number[] | undefined;
       if (pictured && sidebarVisible) {
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(skeleton.locator('.chat-details')).toBeHidden();
         await expect(skeleton.locator('.composer-field')).toBeInViewport({ ratio: 1 });
+        phoneTranscript = await checkTranscript();
         await page.screenshot({ path: testInfo.outputPath(`story-first-paint-${theme}-${variant}-390.png`) });
         await page.setViewportSize({ width: 1440, height: 844 });
       }
       const requestedSession = page.waitForRequest(sessionPath);
       releaseClient();
       await requestedSession;
-      await expect(page.getByText('Opening ORE…', { exact: true })).toHaveCount(0);
+      await expect(loadingText).toBeAttached();
       await checkSidebar();
+      await checkTranscriptPosition(desktopTranscript);
       const requestedStory = page.waitForRequest(storyPath);
       releaseSession();
       await requestedStory;
       await checkSidebar();
+      await checkTranscriptPosition(desktopTranscript);
+      if (phoneTranscript) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await checkTranscriptPosition(phoneTranscript);
+      }
     } finally {
       releaseClient();
       releaseSession();
@@ -193,13 +215,13 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
   };
 
   for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
-    await layout({ theme, sidebarVisible: true, displayCharacterPicture: true, capture: true });
-    await checkReloadLayout(true);
+    await layout({ theme, sidebarVisible: true, displayCharacterPicture: true, showSpeakerNames: false, capture: true });
+    await checkReloadLayout({ pictured: true, showSpeakerNames: false });
   }
   await layout({ theme: 'dark', sidebarVisible: false, displayCharacterPicture: true });
-  await checkReloadLayout(false, false);
+  await checkReloadLayout({ pictured: false, sidebarVisible: false });
   await layout({ theme: 'dark', sidebarVisible: true, displayCharacterPicture: false });
-  await checkReloadLayout(false);
+  await checkReloadLayout({ pictured: false });
 
   const { revision } = await page.request.get(`/api/chats/${chat.id}`).then(response => response.json());
   const targetMode = await page.request.put(`/api/chats/${chat.id}/selections`, { headers, data: { revision, settings: {
@@ -208,7 +230,7 @@ test('the story skeleton follows the sidebar and picture layout and gives way to
   } } });
   expect(targetMode.ok(), await targetMode.text()).toBe(true);
   await expect(page.getByRole('complementary', { name: 'Current chat' }).locator('.sidebar-limit')).toHaveText('Input target32,000');
-  await checkReloadLayout(false);
+  await checkReloadLayout({ pictured: false });
 
   await layout({ theme: 'dark', sidebarVisible: true, displayCharacterPicture: true, chatId: 'main', fail: true });
 

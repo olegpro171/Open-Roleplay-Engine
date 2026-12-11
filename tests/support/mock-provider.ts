@@ -6,7 +6,7 @@ export async function startMockProvider() {
   let modelMode: 'normal' | 'error' | 'invalid' | 'redirect' | number = 'normal';
   const waiting: (() => void)[] = [];
   let usageDetails: Record<string, unknown> = {};
-  let mode: 'guidance-change' | 'guidance-unchanged' | 'normal' | 'refusal' | 'repair-unchanged' | 'hold' | 'hold-first-token' | 'markdown' | 'reasoning' | 'reasoning-only' | 'scroll-stream' | 'broken' | 'empty' | 'error' | 'padded' | 'whitespace' | 'placeholder' | 'no-usage' | 'bad-usage' | number = 'normal';
+  let mode: 'summary-reasoning' | 'guidance-change' | 'guidance-unchanged' | 'normal' | 'refusal' | 'repair-unchanged' | 'hold' | 'hold-first-token' | 'markdown' | 'reasoning' | 'reasoning-only' | 'scroll-stream' | 'broken' | 'empty' | 'error' | 'padded' | 'whitespace' | 'placeholder' | 'no-usage' | 'bad-usage' | 'http-json-error' | 'stream-error' | number = 'normal';
   const send = (response: ServerResponse, value: unknown) => response.write(`data: ${JSON.stringify(value)}\n\n`);
   const server = createServer(async (request, response) => {
     if (request.url === '/v1/models') {
@@ -27,6 +27,13 @@ export async function startMockProvider() {
     const currentMode = mode;
     const usage = { prompt_tokens: 321, completion_tokens: 17, total_tokens: 338, ...usageDetails };
     if (typeof currentMode === 'number') { response.writeHead(currentMode).end('upstream-secret-do-not-save'); return; }
+    if (currentMode === 'http-json-error') {
+      response.writeHead(429, { 'Content-Type': 'application/json', 'X-Provider-Private': 'upstream-header-secret' });
+      response.end(JSON.stringify({ error: {
+        code: request.headers.authorization, type: 'insufficient_quota', message: 'upstream-secret-do-not-save',
+      } }));
+      return;
+    }
     let repairText: string | null = null;
     try {
       const payload = JSON.parse(JSON.parse(body).messages.at(-1).content);
@@ -42,6 +49,13 @@ export async function startMockProvider() {
     const finish = () => {
       if (response.destroyed) return;
       if (currentMode === 'broken') { response.end(); return; }
+      if (currentMode === 'stream-error') {
+        send(response, { choices: [{ index: 0, delta: { reasoning: syntheticFailedReasoning }, finish_reason: null }] });
+        send(response, { choices: [], usage });
+        send(response, { error: { code: 'overloaded_error', message: 'upstream-secret-do-not-save' } });
+        response.end();
+        return;
+      }
       if (!repairText && currentMode !== 'empty' && currentMode !== 'reasoning-only' && currentMode !== 'whitespace' && currentMode !== 'placeholder') send(response, { choices: [{ index: 0, delta: { content: currentMode === 'markdown' ? markdownReplyEnd : currentMode === 'padded' ? 'flickers. 🕯\r\n\r\n ' : 'flickers. 🕯' }, finish_reason: null }] });
       send(response, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
       if (currentMode !== 'no-usage') send(response, { choices: [], usage: currentMode === 'bad-usage' ? { prompt_tokens: -1, completion_tokens: 'wrong', total_tokens: 19 } : usage });
@@ -74,6 +88,8 @@ export async function startMockProvider() {
       response.flushHeaders();
       waiting.push(() => { firstToken(); waiting.push(finish); });
     } else {
+      if (currentMode === 'guidance-change') send(response, { choices: [{ index: 0, delta: { reasoning: 'Reviewing the edit.' }, finish_reason: null }] });
+      if (currentMode === 'summary-reasoning') send(response, { choices: [{ index: 0, delta: { reasoning: 'Reviewing the source turns.' }, finish_reason: null }] });
       firstToken();
       if (currentMode === 'hold' || currentMode === 'markdown') waiting.push(finish);
       else setTimeout(finish, 20);
@@ -92,6 +108,7 @@ export async function startMockProvider() {
   };
 }
 
+export const syntheticFailedReasoning = 'Keep the lantern in view.\nAnswer from the ferry keeper’s perspective.';
 export const syntheticReasoningStart = 'Consider the scene before answering.\n' + Array.from({ length: 80 }, (_, i) => `Reasoning line ${i + 1}: preserve the lantern and the quiet tower.\n`).join('');
 export const syntheticReasoningTail = 'The newest thought: keep the reply grounded in the scene.\n';
 export const markdownReplyStart = 'Mara says "*Stay';

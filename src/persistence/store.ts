@@ -1,3 +1,4 @@
+import { providerBaseUrl, providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { standardPresets } from '../shared/standard-presets.js';
 import { builtinCatalogToken, builtinMetadata, builtinStatuses, initializeBuiltinPresets, insertBuiltin, markInstalled, presetDigest } from './builtin-presets.js';
 import { inspectorHistory } from './request-history.js';
@@ -107,6 +108,14 @@ function retainGuidanceSetting(next: boolean | undefined, previous: boolean | un
   const automaticGuidanceEnabled = next ?? previous;
   // Older clients omit the setting and must not change the saved preference.
   return automaticGuidanceEnabled === undefined ? {} : { automaticGuidanceEnabled };
+}
+
+export function checkSelectedReply(complete: boolean, text: string, selected: string | null | undefined) {
+  if (complete && selected !== text) throw new AppError(500, 'invalid_response_variant', message('errors.the_saved_response_selection_is_inconsistent_the_transcript'));
+}
+
+function changedKeyEndpoint() {
+  return new AppError(422, 'saved_key_endpoint_changed', message('errors.enter_an_api_key_for_the_changed_endpoint'));
 }
 
 export class Store {
@@ -393,6 +402,13 @@ export class Store {
         })();
         version = 24;
       }
+      if (version === 24) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0025_request_reasoning.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 25');
+        })();
+        version = 25;
+      }
       this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
@@ -536,7 +552,7 @@ export class Store {
     return this.db.select().from(schema.turns).where(condition).orderBy(asc(schema.turns.position)).all().map(row => {
       const responses = variants.get(row.id) ?? [];
       const selected = responses.find(variant => variant.id === row.selectedVariantId);
-      if (row.complete && (!selected || selected.text !== row.assistantText)) throw new AppError(500, 'invalid_response_variant', message("errors.the_saved_response_selection_is_inconsistent_the_transcript"));
+      checkSelectedReply(row.complete, row.assistantText, selected?.text);
       return {
         id: row.id, position: row.position, complete: row.complete,
         ...(row.pinned ? { pinned: true } : {}),
@@ -834,6 +850,17 @@ export class Store {
     this.db.update(schema.library).set({ data, revision, updatedAt: new Date().toISOString() })
       .where(eq(schema.library.id, id)).run();
   }
+  // Both callers hold a write transaction covering the profile, credential and revisions.
+  private saveConnection(id: string, old: typeof schema.connections.$inferSelect | undefined, settings: ConnectionRecord, apiKey?: string) {
+    if (old && apiKey === undefined && providerBaseUrl(old.settings.endpoint) !== providerBaseUrl(settings.endpoint)
+      && this.connectionApiKey(id)) throw changedKeyEndpoint();
+    const revision = (old?.revision ?? -1) + 1;
+    this.db.insert(schema.connections).values({ id, settings, revision }).onConflictDoUpdate({
+      target: schema.connections.id, set: { updatedAt: new Date().toISOString(), settings, revision },
+    }).run();
+    if (apiKey !== undefined) this.db.insert(schema.credentials).values({ id, apiKey })
+      .onConflictDoUpdate({ target: schema.credentials.id, set: { apiKey } }).run();
+  }
   saveLibrary(expected: number, kind: LibraryKind, data: LibraryCharacter | LibraryPersona | PromptPreset | ContextPreset | ConnectionRecord | Lorebook, id?: string, apiKey?: string, tagIds?: string[], memoryImpactToken?: string) {
     if (kind === 'prompts') data = upgradePrompt(data);
     return this.sqlite.transaction(() => {
@@ -843,11 +870,7 @@ export class Store {
         const old = this.db.select().from(schema.connections).where(eq(schema.connections.id, identity)).get();
         if (id && !old) throw new AppError(404, 'item_not_found', message("errors.connection_not_found"));
         const settings = connectionRecordSchema.strip().parse(data);
-        const revision = (old?.revision ?? -1) + 1;
-        this.db.insert(schema.connections).values({ id: identity, settings, revision }).onConflictDoUpdate({
-          target: schema.connections.id, set: { updatedAt: new Date().toISOString(), settings, revision },
-        }).run();
-        if (apiKey !== undefined) this.db.insert(schema.credentials).values({ id: identity, apiKey }).onConflictDoUpdate({ target: schema.credentials.id, set: { apiKey } }).run();
+        this.saveConnection(identity, old, settings, apiKey);
       } else {
         const old = this.db.select().from(schema.library).where(and(eq(schema.library.id, identity), eq(schema.library.kind, kind))).get();
         if (id && !old) throw new AppError(404, 'item_not_found', message("errors.library_item_not_found"));
@@ -1553,11 +1576,7 @@ export class Store {
       const record = connectionSettings(connection);
       const settingsToSave = report && report.endpoint === record.endpoint && report.model === record.model
         ? { ...record, modelWindowReport: report } : record;
-      const revision = (old?.revision ?? -1) + 1;
-      this.db.insert(schema.connections).values({ id: connectionId, settings: settingsToSave, revision }).onConflictDoUpdate({
-        target: schema.connections.id, set: { updatedAt: new Date().toISOString(), settings: settingsToSave, revision },
-      }).run();
-      if (apiKey !== undefined) this.db.insert(schema.credentials).values({ id: connectionId, apiKey }).onConflictDoUpdate({ target: schema.credentials.id, set: { apiKey } }).run();
+      this.saveConnection(connectionId, old, settingsToSave, apiKey);
       this.saveSharedSettings(chatId, { ...settings, memoryMode: settings.memoryMode ?? previous.memoryMode, authorNote: settings.authorNote ?? previous.authorNote, connectionId,
         lorebookId: settings.lorebookId === undefined ? previous.lorebookId ?? null : settings.lorebookId,
         contextPresetId: settings.contextPresetId === undefined ? previous.contextPresetId ?? null : settings.contextPresetId }, memoryImpactToken);
@@ -1751,9 +1770,20 @@ export class Store {
     const id = this.chat(chatId).settings.connectionId ?? 'main';
     return this.db.select().from(schema.credentials).where(eq(schema.credentials.id, id)).get()?.apiKey ?? '';
   }
+  private connectionCredential(id: string) {
+    const row = this.db.select({ settings: schema.connections.settings, apiKey: schema.credentials.apiKey })
+      .from(schema.connections).leftJoin(schema.credentials, eq(schema.credentials.id, schema.connections.id))
+      .where(eq(schema.connections.id, id)).get();
+    if (!row) throw new AppError(404, 'connection_not_found', message('errors.connection_not_found'));
+    return row;
+  }
   connectionApiKey(id: string): string {
-    if (!this.db.select().from(schema.connections).where(eq(schema.connections.id, id)).get()) throw new AppError(404, 'connection_not_found', message("errors.connection_not_found"));
-    return this.db.select().from(schema.credentials).where(eq(schema.credentials.id, id)).get()?.apiKey ?? '';
+    return this.connectionCredential(id).apiKey ?? '';
+  }
+  keyForProviderRequest(id: string, url: string, resource: ProviderResource): string {
+    const { settings, apiKey } = this.connectionCredential(id);
+    if (apiKey && providerUrl(settings.endpoint, resource) !== url) throw changedKeyEndpoint();
+    return apiKey ?? '';
   }
   connection(id: string): Connection {
     const row = this.db.select().from(schema.connections).where(eq(schema.connections.id, id)).get();
@@ -1777,7 +1807,7 @@ export class Store {
     if (this.generation(id)?.status !== 'running') return false;
     this.db.update(schema.generations).set({ partialText, ...(reasoningText !== undefined ? { reasoningText } : {}), updatedAt: new Date().toISOString() }).where(eq(schema.generations.id, id)).run(); return true;
   }
-  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string, responseReceived = false) {
+  finish(id: string, status: Exclude<GenerationStatus, 'running' | 'interrupted'>, text: string, error: string | LocalizedMessage | null = null, usage: TokenUsage | null = null, reasoningText?: string) {
     const outcome = outcomeMessage(error);
     return this.sqlite.transaction(() => {
       const generation = this.generation(id);
@@ -1818,7 +1848,7 @@ export class Store {
       const discardOutput = status === 'cancelled' && (continuation || generation.turnId === null);
       this.db.update(schema.generations).set({
         status, partialText: discardOutput ? '' : text,
-        ...(responseReceived && generation.request ? { request: { ...generation.request, responseReceived: true } } : {}),
+        ...(discardOutput && generation.request ? { request: { ...generation.request, response: undefined } } : {}),
         reasoningText: discardOutput ? '' : (reasoningText ?? generation.reasoningText),
         error: outcome.error, errorMessage: outcome.errorMessage ?? null, usage, updatedAt: new Date().toISOString(),
       }).where(eq(schema.generations.id, id)).run();

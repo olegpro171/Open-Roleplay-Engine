@@ -2,6 +2,7 @@ import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createApp } from '../../src/server/app.js';
+import type { LauncherUpdateFile } from '../../src/server/launcher-update.js';
 import type { PublishLanHostname } from '../../src/server/lan-publication.js';
 import { AppError } from '../../src/core/errors.js';
 import { message } from '../../src/shared/localization.js';
@@ -13,9 +14,14 @@ import { startMockProvider } from './mock-provider.js';
 import { seedTranscript } from './transcript-fixture.js';
 import { seedStory } from './story-fixture.js';
 
-type BrowserAppOptions = { starterChat?: boolean; clientDirectory?: string; publishHostname?: PublishLanHostname };
+type BrowserAppOptions = {
+  starterChat?: boolean;
+  clientDirectory?: string;
+  publishHostname?: PublishLanHostname;
+  launcherUpdate?: LauncherUpdateFile;
+};
 
-export async function startBrowserApp(port = 0, { starterChat = true, clientDirectory = resolve('dist/client'), publishHostname }: BrowserAppOptions = {}) {
+export async function startBrowserApp(port = 0, { starterChat = true, clientDirectory = resolve('dist/client'), publishHostname, launcherUpdate }: BrowserAppOptions = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'roleplay-browser-'));
   let application: Awaited<ReturnType<typeof createApp>> | undefined;
   let provider: Awaited<ReturnType<typeof startMockProvider>> | undefined;
@@ -34,7 +40,7 @@ export async function startBrowserApp(port = 0, { starterChat = true, clientDire
     cpSync(clientDirectory, staticDirectory, { recursive: true });
     const mock = await startMockProvider();
     provider = mock;
-    application = await createApp({ database: join(directory, 'chat.sqlite'), staticDirectory,
+    application = await createApp({ database: join(directory, 'chat.sqlite'), staticDirectory, launcherUpdate,
       lan: { publishHostname: publishHostname ?? null, hostname: async () => {
         if (lanHostname === null) throw new AppError(503, 'lan_hostname_unavailable', message('errors.the_computer_s_local_hostname_could_not_be'));
         return lanHostname;
