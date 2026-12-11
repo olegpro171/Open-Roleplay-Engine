@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
+import { themeSchema } from '../../src/shared/appearance';
 import { defaultContextPreset } from '../../src/shared/context';
 import { summaryFileSchema } from '../../src/shared/summary-file';
 import { compactPrompt } from '../support/compact-prompt';
@@ -30,9 +31,8 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await openChatTool(page, 'Inspect memory');
-  const more = page.getByRole('button', { name: 'Summary file actions', exact: true });
-  const menu = page.getByRole('menu', { name: 'Summary file actions', exact: true });
-  const repair = page.getByRole('button', { name: 'Repair summaries', exact: true });
+  const more = page.getByRole('button', { name: 'Summary files', exact: true });
+  const menu = page.getByRole('menu', { name: 'Summary files', exact: true });
   const exportButton = menu.getByRole('menuitem', { name: 'Export all summaries in JSON', exact: true });
   const exportText = menu.getByRole('menuitem', { name: 'Export active as plain text', exact: true });
   const importButton = menu.getByRole('menuitem', { name: 'Import summaries from JSON', exact: true });
@@ -46,7 +46,7 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
   await expect(menu).toHaveCount(0);
   await expect(more).toBeFocused();
   await page.getByRole('button', { name: 'Save next summary', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: 'Inspect saved summary' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Branch coverage' }).getByRole('button', { name: /^Turns 1–3/ })).toBeVisible();
   const before = store.engineSnapshot('main');
   expect(before.context.summaries).toHaveLength(1);
   const requests = async () => page.request.get('/__test/requests').then(response => response.json());
@@ -102,7 +102,7 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
   await cancel.click();
 
   const appearancePath = '/api/application/appearance';
-  for (const theme of ['dark', 'light', 'midnight-black']) {
+  for (const theme of themeSchema.options) {
     const appearance = await page.request.get(appearancePath).then(response => response.json());
     const changed = await page.request.put(appearancePath, { headers, data: {
       revision: appearance.revision, settings: { ...appearance.settings, theme },
@@ -112,13 +112,10 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
     for (const width of theme === 'dark' ? [1440, 801, 800, 390] : [1440, 390]) {
       await page.setViewportSize({ width, height: 850 });
       await more.scrollIntoViewIfNeeded();
-      await expect(more).toHaveText('');
-      await expect(more).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(more).toHaveText('Summary files');
       const moreBox = await more.boundingBox();
-      const repairBox = await repair.boundingBox();
       expect(moreBox).not.toBeNull();
-      expect(repairBox).not.toBeNull();
-      expect(moreBox?.y).toBe(repairBox?.y);
+      expect(moreBox!.x + moreBox!.width).toBeLessThanOrEqual(width);
       await more.click();
       await expect(exportButton).toBeVisible();
       await expect(exportText).toBeEnabled();
@@ -153,7 +150,8 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
   await choose(JSON.stringify(file), 390);
   await review.getByRole('button', { name: 'Replace summaries' }).click();
   await expect(review).toHaveCount(0);
-  await expect(repair).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Repair summaries' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Branch coverage' })).toContainText(file.summaries[0].text);
   const after = store.engineSnapshot('main');
   expect(after.context.summaries.map(node => node.text)).toEqual([file.summaries[0].text]);
   expect(after.context.archivedTurnIds).toEqual(before.context.archivedTurnIds);

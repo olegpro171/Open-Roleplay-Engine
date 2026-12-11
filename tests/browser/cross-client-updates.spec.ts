@@ -15,6 +15,7 @@ async function updateSettings(scene: Awaited<ReturnType<typeof setupScene>>, cha
 test('Memory preserves a local choice while adopting another client’s input target', async ({ page }) => {
   const scene = await setupScene(page);
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   const before = await scene.state();
   const mode = before.settings.memoryMode === 'maximum' ? 'target' : 'maximum';
   const radio = page.getByRole('radio', { name: mode === 'maximum' ? 'Maximum compression' : 'Fit input target', exact: true });

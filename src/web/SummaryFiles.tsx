@@ -29,7 +29,7 @@ export function SummaryFiles({ branchId, revision, hasSelection, disabled, impor
         const file = event.target.files?.[0];
         event.target.value = '';
         if (file) setSelection({ file, revision });
-      }} renderTrigger={chooseFile => <ActionMenu label={t('summary_file.actions')} disabled={disabled} revision={revision} triggerRef={trigger}>
+      }} renderTrigger={chooseFile => <ActionMenu showLabel triggerIcon="FolderOutline" label={t('summary_file.actions')} disabled={disabled} revision={revision} triggerRef={trigger}>
         <button className="secondary" type="button" role="menuitem" tabIndex={-1} onClick={() => void exportSummaries('json')}>
           <Icon name="Upload" />{t('summary_file.export')}
         </button>

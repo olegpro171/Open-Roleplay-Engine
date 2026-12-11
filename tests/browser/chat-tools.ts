@@ -65,6 +65,11 @@ export async function openSidebarPromptPeek(page: Page) {
   await context.getByRole('button', { name: 'Prompt peek', exact: true }).click();
 }
 
+export async function openMemorySection(page: Page, name: 'Source turns and dependencies' | 'Technical details') {
+  const summary = page.locator('.memory-panel details > summary').filter({ hasText: new RegExp('^' + name + '$') });
+  if (await summary.locator('..').getAttribute('open') === null) await summary.click();
+}
+
 export async function openChatTool(page: Page, name: 'Chat settings' | 'Inspect memory' | 'Request inspector' | 'Chat branches' | 'Pinned turns') {
   await clickChatTool(page, name, 'Chat details');
 }

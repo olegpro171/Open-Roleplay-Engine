@@ -5,7 +5,8 @@ import { createPortal } from 'react-dom';
 import { refKey, type ContextOperation, type SummaryNode, type SummaryRef } from '../shared/context';
 
 type Props = {
-  nodes: SummaryNode[]; selected: Set<string>; stale: Set<string>; archived: Set<string>;
+  nodes: SummaryNode[]; selected: Set<string>; stale?: Set<string>; archived: Set<string>;
+  selectedLabel?: string;
   reusable?: SummaryRef | null;
   turnIds: string[]; operation: ContextOperation | null | undefined; levels: number; zoom: boolean;
   inspectedId: string | null;
@@ -15,7 +16,7 @@ type Props = {
 
 const compactSpanWidth = 5;
 
-export function MemoryTimeline({ nodes, selected, stale, archived, turnIds, operation, reusable, levels, zoom, inspectedId, inspect, deleting, restoring }: Props) {
+export function MemoryTimeline({ nodes, selected, stale, archived, selectedLabel, turnIds, operation, reusable, levels, zoom, inspectedId, inspect, deleting, restoring }: Props) {
   useLocale();
   const plot = useRef<HTMLDivElement>(null);
   const [plotWidth, setPlotWidth] = useState(0);
@@ -82,7 +83,7 @@ export function MemoryTimeline({ nodes, selected, stale, archived, turnIds, oper
     const status = selected.has(key) ? 'active' : 'retained';
     const row = bottom(node.level, key);
     const width = (range.end - range.start + 1) * turnWidth;
-    const banded = width < compactSpanWidth && !node.manual && !stale.has(key) && !deleting?.has(node.id);
+    const banded = width < compactSpanWidth && !node.manual && !stale?.has(key) && !deleting?.has(node.id);
     return [{ node, ...range, status, row, width, banded }];
   });
   const summaryBands: { start: number; end: number; row: number; status: string }[] = [];
@@ -101,11 +102,11 @@ export function MemoryTimeline({ nodes, selected, stale, archived, turnIds, oper
       {summaryBands.map(band => <div key={`${band.row}:${band.start}`} className={`summary-band ${band.status}`}
         style={{ ...span(band.start, band.end), bottom: band.row }} aria-hidden="true" />)}
       {spans.map(({ node, start, end, status, row, width, banded }) => {
-        const freshness = stale.has(refKey(node)) ? t("memory_timeline.stale") : t("memory_timeline.fresh");
-        const statusLabel = t(status === 'active' ? "labels.state.active" : "labels.state.retained");
+        const freshness = stale ? t(stale.has(refKey(node)) ? 'memory_timeline.stale' : 'memory_timeline.fresh') : '';
+        const statusLabel = status === 'active' ? selectedLabel ?? t('labels.state.active') : t('labels.state.retained');
         const label = `${start + 1}–${end + 1}`, text = t("memory_timeline.l_turns_revision", { level: node.level, label: label, status: statusLabel, freshness: freshness, value: node.manual ? t("interface.manually_edited") : '', revision: node.revision });
         const fits = width >= label.length * 6 + 14 + (node.manual ? 17 : 0);
-        return <button key={refKey(node)} data-summary-id={node.id} className={`summary-span ${status}${banded ? ' over-summary-band' : ''}${stale.has(refKey(node)) ? ' stale' : ''}${node.manual ? ' manual' : ''}${inspectedId === node.id ? ' inspected' : ''}${deleting?.has(node.id) ? ' deleting' : ''}`} style={{ ...span(start, end), bottom: row }} aria-pressed={inspectedId === node.id} aria-label={t("memory_timeline.level_summary_turns_to_revision", { level: node.level, value: start + 1, value2: end + 1, status: statusLabel, value3: deleting?.has(node.id) ? t("interface.will_be_deleted") : '', value4: node.manual ? t("interface.manually_edited_2") : '', freshness: freshness, revision: node.revision })} aria-describedby={hint?.text === text ? tooltipId : undefined} onPointerEnter={e => showHint(e.currentTarget, text)} onPointerLeave={() => setHint(null)} onFocus={e => showHint(e.currentTarget, text)} onBlur={() => setHint(null)} onClick={() => { setHint(null); inspect(node); }}>
+        return <button key={refKey(node)} data-summary-id={node.id} className={`summary-span ${status}${banded ? ' over-summary-band' : ''}${stale?.has(refKey(node)) ? ' stale' : ''}${node.manual ? ' manual' : ''}${inspectedId === node.id ? ' inspected' : ''}${deleting?.has(node.id) ? ' deleting' : ''}`} style={{ ...span(start, end), bottom: row }} aria-pressed={inspectedId === node.id} aria-label={t("memory_timeline.level_summary_turns_to_revision", { level: node.level, value: start + 1, value2: end + 1, status: statusLabel, value3: deleting?.has(node.id) ? t("interface.will_be_deleted") : '', value4: node.manual ? t("interface.manually_edited_2") : '', freshness: freshness, revision: node.revision })} aria-describedby={hint?.text === text ? tooltipId : undefined} onPointerEnter={e => showHint(e.currentTarget, text)} onPointerLeave={() => setHint(null)} onFocus={e => showHint(e.currentTarget, text)} onBlur={() => setHint(null)} onClick={() => { setHint(null); inspect(node); }}>
           {node.manual && (width >= 16 ? <Icon name="Edit" /> : <span className="compact-edit-mark" aria-hidden="true" />)}
           {fits && !banded ? label : ''}
         </button>;

@@ -118,7 +118,7 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('next-request.png') });
   await budgetWarning.getByRole('button', { name: 'Inspect memory', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Inspect memory', exact: true })).toBeVisible();
 });
 
 for (const width of [1440, 390]) test(`long edits scroll inside the composer with both actions in reach at ${width}px`, async ({ page }) => {
@@ -149,14 +149,17 @@ test('individual timeline turns have immediate hints and the context shortcut op
   const preset = snapshot.context.preset;
   if (!preset) throw new Error('Expected the saved memory preset');
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.getByRole('button', { name: 'Edit memory preset', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`context-preset-shortcut-${width}.png`) });
   }
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await page.locator('.turn-tick').first().hover();
   await expect(page.getByRole('tooltip')).toContainText('Turn 1');
   await page.screenshot({ path: test.info().outputPath('memory-tooltip.png') });
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByLabel('Input target', { exact: true }).fill('21000');
   await expect(page.getByRole('button', { name: 'Edit memory preset', exact: true })).toBeDisabled();
   await page.getByLabel('Input target', { exact: true }).fill(String(snapshot.settings.targetInputTokens));

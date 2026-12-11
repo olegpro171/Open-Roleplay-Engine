@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Icon, type IconName } from './Icon';
 import { capturePopupScroll, popupInput, restorePopupFocusAfterEscape, type PopupInput } from './popup-input';
 
-export function ActionMenu({ label, disabled, revision = null, align = 'end', placement = 'floating', bottomBoundaryRef, focusMode = 'item', triggerRef, triggerIcon = 'MoreHorizontal', triggerDescription, children }: {
+export function ActionMenu({ label, disabled, revision = null, align = 'end', placement = 'floating', bottomBoundaryRef, focusMode = 'item', triggerRef, triggerIcon = 'MoreHorizontal', triggerDescription, showLabel = false, children }: {
   label: string;
   disabled: boolean;
   revision?: number | null;
@@ -14,6 +14,7 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', pl
   triggerRef?: RefObject<HTMLButtonElement | null>;
   triggerIcon?: IconName;
   triggerDescription?: string;
+  showLabel?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
@@ -133,7 +134,7 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', pl
           event.preventDefault();
           show();
         }
-      }}><Icon name={triggerIcon} /></button>
+      }}><Icon name={triggerIcon} />{showLabel && label}</button>
     {menuHost && placement === 'workspace' && createPortal(<div ref={backdrop} className="workspace-menu-backdrop" aria-hidden="true"
       onMouseDown={event => event.preventDefault()} onClick={() => close(true)} />, menuHost)}
     {menuHost && createPortal(<div ref={panel} id={id} role="menu" aria-label={label}

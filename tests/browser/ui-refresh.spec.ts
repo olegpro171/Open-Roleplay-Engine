@@ -106,8 +106,10 @@ test('keeps chat and memory budget panels mounted during debounced and delayed r
     const response = await route.fetch();
     await gate; await route.fulfill({ response });
   });
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByLabel('Input target', { exact: true }).fill('700');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect.poll(() => planRequests).toBeGreaterThan(0);
   await expect(budget.locator('strong')).toHaveText(oldBudget!);
   expect(await budgetNode!.evaluate(node => node.isConnected)).toBe(true);

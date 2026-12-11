@@ -57,10 +57,12 @@ test('memory opens again without duplicate reads and guards unsaved settings on 
   });
   const target = page.getByLabel('Input target', { exact: true });
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await expect(target).toHaveValue('20000');
   await expect(page.getByTestId('memory-status')).toBeAttached();
   await page.keyboard.press('Escape');
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await expect(target).toHaveValue('20000');
   expect(reads).toHaveLength(2);
   await target.fill('19000');
@@ -81,6 +83,7 @@ test('memory opens again without duplicate reads and guards unsaved settings on 
   await updated;
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await expect(target).toHaveValue('18000');
   await expect(page.getByTestId('memory-status')).toBeAttached();
   await expect.poll(() => reads.length).toBe(4);

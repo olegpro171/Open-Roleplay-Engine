@@ -1675,17 +1675,13 @@ export function App() {
       busy={busy} working={working} run={command} sidebar={sidebar} returnToChat={returnToChat} leaveGuard={chatSettingsLeave}
       addConnection={() => openLibrary({ kind: 'connections', action: 'create', returnTo: 'settings' })}
       openLibraryItem={openLibrary} />}
-    {tab === 'memory' && snapshot && displayed?.snapshot.id === snapshot.id && (!summaryTarget || memoryRead.value) && <ChatWorkspace chatTitle={snapshot.settings.title}
-      sidebar={sidebar} returnToChat={() => leaveMemory(returnToChat)} actions={<button type="button" className="secondary"
-        onClick={() => leaveMemory(returnToChat)} aria-label={t('app.return_to_chat')} title={t('app.return_to_chat')}>
-        <Icon name="Close" /><span>{t('app.return_to_chat')}</span></button>}>
-      <Memory key={snapshot.id} initialSearch={summaryTarget} reopenSearch={() => leaveMemory(() => { returnToChat(); setSearchChat(snapshot.id); })}
+    {tab === 'memory' && snapshot && displayed?.snapshot.id === snapshot.id && (!summaryTarget || memoryRead.value) && <Memory
+        key={snapshot.id} sidebar={sidebar} returnToChat={() => leaveMemory(returnToChat)} initialSearch={summaryTarget} reopenSearch={() => leaveMemory(() => { returnToChat(); setSearchChat(snapshot.id); })}
         snapshot={displayed.snapshot} library={library} behavior={behaviorEditor} outcomes={composerNotices.outcomes} hasConnection={Boolean(snapshot.connection)} leaveGuard={memoryLeave}
         refreshId={displayed.refreshId} busy={busy || !memoryRead.value} run={command} preparation={preparing}
         openSettings={() => leaveMemory(() => setTab('settings'))} openPins={() => leaveMemory(openPins)} inspectRequest={id => leaveMemory(() => {
           setInspectorRequestId(id); setInspectorView(null); setTab('request');
-        })} editPreset={id => leaveMemory(() => openLibrary({ kind: 'contexts', id }))} />
-    </ChatWorkspace>}
+        })} editPreset={id => leaveMemory(() => openLibrary({ kind: 'contexts', id }))} />}
     {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}>
       <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
         selectedId={inspectorRequestId} select={id => {

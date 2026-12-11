@@ -103,7 +103,7 @@ Preparation can be stopped even when its turn is outside the visible transcript.
 
 ## Summary JSON
 
-In **Inspect memory**, open the More menu beside **Repair summaries** and choose **Export all summaries in JSON**. Edit the `text` fields in a JSON editor, then choose **Import summaries from JSON** in the same branch. The review shows how many saved versions the file replaces and how many turns its selection archives. Confirm **Replace summaries** to apply the entire file. An empty summary list, selection and cutoff explicitly replace memory with no summaries.
+In **Inspect memory**, open **Summary files** and choose **Export all summaries in JSON**. Edit the `text` fields in a JSON editor, then choose **Import summaries from JSON** in the same branch. The review shows how many saved versions the file replaces and how many turns its selection archives. Confirm **Replace summaries** to apply the entire file. An empty summary list, selection and cutoff explicitly replace memory with no summaries.
 
 **Export active as plain text** downloads the current branch’s committed selection as UTF-8 `.txt`, in chronological order with blank lines between summaries. Each block has the same layer and turn-range header as the story request, for example `[Memory L3, turns 1–27]`. The file preserves the selected versions’ saved prose, including when the Summary marker is disabled or the saved selection needs repair. Both exports use the same size limit. Use JSON when you intend to reimport the file.
 

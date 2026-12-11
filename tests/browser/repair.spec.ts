@@ -175,7 +175,7 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
     if ((await state()).context.jobs[0].status === 'succeeded') await expect(dialog).toHaveCount(0);
   }
   expect(approved).toBeGreaterThan(1); expect(approved).toBeLessThan(50);
-  await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toHaveCount(0);
   expect((await state()).context.summaries.filter(node => !node.approved)).toEqual([]);
   // A fresh source edit can be closed while its provider request is still in progress.
   await command(`/api/chats/${chat.id}/turns/${(await state()).turns[0].id}/user`, { revision: (await state()).revision, text: 'Mira hid the brass key.' }, 'PATCH');
@@ -216,12 +216,13 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   expect(latestText(automatic)).toEqual(latestText(beforeAutomatic));
   const autoDetails = await page.request.get(`/api/context/jobs/${automatic.context.jobs[0].id}`).then(response => response.json() as Promise<ContextJobDetails>);
   expect(autoDetails.steps.every(step => step.status === 'saved' && step.repairOutcome)).toBe(true);
+  await page.getByRole('tab', { name: 'Preparation history', exact: true }).click();
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await page.getByRole('option', { name: /repair, succeeded/ }).first().click();
   // A model check is an ordinary successful request even when its output changed nothing.
   const lastModelCheck = autoDetails.steps.filter(step => step.request).at(-1);
   expect(lastModelCheck?.repairOutcome).toBe('model_unchanged');
-  await page.getByRole('button', { name: 'Open in Request inspector', exact: true }).click();
+  await page.getByRole('button', { name: /Open (last request )?in Request inspector/i }).click();
   const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
   await expect(inspector.getByRole('button', { name: 'Inspect request', exact: true }))
     .toHaveAttribute('aria-description', /Repair summary.*succeeded/i);

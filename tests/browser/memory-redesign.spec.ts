@@ -300,7 +300,7 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   const summary = stopped.context.summaries[0];
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByRole('button', { name: 'Save next summary', exact: true })).toBeEnabled();
-  await expect(page.getByTestId('memory-status')).toHaveCount(0);
+  await expect(page.getByTestId('memory-status')).toContainText('Next batch available (turns 1–2)');
   const retained = page.locator(`[data-summary-id="${summary.id}"]`);
   const proposed = page.locator('.summary-span.preparing');
   await expect(retained).toHaveClass(/retained/);
@@ -317,6 +317,7 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   await write('PATCH', `${path}/context/summaries/${summary.id}`, {
     revision: stopped.revision, summaryRevision: summary.revision, text: correction,
   });
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByRole('button', { name: 'Edit memory preset', exact: true }).click();
   const batch = page.getByLabel('Turns per batch', { exact: true });
   await batch.fill('3');
@@ -475,7 +476,7 @@ test('Send pauses for deletion review, survives reload, and resumes only after c
   await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
   await stoppedNotice.getByRole('button', { name: 'Dismiss' }).press('Enter');
   await expect(stoppedNotice).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Inspect memory', exact: true })).toBeFocused();
   await expect(review).toHaveCount(0);
   expect((await state()).context.summaries.map(node => node.id)).toContain(summary.id);
   expect((await state()).turns.at(-1)?.complete).toBe(false);
@@ -582,17 +583,25 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await page.setViewportSize({ width: 1280, height: 950 });
   const { state, write } = await memoryStory(page, browserApp.url, 'Memory inspection switch', 120);
   await openChatTool(page, 'Inspect memory');
+  const countReads: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/token-count')) countReads.push(request.url()); });
   const saveNext = page.getByRole('button', { name: 'Save next summary', exact: true });
   for (const count of [1, 2]) {
     await saveNext.click();
     await expect.poll(async () => (await state()).context.selected.length).toBe(count);
   }
-  const picker = page.getByRole('combobox', { name: 'Inspect saved summary', exact: true });
-  const countReads: string[] = [];
-  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/token-count')) countReads.push(request.url()); });
-  await picker.click();
-  const list = page.getByRole('listbox', { name: 'Inspect saved summary', exact: true });
-  await list.getByRole('option').nth(1).click();
+  const coverage = page.getByRole('region', { name: 'Branch coverage' });
+  const first = coverage.getByRole('button', { name: /^Turns 1–2/ });
+  const second = coverage.getByRole('button', { name: /^Turns 3–4/ });
+  await expect(first).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Summary layers' })).toBeVisible();
+  await expect(second).toBeVisible();
+  const selectedBranch = await state();
+  const selectedText = selectedBranch.context.selected.map(ref => selectedBranch.context.summaries.find(node =>
+    node.id === ref.id && node.revision === ref.revision)!.text);
+  await expect(first).toContainText(selectedText[0].slice(0, 20));
+  await expect(coverage).toContainText('5–120');
+  await expect(page.getByRole('region', { name: 'Summary text', exact: true })).toHaveText(selectedText[0]);
   const authority = page.getByTestId('summary-authority');
   await expect(authority).toHaveText('Represented directly in the saved model input.');
   const tokenCount = page.getByText(/source turns?, [\d,]+ estimated text tokens/);
@@ -601,16 +610,25 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   const edit = page.getByRole('textbox', { name: 'Summary text', exact: true });
   const original = await edit.inputValue();
   await edit.fill('Unsaved edit in the first summary.');
-  await picker.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(edit).toHaveValue('Unsaved edit in the first summary.');
+  await page.getByRole('tab', { name: 'Preparation history' }).click();
+  await expect(page.getByRole('button', { name: 'Save summary edit', exact: true })).toBeHidden();
+  await page.getByRole('tab', { name: 'Preparation settings' }).click();
+  await expect(page.getByRole('button', { name: 'Save summary edit', exact: true })).toBeHidden();
+  await page.getByRole('tab', { name: 'Current memory' }).click();
+  await expect(edit).toHaveValue('Unsaved edit in the first summary.');
+  await page.setViewportSize({ width: 1280, height: 950 });
+  await second.scrollIntoViewIfNeeded();
   const before = await page.locator('.memory-panel').evaluate(node => node.scrollTop);
-  await list.getByRole('option').nth(2).click();
+  await second.click();
   const discard = page.getByRole('dialog', { name: 'Leave editor?' });
   await discard.getByRole('button', { name: 'Go back' }).click();
   await expect(edit).toHaveValue('Unsaved edit in the first summary.');
-  await picker.click();
-  await list.getByRole('option').nth(2).click();
+  await second.click();
   await discard.getByRole('button', { name: 'Leave editor' }).click();
   await expect(edit).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Summary text', exact: true })).toHaveText(selectedText[1]);
   expect(Math.abs(await page.locator('.memory-panel').evaluate(node => node.scrollTop) - before)).toBeLessThanOrEqual(2);
   await expect(tokenCount).toBeAttached();
   const timeline = page.getByLabel('Layered memory timeline', { exact: true });
@@ -638,6 +656,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await page.getByText('Source turns and dependencies', { exact: true }).click();
 
   for (const theme of themeSchema.options) {
+    await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
     const response = await page.request.get('/api/application/appearance');
     const appearance = appearanceStatusSchema.parse(await response.json());
     await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
@@ -648,6 +667,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
     await expect(save).toBeDisabled();
     for (const width of [1280, 801, 800, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
+      await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
       const close = page.getByRole('button', { name: 'Return to chat', exact: true });
       await expect(close).toBeInViewport();
       if (width <= 800) {
@@ -663,11 +683,21 @@ test('keeps the Memory view in place when switching summaries and localizes auth
       const panel = page.getByRole('region', { name: 'Memory', exact: true });
       await panel.evaluate(node => { node.scrollTop = 0; });
       expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-      const shortcut = panel.getByRole('button', { name: 'Preparation settings', exact: true });
-      await expect(shortcut).toHaveCount(0);
+      if (width === 390) {
+        const back = page.getByRole('button', { name: 'Back to coverage', exact: true });
+        if (await back.isVisible()) await back.click();
+        await second.click();
+        await expect(page.getByRole('region', { name: 'Summary text', exact: true })).toHaveText(selectedText[1]);
+        await back.click();
+        await expect(second).toBeFocused();
+        await expect(first).toBeVisible();
+      }
       if (width === 1280 || width === 390) {
+        await panel.evaluate(node => { node.scrollTop = 0; });
+        await expect(panel.getByRole('heading', { level: 1 })).toBeInViewport();
         await page.screenshot({ path: testInfo.outputPath(`memory-overview-${theme}-${width}.png`) });
       }
+      await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
       await settings.scrollIntoViewIfNeeded();
       await expectPreparationLayout(settings, { preset: 'Memory preset', edit: 'Edit memory preset', target: 'Input target', save: 'Save' },
         width === 1280 ? 'beside' : width === 320 ? 'below' : undefined);
@@ -683,6 +713,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
         await expect(save).toBeDisabled();
       }
     }
+    await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
     await page.setViewportSize({ width: 620, height: 844 });
     await expect(timeline.getByRole('img', { name: /^Turns 1–4/ })).toBeVisible();
     await expect(timeline.getByRole('button').first()).toHaveCSS('border-top-width', '1px');
@@ -702,9 +733,10 @@ test('keeps the Memory view in place when switching summaries and localizes auth
       } else {
         await expect(timeline.getByRole('button').first()).toHaveCSS('border-top-width', '1px');
       }
+      await timeline.getByRole('button').first().click();
       await page.getByRole('button', { name: 'Edit summary', exact: true }).click();
       expect((await edit.boundingBox())?.height).toBeGreaterThanOrEqual(300);
-      await page.screenshot({ path: testInfo.outputPath(`summary-editor-${theme}-${width}.png`) });
+      await page.locator('.summary-edit-form').screenshot({ path: testInfo.outputPath(`summary-editor-${theme}-${width}.png`) });
       await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
       const clear = page.locator('details.restore-memory');
       await clear.locator('summary').click();
@@ -732,6 +764,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await navigateWorkspace(page, 'История');
   await page.getByRole('button', { name: /О чате$/ }).click();
   await page.getByRole('button', { name: 'Просмотр памяти', exact: true }).click();
+  await page.getByRole('tab', { name: 'Настройки подготовки', exact: true }).click();
   const settings = page.getByRole('group', { name: 'Настройки подготовки', exact: true });
   const save = settings.getByRole('button', { name: 'Сохранить', exact: true });
   await page.setViewportSize({ width: 320, height: 844 });
@@ -740,9 +773,8 @@ test('keeps the Memory view in place when switching summaries and localizes auth
     preset: 'Пресет памяти', edit: 'Изменить пресет', target: 'Целевой размер входа', save: 'Сохранить',
   }, 'below');
   await settings.screenshot({ path: testInfo.outputPath('russian-memory-settings-320.png') });
-  const summaryPicker = page.getByRole('combobox', { name: 'Просмотр сохранённой сводки', exact: true });
-  await summaryPicker.click();
-  await page.getByRole('listbox', { name: 'Просмотр сохранённой сводки', exact: true }).getByRole('option').nth(1).click();
+  await page.getByRole('tab', { name: 'Текущая память', exact: true }).click();
+  await page.locator('.memory-coverage-list').getByRole('button').first().click();
   await expect(authority).toHaveText('Входит напрямую в сохранённый вход модели.');
 });
 
@@ -761,13 +793,16 @@ test('saves maximum compression across both editors and gauges input against cap
   expect((await state()).settings).toMatchObject({ memoryMode: 'maximum', targetInputTokens: 200 });
   await openChatTool(page, 'Inspect memory');
   const memory = page.getByRole('region', { name: 'Memory', exact: true });
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await expect(maximum).toBeChecked();
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input capacity/);
   await expect(memory).toContainText('Next batch available (turns 1–2)');
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
   await memory.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(memory).toContainText('Fully compacted. Verbatim turns: 2');
+  await expect(memory.getByTestId('memory-status')).toHaveText('Fully compacted.');
+  await expect(memory.getByText('Verbatim turns', { exact: true }).locator('..').getByRole('definition')).toHaveText('2');
   expect((await state()).context.archivedTurnIds).toHaveLength(4);
 
   const setTheme = async (theme: (typeof themeSchema.options)[number]) => {
@@ -780,6 +815,7 @@ test('saves maximum compression across both editors and gauges input against cap
     expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await panel.screenshot({ path: testInfo.outputPath(`${name}-${width}.png`), animations: 'disabled' });
   };
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   for (const theme of themeSchema.options) {
     await setTheme(theme);
     for (const width of [1280, 801, 800, 390]) {
@@ -811,9 +847,11 @@ test('saves maximum compression across both editors and gauges input against cap
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await memory.getByRole('radio', { name: 'Fit input target' }).check();
   await expect(memory.getByLabel('Input target', { exact: true })).toHaveValue('200');
   await memory.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '200');
   expect((await state()).settings.memoryMode).toBe('target');
   expect((await state()).context.archivedTurnIds).toHaveLength(4);
@@ -840,6 +878,7 @@ test('saves maximum compression across both editors and gauges input against cap
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Просмотр памяти', exact: true }).click();
+  await page.getByRole('tab', { name: 'Настройки подготовки', exact: true }).click();
   const configuration = page.locator('.memory-configuration');
   await configuration.getByRole('radio', { name: 'Максимальное сжатие', exact: true }).check();
   await expect(configuration.getByRole('group', { name: 'Повторы при подготовке', exact: true })
@@ -850,4 +889,122 @@ test('saves maximum compression across both editors and gauges input against cap
       await captureLayout(configuration, `memory-ru-${theme}`, width);
     }
   }
+});
+
+test('keeps an unsaved summary readable after another client clears memory', async ({ page, browserApp }) => {
+  const { state, path, write } = await memoryStory(page, browserApp.url, 'Concurrent summary edit', 8);
+  await openChatTool(page, 'Inspect memory');
+  await page.getByRole('button', { name: 'Save next summary', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit summary', exact: true }).click();
+  const text = page.getByRole('textbox', { name: 'Summary text', exact: true });
+  await text.fill('Mira still carries the brass key.');
+  await write('POST', path + '/context/clear', { revision: (await state()).revision });
+  await expect(page.getByRole('button', { name: 'Save summary edit', exact: true })).toBeDisabled();
+  await expect(text).toHaveValue('Mira still carries the brass key.');
+  await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
+  await expect(text).toHaveCount(0);
+  expect((await state()).context.summaries).toEqual([]);
+});
+
+test('pages chronological coverage and reads older or newer verbatim sources on demand', async ({ page, browserApp }) => {
+  const { state, read } = await memoryStory(page, browserApp.url, 'Coverage pages', 81);
+  const { store } = browserApp;
+  const chat = await state();
+  const turns = store.readTurnSources(chat.id);
+  const summaries = Array.from({ length: 20 }, (_, index) => ({
+    id: crypto.randomUUID(), revision: 0, level: 1, manual: false,
+    text: `Mira reached checkpoint ${index + 1}.`, turns: turns.slice(index * 2, index * 2 + 2), children: [], prior: [],
+  }));
+  const file = {
+    ...store.contexts.exportSummaries(chat.id, chat.revision).file,
+    summaries, selected: summaries.map(({ id, revision }) => ({ id, revision })),
+    archivedTurnIds: turns.slice(0, 40).map(turn => turn.turnId),
+  };
+  const { token } = store.contexts.importSummaries(chat.id, chat.revision, file);
+  store.contexts.importSummaries(chat.id, chat.revision, file, token);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.reload();
+  await openChatTool(page, 'Inspect memory');
+  const coverage = page.getByRole('region', { name: 'Branch coverage' });
+  const list = coverage.locator('.memory-coverage-list');
+  const rows = list.getByRole('button');
+  const detail = coverage.getByRole('region', { name: 'Coverage details' });
+  await expect(detail).toContainText('Mira reached checkpoint 1.');
+  expect(await list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  const [indexBounds, detailBounds] = await Promise.all([list.boundingBox(), detail.boundingBox()]);
+  expect(indexBounds!.y + indexBounds!.height).toBeLessThanOrEqual(detailBounds!.y + detailBounds!.height + 1);
+  const layers = page.getByRole('region', { name: 'Summary layers' });
+  const lastSummary = layers.getByRole('button').last();
+  const panel = page.getByRole('region', { name: 'Memory', exact: true });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await lastSummary.scrollIntoViewIfNeeded();
+    const before = await panel.evaluate(element => element.scrollTop);
+    await lastSummary.click();
+    await expect(lastSummary).toHaveAttribute('aria-pressed', 'true');
+    await expect(detail).toContainText('Mira reached checkpoint 20.');
+    expect(await panel.evaluate(element => element.scrollTop)).toBe(before);
+    if (width === 1280) {
+      expect(await list.evaluate(element => element.scrollTop > 0)).toBe(true);
+      await detail.getByRole('button', { name: 'Edit summary' }).click();
+      const draft = detail.getByRole('textbox', { name: 'Summary text' });
+      const save = detail.getByRole('button', { name: 'Save summary edit' });
+      await expect(draft).toBeFocused();
+      await expect(save).toBeDisabled();
+      await draft.fill('Unsaved edit to checkpoint 20.');
+      await expect(save).toBeEnabled();
+      await layers.locator('.memory-plot').click({ position: { x: 3, y: 3 } });
+      const warning = page.getByRole('dialog', { name: 'Leave editor?' });
+      await warning.getByRole('button', { name: 'Go back' }).click();
+      await expect(draft).toHaveValue('Unsaved edit to checkpoint 20.');
+      await detail.getByRole('button', { name: 'Cancel edit' }).click();
+      await lastSummary.focus();
+      await lastSummary.press('Escape');
+    } else {
+      await layers.locator('.memory-plot').click({ position: { x: 3, y: 3 } });
+    }
+    await expect(lastSummary).toHaveAttribute('aria-pressed', 'false');
+    await expect(detail).toHaveCount(0);
+    await expect(rows.filter({ hasText: 'checkpoint 20' })).toHaveAttribute('aria-pressed', 'false');
+  }
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toContainText('Mira reached checkpoint 1.');
+  await expect(rows.last()).toContainText('Mira reached checkpoint 20.');
+  await coverage.getByRole('button', { name: 'Next page' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('41–81');
+  let sourceReads = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/source')) sourceReads++; });
+  await rows.click();
+  const reader = coverage.getByRole('region', { name: 'Coverage details' });
+  await expect(reader.getByText('Turn 41 — current source text', { exact: true })).toBeVisible();
+  await reader.getByRole('button', { name: 'Next page' }).click();
+  const turn = reader.getByText('Turn 61 — current source text', { exact: true });
+  await expect(turn).toBeVisible();
+  expect(sourceReads).toBe(0);
+  await turn.click();
+  await expect(reader).toContainText('Turn 61. Mira carries the silver key.');
+  expect(sourceReads).toBe(1);
+  await reader.getByRole('button', { name: 'Back to coverage' }).click();
+  await expect(rows).toBeFocused();
+  await coverage.getByRole('button', { name: 'Previous page' }).click();
+  await expect(rows).toHaveCount(20);
+  expect(await read('/__test/requests')).toEqual([]);
+});
+
+test('uses the saved input target when maximum compression has no memory preset', async ({ page, browserApp }) => {
+  const { state, read, write, path } = await memoryStory(page, browserApp.url, 'Unselected memory preset', 2);
+  const chat = await state();
+  const { title, connectionId, promptId, characterId, personaId } = chat.settings;
+  await write('PUT', path + '/selections', { revision: chat.revision, settings: {
+    title, connectionId, promptId, characterId, personaId, memoryMode: 'maximum', contextPresetId: null, targetInputTokens: 10_000,
+  } });
+  await openChatTool(page, 'Inspect memory');
+  const current = page.getByRole('tabpanel', { name: 'Current memory', exact: true });
+  await expect(current.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input target/);
+  await expect(current.getByRole('meter')).toHaveAttribute('aria-valuemax', '10000');
+  await expect(page.getByTestId('memory-status')).toContainText('Current input fits.');
+  await expect(current.getByRole('button', { name: 'Prepare chat', exact: true })).toBeDisabled();
+  await expect(current.getByRole('region', { name: 'Branch coverage' })).toContainText('Turns 1–2');
+  expect(await read('/__test/requests')).toEqual([]);
 });

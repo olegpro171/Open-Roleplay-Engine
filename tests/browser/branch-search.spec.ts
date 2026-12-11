@@ -255,7 +255,11 @@ test('opens the exact historical summary and saves a correction to the current r
   await expect(summary).toHaveText(oldAccount);
   await expect(summary.locator('mark')).toHaveText(needle);
   await expect(page.getByRole('button', { name: 'Edit summary', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to search results', exact: true }).click();
+  const back = page.getByRole('complementary', { name: 'Current chat' }).getByRole('button', { name: 'Back to search results' });
+  await expect(back).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /Chat details$/, expanded: false }).click();
+  await back.click();
   await expect(search.dialog).toBeVisible();
   await expect(search.field).toHaveValue(query);
   await search.rows.filter({ hasText: 'Corrected account' }).getByRole('button', { name: 'Edit', exact: true }).click();

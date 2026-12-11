@@ -55,9 +55,9 @@ test('edits explicit markers, uses recent history, and enables preparation again
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByTestId('memory-status')).toContainText('Summaries are disabled');
-  await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Save next summary', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save next summary', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toHaveCount(0);
   const requests = () => page.request.get('/__test/requests').then(response => response.json() as Promise<{ body: object }[]>);
   const calls = (await requests()).length;
   await navigateWorkspace(page, 'Story');
@@ -97,6 +97,9 @@ test('edits explicit markers, uses recent history, and enables preparation again
   expect(memory.summaries.length).toBeGreaterThan(0);
   await command(`/api/library/${prompt.id}`, { revision: (await library()).revision, kind: 'prompts', data: { name: prompt.name, blocks: prompt.blocks } }, 'PUT');
   await expect(page.getByTestId('memory-status')).toContainText('Summaries are disabled');
+  const savedCoverage = page.getByRole('region', { name: 'Branch coverage' });
+  await expect(savedCoverage.getByRole('button', { name: /disabled in prompt/ }).first()).toBeVisible();
+  await expect(page.getByTestId('summary-authority')).toContainText('Summaries are disabled.');
   expect((await state()).context).toEqual(memory);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

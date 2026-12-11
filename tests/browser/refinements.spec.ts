@@ -78,10 +78,14 @@ test('live input inspection, budget recovery, provider usage and clearing every 
 
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByLabel('Input target', { exact: true }).fill('700');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Memory', exact: true }).getByRole('meter', { name: 'Input budget' })).toHaveClass(/overflow/);
-  await expect(page.locator('.budget')).toHaveCSS('background-color', 'rgb(27, 33, 42)');
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
+  const meter = page.getByRole('region', { name: 'Memory', exact: true }).getByRole('meter', { name: 'Input budget' });
+  await expect(meter).toHaveClass(/overflow/);
+  await expect(meter).toHaveAttribute('aria-valuetext', /over limit/i);
+  await expect(meter.locator('span')).toHaveCSS('background-color', 'rgb(212, 124, 122)');
   await page.getByRole('button', { name: 'Save next summary', exact: true }).click();
   await expect.poll(async () => (await state()).context.jobs[0]?.status).toBe('succeeded');
   const saved = await state();
@@ -101,7 +105,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
   await stopped.getByRole('button', { name: 'Dismiss' }).press('Enter');
   await expect(stopped).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Inspect memory', exact: true })).toBeFocused();
   const memoryStatus = page.getByTestId('memory-status');
   await expect(memoryStatus).toHaveText(targetWarning);
   await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
@@ -112,12 +116,14 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await expect(stopped).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
 
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByLabel('Input target', { exact: true }).fill('9999999');
   const saveTarget = page.waitForResponse(response => new URL(response.url()).pathname === `/api/chats/${chatId}/selections`
     && response.request().method() === 'PUT');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await saveTarget).status()).toBe(200);
   await expect.poll(async () => (await state()).settings.targetInputTokens).toBe(9_999_999);
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(memoryStatus).toHaveText('Current input fits.');
 
   const capped = { ...connection, contextWindow: required + 1 + connection.maxOutputTokens };
@@ -148,8 +154,10 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   const updatedPlan = page.waitForResponse(response => response.ok() && response.url().endsWith(`/api/chats/${chatId}/context/plan`));
   await command(`/api/library/${contextId}`, { revision: (await libraries()).revision, kind: 'contexts', data: preset }, 'PUT');
   await updatedPlan;
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByLabel('Input target', { exact: true }).fill('700');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Save next summary', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
@@ -320,7 +328,6 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   await page.reload();
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
-  await expect(page.getByRole('heading', { name: 'Summary layers' })).toBeVisible();
   const recent = page.getByRole('button', { name: 'Level 1 summary, turns 200 to 203, active, fresh, revision 0', exact: true });
   await expect(recent).toHaveText('');
   await recent.hover();
