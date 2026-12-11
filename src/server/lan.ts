@@ -1,6 +1,6 @@
 import { message, type LocalizedMessage } from '../shared/localization.js';
 import type { IncomingMessage } from 'node:http';
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../core/errors.js';
@@ -16,6 +16,9 @@ const savedSchema = z.object({
   certificateRequired: z.literal(true).optional(), version: z.literal(2), revision: z.number().int().nonnegative(), settings: lanSettingsSchema, binding: lanInterfaceSchema.nullable(),
 }).strict();
 const legacySchema = savedSchema.extend({ version: z.literal(1), settings: lanSettingsSchema.omit({ automatic: true }) });
+const rotationSchema = z.object({
+  revision: z.number().int().positive(), fingerprint: z.string().regex(/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/),
+}).strict();
 type Saved = z.infer<typeof savedSchema>;
 type Hostname = { state: 'available'; name: string } | { state: 'unavailable'; localized: LocalizedMessage };
 type Publication = { close: () => Promise<void>; retryAt: number };
@@ -36,6 +39,17 @@ const renewalCheckInterval = 24 * 60 * 60 * 1000;
 const discoveryInterval = 30_000;
 const publicationRetryInterval = 30_000;
 const resumeGap = 15_000;
+
+function writeLanFile(file: string, value: Saved | z.infer<typeof rotationSchema>) {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temporary, JSON.stringify(value) + '\n', { flag: 'wx', mode: 0o600, flush: true });
+    renameSync(temporary, file);
+  } catch (error) {
+    if (existsSync(temporary)) unlinkSync(temporary);
+    throw error;
+  }
+}
 
 // Keep raw key/parser/filesystem errors out of HTTP responses and diagnostics.
 async function certificateOperation<T>(operation: () => Promise<T> | T): Promise<T> {
@@ -85,6 +99,12 @@ export class LanAccess {
           this.saved = { ...saved, version: 2, settings: { enabled: saved.settings.enabled, automatic: true, interfaceId: null, port: 3000 } };
           this.upgradePending = true;
         } else this.saved = saved;
+        if (!this.saved.certificateRequired && existsSync(this.rotationFile)) {
+          const rotation = rotationSchema.parse(JSON.parse(readFileSync(this.rotationFile, 'utf8')));
+          if (rotation.revision === this.saved.revision + 1 && rotation.fingerprint === this.certificates.fingerprint()) {
+            this.saved.revision = rotation.revision;
+          }
+        }
         this.preferredInterface = this.saved.binding?.name ?? null;
       }
     } catch {
@@ -124,6 +144,28 @@ export class LanAccess {
     }));
   }
 
+  private get rotationFile() { return this.file + '.rotation'; }
+
+  private async replaceCertificate(next: Saved) {
+    // Publishing the authority is the commit point. Its public fingerprint
+    // ties the prepared revision to that exact record across a stop or file lock.
+    let prepared = false;
+    try {
+      await this.certificates.replace(fingerprint => {
+        // Checkpoint any earlier rotation before reusing its recovery file.
+        if (existsSync(this.rotationFile)) this.write(this.saved);
+        writeLanFile(this.rotationFile, { revision: next.revision, fingerprint });
+        prepared = true;
+      });
+      this.saved = next;
+    } finally {
+      if (prepared) {
+        try { this.write(this.saved); }
+        catch { /* Startup resolves the prepared revision against the installed root. */ }
+      }
+    }
+  }
+
   manageCertificate(value: unknown) {
     const { action, revision } = z.object({ action: z.enum(['create', 'replace', 'delete']), revision: z.number().int().nonnegative() }).strict().parse(value);
     return this.exclusive(async () => {
@@ -136,7 +178,7 @@ export class LanAccess {
       const commit = () => { this.write(next); this.saved = next; };
       await certificateOperation(async () => {
         if (action === 'replace') {
-          await this.certificates.replace(commit);
+          await this.replaceCertificate(next);
         } else if (action === 'create') {
           // A crash after disabling LAN can leave the retired key on disk.
           if (this.saved.certificateRequired) this.certificates.remove();
@@ -183,7 +225,8 @@ export class LanAccess {
     if (canConfigure && !this.saved.certificateRequired) {
       try { fingerprint = this.certificates.fingerprint(); } catch { /* The owner can delete a damaged authority. */ }
     }
-    return { hasCertificate: !this.saved.certificateRequired && this.certificates.exists(), fingerprint, certificateRequired: !!this.saved.certificateRequired, revision: this.saved.revision, settings: { ...this.saved.settings }, interfaces: this.interfaces(), runtime, canConfigure: canConfigure && !this.options.unavailable };
+    const firewallHelp = canConfigure && (process.platform === 'win32' || process.platform === 'linux') ? process.platform : null;
+    return { firewallHelp, hasCertificate: !this.saved.certificateRequired && this.certificates.exists(), fingerprint, certificateRequired: !!this.saved.certificateRequired, revision: this.saved.revision, settings: { ...this.saved.settings }, interfaces: this.interfaces(), runtime, canConfigure: canConfigure && !this.options.unavailable };
   }
 
   save(value: unknown): Promise<LanStatus> {
@@ -439,14 +482,9 @@ export class LanAccess {
       publication: null, discoveryDue: now + discoveryInterval, lastMonitor: now };
   }
   private write(saved: Saved) {
-    const temporary = `${this.file}.${randomUUID()}.tmp`;
-    try {
-      writeFileSync(temporary, JSON.stringify(saved) + '\n', { flag: 'wx', mode: 0o600, flush: true });
-      renameSync(temporary, this.file);
-    } catch (error) {
-      if (existsSync(temporary)) unlinkSync(temporary);
-      throw error;
-    }
+    writeLanFile(this.file, saved);
+    try { rmSync(this.rotationFile, { force: true }); }
+    catch { /* A checkpointed revision takes precedence over an older rotation file. */ }
   }
   private failure(error: unknown) {
     if (error instanceof AppError) return error.message;

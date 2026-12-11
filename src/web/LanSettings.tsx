@@ -46,7 +46,9 @@ function PhoneAddress({ listener, desktop }: { listener: Listener; desktop: bool
   </div>;
 }
 
-function ConnectionHelp({ listener, desktop }: { listener: Listener | null; desktop: boolean }) {
+function ConnectionHelp({ listener, desktop, firewallHelp }: {
+  listener: Listener | null; desktop: boolean; firewallHelp: LanStatus['firewallHelp'];
+}) {
   const address = listener && new URL(listener.ipv4Url);
   return <details>
     <DisclosureSummary>{t(desktop ? 'lan_settings.troubleshooting' : 'lan_settings.connection_details')}</DisclosureSummary>
@@ -60,7 +62,12 @@ function ConnectionHelp({ listener, desktop }: { listener: Listener | null; desk
       {listener && <label className="lan-address">{t('lan_settings.local_subnet')}
         <input className="settings-field" readOnly spellCheck={false} aria-describedby={desktop ? 'lan-vpn-help' : undefined} value={listener.subnet} />
       </label>}
-      {desktop && address && <details className="lan-firewall">
+      {desktop && address && firewallHelp === 'win32' && <details className="lan-firewall">
+        <DisclosureSummary>{t('lan_settings.windows_firewall_title')}</DisclosureSummary>
+        <p>{t('lan_settings.windows_network_profile')}</p>
+        <p>{t('lan_settings.windows_inbound_rule', { address: address.hostname, port: address.port })}</p>
+      </details>}
+      {desktop && address && firewallHelp === 'linux' && <details className="lan-firewall">
         <DisclosureSummary>{t('lan_settings.firewall_title')}</DisclosureSummary>
         <p>{t('lan_settings.firewall_intro')}</p><p>{t('lan_settings.ufw_preview')}</p>
         <code>sudo ufw --dry-run allow in on LAN_IFACE proto tcp from PHONE_IPV4 to {address.hostname} port {address.port}</code>
@@ -184,7 +191,7 @@ export function LanSettings({ autosave, serverUnavailable, desktop }: { desktop:
           </div>
         </div>
       </details>}
-      {(listener || (canManage && status.settings.enabled)) && <ConnectionHelp desktop={desktop} listener={listener} />}
+      {(listener || (canManage && status.settings.enabled)) && <ConnectionHelp desktop={desktop} listener={listener} firewallHelp={status.firewallHelp} />}
     </div>}
   </section>;
 }

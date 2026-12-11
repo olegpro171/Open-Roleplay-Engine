@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { createServer, connect } from 'node:tls';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createLanCertificates } from '../src/server/lan-certificates.js';
+import { LanAccess } from '../src/server/lan.js';
 
 let directory: string;
 let path: string;
@@ -88,6 +89,71 @@ it('keeps the installed authority and live identity if a replacement cannot comm
   await expect(ca.replace(() => { throw new Error('Settings write failed'); })).rejects.toThrow('Settings write failed');
   expect(await ca.forHostname(null, '127.0.0.1')).toEqual(identity);
   expect(await createLanCertificates(path).publicRoot()).toBe(original);
+});
+
+it.each([false, true])('preserves trust and revision across a blocked replacement and retry (settings also locked: %s)', async settingsLocked => {
+  const file = join(directory, 'lan.json');
+  const open = () => new LanAccess(file, () => {}, { interfaces: () => [] });
+  let lan = open();
+  const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+  try {
+    await lan.start();
+    const first = await lan.manageCertificate({ action: 'create', revision: 0 });
+    const rotate = { action: 'replace', revision: first.revision };
+    const root = await lan.publicRoot();
+    await vi.mocked(renameSync).withImplementation((from, to) => {
+      if (to === join(file + '.tls', 'authority.json') || (settingsLocked && to === file)) {
+        throw Object.assign(new Error('File is busy'), { code: 'EBUSY' });
+      }
+      fs.renameSync(from, to);
+    }, async () => { await expect(lan.manageCertificate(rotate)).rejects.toMatchObject({ code: 'lan_certificate_failed' }); });
+    expect(lan.status(true).revision).toBe(first.revision);
+    await lan.close();
+    lan = open();
+    await lan.start();
+    expect(await lan.publicRoot()).toBe(root);
+    const second = await lan.manageCertificate(rotate);
+    expect(second.revision).toBe(first.revision + 1);
+    expect(second.fingerprint).not.toBe(first.fingerprint);
+    await expect(lan.manageCertificate(rotate)).rejects.toMatchObject({ code: 'lan_conflict' });
+  } finally { await lan.close(); }
+});
+
+it('recovers the committed rotation when the settings file could not be updated', async () => {
+  const file = join(directory, 'lan.json');
+  const open = () => new LanAccess(file, () => {}, { interfaces: () => [] });
+  let lan = open();
+  const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
+  try {
+    await lan.start();
+    const first = await lan.manageCertificate({ action: 'create', revision: 0 });
+    const rotate = { action: 'replace', revision: first.revision };
+    await vi.mocked(renameSync).withImplementation((from, to) => {
+      if (to === file) throw Object.assign(new Error('Settings file locked'), { code: 'EACCES' });
+      fs.renameSync(from, to);
+    }, async () => {
+      const second = await lan.manageCertificate(rotate);
+      expect(second.revision).toBe(first.revision + 1);
+      expect(second.fingerprint).not.toBe(first.fingerprint);
+      await lan.close();
+      lan = open();
+      await lan.start();
+      expect(lan.status(true)).toMatchObject({ revision: second.revision, fingerprint: second.fingerprint });
+      await expect(lan.manageCertificate(rotate)).rejects.toMatchObject({ code: 'lan_conflict' });
+    });
+    const deleted = await lan.manageCertificate({ action: 'delete', revision: first.revision + 1 });
+    expect(deleted).toMatchObject({ revision: first.revision + 2, hasCertificate: false });
+  } finally { await lan.close(); }
+});
+
+it.skipIf(process.platform !== 'win32')('rotates after a transient sharing violation on the installed authority', async () => {
+  const ca = createLanCertificates(path);
+  const original = await ca.publicRoot();
+  vi.mocked(renameSync).mockImplementationOnce(() => { throw Object.assign(new Error('File is busy'), { code: 'EPERM' }); });
+  await ca.replace(() => {});
+  const installed = await createLanCertificates(path).publicRoot();
+  expect(installed).not.toBe(original);
+  expect(await ca.publicRoot()).toBe(installed);
 });
 
 it('renews the leaf while preserving the installed trust anchor and rejects an expired issuer', async () => {

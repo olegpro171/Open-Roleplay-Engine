@@ -135,7 +135,7 @@ it('starts off, requires owner authentication, and applies saved LAN settings wi
   expect(logout.status).toBe(200);
   expect(logout.headers['set-cookie']?.join(';')).toContain('Secure');
   const remoteStatus = await phone('/api/application/lan', { authenticated: true });
-  expect(lanStatusSchema.parse(JSON.parse(remoteStatus.body)).canConfigure).toBe(false);
+  expect(lanStatusSchema.parse(JSON.parse(remoteStatus.body))).toMatchObject({ canConfigure: false, firewallHelp: null });
   expect((await save({ enabled: false })).statusCode).toBe(200);
   await expect(phone()).rejects.toThrow();
   expect((await status()).runtime.state).toBe('off');
@@ -526,11 +526,16 @@ it('limits peers to private addresses in the selected subnet and offers only eli
   const adapter = (address: string, netmask = '255.255.255.0') => ({ address, netmask, family: 'IPv4' as const, mac: '02:00:00:00:00:01', internal: false, cidr: null });
   expect(lanInterfaces({
     en0: [adapter('192.168.5.10')], ethernet: [adapter('10.1.2.3', '255.255.0.0')],
+    'VMware Network Adapter VMnet8': [adapter('192.168.170.1')],
+    'VirtualBox Host-Only Network #2': [adapter('192.168.56.1')],
+    'VirtualBox Host-Only Ethernet Adapter': [adapter('192.168.57.1')],
+    'AmneziaVPN': [adapter('10.8.0.1')], 'Wi-Fi': [adapter('192.168.1.20')],
     utun0: [adapter('10.9.8.7')], docker0: [adapter('172.17.0.1')],
     public: [adapter('8.8.8.8')], pointToPoint: [adapter('10.0.0.2', '255.255.255.255')],
     invalidMask: [adapter('192.168.1.3', '255.0.255.0')], loopback: [{ ...adapter('127.0.0.1'), internal: true }],
   }).map(item => ({ name: item.name, address: item.address, prefix: item.prefix }))).toEqual([
     { name: 'en0', address: '192.168.5.10', prefix: 24 }, { name: 'ethernet', address: '10.1.2.3', prefix: 16 },
+    { name: 'Wi-Fi', address: '192.168.1.20', prefix: 24 },
   ]);
   expect(isPrivateIPv4('172.16.0.1')).toBe(true);
   expect(isPrivateIPv4('172.31.255.254')).toBe(true);

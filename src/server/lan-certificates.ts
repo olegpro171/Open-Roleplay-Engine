@@ -37,15 +37,13 @@ async function generateAuthority(now: number): Promise<Authority> {
     key: issuerKey.export({ format: 'pem', type: 'pkcs8' }).toString() };
 }
 
-async function installAuthorityDirectory(staging: string, directory: string) {
+async function renameAuthority(source: string, destination: string) {
   for (let attempt = 0; ; attempt++) {
-    try { renameSync(staging, directory); return; }
+    try { renameSync(source, destination); return; }
     catch (error) {
-      // Another initializer can publish its complete directory first.
-      if (lstatSync(directory, { throwIfNoEntry: false })) return;
       if (process.platform !== 'win32' || attempt >= installRetries || !(error instanceof Error)
           || !('code' in error) || !['EPERM', 'EACCES', 'EBUSY'].includes(String(error.code))) throw error;
-      // Windows can briefly deny renaming the directory after its record is flushed.
+      // Windows readers can briefly hold a handle without delete sharing.
       await delay(installRetryDelay);
     }
   }
@@ -58,7 +56,11 @@ async function loadOrCreateAuthority(directory: string): Promise<Authority> {
       const authority = await generateAuthority(Date.now());
       writeFileSync(join(staging, authorityFile), JSON.stringify(authority), { flag: 'wx', mode: 0o600, flush: true });
       // Atomically publish both private key and certificate chain.
-      await installAuthorityDirectory(staging, directory);
+      try { await renameAuthority(staging, directory); }
+      catch (error) {
+        // Another initializer can publish its complete directory first.
+        if (!lstatSync(directory, { throwIfNoEntry: false })) throw error;
+      }
     } finally { await rm(staging, { recursive: true, force: true, maxRetries: installRetries, retryDelay: installRetryDelay }); }
   }
   return readRecord(directory);
@@ -104,18 +106,21 @@ export function createLanCertificates(directory: string) {
       if (!lstatSync(directory, { throwIfNoEntry: false })) return null;
       return new X509Certificate(readRecord(directory).root).fingerprint256;
     },
-    async replace(commitRevision: () => void) {
+    async replace(prepareRevision: (fingerprint: string) => void) {
       if (!lstatSync(directory).isDirectory()) throw new Error('Invalid LAN authority directory.');
       const record = await generateAuthority(Date.now());
       const temp = join(directory, 'authority.next');
       rmSync(temp, { force: true });
       try {
         writeFileSync(temp, JSON.stringify(record), { flag: 'wx', mode: 0o600, flush: true });
-        commitRevision();
-        renameSync(temp, join(directory, authorityFile));
-        authority = undefined;
-        cached = undefined;
-      } finally { rmSync(temp, { force: true }); }
+        prepareRevision(new X509Certificate(record.root).fingerprint256);
+        await renameAuthority(temp, join(directory, authorityFile));
+      } catch (error) {
+        rmSync(temp, { force: true });
+        throw error;
+      }
+      authority = undefined;
+      cached = undefined;
     },
     remove() {
       if (!lstatSync(directory, { throwIfNoEntry: false })) return;

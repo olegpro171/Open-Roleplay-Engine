@@ -12,6 +12,7 @@ export const lanInterfaceSchema = z.object({
   id: z.string(), name: z.string(), address: z.ipv4(), netmask: z.ipv4(), prefix: z.number().int().min(8).max(30),
 }).strict();
 export const lanStatusSchema = z.object({
+  firewallHelp: z.enum(['win32', 'linux']).nullable().default(null),
   revision: z.number().int().nonnegative(),
   settings: lanSettingsSchema,
   interfaces: z.array(lanInterfaceSchema),
