@@ -111,6 +111,7 @@ for (const width of [1440, 390]) {
         await expect(page.getByRole('listbox', { name: label, exact: true }).getByRole('option')).toHaveText(expected);
         await trigger.press('Escape');
       };
+      await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
       await checkOptions('Memory preset', ['No memory preset', ...fixtures[1].order]);
       await navigateWorkspace(page, 'Libraries');
       await selectLibraryCategory(page, 'Memory presets');
