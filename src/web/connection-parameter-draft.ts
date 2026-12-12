@@ -6,7 +6,7 @@ import type { LocalizedMessage } from '../shared/localization';
 import { validationMessage } from '../shared/localization-validation';
 import { LocalizedError, message } from './localization';
 
-export type ConnectionField = NumericConnectionParameter | 'customParameters' | 'name' | 'endpoint' | 'apiKey' | 'model';
+export type ConnectionField = NumericConnectionParameter | 'customParameters' | 'name' | 'endpoint' | 'apiKey' | 'model' | `price.${string}`;
 
 export class ConnectionFieldError extends LocalizedError {
   constructor(message: LocalizedMessage, readonly field: ConnectionField = 'customParameters', readonly offset = 0) {
@@ -76,14 +76,18 @@ function parseCustomObject(parameters: string): Record<string, unknown> {
   return { ...custom };
 }
 
+export function decimalInput(text: string) {
+  return /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(text)
+    ? Number(text.replace(',', '.')) : Number.NaN;
+}
+
 function builtInValues(builtInParameters: BuiltInParameterDraft, allowIncomplete: boolean) {
   const values: Record<string, unknown> = {};
   for (const key of numericKeys) {
     const text = builtInParameters.numbers[key]?.trim();
     if (!text) continue;
     const schema = numericConnectionParameters[key];
-    const value = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(text)
-      ? Number(text.replace(',', '.')) : Number.NaN;
+    const value = decimalInput(text);
     if (!schema.safeParse(value).success) {
       if (allowIncomplete) continue;
       const range = { min: String(schema.minValue), max: String(schema.maxValue) };

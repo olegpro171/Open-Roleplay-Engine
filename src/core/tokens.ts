@@ -5,11 +5,14 @@ import type { Message, RequestPreview, TokenCounting } from '../shared/contracts
 // previews and preparation steps can reuse counts without retaining whole chats.
 const cache = new Map<string, number>();
 let characters = 0;
+
+// Special-looking content remains literal text rather than injected framing.
+const textTokens = (text: string) => encode(text, { disallowedSpecial: new Set<string>() });
+
 export function countText(text: string): number {
   const saved = cache.get(text);
   if (saved !== undefined) { cache.delete(text); cache.set(text, saved); return saved; }
-  // Special-looking content remains literal text rather than injected framing.
-  const tokens = encode(text, { disallowedSpecial: new Set<string>() }).length;
+  const tokens = textTokens(text).length;
   if (text.length <= 100_000) {
     cache.set(text, tokens); characters += text.length;
     while (cache.size > 512 || characters > 2_000_000) {
@@ -20,6 +23,16 @@ export function countText(text: string): number {
   return tokens;
 }
 
+/** Even an appended character can change the last token of the old text. */
+export function countTextPrefix(left: string, right: string): number {
+  if (left === right) return countText(left);
+  const a = textTokens(left), b = textTokens(right);
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return i;
+}
+
+export const inputFramingTokens = 3;
 export const messageFramingTokens = (role: Message['role']) => 3 + countText(role);
 
 export function countNonblankText(text: string): number {
@@ -38,7 +51,7 @@ export function withRequestMessageTokens(request: RequestPreview): RequestPrevie
 export function countInput(messages: Message[]) {
   const contentTokens = messages.map(message => countText(message.content));
   // Shared small allowance, deliberately independent of the endpoint's template.
-  const framingTokens = 3 + messages.reduce((sum, message) => sum + messageFramingTokens(message.role), 0);
+  const framingTokens = inputFramingTokens + messages.reduce((sum, message) => sum + messageFramingTokens(message.role), 0);
   const counting: TokenCounting = {
     kind: 'reference', tokenizer: 'o200k_base', implementation: 'gpt-tokenizer@4.0.3',
     framing: 'estimated-recipe', fallbackReason: null,

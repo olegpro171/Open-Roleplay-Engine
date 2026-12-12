@@ -4,6 +4,8 @@ import { connectionSchema, type ConnectionRecord, type DiscoveredModel } from '.
 import type { DraftOf } from './library-draft';
 import type { ConnectionField, ConnectionFieldError, ConnectionParameterDraft } from './connection-parameter-draft';
 import { ConnectionParameters } from './ConnectionParameters';
+import { ConnectionPricingFields } from './ConnectionPricingFields';
+import { pricingDraft, type PricingDraft } from './connection-pricing-draft';
 import { NumberInput, type useNumberDraft } from './Controls';
 import { EditorTabs } from './EditorTabs';
 import { EditorFieldError, EditorNameField, revealInvalidField } from './LibraryEditorFields';
@@ -24,12 +26,13 @@ type Props = {
   reportWindow: (endpoint: string, model: DiscoveredModel) => void;
   tab: ConnectionTab; selectTab: (tab: ConnectionTab) => void;
   parameters: ConnectionParameterDraft; setParameters: (value: ConnectionParameterDraft) => void;
+  prices: PricingDraft; setPrices: (draft: PricingDraft) => void;
   fieldError?: ConnectionFieldError; clearFieldError: (field: ConnectionField) => void;
 };
 
 export function ConnectionFields({ libraryRevision, value, change, id, busy, hasApiKey, savedKeyEndpointChanged, apiKey, setApiKey, removeKey, setRemoveKey,
   windowSource, setWindowSource, baselineWindow, numberDraft, outputConflict, reportWindow,
-  tab, selectTab, parameters, setParameters, fieldError, clearFieldError }: Props) {
+  tab, selectTab, parameters, setParameters, prices, setPrices, fieldError, clearFieldError }: Props) {
   const fieldId = useId();
   const [draftKeyCleared, setDraftKeyCleared] = useState(false);
   useLocale();
@@ -53,6 +56,10 @@ export function ConnectionFields({ libraryRevision, value, change, id, busy, has
     setWindowSource(source);
     change({ ...next, contextWindow });
   }
+  function updatePrices(draft: PricingDraft) {
+    if (fieldError?.field.startsWith('price.')) clearFieldError(fieldError.field);
+    setPrices(draft);
+  }
   function changeEndpoint(endpoint: string) {
     if (endpoint === value.endpoint) return;
     if (apiKey && providerBaseUrl(endpoint) !== providerBaseUrl(value.endpoint)) {
@@ -61,7 +68,8 @@ export function ConnectionFields({ libraryRevision, value, change, id, busy, has
     }
     clearFieldError('endpoint');
     if (fieldError?.localized.key === 'errors.enter_an_api_key_for_the_changed_endpoint') clearFieldError('apiKey');
-    const next = { ...value, endpoint, modelWindowReport: undefined };
+    if (providerBaseUrl(endpoint) !== providerBaseUrl(value.endpoint)) updatePrices(pricingDraft());
+    const next = { ...value, endpoint, modelWindowReport: undefined, pricing: undefined };
     if (windowSource === 'provider') replaceContextWindow(next);
     else change(next);
   }
@@ -71,7 +79,8 @@ export function ConnectionFields({ libraryRevision, value, change, id, busy, has
     const modelWindowReport = model.contextWindow !== undefined
       ? { endpoint: value.endpoint, model: model.id, tokens: model.contextWindow }
       : modelChanged ? undefined : value.modelWindowReport;
-    const next = { ...value, model: model.id, modelWindowReport };
+    if (modelChanged) updatePrices(pricingDraft());
+    const next = { ...value, model: model.id, modelWindowReport, pricing: modelChanged ? undefined : value.pricing };
     if (!id && model.contextWindow !== undefined && (modelChanged || windowSource !== 'manual')) {
       replaceContextWindow(next, 'provider', model.contextWindow);
     } else if (modelChanged && windowSource === 'provider') {
@@ -135,6 +144,8 @@ export function ConnectionFields({ libraryRevision, value, change, id, busy, has
           <small className="connection-output-status" id={`${fieldId}-output-conflict`} role={conflict ? 'alert' : undefined}>{conflict}</small>
         </div>
       </section>
+      <ConnectionPricingFields draft={prices} change={updatePrices} fieldError={fieldError} disabled={busy}
+        model={value.model} endpoint={value.endpoint} connectionId={id} apiKey={removeKey ? '' : apiKey || undefined} />
     </div>
     <div id={`${fieldId}-parameters-panel`} role="tabpanel" aria-labelledby={`${fieldId}-parameters-tab`} hidden={tab !== 'parameters'}>
       {conflict && <p className="small connection-error" role="alert">{conflict}{' '}

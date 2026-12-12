@@ -1401,6 +1401,7 @@ export class Store {
       // Preserve inline content still supplying an effective source. Unlinking a
       // library participant must not bring back their obsolete inline description.
       const settings = { ...previous, ...input, promptId,
+        cacheInputLimit: input.memoryMode === undefined ? input.cacheInputLimit ?? previous.cacheInputLimit : input.cacheInputLimit,
         connectionId: input.connectionId === undefined ? previous.connectionId : input.connectionId,
         instructions: promptId ? '' : previous.instructions,
         character: !input.characterId && !previous.characterId ? previous.character : '',
@@ -1577,7 +1578,8 @@ export class Store {
       const settingsToSave = report && report.endpoint === record.endpoint && report.model === record.model
         ? { ...record, modelWindowReport: report } : record;
       this.saveConnection(connectionId, old, settingsToSave, apiKey);
-      this.saveSharedSettings(chatId, { ...settings, memoryMode: settings.memoryMode ?? previous.memoryMode, authorNote: settings.authorNote ?? previous.authorNote, connectionId,
+      this.saveSharedSettings(chatId, { ...settings, memoryMode: settings.memoryMode ?? previous.memoryMode,
+        cacheInputLimit: settings.memoryMode === undefined ? settings.cacheInputLimit ?? previous.cacheInputLimit : settings.cacheInputLimit, authorNote: settings.authorNote ?? previous.authorNote, connectionId,
         lorebookId: settings.lorebookId === undefined ? previous.lorebookId ?? null : settings.lorebookId,
         contextPresetId: settings.contextPresetId === undefined ? previous.contextPresetId ?? null : settings.contextPresetId }, memoryImpactToken);
       this.bumpAffected('connections', connectionId, groupId);

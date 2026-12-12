@@ -44,8 +44,8 @@ export function contextPlan(snapshot: EngineSnapshot): ContextPlan {
   const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, state, { ...options, allowStale: true });
   const hasPinnedBlock = request.layout?.some(entry => entry.kind === 'pinned');
   const budget = requestInputLimit(request.budget);
-  if (request.budget.memoryMode === 'maximum' && state.preset) {
-    const { plan } = new PreparationReplay(snapshot, state, 'committed').next();
+  if ((request.budget.memoryMode === 'maximum' || request.budget.memoryMode === 'cache') && state.preset) {
+    const { plan } = new PreparationReplay(snapshot, state, 'committed', 1).next();
     return { ...plan, inputTokens: request.budget.inputTokens, verbatimTurnIds: request.history!.verbatimTurnIds,
       ...(plan.blockedMessage?.key === 'memory.compact_over_capacity' ? { overflowEstimate: requestEstimate(request) } : {}),
       repairCount: repairQueue(snapshot.turns, state).length };
@@ -106,17 +106,20 @@ export function contextPlan(snapshot: EngineSnapshot): ContextPlan {
 
 type SummarySource = { turn: number; user: string; assistant: string } | { level: number; text: string };
 
-function requestedSummaryTokens(config: ContextPreset, level: number, sources: SummarySource[], existingText?: string): number {
+export function summarySourceSize(sources: ({ user: string; assistant: string } | { text: string })[]) {
+  return sources.reduce((sum, item) => sum + ('text' in item
+    ? countText(item.text) : countText(item.user) + countText(item.assistant)), 0);
+}
+
+export function requestedSummaryTokens(config: ContextPreset, level: number, tokens: number, existingText?: string): number {
   if (!config.summaryPercent) return config.summaryTokens;
   // A custom repair prompt may use the macro. Preserve the existing level of detail.
   if (existingText !== undefined) return Math.max(1, countText(modelText(existingText)));
   const percent = level === 1 ? config.summaryPercent.extraction : config.summaryPercent.promotion;
-  const tokens = sources.reduce((sum, item) => sum + ('text' in item
-    ? countText(item.text) : countText(item.user) + countText(item.assistant)), 0);
   return Math.max(1, Math.round(tokens * percent / 100));
 }
 
-export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOperation, connection: NonNullable<EngineSnapshot['connection']>, replacements = new Map<string, SummaryRef | null>(), previousRequest: RequestPreview | null = null): { request: RequestPreview; prior: SummaryRef[] } {
+export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOperation, connection: NonNullable<EngineSnapshot['connection']>, replacements = new Map<string, SummaryRef | null>(), previousRequest: RequestPreview | null = null): { request: RequestPreview; prior: SummaryRef[]; targetTokens: number; sourceTokens: number } {
   const config = snapshot.context.preset;
   if (!config) throw new AppError(422, 'context_required', message("errors.select_a_context_preset_first"));
   const ids = new Set(operation.turnIds), turns = snapshot.turns.filter(turn => ids.has(turn.id));
@@ -134,7 +137,8 @@ export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOpera
       ? [{ turn: index + 1, user: modelText(turn.user.text), assistant: modelText(turn.assistant.text) }] : [])
       : operation.children.map(summaryInput);
   }
-  const targetTokens = requestedSummaryTokens(config, operation.level, source, repairing ? inputs.old.text : undefined);
+  const sourceTokens = summarySourceSize(source);
+  const targetTokens = requestedSummaryTokens(config, operation.level, sourceTokens, repairing ? inputs.old.text : undefined);
   const template = repairing ? config.repairPrompt : operation.level === 1 ? config.extractionPrompt : config.promotionPrompt;
   const values: Record<string, string> = { target_tokens: String(targetTokens), level: String(operation.level), user: snapshot.sources.persona?.name ?? 'You', char: snapshot.sources.character?.name ?? 'Character' };
   const prompt = config.summaryPercent && !repairing && !/{{\s*target_tokens\s*}}/i.test(template)
@@ -156,7 +160,7 @@ export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOpera
     const { contentTokens: messageTokens, ...measurement } = countInput(messages);
     if (measurement.inputTokens > physicalInput) throw new AppError(422, 'summary_window_exceeded', inputs.rebuilding
       ? message('refusals.reconstruction_too_large') : message("errors.the_existing_summary_repair_instructions_and_complete_input"));
-    return { prior: inputs.prior, request: {
+    return { targetTokens, sourceTokens, prior: inputs.prior, request: {
       ...chatCompletionRequest(connection, messages), messageTokens,
       coverage: turns.map(sourceOf), ...(operation.level === 1 ? { summarySources: inputs.currentSources } : {}),
       budget: { ...measurement, targetInputTokens: physicalInput, reservedOutputTokens: connection.maxOutputTokens, contextWindow: connection.contextWindow },
@@ -195,7 +199,7 @@ export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOpera
   // Ordinary extraction can recover its baseline from the provider JSON. When
   // display images were excluded, retain the original source separately for repair.
   const filteredSources = operation.level === 1 && turns.some(turn => modelText(turn.user.text) !== turn.user.text || modelText(turn.assistant.text) !== turn.assistant.text);
-  return { prior, request: {
+  return { targetTokens, sourceTokens, prior, request: {
     ...chatCompletionRequest(connection, messages), messageTokens,
     coverage: turns.map(sourceOf), ...(filteredSources ? { summarySources: turns.map(turn => ({ turnId: turn.id, user: turn.user.text, assistant: turn.assistant.text })) } : {}),
     budget: { ...measurement, targetInputTokens: physicalInput, reservedOutputTokens: connection.maxOutputTokens, contextWindow: connection.contextWindow },

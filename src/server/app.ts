@@ -802,7 +802,8 @@ export async function createApp(options: {
     return {
       ...input,
       targetInputTokens: input.targetInputTokens ?? defaults.targetInputTokens,
-      memoryMode: input.memoryMode ?? (defaults.memoryMode === 'maximum' ? 'maximum' as const : undefined),
+      memoryMode: input.memoryMode ?? (defaults.memoryMode === 'target' ? undefined : defaults.memoryMode),
+      cacheInputLimit: input.cacheInputLimit ?? (input.memoryMode === undefined ? defaults.cacheInputLimit : undefined),
       promptId,
       connectionId: input.connectionId === undefined ? defaults.connectionId : input.connectionId,
       contextPresetId: input.contextPresetId === undefined ? defaults.contextPresetId : input.contextPresetId,
@@ -1023,9 +1024,10 @@ export async function createApp(options: {
     const checkpoint = contextPlan(resolved);
     if (!resolved.context.preset || !hasPromptMarker(resolved.sources.prompt, 'summary')
       || resolved.context.jobs.some(job => job.mode === 'prepare' && job.status === 'running')) return checkpoint;
-    const frame = inspectPreparation(resolved);
+    const cacheForecast = coordinator.context.forecast(resolved);
+    const frame = inspectPreparation(resolved, cacheForecast?.chosen);
     const { inputTokens, next, ready, blocked, blockedMessage } = frame.plan;
-    return { ...checkpoint, preparation: { inputTokens, next, ready, blocked, blockedMessage, selectionChanged: replayChangesSelection(frame, resolved.context) } };
+    return { ...checkpoint, cacheForecast, preparation: { inputTokens, next, ready, blocked, blockedMessage, selectionChanged: replayChangesSelection(frame, resolved.context) } };
   });
   app.get('/api/chats/:chatId/generations/:id/request', async request => {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);
@@ -1190,7 +1192,10 @@ export async function createApp(options: {
         store.checkRevision(input.revision, snapshot.id);
         const assembled = assembleRequest(snapshot.connection, snapshot.settings, turns, snapshot.sources, snapshot.context,
           { ...(input.inspection ? { validateLimits: false, allowStale: true } : {}), lore, turnInstruction });
-        if (input.detail === 'full') return assembled;
+        if (input.detail === 'full') {
+          const cacheForecast = coordinator.context.forecast({ ...snapshot, turns, turnInstruction, loreResolution: lore });
+          return cacheForecast ? { ...assembled, cacheForecast } : assembled;
+        }
         return requestEstimate(assembled);
       } finally { request.raw.removeListener('aborted', disconnect); reply.raw.removeListener('close', disconnect); }
     });

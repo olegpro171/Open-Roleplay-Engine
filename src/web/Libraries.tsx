@@ -45,6 +45,7 @@ import { CharacterImport } from './CharacterImport';
 import { ConnectionFileDialog, type ConnectionFileAction } from './ConnectionFileDialog';
 import type { ConnectionTab } from './ConnectionFields';
 import { ConnectionFieldError, connectionParameterDraft, parseConnectionParameters, recoverConnectionParameters, type ConnectionField, type ConnectionParameterDraft } from './connection-parameter-draft';
+import { parsePricing, pricingDraft } from './connection-pricing-draft';
 import { CharacterEditor, type CharacterTab } from './CharacterEditor';
 import { EditorActions, EditorActionsTarget } from './EditorActions';
 import type { LeaveEditor } from './EditorLeaveGuard';
@@ -752,7 +753,7 @@ function connectionFromDraft(connection: ConnectionRecord, parameters: Connectio
     const parsed = schema.safeParse(value);
     if (!parsed.success) throw new ConnectionFieldError(validationMessage(parsed.error.issues[0]), field);
   }
-  return { ...connection, customParameters };
+  return { ...connection, model: connection.model.trim(), customParameters };
 }
 
 function LibraryEditor({ initial, recovered, connections, currentRevision, appearance, busy, run, close, committed }: { initial: LibraryEditing & { data: StandardDraft['data'] }; recovered?: StandardDraft; connections: Saved<Connection>[]; currentRevision: number; appearance: ChatPreviewAppearance; busy: boolean; run: Run; close: MouseEventHandler<HTMLButtonElement>; committed: (receipt: LibrarySaveReceipt, keepOpen: boolean, view?: LibraryEditorView) => void }) {
@@ -774,6 +775,9 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   const [baselineParameters] = useState(() => connectionParameterDraft('customParameters' in initial.data ? initial.data.customParameters : {}));
   const [parameters, setParameters] = useState(() => recovered?.kind === 'connections'
     ? recoverConnectionParameters(recovered.data.customParameters, recovered) : baselineParameters);
+  const [baselinePricing] = useState(() => pricingDraft('endpoint' in initial.data ? initial.data.pricing : undefined));
+  const [prices, setPrices] = useState(() => recovered?.kind === 'connections'
+    ? recovered.pricingDraft ?? pricingDraft(recovered.data.pricing) : baselinePricing);
   const numberDraft = useNumberDraft(recovered?.numbers);
   const [connectionTab, setConnectionTab] = useState<ConnectionTab>(initial.view?.kind === 'connections' ? initial.view.tab : 'settings');
   const [promptTab, setPromptTab] = useState<PromptEditorTab>(initial.view?.kind === 'prompts' ? initial.view.tab : 'main');
@@ -784,13 +788,15 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   const keyOmitted = !removeKey && key !== '';
   const draft = useMemo<StandardDraft>(() => {
     const target = { id: initial.id, revision: initial.revision, numbers: numberDraft.values };
-    if ('endpoint' in data) return { ...target, kind: 'connections', returnTo: initial.returnTo, data, ...parameters, removeKey, keyOmitted, contextWindowSource: windowSource };
+    if ('endpoint' in data) return { ...target, kind: 'connections', returnTo: initial.returnTo, data: { ...data, pricing: undefined },
+      ...parameters, pricingDraft: prices, removeKey, keyOmitted, contextWindowSource: windowSource };
     if ('blocks' in data) return { ...target, kind: 'prompts', data };
     if ('batchSize' in data) return { ...target, kind: 'contexts', data };
     return { ...target, kind: 'personas', returnTo: initial.returnTo, data };
-  }, [initial.id, initial.revision, initial.returnTo, data, parameters, removeKey, keyOmitted, numberDraft.values, windowSource]);
+  }, [initial.id, initial.revision, initial.returnTo, data, parameters, prices, removeKey, keyOmitted, numberDraft.values, windowSource]);
   const dataChanged = useMemo(() => data !== initial.data && !sameDraftValue(comparableLibraryFields(data), comparableLibraryFields(initial.data)), [data, initial.data]);
-  const dirty = dataChanged || !sameDraftValue(parameters, baselineParameters) || removeKey || key !== '' || numberDraft.dirty;
+  const dirty = dataChanged || !sameDraftValue(parameters, baselineParameters) || !sameDraftValue(prices, baselinePricing)
+    || removeKey || key !== '' || numberDraft.dirty;
   const storageError = useLibraryEditorDraft(draft, dirty);
   const [fieldError, setFieldError] = useState<ConnectionFieldError>();
   const stale = initial.revision !== currentRevision;
@@ -809,7 +815,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
   function revealFieldError(form: HTMLFormElement, error: ConnectionFieldError) {
     const { field } = error;
     flushSync(() => {
-      if (field === 'model' || field === 'apiKey' || field === 'endpoint') setConnectionTab('settings');
+      if (field === 'model' || field === 'apiKey' || field === 'endpoint' || field.startsWith('price.')) setConnectionTab('settings');
       else if (field !== 'name') setConnectionTab('parameters');
       setFieldError(field === 'customParameters' ? undefined : error);
     });
@@ -831,6 +837,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
     if ('endpoint' in data) {
       try {
         value = connectionFromDraft(data, parameters, draftApiKey);
+        value = { ...value, pricing: parsePricing(prices, value.endpoint, value.model) };
       } catch (error) {
         if (!(error instanceof ConnectionFieldError)) throw error;
         revealFieldError(e.currentTarget, error);
@@ -866,7 +873,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
       <ConnectionFields libraryRevision={currentRevision} value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
         savedKeyEndpointChanged={savedKeyEndpointChanged} apiKey={key} setApiKey={setKey} removeKey={Boolean(removeKey)} setRemoveKey={setRemoveKey}
         windowSource={windowSource} setWindowSource={setWindowSource} baselineWindow={baselineWindow}
-        numberDraft={numberDraft} outputConflict={outputConflict} busy={busy}
+        numberDraft={numberDraft} outputConflict={outputConflict} busy={busy} prices={prices} setPrices={setPrices}
         reportWindow={rememberModelWindow} tab={connectionTab} selectTab={setConnectionTab} parameters={parameters} setParameters={setParameters}
         fieldError={fieldError} clearFieldError={clearFieldError} />
       <ConnectionTools connection={connectionSettings(connection)} parameters={parameters} connectionId={initial.id}

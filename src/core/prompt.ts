@@ -1,4 +1,4 @@
-import { usesMaximumCompression } from '../shared/memory-mode.js';
+import { activeMemoryMode } from '../shared/memory-mode.js';
 import { activeAutomaticGuidance } from '../shared/author-note.js';
 import { chatCompletionRequest } from './chat-completion.js';
 import { message, promptLabel } from '../shared/localization.js';
@@ -44,8 +44,12 @@ export function withDraftInput(turns: Turn[], text: string): Turn[] {
   }];
 }
 
+export function summaryRangeHeader(level: number, first?: number, last?: number): string {
+  return `[Memory L${level}, turns ${first ?? '?'}–${last ?? '?'}]`;
+}
+
 export function summaryHeader(node: SummaryNode, positions: ReadonlyMap<string, number>): string {
-  return `[Memory L${node.level}, turns ${positions.get(node.turns[0]?.turnId) ?? '?'}–${positions.get(node.turns.at(-1)?.turnId ?? '') ?? '?'}]`;
+  return summaryRangeHeader(node.level, positions.get(node.turns[0]?.turnId), positions.get(node.turns.at(-1)?.turnId ?? ''));
 }
 
 export function summaryText(node: SummaryNode, positions: ReadonlyMap<string, number>): string {
@@ -152,7 +156,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     includeImpersonateInstruction: sources.prompt.includeImpersonateInstruction, regenerationInstructions: sources.prompt.regenerationInstructions,
   }) : inlineSettingsPrompt(settings.instructions);
   const summariesEnabled = hasPromptMarker(preset, 'summary');
-  const maximum = usesMaximumCompression(settings.memoryMode, summariesEnabled, Boolean(settings.contextPresetId));
+  const mode = activeMemoryMode(settings.memoryMode, summariesEnabled, Boolean(settings.contextPresetId));
   const resolved = summariesEnabled && context ? selectedContext(turns, context, options.allowStale) : { summaries: [], verbatim: turns };
   const positions = new Map(turns.map((turn, index) => [turn.id, index + 1]));
   const summary = resolved.summaries.map(node => summaryText(node, positions)).join(summarySeparator);
@@ -327,8 +331,11 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const { inputTokens } = measurement;
   layout.forEach((part, index) => { part.tokens = contentTokens[index]; });
   const hasPinnedBlock = layout.some(entry => entry.kind === 'pinned');
-  if (options.validateLimits !== false && !maximum && !fitsInputTarget(inputTokens, settings.targetInputTokens, options.overshoot)) {
-    throw new AppError(422, 'input_budget_exceeded', message(hasPinnedBlock ? "pins.input_budget" : "errors.the_estimated_input_exceeds_your_target_prepare_context"));
+  if (options.validateLimits !== false && (
+    mode === 'target' && !fitsInputTarget(inputTokens, settings.targetInputTokens, options.overshoot)
+    || mode === 'cache' && settings.cacheInputLimit !== undefined && inputTokens > settings.cacheInputLimit)) {
+    throw new AppError(422, 'input_budget_exceeded', message(hasPinnedBlock ? "pins.input_budget"
+      : mode === 'cache' ? "memory.cache_over_limit" : "errors.the_estimated_input_exceeds_your_target_prepare_context"));
   }
   if (options.validateLimits !== false && inputTokens + connection.maxOutputTokens > connection.contextWindow) {
     throw new AppError(422, 'context_window_exceeded', message(hasPinnedBlock ? "pins.physical_budget" : "errors.the_estimated_input_plus_reserved_output_exceeds_the"));
@@ -341,7 +348,8 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     ...(context ? { context: { selected: summariesEnabled ? context.selected : [], archivedTurnIds: summariesEnabled ? context.archivedTurnIds : [] } } : {}),
     history: { mode: summariesEnabled ? 'managed' : 'recent', verbatimTurnIds: verbatim.map(turn => turn.id) },
     budget: {
-      ...(maximum ? { memoryMode: 'maximum' as const } : {}),
+      ...(mode !== 'target' ? { memoryMode: mode } : {}),
+      ...(mode === 'cache' && settings.cacheInputLimit !== undefined ? { cacheInputLimit: settings.cacheInputLimit } : {}),
       ...measurement, targetInputTokens: settings.targetInputTokens,
       reservedOutputTokens: connection.maxOutputTokens, contextWindow: connection.contextWindow,
     },

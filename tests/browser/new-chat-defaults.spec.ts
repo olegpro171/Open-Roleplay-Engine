@@ -13,6 +13,42 @@ import { setupScene } from './scene-fixture';
 const readLibrary = (page: Page): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
 const readDefaults = (page: Page): Promise<ChatDefaultsStatus> => page.request.get('/api/application/chat-defaults').then(response => response.json());
 
+test('Cache-first defaults apply to new chats and the optional limit can be removed independently', async ({ page }, testInfo) => {
+  const f = await setupScene(page);
+  const before = (await f.state()).settings;
+  const openDefaults = async () => {
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets' }).click();
+  };
+  await openDefaults();
+  const defaults = page.getByRole('region', { name: 'New chat defaults', exact: true });
+  const toggle = defaults.getByRole('checkbox', { name: 'Limit input below the model’s capacity' });
+  await defaults.getByRole('combobox', { name: 'Memory mode' }).click();
+  await page.getByRole('option', { name: 'Cache-first', exact: true }).click();
+  await toggle.check();
+  const ceiling = defaults.getByRole('textbox', { name: 'Cache-first input limit (tokens)' });
+  await ceiling.fill('16000');
+  await expect.poll(async () => (await readDefaults(page)).settings).toMatchObject({ cacheInputLimit: 16_000, memoryMode: 'cache' });
+  for (const theme of themeSchema.options) {
+    await f.setTheme(theme);
+    await openDefaults();
+    await expect(ceiling).toHaveValue('16000');
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await defaults.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await defaults.screenshot({ path: testInfo.outputPath(`cache-defaults-${theme}-${width}.png`) });
+    }
+  }
+  const { id } = await f.write('/api/chats', { title: 'A second story', characterId: null, personaId: null });
+  const settings = async (): Promise<ChatSnapshot> => page.request.get(`/api/chats/${id}`).then(response => response.json());
+  await toggle.uncheck();
+  await expect.poll(async () => (await readDefaults(page)).settings.cacheInputLimit).toBeUndefined();
+  expect((await readDefaults(page)).settings.memoryMode).toBe('cache');
+  expect((await settings()).settings).toMatchObject({ memoryMode: 'cache', cacheInputLimit: 16_000, targetInputTokens: 32_000 });
+  expect((await f.state()).settings).toEqual(before);
+  expect(await f.calls()).toHaveLength(0);
+});
+
 for (const width of [1440, 390]) {
   test(`sets new-chat input defaults without modifying the current chat at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });

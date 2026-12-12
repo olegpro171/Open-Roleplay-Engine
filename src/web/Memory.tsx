@@ -6,8 +6,9 @@ import { flushSync } from 'react-dom';
 import { ChatWorkspace } from './ChatWorkspace';
 import { EditorTabs } from './EditorTabs';
 import { DisclosureSummary } from './DisclosureSummary';
-import { usesMaximumCompression } from '../shared/memory-mode';
-import { MemoryModeField } from './MemoryModeField';
+import { activeMemoryMode } from '../shared/memory-mode';
+import { CacheInputLimit, hasLimitDraft, MemoryModeField, memoryModeLabels } from './MemoryModeField';
+import { CacheForecastPanel } from './CacheForecastPanel';
 import { sortLibraryRecords } from './library-sorting';
 import type { MessageText } from './localization';
 import { formatMessage } from './localization';
@@ -45,7 +46,7 @@ const memoryTabs = [['current', 'memory.current'], ['history', 'memory.history']
 function useMemorySetting<T>(saved: T) {
   const [override, setOverride] = useState<T>();
   if (override !== undefined && override === saved) setOverride(undefined);
-  return [override ?? saved, (value: T) => setOverride(value === saved ? undefined : value)] as const;
+  return [override === undefined ? saved : override, (value: T) => setOverride(value === saved ? undefined : value)] as const;
 }
 
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
@@ -62,7 +63,8 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
   const retained = useBranchReads();
   const planKey = JSON.stringify([snapshot.revision, snapshot.context.revision, snapshot.generating, refreshId]);
   const calculation = useRetainedRead(retained.plan, hasConnection ? planKey : null, signal =>
-    api<ContextInspection>(`/chats/${snapshot.id}/context/plan`, 'GET', undefined, signal));
+    api<ContextInspection>(`/chats/${snapshot.id}/context/plan`, 'GET', undefined, signal),
+  { retain: snapshot.settings.memoryMode !== 'cache' }); // Cache reuse also depends on elapsed time.
   const plan = calculation.error ? undefined : calculation.value ?? calculation.previous;
   const planCurrent = Boolean(calculation.value && !calculation.error);
   const numberDraft = useNumberDraft();
@@ -74,6 +76,7 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
   const [mode, setMode] = useMemorySetting(savedMode);
   const [presetId, setPresetId] = useMemorySetting(savedPresetId ?? '');
   const [target, setTarget] = useMemorySetting(snapshot.settings.targetInputTokens);
+  const [cacheLimit, setCacheLimit] = useMemorySetting(snapshot.settings.cacheInputLimit ?? null);
   const [tab, setTab] = useState<(typeof memoryTabs)[number][0]>('current');
   const [repairSession, setRepairSession] = useState('');
   const [zoom, setZoom] = useState(false);
@@ -140,12 +143,15 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
   const replay = currentPlan?.preparation;
   const blocked = plan?.blockedMessage ? formatMessage(plan.blockedMessage) : plan?.blocked;
   const replayBlocked = replay?.blockedMessage ? formatMessage(replay.blockedMessage) : replay?.blocked;
-  const maximum = usesMaximumCompression(savedMode, summariesEnabled, Boolean(savedPresetId));
+  const activeMode = activeMemoryMode(savedMode, summariesEnabled, Boolean(savedPresetId));
+  const forecast = activeMode === 'cache' && !active && !snapshot.generating && !blocked && !replayBlocked
+    ? currentPlan?.cacheForecast : undefined;
   function memoryStatus() {
     if (summariesEnabled && active) return t('memory.preparing_memory_steps_started_preparation_continues_if', { stepCount: active.stepCount });
     if (blocked) return blocked;
     if (!summariesEnabled) return t('memory.summaries_are_disabled');
-    if (!maximum && plan?.ready) return t('memory.ready_the_current_assembled_input_fits_the');
+    if (forecast) return '';
+    if (activeMode === 'target' && plan?.ready) return t('memory.ready_the_current_assembled_input_fits_the');
     if (!currentPlan || replayBlocked) return '';
     const next = currentPlan.next ?? replay?.next;
     if (next) {
@@ -154,11 +160,12 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
         first: position(next.turnIds[0]), last: position(next.turnIds.at(-1)),
       });
     }
-    if (!maximum) return '';
+    if (activeMode !== 'maximum') return '';
     if (replay?.selectionChanged) return t('memory.saved_ready');
     return currentPlan.ready ? t('memory.compacted') : '';
   }
-  const needsPreparation = currentPlan && (!currentPlan.ready || replay?.next || replay?.selectionChanged);
+  const needsPreparation = forecast ? forecast.reason === 'prepare' || forecast.reason === 'limit'
+    : currentPlan && (!currentPlan.ready || replay?.next || replay?.selectionChanged);
   const status = hasConnection && !planCurrent
     ? calculation.error ? '' : t('memory.measuring')
     : memoryStatus();
@@ -190,13 +197,15 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
   }
   const prepared = latestJob?.sourceRevision === snapshot.revision && latestJob.status === 'succeeded' && latestJob.outcome ? latestJob : null;
   const selectionReport = prepared?.finalRefresh ?? prepared?.refresh;
-  const draftMaximum = usesMaximumCompression(mode, summariesEnabled, Boolean(presetId));
-  const unsavedSettings = (!draftMaximum && numberDraft.dirty) || mode !== savedMode || presetId !== (savedPresetId ?? '') || target !== snapshot.settings.targetInputTokens;
+  const draftMode = activeMemoryMode(mode, summariesEnabled, Boolean(presetId));
+  const unsavedSettings = hasLimitDraft(draftMode, numberDraft.values) || mode !== savedMode || presetId !== (savedPresetId ?? '')
+    || target !== snapshot.settings.targetInputTokens || cacheLimit !== (snapshot.settings.cacheInputLimit ?? null);
   useWarnOnEditorLeave(leaveGuard, unsavedSettings || summaryDirty);
   function saveMemorySettings() {
     const { id, revision } = snapshot;
     const contextPresetId = presetId || null;
-    const settings = { title: snapshot.settings.title, memoryMode: mode, targetInputTokens: target, connectionId: snapshot.settings.connectionId,
+    const settings = { title: snapshot.settings.title, memoryMode: mode, targetInputTokens: target, cacheInputLimit: cacheLimit ?? undefined,
+      connectionId: snapshot.settings.connectionId,
       promptId: snapshot.settings.promptId, characterId: snapshot.settings.characterId ?? null,
       personaId: snapshot.settings.personaId ?? null, contextPresetId };
     const commit = (memoryImpactToken?: string) => api(`/chats/${id}/selections`, 'PUT', { revision, settings, memoryImpactToken });
@@ -229,10 +238,10 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
           <div className="memory-measurements">
             {status && status !== stoppedMessage && <p role="status" data-testid="memory-status">{status}</p>}
             <div className="memory-estimate">
-              <EstimatedInput input={plan.inputTokens} limit={plan.effectiveLimit} kind={plan.limitKind ?? 'target'} />
+              <EstimatedInput input={plan.inputTokens} limit={plan.effectiveLimit} kind={plan.limitKind ?? 'target'} memoryMode={activeMode} />
             </div>
             <div className="memory-facts">
-              <span>{t(maximum ? 'memory.maximum' : 'memory.target')}</span>
+              <span>{t(memoryModeLabels[activeMode])}</span>
               <dl className="memory-counts">
                 <div><dt>{t("memory.verbatim_count")}</dt><dd>{plan.verbatimTurnIds.length.toLocaleString(locale())}</dd></div>
                 {summariesEnabled && <>
@@ -242,6 +251,7 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
               </dl>
             </div>
           </div>
+          {forecast && <CacheForecastPanel forecast={forecast} />}
           {replayBlocked && !active && replayBlocked !== blocked && replayBlocked !== stoppedMessage && <p role="status">{replayBlocked}</p>}
           {plan.overflowEstimate && <BudgetBreakdown request={plan.overflowEstimate} />}
           {(plan.blockedMessage?.key === 'pins.required_budget' || Boolean(plan.overflowEstimate?.allocations.pinned)) && <button type="button" className="secondary" onClick={openPins}>{t('pins.title')}</button>}
@@ -352,12 +362,13 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
                     </button>}
                 </div>
                 <MemoryModeField mode={mode} onChange={setMode} summariesEnabled={summariesEnabled} hasPreset={Boolean(presetId)} />
-                {!draftMaximum && <label className="memory-number-field">
-                  <span>{t("app.input_target")}</span>
-                  <NumberDraftContext.Provider value={numberDraft}>
-                    <NumberInput draftField="target" required value={target} onChange={setTarget} />
-                  </NumberDraftContext.Provider>
-                </label>}
+                <NumberDraftContext.Provider value={numberDraft}>
+                  {draftMode === 'cache' && <CacheInputLimit value={cacheLimit ?? undefined} target={target} onChange={value => setCacheLimit(value ?? null)} />}
+                  {draftMode === 'target' && <label className="memory-number-field">
+                    <span>{t("app.input_target")}</span>
+                    <NumberInput draftField="targetInputTokens" required value={target} onChange={setTarget} />
+                  </label>}
+                </NumberDraftContext.Provider>
                 <button type="submit" className="secondary memory-save-settings" disabled={!unsavedSettings}>{t("editor_actions.save")}</button>
               </div>
             </fieldset>

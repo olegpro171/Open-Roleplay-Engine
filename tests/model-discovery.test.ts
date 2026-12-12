@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchModels } from '../src/provider/openai.js';
+import { pricingFor } from '../src/shared/connection-pricing.js';
+import { connectionSchema } from '../src/shared/contracts.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -10,6 +12,55 @@ function mockCatalog(data: unknown[]) {
 }
 
 describe('Connection model discovery', () => {
+  const endpoint = 'https://openrouter.ai/api/v1/';
+  const price = { prompt: '0.000002', input_cache_read: '2e-7', completion: '0.000008', request: '0' };
+  it('converts OpenRouter token prices once and resolves overlapping long-context overrides', async () => {
+    const fetch = mockCatalog([{
+      id: 'priced', context_length: 512_000, description: 'a'.repeat(2_001_000),
+      pricing: { ...price, input_cache_write: '0.0000025', extra: 'private', overrides: [
+        { min_prompt_tokens: 200_000, completion: '0.00002' },
+        { min_prompt_tokens: 100_000, prompt: '0.000005', input_cache_read: '0' },
+        { min_prompt_tokens: 200_000, input_cache_read: '0.000001' },
+      ] },
+    }]);
+    const [result] = await fetchModels(endpoint, 'synthetic-key');
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('https://openrouter.ai/api/v1/models', expect.objectContaining({
+      redirect: 'error', headers: { Accept: 'application/json', Authorization: 'Bearer synthetic-key' },
+    }));
+    const regular = { input: 2, output: 8, cached: 0.2, write: 2.5 };
+    const tiers = [
+      { above: 100_000, input: 5, output: 8, cached: 0, write: 2.5 },
+      { above: 200_000, input: 5, output: 20, cached: 1, write: 2.5 },
+    ];
+    expect(result).toEqual({ id: 'priced', contextWindow: 512_000, pricing: { ...regular, tiers } });
+    const connection = connectionSchema.parse({
+      endpoint, model: result.id, name: 'Test', customParameters: {}, contextWindow: 512_000, maxOutputTokens: 1000,
+      pricing: { endpoint, model: result.id, ...result.pricing },
+    });
+    expect(pricingFor(connection, 100_000)).toMatchObject(regular);
+    expect(pricingFor(connection, 100_001)).toMatchObject({ input: 5, cached: 0 });
+    expect(pricingFor(connection, 200_000)).toMatchObject({ output: 8 });
+    expect(pricingFor(connection, 200_001)).toMatchObject({ input: 5, output: 20, cached: 1 });
+    expect(pricingFor({ ...connection, model: 'other' }, 200_001)).toBeUndefined();
+    expect(pricingFor({ ...connection, endpoint: 'https://example.invalid' }, 200_001)).toBeUndefined();
+    expect(await fetchModels('https://openrouter.ai.example.invalid/api/v1', '').catch(error => error.code)).toBe('model_list_unavailable');
+  });
+
+  it('keeps models selectable without guessing missing, unsupported, conflicting or malformed prices', async () => {
+    const badRates = [
+      { ...price, input_cache_read: undefined }, { ...price, prompt: '' }, { ...price, completion: '-1' },
+      { ...price, input_cache_read: 'oops' }, { ...price, input_cache_write: '-0.3' }, { ...price, request: '0.001' },
+      { ...price, internal_reasoning: '0.000002' }, { ...price, input_cache_read: '1e-800' },
+      { ...price, overrides: [{ min_prompt_tokens: 1, utc_start: 0, utc_end: 2000, prompt: '1e-7' }] },
+      { ...price, overrides: [{ min_prompt_tokens: 1, prompt: 'NaN' }] },
+    ];
+    const models = badRates.map((pricing, i) => ({ id: String(i), context_length: 16_384, pricing }));
+    mockCatalog([...models, { id: 'conflict', pricing: price }, { id: 'conflict', pricing: { ...price, prompt: '0' } }]);
+    expect(await fetchModels(endpoint, '')).toEqual([...models.map(({ id }) => ({ id, contextWindow: 16_384 })), { id: 'conflict' }]);
+    mockCatalog([{ id: 'available', pricing: price }]);
+    expect(await fetchModels('https://openrouter.ai.example.invalid/api/v1', '')).toEqual([{ id: 'available' }]);
+  });
+
   it.each([
     ['https://openrouter.ai/api/v1/', 'https://openrouter.ai/api/v1/models'],
     ['https://proxy.invalid/custom/v1', 'https://proxy.invalid/custom/v1/models'],

@@ -5,6 +5,7 @@ import { libraryCharacterSchema, libraryPersonaSchema, promptBlockSchema, prompt
 import { lorebookSchema, loreEntrySchema } from '../shared/lorebook';
 import { tagIdsSchema } from '../shared/tags';
 import { builtInParameterDraftSchema } from './connection-parameter-draft';
+import { pricingDraftSchema } from './connection-pricing-draft';
 
 // Drafts can contain incomplete or invalid values. Check their shape here and
 // leave normalization and validation of saved records to the normal save path.
@@ -32,7 +33,7 @@ const editorDraft = z.discriminatedUnion('kind', [
   z.strictObject({ ...setupTarget, kind: z.literal('connections'), data: z.strictObject({
     ...connectionRecordSchema.shape, name: text, endpoint: text, model: text, contextWindow: number, maxOutputTokens: number,
   }), parameters: text, builtInParameters: builtInParameterDraftSchema.optional(), removeKey: z.boolean(), keyOmitted: z.boolean(),
-  contextWindowSource: z.enum(['manual', 'provider']).optional() }),
+  contextWindowSource: z.enum(['manual', 'provider']).optional(), pricingDraft: pricingDraftSchema.optional() }),
 ]);
 const storedDraft = z.strictObject({ version: z.literal(1), epoch: text, editor: editorDraft });
 export type LibraryEditorDraft = z.infer<typeof editorDraft>;

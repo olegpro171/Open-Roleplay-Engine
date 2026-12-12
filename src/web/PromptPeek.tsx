@@ -2,7 +2,8 @@ import { InlineNotice } from './InlineNotice';
 import { CopyText, promptText } from './CopyText';
 import { FadingLabel } from './Controls';
 import { DisclosureSummary } from './DisclosureSummary';
-import { requestInputLimit, type InputLimitKind } from '../shared/memory-mode';
+import { CacheForecastPanel } from './CacheForecastPanel';
+import { requestInputLimit, type InputLimitKind, type MemoryMode } from '../shared/memory-mode';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { formatMessage, message, type MessageText } from './localization';
@@ -32,25 +33,26 @@ const categories = (): { kind: PromptEntry['kind'] | 'overhead'; label: string }
   { kind: 'overhead', label: t("prompt_peek.message_framing") },
 ];
 
-type Gauge = { input: number; limit: number; kind: InputLimitKind };
+type Gauge = { input: number; limit: number; kind: InputLimitKind; memoryMode?: MemoryMode };
 
-export function limitLabel(kind: InputLimitKind) {
-  return t(kind === 'capacity' ? 'memory.capacity' : 'app.input_target');
+function limitLabel(kind: InputLimitKind, mode?: MemoryMode) {
+  return t(kind === 'capacity' ? 'memory.capacity' : mode === 'cache' ? 'memory.input_limit' : 'app.input_target');
 }
 
-export function EstimatedInput({ input, limit, kind }: Gauge) {
+export function EstimatedInput(gauge: Gauge) {
+  const { input, limit, kind, memoryMode } = gauge;
   return <><strong>{t('app.estimated_input_2', { value: input.toLocaleString(locale()), value2: limit.toLocaleString(locale()) })}</strong>{' '}
-    <span className="input-limit-label">{limitLabel(kind)}</span><InputMeter input={input} limit={limit} kind={kind} /></>;
+    <span className="input-limit-label">{limitLabel(kind, memoryMode)}</span><InputMeter {...gauge} /></>;
 }
 
 export function RequestInputGauge({ budget }: Pick<RequestPreview, 'budget'>) {
-  return <EstimatedInput input={budget.inputTokens} {...requestInputLimit(budget)} />;
+  return <EstimatedInput input={budget.inputTokens} memoryMode={budget.memoryMode} {...requestInputLimit(budget)} />;
 }
 
-export function InputMeter({ input, limit, kind }: Gauge) {
+export function InputMeter({ input, limit, kind, memoryMode }: Gauge) {
   useLocale();
   const status = input > limit ? 'overflow' : input > limit * .9 ? 'near' : 'fits';
-  return <span className={`input-meter ${status}`} role="meter" aria-label={t("prompt_peek.input_budget")} aria-valuemin={0} aria-valuemax={Math.max(1, limit)} aria-valuenow={Math.min(input, Math.max(1, limit))} aria-valuetext={limitLabel(kind) + ', ' + t("prompt_peek.of_estimated_tokens", { value: input.toLocaleString(locale()), value2: limit.toLocaleString(locale()), value3: input > limit ? t("interface.over_limit") : '' })}>
+  return <span className={`input-meter ${status}`} role="meter" aria-label={t("prompt_peek.input_budget")} aria-valuemin={0} aria-valuemax={Math.max(1, limit)} aria-valuenow={Math.min(input, Math.max(1, limit))} aria-valuetext={limitLabel(kind, memoryMode) + ', ' + t("prompt_peek.of_estimated_tokens", { value: input.toLocaleString(locale()), value2: limit.toLocaleString(locale()), value3: input > limit ? t("interface.over_limit") : '' })}>
     <span style={{ width: `${Math.min(100, input / Math.max(1, limit) * 100)}%` }} />
   </span>;
 }
@@ -75,7 +77,7 @@ export function BudgetBreakdown({ request, compact = false }: { request: Request
 
 function PromptInputSummary({ request }: { request: RequestPreview }) {
   useLocale();
-  const { inputTokens } = request.budget;
+  const { inputTokens, memoryMode } = request.budget;
   const { limit, kind } = requestInputLimit(request.budget);
   const share = (inputTokens / limit).toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 1 });
   return <div className="peek-input-summary">
@@ -83,8 +85,8 @@ function PromptInputSummary({ request }: { request: RequestPreview }) {
       <h3 id="peek-estimated-input">{t('prompt_peek.estimated_input')}</h3>
       <p className="peek-token-count"><strong>{inputTokens.toLocaleString(locale())}</strong>{' '}
         {t('prompt_peek.token_unit', { count: inputTokens })}</p>
-      <InputMeter input={inputTokens} limit={limit} kind={kind} />
-      <p className="peek-limit-share">{t(kind === 'capacity' ? 'prompt_peek.capacity_share' : 'prompt_peek.target_share',
+      <InputMeter input={inputTokens} limit={limit} kind={kind} memoryMode={memoryMode} />
+      <p className="peek-limit-share">{t(kind === 'capacity' ? 'prompt_peek.capacity_share' : memoryMode === 'cache' ? 'prompt_peek.limit_share' : 'prompt_peek.target_share',
         { share, limit: limit.toLocaleString(locale()) })}</p>
     </section>
     <section aria-labelledby="peek-input-breakdown">
@@ -138,6 +140,7 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
       <p className="small muted">{t("prompt_peek.resolved_messages_in_model_order_including_unsent")}</p>
       <WarningMessages messages={[...(stale ? [message("prompt_peek.memory_is_out_of_date_repair_and")] : []), ...requestWarnings(request)]} />
       <PromptInputSummary request={request} />
+      {!stale && request.cacheForecast && <CacheForecastPanel forecast={request.cacheForecast} />}
       {request.lore && <details className="peek-lore" open={loreOpen}>
         <DisclosureSummary onClick={event => {
           event.preventDefault();

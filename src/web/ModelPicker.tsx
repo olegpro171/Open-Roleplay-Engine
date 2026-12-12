@@ -12,6 +12,13 @@ import { EditorFieldError } from './LibraryEditorFields';
 import { errorText, LocalizedError, message, t, useLocale, type MessageText } from './localization';
 
 type ModelSource = { endpoint: string; connectionId?: string; apiKey?: string };
+export async function discoverModels({ endpoint, connectionId, apiKey }: ModelSource, signal: AbortSignal) {
+  const result = modelDiscoverySchema.safeParse(await api<unknown>('/models', 'POST', {
+    endpoint, ...(connectionId ? { connectionId } : {}), ...(apiKey !== undefined ? { apiKey } : {}),
+  }, signal));
+  if (!result.success) throw new LocalizedError(message('libraries.could_not_fetch_models_check_the_api'));
+  return result.data.models;
+}
 type Discovery = { kind: 'loading' } | { kind: 'ready'; models: DiscoveredModel[] } | { kind: 'failed'; error: MessageText };
 type ReportWindow = (endpoint: string, model: DiscoveredModel) => void;
 const pageSize = 100;
@@ -100,12 +107,8 @@ function ModelPicker({ cache, value, endpoint, connectionId, apiKey, cancel, sel
     setDiscovery({ kind: 'loading' });
     void (async () => {
       try {
-        const result = modelDiscoverySchema.safeParse(await api<unknown>('/models', 'POST', {
-          endpoint, ...(connectionId ? { connectionId } : {}), ...(apiKey !== undefined ? { apiKey } : {}),
-        }, controller.signal));
+        const models = await discoverModels({ endpoint, connectionId, apiKey }, controller.signal);
         if (controller.signal.aborted) return;
-        if (!result.success) throw new LocalizedError(message('libraries.could_not_fetch_models_check_the_api'));
-        const { models } = result.data;
         cache.save('models', models);
         setDiscovery({ kind: 'ready', models });
         const selected = models.find(model => model.id === value);

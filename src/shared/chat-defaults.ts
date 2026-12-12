@@ -10,7 +10,7 @@ const identity = z.string().min(1).max(100).nullable();
 export const defaultChatInputTarget = 32_000;
 export const chatDefaultPolicySchema = z.object({
   targetInputTokens: chatSettingsSchema.shape.targetInputTokens,
-  memoryMode: memoryModeSchema,
+  memoryMode: memoryModeSchema, cacheInputLimit: chatSettingsSchema.shape.cacheInputLimit,
 }).strict();
 export type ChatDefaultPolicy = z.infer<typeof chatDefaultPolicySchema>;
 export const defaultChatPolicy: ChatDefaultPolicy = { targetInputTokens: defaultChatInputTarget, memoryMode: 'maximum' };
@@ -21,7 +21,7 @@ export const legacyChatPolicy: ChatDefaultPolicy = { targetInputTokens: defaultC
 export const chatDefaultsSchema = z.object({
   prompts: identity.optional(), connections: identity, contexts: identity.optional(),
   targetInputTokens: chatDefaultPolicySchema.shape.targetInputTokens.default(legacyChatPolicy.targetInputTokens),
-  memoryMode: memoryModeSchema.default(legacyChatPolicy.memoryMode),
+  memoryMode: memoryModeSchema.default(legacyChatPolicy.memoryMode), cacheInputLimit: chatSettingsSchema.shape.cacheInputLimit,
 }).strict();
 export const chatDefaultsStatusSchema = z.object({ revision: revisionSchema, settings: chatDefaultsSchema }).strict();
 export const chatDefaultCommandSchema = z.union([
@@ -44,7 +44,7 @@ export function resolveChatDefaults(settings: ChatDefaultsStatus['settings'], li
     ? present(kind, presets[kind]) : null;
   return {
     targetInputTokens: settings.targetInputTokens,
-    memoryMode: settings.memoryMode,
+    memoryMode: settings.memoryMode, cacheInputLimit: settings.cacheInputLimit,
     promptId: present('prompts', settings.prompts) ?? builtin('prompts'),
     connectionId: present('connections', settings.connections) ?? library.connections[0]?.id ?? null,
     contextPresetId: settings.contexts === undefined ? builtin('contexts') : present('contexts', settings.contexts),

@@ -1,3 +1,4 @@
+import { cacheOrigin } from '../persistence/cache-evidence.js';
 import { message } from '../shared/localization.js';
 import { EventEmitter } from 'node:events';
 import { AppError } from '../core/errors.js';
@@ -81,12 +82,16 @@ export class GenerationCoordinator {
       const loreResolution = await resolveRequestLore(initial, this.loreRegex, operation.controller.signal);
       if (this.stopping || operation.controller.signal.aborted) return;
       this.store.saveLoreOperation(chatId, id, loreResolution);
-      await this.context.prepareForGeneration(chatId, id, operation.controller.signal, behavior);
+      const forecast = await this.context.prepareForGeneration(chatId, id, operation.controller.signal, behavior);
       if (this.stopping || operation.controller.signal.aborted) return;
       const snapshot = this.store.generationSnapshot(id);
       if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.save_a_connection_first"));
       const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context,
         { lore: loreResolution, overshoot: behavior, turnInstruction: snapshot.turnInstruction });
+      if (request.budget.memoryMode === 'cache') {
+        request.cacheOrigin = cacheOrigin(this.store.sqlite, chatId, id);
+        request.cacheForecast = forecast;
+      }
       this.store.saveRequest(id, { ...request, recordedAt: new Date().toISOString() });
       this.changed({ kind: 'chat', chatId, detail: 'state' });
       let lastPublished = 0;

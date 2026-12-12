@@ -1,8 +1,8 @@
 import { ReadFailure } from './InlineNotice';
-import { MemoryModeField } from './MemoryModeField';
+import { CacheInputLimit, hasLimitDraft, MemoryModeField } from './MemoryModeField';
 import { hasPromptMarker } from '../shared/library';
 import { roleplayConnectionId } from '../shared/chat-defaults';
-import { usesMaximumCompression } from '../shared/memory-mode';
+import { activeMemoryMode } from '../shared/memory-mode';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { StorySnapshot } from '../shared/transcript';
 import type { LibraryKind, LibrarySnapshot, editSelectionsSchema } from '../shared/library';
@@ -24,13 +24,14 @@ import { SaveInPlaceShortcut, savesInPlace, useSaveAndExitShortcut } from './Sav
 import { finishEditorFieldOnEnter } from './editor-field-keys';
 
 type Selection = ReturnType<typeof editSelectionsSchema.parse>;
-type SelectionKey = Exclude<keyof Selection, 'title' | 'targetInputTokens' | 'memoryMode'>;
+type SelectionKey = Exclude<keyof Selection, 'title' | 'targetInputTokens' | 'memoryMode' | 'cacheInputLimit'>;
 
 function selection(snapshot: StorySnapshot): Selection {
   const settings = snapshot.settings;
   return {
     title: settings.title,
     memoryMode: settings.memoryMode ?? 'target',
+    cacheInputLimit: settings.cacheInputLimit,
     targetInputTokens: settings.targetInputTokens,
     connectionId: settings.connectionId,
     promptId: settings.promptId,
@@ -67,7 +68,9 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   const [value, setValue] = useState(baseline);
   const [revision, setRevision] = useState(snapshot.revision);
   const numberDraft = useNumberDraft();
-  const dirty = numberDraft.dirty || !sameDraftValue(value, baseline);
+  const summariesEnabled = hasPromptMarker(library.prompts.find(prompt => prompt.id === value.promptId), 'summary');
+  const mode = activeMemoryMode(value.memoryMode, summariesEnabled, Boolean(value.contextPresetId));
+  const dirty = hasLimitDraft(mode, numberDraft.values) || !sameDraftValue(value, baseline);
   useWarnOnEditorLeave(leaveGuard, dirty);
   const reviewMemoryCleanup = useMemoryCleanup(run, snapshot.id);
   const warningTrigger = useRef<HTMLButtonElement>(null);
@@ -94,8 +97,6 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
     });
     return () => controller.abort();
   }, [snapshot.id, snapshot.revision, diagnosticsKey, useSavedDiagnostics]);
-  const summariesEnabled = hasPromptMarker(library.prompts.find(prompt => prompt.id === value.promptId), 'summary');
-  const maximum = usesMaximumCompression(value.memoryMode, summariesEnabled, Boolean(value.contextPresetId));
   const formId = useId();
   const mounted = useRef(true);
   const submitting = useRef(false);
@@ -215,13 +216,15 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
             {selector('contextPresetId', t('libraries.context_preset'), libraryDropdownOptions(library, 'contexts'))}
             <MemoryModeField mode={value.memoryMode ?? 'target'} onChange={memoryMode => setValue({ ...value, memoryMode })}
               disabled={fieldsDisabled} summariesEnabled={summariesEnabled} hasPreset={Boolean(value.contextPresetId)} />
-            {!maximum && <label className="memory-number-field">
-              <span>{t('libraries.target_input_tokens')}</span>
-              <NumberDraftContext.Provider value={numberDraft}>
+            <NumberDraftContext.Provider value={numberDraft}>
+              {mode === 'cache' && <CacheInputLimit value={value.cacheInputLimit} target={value.targetInputTokens} disabled={fieldsDisabled}
+                onChange={cacheInputLimit => setValue({ ...value, cacheInputLimit })} />}
+              {mode === 'target' && <label className="memory-number-field">
+                <span>{t('libraries.target_input_tokens')}</span>
                 <NumberInput draftField="targetInputTokens" required disabled={fieldsDisabled} value={value.targetInputTokens}
                   onChange={targetInputTokens => setValue({ ...value, targetInputTokens })} />
-              </NumberDraftContext.Provider>
-            </label>}
+              </label>}
+            </NumberDraftContext.Provider>
           </div>
         </section>
       </form>

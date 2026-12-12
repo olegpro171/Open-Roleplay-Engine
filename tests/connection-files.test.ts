@@ -69,6 +69,34 @@ it.each(['', '\uFEFF Пароль 🔑  '])('round trips settings across install
   expect(source.store.connectionApiKey(original)).toBe(secret);
 });
 
+it('keeps prices with the saved model across profile transfer and rejects stale or invalid billing settings', async () => {
+  const source = await open('priced'), destination = await open('imported');
+  const pricing = {
+    endpoint: connection.endpoint, model: connection.model, input: 1.2, output: 4, cached: 0, write: 1.5,
+    minimum: 1024, block: 128, ttlMinutes: 30,
+    tiers: [{ above: 32_768, input: 2.4, output: 8, cached: 0.2, write: 3 }],
+  };
+  const create = (rates: object) => source.post('/api/library', { kind: 'connections', revision: source.store.libraryRevision(),
+    data: { ...connection, pricing: rates }, apiKey: secret });
+  const before = source.store.libraries();
+  for (const override of [
+    { endpoint: 'http://localhost:9998/v1' }, { model: 'another-model' }, { cached: undefined }, { input: -1 },
+    { block: 0 }, { ttlMinutes: 0 }, { tiers: [...pricing.tiers, ...pricing.tiers] }, { apiKey: secret },
+  ]) {
+    const rejected = await create({ ...pricing, ...override });
+    expect(rejected.statusCode).toBe(400);
+    expect(rejected.body).not.toContain(secret);
+    expect(source.store.libraries()).toEqual(before);
+  }
+  const created = await create(pricing);
+  expect(created.statusCode).toBe(200);
+  const download = await source.post(`/api/library/connections/${created.json().id}/export`, {});
+  const imported = await destination.import(download.rawPayload);
+  expect(imported.statusCode).toBe(200);
+  expect(destination.store.connection(imported.json().id)).toEqual({ ...connection, pricing });
+  expect(destination.store.connectionApiKey(imported.json().id)).toBe('');
+});
+
 it('commits only valid reports scoped to the saved endpoint and model', async () => {
   const application = await open('reported-window');
   const modelWindowReport = { endpoint: connection.endpoint, model: connection.model, tokens: 32_768 };

@@ -147,7 +147,7 @@ export function promptWarningMessages(prompt: PromptPreset): LocalizedMessage[] 
 export function promptWarnings(prompt: PromptPreset): string[] { return promptWarningMessages(prompt).map(value => value.fallback); }
 
 export const selectionsSchema = z.object({
-  memoryMode: memoryModeSchema.optional(),
+  memoryMode: memoryModeSchema.optional(), cacheInputLimit: chatSettingsSchema.shape.cacheInputLimit,
   title: name, targetInputTokens: chatSettingsSchema.shape.targetInputTokens,
   connectionId: z.string().min(1).max(100).nullable(), promptId: z.string().min(1).max(100),
   characterId: z.string().min(1).max(100).nullable(), personaId: z.string().min(1).max(100).nullable(),

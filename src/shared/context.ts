@@ -101,6 +101,7 @@ export type ContextJobDetails = {
 export type ContextHistoryFrame = Pick<ContextStep, 'id' | 'operation' | 'before' | 'after' | 'createdAt' | 'reused' | 'result' | 'inputBefore' | 'inputAfter'> & { requestAvailable: boolean };
 export type ContextHistory = { job: ContextJob; steps: ContextHistoryFrame[] };
 export type ContextPlan = {
+  cacheForecast?: import('./cache-forecast.js').CacheForecast;
   blockedMessage?: import('./localization.js').LocalizedMessage;
   method?: string; counting?: import('./contracts.js').TokenCounting;
   limitKind?: import('./memory-mode.js').InputLimitKind;

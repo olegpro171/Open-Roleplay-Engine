@@ -1,6 +1,7 @@
 import { InlineNotice, ReadFailure } from './InlineNotice';
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { RequestPreview } from '../shared/contracts';
+import type { RequestPreview, TokenUsage } from '../shared/contracts';
+import { CacheForecastPanel } from './CacheForecastPanel';
 import { useBranchReads } from './retained-reads';
 import { useRetainedRead } from './useRetainedRead';
 import { api } from './api';
@@ -33,9 +34,10 @@ function useSavedRequest(chatId: string, attempt: InspectorAttempt | null) {
   return { result: read.value !== undefined || read.error ? { saved: read.value, error: read.error } : null, retry: read.retry };
 }
 
-function RequestContext({ request, historical, utility }: { request: RequestPreview; historical: boolean; utility: boolean }) {
+function RequestContext({ request, historical, utility, usage }: { request: RequestPreview; historical: boolean; utility: boolean; usage?: TokenUsage | null }) {
   useLocale();
   return <>
+    {request.cacheForecast && <CacheForecastPanel forecast={request.cacheForecast} historical={historical} usage={usage} />}
     <h2>{t('inspector.allocation')}</h2>
     <p className="small muted">{t('app.reserved_output_model_window', { value: request.budget.reservedOutputTokens.toLocaleString(locale()), value2: request.budget.contextWindow.toLocaleString(locale()) })}</p>
     {request.layout?.length ? <BudgetBreakdown request={request} /> : <p className="small muted">{t('inspector.no_source_allocation')}</p>}
@@ -166,7 +168,7 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
       <EditorTabs id="request-view" label={t('app.request_inspector')} tabs={tabs} active={active} select={setView} className="tabs library-editor-tabs inspector-tabs" />
       <div key={selectedId} id={`request-view-${active}-panel`} role="tabpanel" aria-labelledby={`request-view-${active}-tab`} className="inspector-view">
         {request && <RequestMessages request={request} visible={active === 'messages'} scrollPanel={scrollPanel} />}
-        {request && active === 'context' && <RequestContext request={request} historical={historical} utility={utility} />}
+        {request && active === 'context' && <RequestContext request={request} historical={historical} utility={utility} usage={selected?.usage} />}
         {request && active === 'request' && <RequestParameters request={request} />}
         {active === 'response' && selected && <RequestResponse chatId={chatId} attempt={selected} request={request}
           rejectedText={saved.result?.saved?.rejectedText} loading={selected.requestAvailable && !saved.result}

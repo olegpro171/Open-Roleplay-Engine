@@ -1,6 +1,7 @@
 import { chatDefaultPolicySchema, defaultChatPolicy, type ChatDefaultsStatus } from '../shared/chat-defaults';
 import { memoryModeSchema } from '../shared/memory-mode';
 import { Dropdown, NumberInput } from './Controls';
+import { CacheInputLimit, memoryModeLabels } from './MemoryModeField';
 import { t, useLocale } from './localization';
 import type { SettingsAutosave } from './settings-autosave';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
@@ -27,7 +28,7 @@ export function NewChatDefaultsSettings({ autosave }: {
           <span>{t('memory.mode')}</span>
           <Dropdown aria-label={t('memory.mode')} aria-describedby="chat-defaults-mode-help"
             value={draft?.memoryMode ?? defaultChatPolicy.memoryMode} disabled={!draft}
-            options={memoryModeSchema.options.map(value => ({ value, label: t(value === 'target' ? 'memory.target' : 'memory.maximum') }))}
+            options={memoryModeSchema.options.map(value => ({ value, label: t(memoryModeLabels[value]) }))}
             onChange={value => {
               const mode = memoryModeSchema.safeParse(value);
               if (mode.success) autosave.update({ memoryMode: mode.data });
@@ -35,6 +36,10 @@ export function NewChatDefaultsSettings({ autosave }: {
         </div>
         <p id="chat-defaults-mode-help" className="field-help small muted">{t('chat_defaults.mode_help')}</p>
       </div>
+      {draft?.memoryMode === 'cache' && <div className="settings-row">
+        <CacheInputLimit autosave value={draft.cacheInputLimit} target={draft.targetInputTokens}
+          onChange={cacheInputLimit => autosave.update({ cacheInputLimit })} />
+      </div>}
     </div>
   </section>;
 }

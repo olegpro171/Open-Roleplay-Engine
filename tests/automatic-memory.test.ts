@@ -29,6 +29,9 @@ function fixture(behavior: Partial<ChatBehavior> = {}, completedTurns = 8) {
   const provider: Provider = { async stream(request, key, signal, onText) {
     const summary = request.body.model === 'summary';
     calls.push(request.body.model);
+    expect(request.body).not.toHaveProperty('cacheForecast');
+    expect(request.body).not.toHaveProperty('cacheOrigin');
+    expect(request.body).not.toHaveProperty('pricing');
     expect(key).toBe(summary ? 'summary-secret' : 'story-secret');
     if (summary && calls.filter(model => model === 'summary').length >= holdSummaryAt) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
     if (summary && failSummaries-- > 0) throw new Error('private upstream error');
@@ -60,6 +63,17 @@ function fixture(behavior: Partial<ChatBehavior> = {}, completedTurns = 8) {
   const idle = async () => { await expect.poll(() => coordinator.hasActiveWork(), { timeout: 8_000 }).toBe(false); };
   cleanups.push(async () => { await coordinator.shutdown(); store.close(); rmSync(folder, { recursive: true, force: true }); });
   return { get store() { return store; }, get coordinator() { return coordinator; }, state, settings, target, estimate, send, regenerate, idle, calls, chatId, presetId,
+    cache(limit?: number) {
+      store.updateChat(state().revision, chatId, { ...state().settings, connectionId: storyId, promptId: 'default', characterId: null,
+        personaId: null, contextPresetId: presetId, memoryMode: 'cache', targetInputTokens: 1, cacheInputLimit: limit });
+    },
+    prices(output?: number, cached = 0.2) {
+      for (const id of [storyId, summaryId]) {
+        const value = store.connection(id);
+        const pricing = id === storyId ? { input: 2, cached, output: 10 } : output === undefined ? undefined : { input: 0.01, cached: 0, output };
+        store.saveLibrary(store.libraryRevision(), 'connections', { ...value, pricing: pricing && { ...pricing, endpoint: value.endpoint, model: value.model } }, id);
+      }
+    },
     hold(after = 1) { holdSummaryAt = after; }, fail(count: number) { failSummaries = count; }, reply(text: string) { reply = text; },
     summary(text: string) { summaryText = text; },
     physicalWindow(value: number) { const current = store.connection(storyId); store.saveLibrary(store.libraries().revision, 'connections', { ...current, contextWindow: value }, storyId); },
@@ -541,4 +555,150 @@ it('saves one below-target step at a time and promotes only the archived prefix 
   expect(f.state().context.archivedTurnIds).toHaveLength(6);
   expect(contextPlan(f.state())).toMatchObject({ next: null, ready: true, verbatimTurnIds: [] });
   expect(f.calls).toEqual(['summary', 'summary', 'summary', 'summary']);
+});
+
+it('Cache-first uses capacity without prices, defers paid work and enforces its own exact limit', async () => {
+  const f = fixture({ allowInputOvershoot: true, maximumOvershootTokens: 10_000 });
+  f.cache(f.estimate('Wake up.'));
+  f.send('Wake up.');
+  await f.idle();
+  expect(f.calls).toEqual(['story']);
+  const first = f.state().generations[0].request!;
+  expect(first.budget).toMatchObject({ memoryMode: 'cache', targetInputTokens: 1, cacheInputLimit: first.budget.inputTokens });
+  expect(first.cacheForecast).toMatchObject({ reason: 'pricing', chosen: 0 });
+  expect(f.state().context.jobs).toEqual([]);
+  f.prices(); // Unknown memory pricing is distinct from free preparation.
+  f.cache(f.estimate('Run!') - 1);
+  expect(contextPlan(f.state()).next).not.toBeNull();
+  f.send('Run!');
+  await f.idle();
+  expect(f.calls).toEqual(['story', 'summary', 'story']);
+  expect(f.state().context.archivedTurnIds).toHaveLength(2);
+  expect(f.state().context.jobs).toHaveLength(1);
+  const second = f.state().generations[0].request!;
+  expect(second.cacheForecast?.reason).toBe('limit');
+  expect(second.budget.inputTokens).toBeLessThanOrEqual(second.budget.cacheInputLimit!);
+  await f.restart();
+  expect(f.state().generations[0].request).toEqual(second);
+  expect(() => validateContent(f.store.sqlite)).not.toThrow();
+  expect(f.calls).toHaveLength(3);
+});
+
+it('Cache-first dispatches profitable extractions on a cold request, then waits with a warm prefix', async () => {
+  const f = fixture({}, 6);
+  f.prices(0.01, 0);
+  // Keep the protected tail comparable to the original story. Two very
+  // short replies leave almost no cached prose to rebuild after extraction.
+  f.reply('Leon waits by the door. '.repeat(24));
+  f.cache();
+  const id = f.send();
+  await f.idle();
+  expect(f.calls).toEqual(['summary', 'summary', 'story']);
+  const request = f.store.generation(id)!.request!;
+  expect(request.cacheForecast).toMatchObject({ reason: 'prepare', chosen: 2 });
+  expect(request.cacheForecast!.candidates[2].forecastCost).toBeLessThan(request.cacheForecast!.candidates[0].forecastCost!);
+  expect(request.body.messages.at(-1)?.content).toEqual('Mira opens the door.');
+  expect(request.body.messages.find(item => item.content.includes('[Memory'))?.content)
+    .toMatch(/turns 1–2\][\s\S]*Mira kept the brass key[\s\S]*turns 3–4\]/);
+  const committed = f.state().context;
+  f.send('Wait here.');
+  await f.idle();
+  expect(f.state().context.jobs).toHaveLength(1);
+  expect(contextPlan(f.state()).next?.turnIds).toHaveLength(2);
+  const comparison = f.coordinator.context.forecast(f.store.engineSnapshot(f.chatId))!;
+  // Appending another L1 leaves the previous two summaries warm. Replacing
+  // them with a promotion would change the start of the memory block.
+  expect(comparison.candidates[1].cachedTokens).toBeGreaterThan(comparison.candidates[2].cachedTokens);
+  f.send('Look back.');
+  await f.idle();
+  expect(f.calls).toEqual(['summary', 'summary', 'story', 'story', 'story']);
+  expect(f.state().generations[0].request!.cacheForecast).toMatchObject({ reason: 'wait', chosen: 0 });
+  expect(f.state().context.selected).toEqual(committed.selected);
+  expect(f.state().context.revision).toBe(committed.revision);
+  expect(f.state().context.jobs).toHaveLength(1);
+  expect(() => validateContent(f.store.sqlite)).not.toThrow();
+});
+
+it('Cache-first can pay for an extraction even with a warm cache when little protected prose needs rebuilding', async () => {
+  const f = fixture({}, 6);
+  f.prices(0.01, 0);
+  f.cache();
+  f.send(); await f.idle();
+  f.send('Wait here.'); await f.idle();
+  f.send('Look back.'); await f.idle();
+  expect(f.calls).toEqual(['summary', 'summary', 'story', 'story', 'summary', 'story']);
+  const plan = f.state().generations[0].request!.cacheForecast!;
+  expect(plan).toMatchObject({ reason: 'prepare', chosen: 1 });
+  const [keep, update] = plan.candidates;
+  expect(keep.cachedTokens).toBeGreaterThan(update.cachedTokens);
+  expect(update.inputCost! + update.memoryCost!).toBeGreaterThan(keep.inputCost!);
+  expect(update.forecastCost).toBeLessThan(keep.forecastCost!);
+});
+
+it.each(['regenerate', 'continue', 'impersonate'] as const)('Cache-first measures the %s request and preserves its required turns', async action => {
+  const f = fixture({}, 6);
+  f.prices(0.01);
+  f.cache();
+  const original = f.state().turns;
+  const revision = f.state().revision;
+  const id = action === 'regenerate' ? f.regenerate() : action === 'continue'
+    ? f.coordinator.continueResponse(revision, randomUUID(), original.at(-1)!.id, f.chatId).generationId
+    : f.coordinator.impersonate(revision, randomUUID(), f.chatId, randomUUID(), 'Mention the key.').generationId;
+  await f.idle();
+  const generation = f.store.generation(id)!;
+  expect(generation.status).toBe('succeeded');
+  const steps = action === 'regenerate' ? 1 : 2;
+  expect(generation.request?.cacheForecast).toMatchObject({ reason: 'prepare', chosen: steps });
+  expect(generation.request?.context?.archivedTurnIds).toEqual(original.slice(0, steps * 2).map(turn => turn.id));
+  expect(f.calls).toEqual([...Array(steps).fill('summary'), 'story']);
+  if (action === 'impersonate') expect(f.state().turns).toEqual(original);
+});
+
+it('Cache-first respects a manual step, reuses approved summaries at zero charge, and preserves the committed cutoff', async () => {
+  const f = fixture({}, 4);
+  f.prices(100_000);
+  f.cache();
+  const prepare = (mode: 'prepare' | 'step') => f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), mode);
+  prepare('prepare'); await f.idle();
+  expect(f.calls).toEqual([]);
+  prepare('step'); await f.idle();
+  expect(f.calls).toEqual(['summary']);
+  const active = f.state().context.selected;
+  expect(active).toHaveLength(1);
+  f.target(20_000, 'target');
+  prepare('prepare'); await f.idle();
+  expect(f.state().context.selected).toHaveLength(0);
+  f.cache();
+  const forecast = f.coordinator.context.forecast(f.store.engineSnapshot(f.chatId))!;
+  expect(forecast.chosen).toBe(1);
+  expect(forecast.candidates[1]).toMatchObject({ memoryCost: 0, paid: 0 });
+  prepare('prepare'); await f.idle();
+  expect(f.state().context.selected).toEqual(active);
+  const revision = f.state().context.revision;
+  prepare('prepare'); await f.idle();
+  expect(f.state().context.revision).toBe(revision);
+  expect(f.calls).toEqual(['summary']);
+});
+
+it('Cache-first keeps completed steps after cancellation and waits for an explicit retry across restart', async () => {
+  const f = fixture();
+  f.prices(0);
+  f.cache();
+  f.hold(2);
+  const generation = f.send();
+  await expect.poll(() => f.calls).toEqual(['summary', 'summary']);
+  f.coordinator.cancel(generation);
+  await f.idle();
+  expect(f.state().generations[0].status).toBe('cancelled');
+  expect(f.state().turns.at(-1)?.complete).toBe(false);
+  expect(f.state().context.archivedTurnIds).toHaveLength(2);
+  await f.restart();
+  expect(f.state().context.archivedTurnIds).toHaveLength(2);
+  expect(f.calls).toHaveLength(2);
+  f.hold(Infinity);
+  f.coordinator.start(f.state().revision, randomUUID(), undefined, f.chatId);
+  await f.idle();
+  expect(f.state().generations[0].status).toBe('succeeded');
+  expect(f.state().context.summaries.filter(node => node.level === 1)).toHaveLength(3);
+  expect(f.calls.filter(model => model === 'story')).toHaveLength(1);
 });

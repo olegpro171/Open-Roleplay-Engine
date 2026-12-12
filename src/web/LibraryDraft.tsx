@@ -120,6 +120,7 @@ function formatDraftFields(editor: LibraryEditorDraft) {
   if (editor.kind === 'characters') append(editor.tagIds, 'tagIds');
   if (editor.kind === 'connections') {
     if (editor.builtInParameters) append(editor.builtInParameters, 'builtInParameters');
+    if (editor.pricingDraft) append(editor.pricingDraft, 'pricingDraft');
     append(editor.parameters, 'customParameters');
     append(editor.removeKey, 'removeKey');
   }

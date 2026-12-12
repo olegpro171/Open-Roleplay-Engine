@@ -3,7 +3,7 @@ import { BranchReads, BranchReadsContext, SuggestionReads, WorkspaceReads, Works
 import { useRetainedRead } from './useRetainedRead';
 import { popupInput } from './popup-input';
 import { DisclosureSummary } from './DisclosureSummary';
-import { requestInputLimit, usesMaximumCompression } from '../shared/memory-mode';
+import { activeMemoryMode, requestInputLimit } from '../shared/memory-mode';
 import { compactChatDetailsOpen, storyShortcutProps, useStoryCommands } from './story-shortcuts';
 import { WorkspaceNavigation, type WorkspaceDestination } from './WorkspaceNavigation';
 import { useBrowserBooleanPreference } from './useBrowserBooleanPreference';
@@ -145,7 +145,7 @@ export function App() {
   });
   const chatDefaultsEditor = useSettingsAutosave<ChatDefaultsStatus['settings'], ChatDefaultsStatus>({
     status: chatDefaults, path: '/application/chat-defaults', parse: value => chatDefaultsStatusSchema.parse(value),
-    body: ({ revision, settings: { targetInputTokens, memoryMode } }) => ({ revision, policy: { targetInputTokens, memoryMode } }),
+    body: ({ revision, settings: { targetInputTokens, memoryMode, cacheInputLimit } }) => ({ revision, policy: { targetInputTokens, memoryMode, cacheInputLimit } }),
     committed: value => setChatDefaults(current => value.revision >= current.revision ? value : current),
   });
   const lanEditor = useSettingsAutosave<LanSettings, LanStatus>({
@@ -837,19 +837,23 @@ export function App() {
   const inspectionError = previewError || (countingInput ? t('app.counting_current_input') : '');
   const savedConnection = library?.connections.find(item => item.id === roleplayConnectionId(snapshot?.settings.connectionId));
   const sidebarBudget = currentRequest?.budget ?? (snapshot && savedConnection ? {
-    memoryMode: usesMaximumCompression(snapshot.settings.memoryMode, summariesEnabled, Boolean(snapshot.settings.contextPresetId)) ? 'maximum' as const : undefined,
+    memoryMode: activeMemoryMode(snapshot.settings.memoryMode, summariesEnabled, Boolean(snapshot.settings.contextPresetId)),
+    cacheInputLimit: snapshot.settings.cacheInputLimit,
     targetInputTokens: snapshot.settings.targetInputTokens, contextWindow: savedConnection.contextWindow, reservedOutputTokens: savedConnection.maxOutputTokens,
   } : null);
   const sidebarLimit = sidebarBudget ? requestInputLimit(sidebarBudget) : null;
   const inspectedBudget = inspectionCurrent ? currentRequest?.budget : undefined;
   const physicalOverflow = Boolean(inspectedBudget && inspectedBudget.inputTokens + inspectedBudget.reservedOutputTokens > inspectedBudget.contextWindow);
-  const targetOverflow = Boolean(inspectedBudget && inspectedBudget.memoryMode !== 'maximum' && inspectedBudget.inputTokens > inspectedBudget.targetInputTokens);
+  const targetOverflow = Boolean(inspectedBudget && (inspectedBudget.memoryMode ?? 'target') === 'target'
+    && inspectedBudget.inputTokens > inspectedBudget.targetInputTokens);
+  const cacheOverflow = inspectedBudget?.memoryMode === 'cache' && sidebarLimit?.kind === 'target' && inspectedBudget.inputTokens > sidebarLimit.limit;
   const pinsIncluded = Boolean(currentRequest?.allocations.pinned);
   const pinBudgetWarning = physicalOverflow ? 'pins.physical_budget'
     : targetOverflow && !summariesEnabled ? 'pins.required_budget' : null;
   const inspectionBudgetWarning = pinsIncluded ? pinBudgetWarning
     : targetOverflow ? 'errors.the_estimated_input_exceeds_your_target_prepare_context'
-    : physicalOverflow ? 'errors.the_estimated_input_plus_reserved_output_exceeds_the' : null;
+    : physicalOverflow ? 'errors.the_estimated_input_plus_reserved_output_exceeds_the'
+    : cacheOverflow ? 'memory.cache_over_limit' : null;
   const generationById = new Map(snapshot?.page.generations.map(generation => [generation.id, generation]));
   const selectedGenerations = new Map(snapshot?.page.turns.flatMap(turn => {
     const variant = turn.variants?.find(item => item.id === turn.assistant.variantId);
@@ -1368,7 +1372,8 @@ export function App() {
   const displayPortrait = appearance.settings.displayCharacterPicture;
   const contextCoverage = !summariesEnabled ? t('app.summaries_are_disabled')
     : snapshot?.memory.selectedCount ? t('counts.summaries', { count: snapshot.memory.selectedCount }) : t('app.full_history');
-  const coverageBesideTitle = sidebarBudget?.memoryMode === 'maximum' || (summariesEnabled && Boolean(snapshot?.memory.selectedCount));
+  const coverageBesideTitle = sidebarBudget?.memoryMode === 'maximum' || sidebarBudget?.memoryMode === 'cache'
+    || (summariesEnabled && Boolean(snapshot?.memory.selectedCount));
   const activeTurns = currentRequest?.history?.verbatimTurns ?? (snapshot ? snapshot.totalTurns - snapshot.memory.archivedCount : 0);
   // Wait for an estimate of the committed branch revision after preparation ends.
   const nextRequestEstimate = preparing || (preparation && !preview.estimateAtRevision) ? null : currentRequest;
@@ -1391,11 +1396,11 @@ export function App() {
         <dd className={nextRequestEstimate && sidebarLimit && nextRequestEstimate.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : undefined}>
           {nextRequestEstimate ? <><strong>≈ {nextRequestEstimate.budget.inputTokens.toLocaleString(locale())}</strong>{' '}
             {t('prompt_peek.token_unit', { count: nextRequestEstimate.budget.inputTokens })}</> : <strong>—</strong>}
-          {nextRequestEstimate && sidebarLimit && <InputMeter input={nextRequestEstimate.budget.inputTokens} {...sidebarLimit} />}
+          {nextRequestEstimate && sidebarLimit && <InputMeter input={nextRequestEstimate.budget.inputTokens} memoryMode={nextRequestEstimate.budget.memoryMode} {...sidebarLimit} />}
         </dd>
       </div>
       <div className="sidebar-stat-row sidebar-limit">
-        <dt>{t(sidebarLimit?.kind === 'target' ? 'chat_workspace.input_target' : 'chat_workspace.input_capacity')}</dt>
+        <dt>{t(sidebarLimit?.kind !== 'target' ? 'chat_workspace.input_capacity' : sidebarBudget?.memoryMode === 'cache' ? 'memory.input_limit' : 'chat_workspace.input_target')}</dt>
         <dd>{sidebarLimit?.limit.toLocaleString(locale()) ?? '—'}</dd>
       </div>
     </dl>

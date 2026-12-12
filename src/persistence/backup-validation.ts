@@ -1,4 +1,6 @@
 import { validBuiltinRecords } from './builtin-presets.js';
+import { cacheForecastSchema } from '../shared/cache-forecast.js';
+import { responseUsageSchema } from '../shared/request-response.js';
 import { memoryModeSchema } from '../shared/memory-mode.js';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -113,9 +115,11 @@ const loreResolution = z.object({
     destination: z.object({ controlId: z.string().optional(), placement: z.enum(lorePlacements), role: loreRoleSchema, depth: integer, anchorId: z.string().optional() }).nullable() })),
   diagnostics: z.array(diagnostic), tokens: integer, pressure: z.boolean(), stateBefore: z.record(z.string(),entryState), stateDelta: z.record(z.string(),entryState),
 });
-const usageSchema = z.object({ inputTokens: integer, outputTokens: integer, totalTokens: integer, cachedInputTokens: integer.optional() })
-  .refine(usage => usage.cachedInputTokens === undefined || usage.cachedInputTokens <= usage.inputTokens, { path: ['cachedInputTokens'] });
+// Legacy usage columns allow additional fields. The normalized counts still
+// obey the same read and write bounds as a newly recorded response.
+const usageSchema = responseUsageSchema.strip();
 export const requestSchema = z.object({
+  cacheOrigin: z.string().regex(/^[a-f0-9]{64}$/).optional(), cacheForecast: cacheForecastSchema.optional(),
   recordedAt: z.iso.datetime().optional(),
   messageTokens: z.array(integer).optional(),
   responseReceived: z.boolean().optional(), requestError: localizedMessageSchema.optional(),
@@ -125,7 +129,7 @@ export const requestSchema = z.object({
   lore: loreResolution.nullable().optional(), summarySources: z.array(z.object({ turnId: id, user: z.string(), assistant: z.string() })).optional(),
   // Historical provider parameters are inspection data. A branch copy preserves them verbatim.
   endpoint: z.string(), body: z.looseObject({ model: z.string(), messages: z.array(z.object({ role: z.enum(['system','user','assistant']), content: z.string() })), stream: z.literal(true), max_tokens: integer.positive() }),
-  coverage: z.array(source), budget: z.object({ memoryMode: memoryModeSchema.optional(), inputTokens: integer, targetInputTokens: integer.positive(), reservedOutputTokens: integer.positive(), contextWindow: integer.positive(), method: z.string(), verified: z.literal(false), counting: z.object({ kind: z.enum(['reference','model','fallback']), tokenizer: z.string().nullable(), implementation: z.string().optional(), tokenizerRevision: z.string().optional(), framing: z.enum(['estimated-recipe','fallback']), fallbackReason: z.string().nullable(), limitations: z.string() }).optional() }),
+  coverage: z.array(source), budget: z.object({ memoryMode: memoryModeSchema.optional(), cacheInputLimit: integer.positive().optional(), inputTokens: integer, targetInputTokens: integer.positive(), reservedOutputTokens: integer.positive(), contextWindow: integer.positive(), method: z.string(), verified: z.literal(false), counting: z.object({ kind: z.enum(['reference','model','fallback']), tokenizer: z.string().nullable(), implementation: z.string().optional(), tokenizerRevision: z.string().optional(), framing: z.enum(['estimated-recipe','fallback']), fallbackReason: z.string().nullable(), limitations: z.string() }).optional() }),
 }) satisfies z.ZodType<RequestPreview>;
 const operation = z.object({ level: integer.positive(), turnIds: z.array(id), children: refs, repair: ref.optional(), reconcile: refs.optional() });
 const refreshSchema = z.object({ before: selection, after: selection, inputBefore: integer, inputAfter: integer, verbatimBefore: integer, verbatimAfter: integer, changed: z.boolean(), protectedSummaries: integer, limited: z.boolean(), limitation: z.string().optional(), limitationMessage: localizedMessageSchema.optional() });

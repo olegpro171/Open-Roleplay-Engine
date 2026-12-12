@@ -46,7 +46,8 @@ export class PreparationReplay {
   private readonly stale: SummaryRef[];
   private readonly obstruction?: LocalizedMessage;
 
-  constructor(snapshot: EngineSnapshot, savedLayout: ContextState = snapshot.context, start: 'originals' | 'committed' = 'originals') {
+  constructor(snapshot: EngineSnapshot, savedLayout: ContextState = snapshot.context, start: 'originals' | 'committed' | 'prepare' = 'prepare',
+    private optionalSteps = 0) {
     this.base = { ...snapshot };
     const { connection, context, settings, sources, turns } = snapshot;
     if (!hasPromptMarker(sources.prompt, 'summary')) throw new AppError(422, 'summaries_disabled', message('errors.summaries_are_disabled_enable_a_summary_marker_in'));
@@ -59,6 +60,10 @@ export class PreparationReplay {
     this.budget = requestInputLimit(this.costs.budget);
     const minimum = minimumVerbatimTurns(this.config, turns, snapshot.turnInstruction);
     this.lastCutoff = this.hasMessages ? Math.max(0, turns.filter(turn => turn.complete).length - minimum) : context.archivedTurnIds.length;
+
+    // Preserve the active layout unless a larger protected tail requires replay from originals.
+    if (start === 'prepare') start = this.costs.budget.memoryMode === 'cache' && context.archivedTurnIds.length <= this.lastCutoff
+      ? 'committed' : 'originals';
 
     const nodes = new Map(context.summaries.map(node => [refKey(node), node]));
     const layoutNodes = savedLayout === context ? nodes : new Map(savedLayout.summaries.map(node => [refKey(node), node]));
@@ -110,7 +115,7 @@ export class PreparationReplay {
     }
 
     const variableBatches = available.some(node => node.level === 1 && this.layout.has(refKey(node)) && node.turns.length !== this.config.batchSize);
-    const residual = this.hasMessages && !variableBatches ? this.lastCutoff % this.config.batchSize : 0;
+    const residual = this.hasMessages && !variableBatches ? Math.max(0, this.lastCutoff - this.cutoff) % this.config.batchSize : 0;
     this.pinnedFloor = this.costs.tailInput[this.lastCutoff - residual];
   }
 
@@ -186,7 +191,7 @@ export class PreparationReplay {
     const { context, settings, turns } = this.base;
     const inputTokens = this.measure(this.cutoff, this.joined, this.active.at(-1));
     const plan: ContextPlan = {
-      inputTokens, targetInputTokens: this.costs.budget.memoryMode === 'maximum' ? this.budget.limit : settings.targetInputTokens,
+      inputTokens, targetInputTokens: this.costs.budget.memoryMode === 'maximum' || this.costs.budget.memoryMode === 'cache' ? this.budget.limit : settings.targetInputTokens,
       effectiveLimit: this.budget.limit, limitKind: this.budget.kind,
       method: this.costs.budget.method, counting: this.costs.budget.counting,
       verbatimTurnIds: this.hasMessages ? turns.slice(this.cutoff).map(turn => turn.id) : [],
@@ -210,10 +215,11 @@ export class PreparationReplay {
     const input = this.measure(this.cutoff, this.joined, this.active.at(-1));
     const { limit } = this.budget;
     const maximum = this.costs.budget.memoryMode === 'maximum';
-    if (!maximum && input <= limit) return { next: null };
+    const optional = this.costs.budget.memoryMode === 'cache' && this.optionalSteps > 0;
+    if (!maximum && !optional && input <= limit) return { next: null };
     const required = this.costs.tailInput[this.cutoff];
     const { config, lastCutoff, cutoff } = this;
-    if (!maximum && this.costs.hasPins && this.pinnedFloor >= limit) return { next: null, blocked: message('pins.required_budget') };
+    if (!maximum && input > limit && this.costs.hasPins && this.pinnedFloor >= limit) return { next: null, blocked: message('pins.required_budget') };
 
     if (this.hasMessages && cutoff < lastCutoff) {
       const leaves = this.byStart.get(cutoff) ?? [];
@@ -226,6 +232,7 @@ export class PreparationReplay {
         return { next: { level: 1, turnIds: batch.map(turn => turn.id), children: [] } };
       }
     }
+    if (optional && input <= limit && required >= limit) return { next: null };
     if (!maximum && required >= limit) {
       if (this.costs.hasPins) return { next: null, blocked: message('pins.required_budget') };
       return { next: null, blocked: memoryBudgetWarning(this.budget, required > limit
@@ -234,6 +241,7 @@ export class PreparationReplay {
     }
     const next = this.promotions(input)[0];
     if (!next) {
+      if (optional && input <= limit) return { next: null };
       if (maximum) return { next: null, blocked: input > limit ? message('memory.compact_over_capacity', { excess: input - limit }) : undefined };
       return { next: null, blocked: memoryBudgetWarning(this.budget, this.hasMessages ? 'diagnostics.no_complete_promotion_group_satisfies_the_retained_summary'
         : 'diagnostics.the_selected_summaries_and_prompt_cannot_fit_the') };
@@ -244,7 +252,11 @@ export class PreparationReplay {
     return { next, saved };
   }
 
+  get hasOptionalSteps() { return this.optionalSteps > 0; }
+  reduceOptionalSteps(steps: number) { this.optionalSteps = Math.min(this.optionalSteps, steps); }
+
   advance(frame: ReplayDecision, node: SummaryNode) {
+    if (this.optionalSteps > 0) this.optionalSteps--;
     const operation = frame.next;
     if (!operation) throw new Error('Cannot advance a finished memory replay');
     if (operation.level === 1) {
@@ -276,8 +288,8 @@ export function replayChangesSelection(frame: ReplayFrame, committed: ContextSta
 }
 
 /** Inspect through uninterrupted saved reuse, with no selection or job writes. */
-export function inspectPreparation(snapshot: EngineSnapshot): ReplayFrame {
-  const replay = new PreparationReplay(snapshot);
+export function inspectPreparation(snapshot: EngineSnapshot, optionalSteps = 0): ReplayFrame {
+  const replay = new PreparationReplay(snapshot, snapshot.context, 'prepare', optionalSteps);
   while (replay.advanceSaved()) { /* Saved operations only move the working prefix forward. */ }
   return replay.next();
 }

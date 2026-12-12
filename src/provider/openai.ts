@@ -1,4 +1,6 @@
 import { providerUrl } from '../shared/provider-endpoint.js';
+import { supportsPriceLookup, type PricingRates } from '../shared/connection-pricing.js';
+import { openRouterPricing } from './openrouter-pricing.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { z } from 'zod';
@@ -48,7 +50,7 @@ const reportedUsageSchema = z.object({
   prompt_tokens: tokenCount,
   completion_tokens: tokenCount,
   total_tokens: tokenCount,
-  prompt_tokens_details: z.object({ cached_tokens: optionalTokenCount }).optional().catch(undefined),
+  prompt_tokens_details: z.object({ cached_tokens: optionalTokenCount, cache_write_tokens: optionalTokenCount }).optional().catch(undefined),
   prompt_cache_hit_tokens: optionalTokenCount,
 });
 
@@ -100,7 +102,9 @@ function reportedUsage(raw: unknown): TokenUsage | undefined {
     prompt_tokens_details, prompt_cache_hit_tokens } = parsed.data;
   const cachedInputTokens = [prompt_tokens_details?.cached_tokens, prompt_cache_hit_tokens]
     .find(count => count !== undefined && count <= inputTokens);
-  return { inputTokens, outputTokens, totalTokens, ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }) };
+  const writes = prompt_tokens_details?.cache_write_tokens;
+  return { inputTokens, outputTokens, totalTokens, ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
+    ...(writes !== undefined && writes <= inputTokens - (cachedInputTokens ?? 0) ? { cacheWriteTokens: writes } : {}) };
 }
 
 function httpFailureMessage(status: number, hasApiKey: boolean, action: 'models' | 'generation'): LocalizedMessage {
@@ -127,6 +131,7 @@ const listedModelsSchema = z.object({
     id: connectionSchema.shape.model,
     context_length: connectionSchema.shape.contextWindow.optional().catch(undefined),
     available: z.unknown().optional(),
+    pricing: z.unknown().optional(),
   })).max(modelDiscoveryLimit),
 });
 const nanoGptCatalogs = new Set(['/api/v1/models', '/api/subscription/v1/models', '/api/paid/v1/models']);
@@ -134,6 +139,9 @@ const nanoGptCatalogs = new Set(['/api/v1/models', '/api/subscription/v1/models'
 export async function fetchModels(endpoint: string, apiKey: string): Promise<DiscoveredModel[]> {
   try {
     const url = new URL(providerUrl(endpoint, 'models'));
+    const openRouter = supportsPriceLookup(endpoint);
+    // OpenRouter embeds model descriptions, benchmarks and conditional rates.
+    const catalogByteLimit = openRouter ? 8_000_000 : 2_000_000;
     const nanoGpt = (url.origin === 'https://api.nano-gpt.com' || url.origin === 'https://nano-gpt.com') && nanoGptCatalogs.has(url.pathname);
     if (nanoGpt) url.searchParams.set('detailed', 'true');
     const response = await fetch(url.href, {
@@ -153,15 +161,22 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
         const { done, value } = await reader.read();
         if (done) break;
         size += value.byteLength;
-        if (size > 2_000_000) throw new Error('Model list too large.');
+        if (size > catalogByteLimit) throw new Error('Model list too large.');
         body += decoder.decode(value, { stream: true });
       }
       body += decoder.decode();
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
     const { data } = listedModelsSchema.parse(JSON.parse(body));
     const windows = new Map<string, number | null | undefined>();
-    for (const { id, context_length: window, available } of data) {
+    const prices = new Map<string, PricingRates>();
+    for (const { id, context_length: window, available, pricing } of data) {
       if (nanoGpt && available === false) continue;
+      if (openRouter) {
+        // Duplicate rows must agree, including whether all three prices are available.
+        const parsed = openRouterPricing(pricing);
+        if (!windows.has(id) && parsed) prices.set(id, parsed);
+        else if (JSON.stringify(prices.get(id)) !== JSON.stringify(parsed)) prices.delete(id);
+      }
       const prior = windows.get(id);
       // Conflicting totals for the same ID leave its capacity unknown.
       if (prior !== undefined && window !== undefined && prior !== window) windows.set(id, null);
@@ -169,7 +184,8 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
     }
     return [...windows.keys()].sort().map(id => {
       const contextWindow = windows.get(id);
-      return contextWindow == null ? { id } : { id, contextWindow };
+      const pricing = prices.get(id);
+      return { id, ...(contextWindow != null && { contextWindow }), ...(pricing && { pricing }) };
     });
   } catch (error) {
     if (error instanceof AppError) throw error;

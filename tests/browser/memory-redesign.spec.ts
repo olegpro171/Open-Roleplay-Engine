@@ -778,6 +778,125 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await expect(authority).toHaveText('Входит напрямую в сохранённый вход модели.');
 });
 
+test('Cache-first compares preparation costs, preserves a warm selection and retains its forecast after changing limits', async ({ page, browserApp }, testInfo) => {
+  test.setTimeout(60_000);
+  const { path, state, read, write, library } = await memoryStory(page, browserApp.url, 'Cache forecast', 6);
+  const capture = async (panel: Locator, prefix: string) => {
+    for (const theme of themeSchema.options) {
+      const appearance = appearanceStatusSchema.parse(await read('/api/application/appearance'));
+      await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await panel.screenshot({ path: testInfo.outputPath(`${prefix}-${theme}-${width}.png`), animations: 'disabled' });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+  };
+  const mode = page.getByRole('radio', { name: 'Cache-first', exact: true });
+  const toggle = page.getByRole('checkbox', { name: 'Limit input below the model’s capacity' });
+  const ceiling = page.getByRole('textbox', { name: 'Cache-first input limit (tokens)' });
+  await openChatTool(page, 'Chat settings');
+  await mode.check();
+  await toggle.check();
+  const box = await toggle.boundingBox();
+  expect(box?.height).toEqual(box?.width);
+  await ceiling.fill('0');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(ceiling).toBeFocused();
+  await expect(ceiling).toHaveValue('0');
+  await ceiling.fill('8000');
+  await capture(page.locator('.chat-settings-panel .memory-settings-fields'), 'cache-mode');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await openChatTool(page, 'Inspect memory');
+  const memory = page.getByRole('region', { name: 'Memory', exact: true });
+  const panel = page.getByRole('region', { name: 'Cache-first forecast' });
+  await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '8000');
+  await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input limit/);
+  await expect(panel).toContainText('Pricing is incomplete');
+  const initial = await state();
+  expect(initial.settings).toMatchObject({ memoryMode: 'cache', cacheInputLimit: 8000, targetInputTokens: 200 });
+  if (!initial.connection) throw new Error('Missing story connection');
+  const { model, endpoint } = initial.connection;
+  // Deliberately expensive output makes even the smallest optional summary unprofitable.
+  await write('PUT', `/api/library/${initial.settings.connectionId}`, { revision: (await library()).revision, kind: 'connections',
+    data: { ...initial.connection, pricing: { model, endpoint, input: 2, cached: 0.2, output: 100_000 } } });
+  await expect(panel).toContainText('Keep the current memory');
+  await panel.getByText('Compare preparation strategies').click();
+  const candidates = panel.getByRole('listitem');
+  await expect(candidates.first()).toContainText('Recommended');
+  await expect(candidates.nth(1)).toContainText('1 summary');
+  const { cacheForecast } = await read<ContextPlan>(`${path}/context/plan`);
+  expect(cacheForecast?.candidates[0]).toMatchObject({ paid: 0, cachedTokens: 0 });
+  expect(cacheForecast?.candidates[1].memoryCost).toBeGreaterThan(0);
+  await capture(panel, 'cache-forecast');
+  await expect(memory.getByRole('button', { name: 'Save next summary' })).toBeEnabled();
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  browserApp.setUsageDetails({ prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 64 } });
+  await page.getByLabel('Your next turn').fill('Mira watches the moon.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
+  await openChatTool(page, 'Inspect memory');
+  await expect(panel.getByText('Estimated cached tokens').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);
+  await memory.getByRole('tab', { name: 'Preparation settings' }).click();
+  await expect(mode).toBeChecked();
+  await expect(ceiling).toHaveValue('8000');
+  await toggle.uncheck();
+  await memory.getByRole('button', { name: 'Save', exact: true }).click();
+  await memory.getByRole('tab', { name: 'Current memory' }).click();
+  await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
+  expect((await state()).settings.cacheInputLimit).toBeUndefined();
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  await openChatTool(page, 'Request inspector');
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await inspector.getByRole('tab', { name: 'Context', exact: true }).click();
+  await expect(panel).toBeVisible();
+  await inspector.getByRole('button', { name: 'Inspect request' }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7, Reply.*succeeded$/ }).click();
+  await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '8000');
+  await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input limit/);
+  await expect(panel.getByText('Reported cached tokens').locator('..').getByRole('definition')).toHaveText('0');
+  await expect(panel.getByText('Tokens written to cache').locator('..').getByRole('definition')).toHaveText('64');
+  await capture(panel, 'cache-history');
+  const after = await state();
+  expect(after.context.selected).toEqual(initial.context.selected);
+  expect(after.generations[0].request?.cacheForecast?.chosen).toBe(0);
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(1);
+});
+
+test('Cache-first previews a paid batch with a cheaper memory Connection and sends the prepared story', async ({ page, browserApp }) => {
+  const { state, write, read, library, presetId } = await memoryStory(page, browserApp.url, 'Priced batches', 6);
+  const initial = await state();
+  const story = initial.connection!;
+  const { endpoint, model } = story;
+  await write('PUT', `/api/library/${initial.settings.connectionId}`, { revision: (await library()).revision, kind: 'connections',
+    data: { ...story, pricing: { model, endpoint, input: 2, cached: 0.2, output: 8 } } });
+  const memory = await write<{ id: string }>('POST', '/api/library', { revision: (await library()).revision, kind: 'connections',
+    data: { ...story, name: 'Inexpensive memory', model: 'summarizer',
+      pricing: { model: 'summarizer', endpoint, input: 0.01, cached: 0, output: 0.01 } } });
+  await write('PUT', `/api/library/${presetId}`, { revision: (await library()).revision, kind: 'contexts',
+    data: { ...defaultContextPreset, connectionId: memory.id, minTail: 2, batchSize: 2, promotionGroup: 2 } });
+  await page.reload();
+  await openChatTool(page, 'Chat settings');
+  await page.getByRole('radio', { name: 'Cache-first', exact: true }).check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await openChatTool(page, 'Inspect memory');
+  const panel = page.getByRole('region', { name: 'Cache-first forecast' });
+  await expect(panel).toContainText('Prepare 2 summaries');
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  await page.getByLabel('Your next turn').fill('Mira closes the gate.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
+  const after = await state();
+  expect(after.context.selected).toHaveLength(2);
+  expect(after.generations[0].request?.cacheForecast).toMatchObject({ chosen: 2, reason: 'prepare' });
+  expect(after.generations[0].request?.context?.archivedTurnIds).toEqual(initial.turns.slice(0, 4).map(turn => turn.id));
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(3);
+});
+
 test('saves maximum compression across both editors and gauges input against capacity', async ({ page, browserApp }, testInfo) => {
   test.setTimeout(60_000);
   const { state, read, write } = await memoryStory(page, browserApp.url, 'Maximum compression', 6);

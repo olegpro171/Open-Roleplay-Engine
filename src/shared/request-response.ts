@@ -15,10 +15,11 @@ export const responseFailureSchema = z.enum([
   'provider_error', 'invalid_stream', 'provider_event_error', 'malformed_event', 'provider_refusal',
   'incomplete_stream', 'empty_response', 'response_limit', 'unsupported_finish', 'transport_error', 'timeout',
 ]);
-const responseUsageSchema = z.strictObject({
+export const responseUsageSchema = z.strictObject({
   inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(),
   totalTokens: z.number().int().nonnegative(), cachedInputTokens: z.number().int().nonnegative().optional(),
-}).refine(usage => usage.cachedInputTokens === undefined || usage.cachedInputTokens <= usage.inputTokens, { path: ['cachedInputTokens'] });
+  cacheWriteTokens: z.number().int().nonnegative().optional(),
+}).refine(usage => (usage.cachedInputTokens ?? 0) + (usage.cacheWriteTokens ?? 0) <= usage.inputTokens, { path: ['cachedInputTokens'] });
 
 export const responseDetailsSchema = z.strictObject({
   httpStatus: z.number().int().min(100).max(599).optional(),

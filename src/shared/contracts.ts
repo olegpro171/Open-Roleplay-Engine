@@ -1,4 +1,5 @@
 import { memoryModeSchema, type MemoryMode } from './memory-mode.js';
+import { connectionPricingSchema, pricingRatesSchema, supportsPriceLookup } from './connection-pricing.js';
 import { z } from 'zod';
 import { authorNoteSchema } from './author-note.js';
 import { composerDraftReferenceSchema } from './composer-draft.js';
@@ -17,10 +18,14 @@ export const connectionSchema = z.object({
   contextWindow: z.number().int().positive().max(10_000_000),
   maxOutputTokens: z.number().int().positive().max(1_000_000),
   customParameters: customParametersSchema,
+  pricing: connectionPricingSchema.optional(),
   // Older records, drafts and version 1 profiles may carry this retired flag.
   requestUsage: z.boolean().optional().overwrite(() => undefined),
 }).strict().refine(outputFitsContextWindow, {
   message: 'Reserved output must be smaller than the context window.', path: ['maxOutputTokens'],
+}).refine(({ pricing, endpoint, model }) => !pricing || (pricing.endpoint === endpoint && pricing.model === model
+  && (!pricing.fetchedAt || supportsPriceLookup(endpoint))), {
+  message: 'Pricing must match the Connection endpoint and model.', path: ['pricing'],
 });
 
 export function outputFitsContextWindow({ contextWindow, maxOutputTokens }: { contextWindow: number; maxOutputTokens: number }): boolean {
@@ -48,6 +53,7 @@ export const modelDiscoveryLimit = 10_000;
 const discoveredModelSchema = z.object({
   id: connectionSchema.shape.model,
   contextWindow: connectionSchema.shape.contextWindow.optional(),
+  pricing: pricingRatesSchema.optional(),
 });
 export const modelDiscoverySchema = z.object({ models: z.array(discoveredModelSchema).max(modelDiscoveryLimit) });
 export type DiscoveredModel = z.infer<typeof discoveredModelSchema>;
@@ -58,6 +64,7 @@ export const chatSettingsSchema = z.object({
   character: z.string().max(100_000),
   persona: z.string().max(100_000),
   memoryMode: memoryModeSchema.optional(),
+  cacheInputLimit: z.number().int().positive().max(10_000_000).optional(),
   targetInputTokens: z.number().int().positive().max(10_000_000),
   authorNote: authorNoteSchema.optional(),
   connectionId: z.string().nullable().optional(), promptId: z.string().optional(),
@@ -85,7 +92,7 @@ export const pinnedSourceSchema = z.object({ turnId: z.string().min(1).max(100),
 export type PinnedSource = z.infer<typeof pinnedSourceSchema>;
 export const promptEntryKinds = ['prompt', 'character', 'persona', 'memory', 'history', 'draft', 'lore', 'pinned', 'continuation', 'opening'] as const;
 export type PromptEntry = { messageIndex: number; kind: (typeof promptEntryKinds)[number]; pinnedSources?: PinnedSource[]; label: string; labelMessage?: import('./localization.js').LocalizedMessage; tokens: number; group?: { id: string; label: string } };
-export type TokenUsage = { inputTokens: number; outputTokens: number; totalTokens: number; cachedInputTokens?: number };
+export type TokenUsage = { inputTokens: number; outputTokens: number; totalTokens: number; cachedInputTokens?: number; cacheWriteTokens?: number };
 export type ConnectionDiagnostic = { message: string; localized?: import('./localization.js').LocalizedMessage; request?: RequestPreview; usage?: TokenUsage | null; response?: string };
 export type TokenCounting = {
   kind: 'reference' | 'model' | 'fallback'; tokenizer: string | null;
@@ -93,6 +100,8 @@ export type TokenCounting = {
   framing: 'estimated-recipe' | 'fallback'; fallbackReason: string | null; limitations: string;
 };
 export type RequestPreview = {
+  cacheForecast?: import('./cache-forecast.js').CacheForecast;
+  cacheOrigin?: string;
   /** Time when the assembled request was retained for dispatch. Never sent to a provider. */
   recordedAt?: string;
   /** Whether the provider stream completed, recorded independently of applying its output. */
@@ -115,7 +124,7 @@ export type RequestPreview = {
   // Repair baseline for later edits; stored locally, never added to the provider body.
   summarySources?: { turnId: string; user: string; assistant: string }[];
   budget: {
-    memoryMode?: MemoryMode;
+    memoryMode?: MemoryMode; cacheInputLimit?: number;
     inputTokens: number; targetInputTokens: number; reservedOutputTokens: number;
     contextWindow: number; method: string; verified: false;
     counting?: TokenCounting; // Absent on immutable requests saved before model-aware counting.

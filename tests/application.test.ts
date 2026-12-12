@@ -349,7 +349,7 @@ describe('persistent chat and generation', () => {
     mock.setUsageDetails({ prompt_tokens_details: { cached_tokens: 128, cache_write_tokens: 64 } });
     await submit();
     const saved = await waitForIdle();
-    expect(saved.generations[0].usage).toEqual({ inputTokens: 321, outputTokens: 17, totalTokens: 338, cachedInputTokens: 128 });
+    expect(saved.generations[0].usage).toEqual({ inputTokens: 321, outputTokens: 17, totalTokens: 338, cachedInputTokens: 128, cacheWriteTokens: 64 });
     expect(mock.requests[0].body.stream_options).toEqual({ include_usage: true });
     await command(`/api/turns/${saved.turns[0].id}/user`, { revision: saved.revision, text: 'A later edit.' }, 'PATCH');
     expect((await state()).generations[0].usage).toEqual(saved.generations[0].usage);
@@ -363,9 +363,10 @@ describe('persistent chat and generation', () => {
     { details: { prompt_tokens_details: { cached_tokens: 0 }, prompt_cache_hit_tokens: 128 }, cached: 0 },
     { details: { prompt_tokens_details: { cached_tokens: 322 } }, cached: undefined },
     { details: { prompt_tokens_details: { cached_tokens: '128' }, prompt_cache_hit_tokens: -1 }, cached: undefined },
-    { details: { prompt_tokens_details: { cache_write_tokens: 128 } }, cached: undefined },
+    { details: { prompt_tokens_details: { cache_write_tokens: 128 } }, cached: undefined, writes: 128 },
+    { details: { prompt_tokens_details: { cached_tokens: 200, cache_write_tokens: 122 } }, cached: 200 },
     { details: { prompt_tokens_details: null }, cached: undefined },
-  ])('normalizes optional cache reads from $details', async ({ details, cached }) => {
+  ])('normalizes optional cache reads from $details', async ({ details, cached, writes }) => {
     mock.setUsageDetails(details);
     await submit();
     const saved = await waitForIdle();
@@ -373,6 +374,7 @@ describe('persistent chat and generation', () => {
     expect(saved.generations[0].usage).toEqual({
       inputTokens: 321, outputTokens: 17, totalTokens: 338,
       ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+      ...(writes === undefined ? {} : { cacheWriteTokens: writes }),
     });
   });
 

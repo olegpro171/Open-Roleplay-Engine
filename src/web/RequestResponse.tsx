@@ -76,6 +76,7 @@ export function RequestResponse({ chatId, attempt, request, rejectedText, loadin
           <div><dt>{t('inspector.output_tokens')}</dt><dd>{usage.outputTokens.toLocaleString(locale())}</dd></div>
           <div><dt>{t('inspector.total_tokens')}</dt><dd>{usage.totalTokens.toLocaleString(locale())}</dd></div>
           {usage.cachedInputTokens !== undefined && <div><dt>{t('inspector.cached_input_tokens')}</dt><dd>{usage.cachedInputTokens.toLocaleString(locale())}</dd></div>}
+          {usage.cacheWriteTokens !== undefined && <div><dt>{t('inspector.cache_write_tokens')}</dt><dd>{usage.cacheWriteTokens.toLocaleString(locale())}</dd></div>}
         </>}
         {details.httpStatus !== undefined && <div><dt>{t('inspector.http_status')}</dt><dd><code>{details.httpStatus}</code></dd></div>}
         {details.failure && <div><dt>{t('inspector.failure_code')}</dt><dd><code>{details.failure}</code></dd></div>}

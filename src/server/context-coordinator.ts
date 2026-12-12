@@ -1,3 +1,7 @@
+import { cachePlan } from '../core/cache-plan.js';
+import { readCacheEvidence } from '../persistence/cache-evidence.js';
+import type { CacheForecast } from '../shared/cache-forecast.js';
+import { requestInputLimit } from '../shared/memory-mode.js';
 import { minimumVerbatimTurns } from '../core/memory-tail.js';
 import { roleplayConnectionId } from '../shared/chat-defaults.js';
 import { randomUUID } from 'node:crypto';
@@ -110,12 +114,12 @@ export class ContextCoordinator {
     this.changed(result.job.chatId);
     return { jobId: id };
   }
-  private dispatch(id: string, parentSignal?: AbortSignal): Promise<void> {
+  private dispatch(id: string, parentSignal?: AbortSignal, forecast?: CacheForecast): Promise<void> {
     const { chatId, generationId } = this.store.contexts.job(id);
     const controller = new AbortController();
     const signal = parentSignal ? AbortSignal.any([parentSignal, controller.signal]) : controller.signal;
     const stream = new RecordedStream();
-    const task = Promise.resolve().then(() => this.run(id, chatId, signal, stream))
+    const task = Promise.resolve().then(() => this.run(id, chatId, signal, stream, forecast))
       .finally(() => { if (this.active.get(id)?.controller === controller) this.active.delete(id); });
     this.active.set(id, { controller, task, generationId, stream });
     this.changed(chatId);
@@ -124,6 +128,21 @@ export class ContextCoordinator {
   private savedLayout(snapshot: EngineSnapshot, generationId?: string | null) {
     return generationId && this.store.generation(generationId)?.kind === 'regeneration'
       ? this.store.contexts.savedState(snapshot.id) : snapshot.context;
+  }
+
+  forecast(snapshot: EngineSnapshot, generationId?: string | null): CacheForecast | undefined {
+    if (snapshot.settings.memoryMode !== 'cache' || !snapshot.connection || !snapshot.context.preset
+      || !hasPromptMarker(snapshot.sources.prompt, 'summary')) return;
+    const id = snapshot.context.preset.connectionId;
+    let memory: EngineSnapshot['connection'] = snapshot.connection;
+    if (id) {
+      try { memory = this.store.connection(id); }
+      catch (error) {
+        if (!(error instanceof AppError) || error.code !== 'missing_connection') throw error;
+        memory = null;
+      }
+    }
+    return cachePlan(snapshot, memory, readCacheEvidence(this.store.sqlite, snapshot, memory), this.savedLayout(snapshot, generationId));
   }
 
   private async needsMaximumPreparation(snapshot: EngineSnapshot, generationId?: string, signal?: AbortSignal) {
@@ -143,7 +162,11 @@ export class ContextCoordinator {
     // Target mode only triggers on target pressure. Final assembly always checks physical capacity.
     const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context,
       { validateLimits: false, lore: snapshot.loreResolution, turnInstruction: snapshot.turnInstruction });
-    if (request.budget.memoryMode === 'maximum') {
+    let forecast: CacheForecast | undefined;
+    if (request.budget.memoryMode === 'cache') {
+      forecast = this.forecast(snapshot, generationId);
+      if (forecast && !forecast.chosen && request.budget.inputTokens <= requestInputLimit(request.budget).limit) return forecast;
+    } else if (request.budget.memoryMode === 'maximum') {
       if (!await this.needsMaximumPreparation(snapshot, generationId, signal) || signal.aborted || this.stopping) return;
     } else if (fitsInputTarget(request.budget.inputTokens, snapshot.settings.targetInputTokens, behavior)) {
       if (hasPromptMarker(snapshot.sources.prompt, 'messages') && belowMinimumTail(snapshot.turns, snapshot.context, minimumVerbatimTurns(snapshot.context.preset, snapshot.turns, snapshot.turnInstruction))) {
@@ -153,13 +176,14 @@ export class ContextCoordinator {
     }
     const retry = behavior.autoRetryMemory ? { maxRetries: behavior.memoryMaxRetries } : undefined;
     const { job, fresh } = this.store.contexts.begin(chatId, snapshot.revision, generationId, 'prepare', generationId, undefined, retry);
-    if (fresh) await this.dispatch(job.id, signal);
+    if (fresh) await this.dispatch(job.id, signal, forecast);
     const completed = this.store.contexts.job(job.id);
     if (completed.status !== 'succeeded') throw new AppError(422, 'context_failed', completed.errorMessage ?? completed.error ?? message('memory.preparation_did_not_finish'));
+    return forecast;
   }
   async prepareAfterGeneration(chatId: string, generationId: string, behavior: ChatBehavior) {
     const snapshot = this.store.engineSnapshot(chatId);
-    if (this.stopping || !snapshot.connection || !snapshot.context.preset || !hasPromptMarker(snapshot.sources.prompt, 'summary')) return;
+    if (this.stopping || snapshot.settings.memoryMode === 'cache' || !snapshot.connection || !snapshot.context.preset || !hasPromptMarker(snapshot.sources.prompt, 'summary')) return;
     let lore: LoreResolution | null = null;
     let failure: string | LocalizedMessage | undefined;
     try {
@@ -196,7 +220,7 @@ export class ContextCoordinator {
       throw error;
     }
   }
-  private async run(id: string, chatId: string, signal: AbortSignal, stream: RecordedStream) {
+  private async run(id: string, chatId: string, signal: AbortSignal, stream: RecordedStream, forecast?: CacheForecast) {
     let replay: PreparationReplay | undefined;
     let reusedCount = 0;
     let consideredReuseCount = 0;
@@ -206,7 +230,8 @@ export class ContextCoordinator {
         if (job.status !== 'running') return;
         let committed = this.store.contexts.operationSnapshot(id);
         if (job.mode === 'prepare' && !replay) {
-          replay = new PreparationReplay(committed, this.savedLayout(committed, job.generationId));
+          forecast ??= this.forecast(committed, job.generationId);
+          replay = new PreparationReplay(committed, this.savedLayout(committed, job.generationId), 'prepare', forecast?.chosen);
           this.store.contexts.trackPlan(id, replay.next().plan);
           this.changed(chatId);
         }
@@ -244,6 +269,7 @@ export class ContextCoordinator {
           if (deletion) {
             await this.waitForDeletionReview(job, deletion, signal, frame);
             replay = undefined;
+            forecast = undefined;
             reusedCount = 0;
             consideredReuseCount = 0;
             continue;
@@ -307,6 +333,12 @@ export class ContextCoordinator {
           if (replay && frame) {
             replay.advance(frame, saved);
             replay.updateRevisions(result);
+            if (forecast && replay.hasOptionalSteps) {
+              // Only re-evaluate the unspent part of the recommendation.
+              // A smaller-than-expected result may already be sufficient.
+              const revised = this.forecast(replay.next().snapshot, job.generationId);
+              replay.reduceOptionalSteps(revised?.chosen ?? 0);
+            }
           }
           this.phases.delete(id);
           break;
