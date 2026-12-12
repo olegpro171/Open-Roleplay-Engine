@@ -11,6 +11,91 @@ function copies(count: number, sample: CacheObservation) {
   return Array.from({ length: count }, () => ({ ...sample }));
 }
 
+it.each(['impersonate', 'continue'] as const)('isolates short-prefix misses before a minimum is known for %s', kind => {
+  const successes = copies(3, report(1800, { prefix: 2000, kind }));
+  const misses = [32, 35, 37, 34].map(prefix => report(0, { prefix, kind }));
+  const mixed = learnCache([...successes, ...misses], {}, now);
+  expect(mixed.rules.minimum).toBeUndefined();
+  expect(mixed.reuse(minute, 'story', kind, [], 1980)).toBeGreaterThan(0.85);
+  expect(mixed.reuse(minute, 'story', kind, [], 33)).toBeLessThan(0.4);
+});
+
+it('keeps adjacent lengths comparable while separating much shorter matches and applying explicit rules', () => {
+  const misses = copies(18, report(0, { prefix: 950 }));
+  const hits = copies(25, report(1900, { prefix: 2010 }));
+  const learned = learnCache([...misses, ...hits], {}, now);
+  const predict = (prefix: number) => learned.estimate(minute, 'story', 'story', [], prefix);
+  expect(predict(955).expected).toBeLessThan(0.15);
+  expect(predict(1990).expected).toBeGreaterThan(0.9);
+  expect(predict(2090).expected).toBeCloseTo(predict(1990).expected);
+  expect(learned.band(1980)).toBe(learned.band(1990));
+  expect(learned.band(950)).not.toBe(learned.band(1990));
+  expect(predict(2090).confidence).toBe('high');
+  expect(predict(33).confidence).toBe('low');
+
+  const manual = learnCache([...misses, ...hits], { minimum: 1000, block: 128, ttlMinutes: 3 }, now);
+  expect(manual.observations).toBe(25);
+  expect(manual.estimate(minute, 'story', 'story', [], 1023)).toMatchObject({ low: 0, expected: 0, high: 0 });
+  expect(manual.estimate(minute, 'story', 'story', [], 1024).expected).toBeGreaterThan(0.9);
+  expect(manual.estimate(3 * minute, 'story', 'story', [], 4096)).toMatchObject({ low: 0, expected: 0, high: 0 });
+});
+
+it('gives persistent recent changes more weight than single outliers in either direction', () => {
+  function after(oldReads: number, recentReads: number, count: number) {
+    const older = copies(100, report(oldReads, { at: now - minute }));
+    const recent = copies(count, report(recentReads));
+    const score = (rows: CacheObservation[]) => learnCache(rows, {}, now).reuse(minute, 'story', 'story', [], 4096);
+    const rate = score([...older, ...recent]);
+    expect(rate).toBeCloseTo(score([...recent, ...older]));
+    return rate;
+  }
+  expect(after(4096, 0, 1)).toBeGreaterThan(0.95);
+  expect(after(4096, 0, 8)).toBeLessThan(0.3);
+  expect(after(0, 4096, 1)).toBeLessThan(0.05);
+  expect(after(0, 4096, 8)).toBeGreaterThan(0.8);
+});
+
+it('distinguishes stable partial coverage from intermittent full reads with the same average', () => {
+  const estimate = (rows: CacheObservation[]) => learnCache(rows, {}, now).estimate(minute, 'story', 'story', [], 4096);
+  const partial = estimate(copies(40, report(2048)));
+  const intermittent = estimate(Array.from({ length: 40 }, (_, i) => report(i % 2 ? 4096 : 0)));
+  expect(intermittent.expected).toBeCloseTo(partial.expected);
+  expect(partial.expected).toBeCloseTo(0.5, 1);
+  expect(partial.confidence).toBe('high');
+  expect(intermittent.confidence).toBe('low');
+  expect(intermittent.low).toBeLessThan(partial.low);
+  expect(intermittent.high).toBeGreaterThan(partial.high);
+  for (const result of [partial, intermittent, estimate([])]) {
+    expect(result.low).toBeGreaterThanOrEqual(0);
+    expect(result.low).toBeLessThanOrEqual(result.expected);
+    expect(result.high).toBeGreaterThanOrEqual(result.expected);
+    expect(result.high).toBeLessThanOrEqual(1);
+  }
+  const stable = learnCache(copies(40, report(2048)), {}, now);
+  expect(stable.estimate(20 * minute, 'story', 'story', [], 4096).confidence).toBe('low');
+  expect(stable.estimate(minute, 'story', 'story', ['summary'], 4096).confidence).toBe('low');
+});
+
+it('learns different survival after fifteen and thirty minutes', () => {
+  const rows = [
+    ...copies(20, report(4096, { delayMs: 15 * minute })),
+    ...copies(20, report(0, { delayMs: 30 * minute })),
+  ];
+  const model = learnCache(rows, {}, now);
+  const score = (minutes: number) => model.reuse(minutes * minute, 'story', 'story', [], 4096);
+  expect(score(15)).toBeGreaterThan(0.8);
+  expect(score(30)).toBeLessThan(0.2);
+  expect(score(5)).toBeGreaterThanOrEqual(score(15));
+});
+
+it('does not restore optimistic reuse after waiting longer or adding an unmeasured disruption', () => {
+  const model = learnCache(copies(50, report(0)), {}, now);
+  const immediate = model.estimate(minute, 'story', 'story', []);
+  expect(immediate.high).toBeLessThan(0.25);
+  expect(model.estimate(5 * minute, 'story', 'story', []).high).toBeLessThanOrEqual(immediate.high);
+  expect(model.estimate(minute, 'story', 'story', ['summary']).high).toBeLessThanOrEqual(immediate.high);
+});
+
 it('learns survival separately after memory, guidance and story variations, independent of summary reuse', () => {
   const samples = [
     ...copies(20, report(4096)),
@@ -94,4 +179,13 @@ it('rejects ambiguous, incompatible, obsolete and incomplete measurements', () =
   const invalid = [report(-1), report(0, { at: now + 1 }), report(0, { delayMs: -1 }), report(0, { prefix: 0 })];
   expect(learnCache(invalid, {}, now).observations).toBe(0);
   expect(learnCache([report(5000)], {}, now).reuse(minute, 'story', 'story', [])).toBeLessThanOrEqual(1);
+});
+
+it('trusts direct evidence over an inherited discount when memory calls are separated by story requests', () => {
+  const direct = report(4096, { kind: 'summary', previous: 'summary' });
+  const separated = report(0, { kind: 'summary', previous: 'summary', intervening: ['story', 'story'] });
+  const model = learnCache([...copies(20, direct), ...copies(3, separated)], {}, now);
+  expect(model.reuse(minute, 'summary', 'summary', [], 4096)).toBeGreaterThan(0.95);
+  expect(model.reuse(minute, 'summary', 'summary', ['story', 'story'], 4096)).toBeLessThan(0.25);
+  expect(model.reuse(minute, 'summary', 'summary', ['story', 'story', 'story'], 4096)).toBeLessThan(0.25);
 });

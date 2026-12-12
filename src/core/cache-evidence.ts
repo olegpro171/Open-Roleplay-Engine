@@ -1,6 +1,6 @@
 import type { ConnectionPricing } from '../shared/connection-pricing.js';
 import type { Message, Turn, TurnInstruction } from '../shared/contracts.js';
-import { cacheableTokens, cachePrior as prior, cacheAgeBucket as bucket, type CacheKind, type CacheModel } from './cache-learning.js';
+import { cacheableTokens, cachePrior as prior, cacheAgeBucket as bucket, type CacheEstimate, type CacheKind, type CacheModel } from './cache-learning.js';
 export { cacheableTokens } from './cache-learning.js';
 import { modelText } from './model-text.js';
 import { countText, countTextPrefix, inputFramingTokens, messageFramingTokens } from './tokens.js';
@@ -24,6 +24,7 @@ export function storyKind(instruction?: TurnInstruction): CacheKind {
   }
 }
 export type CacheSample = {
+  kind?: CacheKind;
   at: number;
   messages: Message[];
   inputTokens: number;
@@ -31,6 +32,11 @@ export type CacheSample = {
   outputTokens?: number;
   selection: string;
 };
+
+export type Scenarios = Pick<CacheEstimate, 'low' | 'expected' | 'high'>;
+export function scenarios(value: (scenario: keyof Scenarios) => number): Scenarios {
+  return { low: value('low'), expected: value('expected'), high: value('high') };
+}
 
 /** Server-only observations. Only aggregate estimates belong in a forecast. */
 export type CacheEvidence = {
@@ -42,7 +48,9 @@ export type CacheEvidence = {
   observations: number;
   recent: { messages: Message[]; reuse: number; source?: CacheSource }[];
   session?: CacheSession;
-  futureAfter?: (intervening: CacheKind[]) => number;
+  futureAfter?: (intervening: CacheKind[], prefix: number, previous: CacheKind) => number | Scenarios;
+  intervalMs?: number;
+  futureSuffix?: number;
   extractionInputFactor?: number;
   promotionInputFactor?: number;
   extractionRatio?: number;
@@ -69,23 +77,41 @@ export function prefixTokens(left: Message[], right: Message[]): number {
   return tokens + (left.length && left.length === right.length ? inputFramingTokens : 0);
 }
 
-export function reuseAfter(session: CacheSession, source: CacheSource, paid: CacheKind[]) {
-  return session.story.model.reuse(source.age + paid.length * session.memoryDuration,
-    source.kind, session.kind, session.shared ? source.intervening.concat(paid) : source.intervening);
-}
-
-export function estimateCacheReads(evidence: CacheEvidence, messages: Message[]) {
+export function estimateCacheMatch(evidence: CacheEvidence, messages: Message[]) {
   const matches = evidence.recent.map(sample => ({
     prefix: prefixTokens(sample.messages, messages), reuse: sample.reuse, source: sample.source,
   }));
+  const session = evidence.session;
   return (pricing: CacheRules = {}, prefixCap = Infinity, paid: CacheKind[] = []) => {
-    let best = 0;
-    for (const { prefix, reuse, source } of matches) {
-      const rate = source && evidence.session && paid.length ? reuseAfter(evidence.session, source, paid) : reuse;
-      best = Math.max(best, cacheableTokens(Math.min(prefixCap, prefix), evidence.session?.story.model.rules ?? pricing) * rate);
+    let matchingTokens = 0, reuse = 0, longest = 0;
+    let confidence: CacheEstimate['confidence'] | undefined;
+    let reads = scenarios(() => 0);
+    for (const sample of matches) {
+      const prefix = Math.min(prefixCap, sample.prefix);
+      // An older request can contribute a longer matching prefix, but cannot
+      // replace a newer measurement of the same prefix with a fallback prior.
+      if (prefix <= longest) continue;
+      longest = prefix;
+      const { source } = sample;
+      const estimate = source && session ? session.story.model.estimate(
+        source.age + paid.length * session.memoryDuration, source.kind, session.kind,
+        session.shared ? source.intervening.concat(paid) : source.intervening, prefix) : undefined;
+      const eligible = cacheableTokens(prefix, session?.story.model.rules ?? pricing);
+      const rate = estimate?.expected ?? sample.reuse;
+      if (Math.round(eligible * rate) >= reads.expected) {
+        matchingTokens = prefix;
+        reuse = rate;
+        confidence = estimate?.confidence;
+      }
+      reads = scenarios(key => Math.max(reads[key], Math.round(eligible * (estimate?.[key] ?? rate))));
     }
-    return Math.round(best);
+    return { matchingTokens, reuse, confidence, reads };
   };
+}
+
+export function estimateCacheReads(evidence: CacheEvidence, messages: Message[]) {
+  const match = estimateCacheMatch(evidence, messages);
+  return (pricing?: CacheRules, prefixCap?: number, paid?: CacheKind[]) => match(pricing, prefixCap, paid).reads.expected;
 }
 
 function recentGrowth(turns: Turn[], samples: CacheSample[]) {
@@ -110,19 +136,23 @@ function recentGrowth(turns: Turn[], samples: CacheSample[]) {
 /** Newest first. Measure provider reliability against comparable prefixes,
  * separately from the prefix changes caused by the user's own prompt. */
 export function cacheEvidence(samples: CacheSample[], turns: Turn[], rules: CacheRules, now: number, session?: CacheSession): CacheEvidence {
-  const evidence: CacheEvidence = { ...emptyCacheEvidence(), ...recentGrowth(turns, samples) };
+  // Impersonation, retries and continuations affect the live prefix but do
+  // not represent additional full turns or independent session extensions.
+  const sends = samples.filter(row => !row.kind || row.kind === 'story');
+  const evidence: CacheEvidence = { ...emptyCacheEvidence(), ...recentGrowth(turns, sends) };
   const totals = prior.map(() => ({ reads: 0, eligible: 0 }));
   const lifetime = rules.ttlMinutes ?? Infinity;
   const delays: number[] = [];
-  let shared = 0, available = 0;
-  for (let i = 1; i < samples.length; i++) {
-    const next = samples[i - 1], previous = samples[i];
+  let shared = 0, available = 0, stablePairs = 0;
+  for (let i = 1; i < sends.length; i++) {
+    const next = sends[i - 1], previous = sends[i];
     const delay = (next.at - previous.at) / 60_000;
     if (delay < 0) continue;
     delays.push(delay);
     const prefix = prefixTokens(previous.messages, next.messages);
     // Don't penalize a future stable prompt for an earlier compaction.
     if (previous.selection === next.selection) {
+      stablePairs++;
       shared += Math.min(previous.inputTokens, prefix);
       available += previous.inputTokens;
     }
@@ -140,12 +170,22 @@ export function cacheEvidence(samples: CacheSample[], turns: Turn[], rules: Cach
   if (session) {
     evidence.session = session;
     evidence.observations = session.story.model.observations;
-    evidence.recent = session.story.recent.map(source => ({ messages: source.messages, source, reuse: reuseAfter(session, source, []) }));
+    const { model } = session.story;
+    evidence.recent = session.story.recent.map(source => ({ messages: source.messages, source,
+      reuse: model.reuse(source.age, source.kind, session.kind, source.intervening) }));
     evidence.reuse = evidence.recent[0]?.reuse ?? 0;
-    const gaps = intervals.length ? intervals : [0];
-    evidence.futureAfter = paid => stability * gaps.reduce((sum, gap) => sum + session.story.model.reuse(
-      gap * 60_000 + paid.length * session.memoryDuration, 'story', 'story', session.shared ? paid : []), 0) / gaps.length;
-    evidence.futureReuse = evidence.futureAfter([]);
+    // Subtract a typical changing suffix from the previous request before
+    // intersecting it with a summary boundary. Never discount that loss twice.
+    evidence.futureSuffix = stablePairs ? Math.round((available - shared) / stablePairs) : 0;
+    const gaps = intervals.length ? intervals.map(delay => delay * 60_000) : [60_000];
+    evidence.intervalMs = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+    const forecast = (paid: CacheKind[], prefix?: number, previous: CacheKind = 'story') => {
+      const estimates = gaps.map(gap => model.estimate(
+        gap + paid.length * session.memoryDuration, previous, 'story', session.shared ? paid : [], prefix));
+      return scenarios(key => estimates.reduce((sum, estimate) => sum + estimate[key], 0) / gaps.length);
+    };
+    evidence.futureAfter = forecast;
+    evidence.futureReuse = forecast([]).expected;
     return evidence;
   }
   // Pre-tracking branch history has no record of intervening operations.

@@ -8,6 +8,7 @@ import { cachePlan } from '../src/core/cache-plan.js';
 import { countText } from '../src/core/tokens.js';
 import { readCacheEvidence } from '../src/persistence/cache-evidence.js';
 import { connectionEvents } from '../src/persistence/cache-events.js';
+import { cacheStatistics, resetCacheStatistics } from '../src/persistence/cache-statistics.js';
 import { Store } from '../src/persistence/store.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import { defaultContextPreset } from '../src/shared/context.js';
@@ -172,12 +173,79 @@ it('does not revive previous memory measurements after replacing the key or mode
   const profile = f.store.connection(f.memoryId);
   f.store.saveLibrary(f.store.libraryRevision(), 'connections', profile, f.memoryId, 'replacement');
   expect(f.events(f.memoryId)).toEqual([]);
+  expect(cacheStatistics(f.store, f.memoryId).canReset).toBe(false);
   expect(f.evidence().extractionRatio).toBeUndefined();
   await f.step();
   expect(f.evidence().extractionRatio).toBeGreaterThan(0);
   f.store.saveLibrary(f.store.libraryRevision(), 'connections', { ...profile, model: 'different' }, f.memoryId);
   f.store.saveLibrary(f.store.libraryRevision(), 'connections', profile, f.memoryId);
   expect(f.evidence().extractionRatio).toBeUndefined();
+});
+
+it('resets shared evidence across branches without touching retained requests, pricing or another Connection', async () => {
+  const f = fixture(true);
+  const other = f.create();
+  await f.send(f.chat, 25); // Cold start, no matching prefix.
+  await f.send(f.chat, 0); // An explicit miss is comparable.
+  await f.send(); // Missing report.
+  await f.send(other, 20);
+  await f.step();
+  f.price();
+  const forecast = f.calls[1].cacheForecast!;
+  const predicted = forecast.candidates[forecast.chosen].cachedTokens;
+  expect(predicted).toBeGreaterThan(0);
+  const stats = () => cacheStatistics(f.store, f.connectionId);
+  const reset = (token: string) => resetCacheStatistics(f.store, f.connectionId, token, () => false);
+  const before = stats();
+  expect(before).toMatchObject({ attempts: 4, observations: 1, summaries: 0, canReset: true,
+    accuracy: { count: 1, meanAbsoluteError: predicted, bias: predicted } });
+  const memory = cacheStatistics(f.store, f.memoryId);
+  expect(memory).toMatchObject({ attempts: 1, summaries: 1, accuracy: undefined });
+  const original = [f.store.libraries(), f.snapshot(), f.snapshot(other)];
+  expect(reset(before.token)).toMatchObject({ attempts: 0, observations: 0, accuracy: undefined, canReset: false });
+  await f.restart();
+  expect([f.store.libraries(), f.snapshot(), f.snapshot(other)]).toEqual(original);
+  expect(f.store.connectionApiKey(f.connectionId)).toBe('synthetic-key');
+  expect(cacheStatistics(f.store, f.memoryId)).toEqual(memory);
+  expect(f.evidence().extractionRatio).toBeGreaterThan(0);
+  expect(f.evidence().recent).toEqual([]);
+  expect(f.evidence(other).recent).toEqual([]);
+  expect(f.calls).toHaveLength(5);
+  await f.send(f.chat, 0);
+  expect(stats()).toMatchObject({ attempts: 1, observations: 0, canReset: true });
+  expect(reset(before.token)).toEqual(stats());
+  expect(f.evidence().recent).toHaveLength(1);
+  await f.send(f.chat, 0);
+  expect(stats()).toMatchObject({ attempts: 2, observations: 1, accuracy: { count: 1 } });
+  const next = reset(stats().token);
+  expect(next.canReset).toBe(false);
+  expect(f.evidence().recent).toEqual([]);
+  expect(() => reset(before.token)).toThrow('Cache statistics changed');
+});
+
+it('prevents legacy story and summary measurements from resurfacing after reset and restart', async () => {
+  const f = fixture();
+  await f.send();
+  await f.send(f.chat, 100);
+  await f.step();
+  // Pre-index, unstamped attempts are still usable until explicitly reset.
+  f.store.sqlite.exec(`
+    DELETE FROM cache_events;
+    UPDATE generations SET request=json_remove(request, '$.cacheOrigin');
+    UPDATE context_steps SET data=json_remove(data, '$.request.cacheOrigin');
+  `);
+  expect(f.evidence().observations).toBe(1);
+  expect(f.evidence().extractionRatio).toBeGreaterThan(0);
+  const before = cacheStatistics(f.store, f.connectionId);
+  expect(before).toMatchObject({ attempts: 0, canReset: true });
+  resetCacheStatistics(f.store, f.connectionId, before.token, () => false);
+  await f.restart();
+  expect(f.evidence()).toMatchObject({ observations: 0, recent: [] });
+  expect(f.evidence().extractionRatio).toBeUndefined();
+  expect(cacheStatistics(f.store, f.connectionId).canReset).toBe(false);
+  await f.step();
+  expect(f.evidence().extractionRatio).toBeGreaterThan(0);
+  expect(cacheStatistics(f.store, f.connectionId)).toMatchObject({ attempts: 1, summaries: 1 });
 });
 
 it('keeps an inherited memory Connection scoped to its identity even when the chat switches to an identical profile', async () => {
@@ -192,4 +260,25 @@ it('keeps an inherited memory Connection scoped to its identity even when the ch
   const switched = readCacheEvidence(f.store.sqlite, f.snapshot(), f.store.connection(replacement));
   expect(switched.recent).toEqual([]);
   expect(switched.extractionRatio).toBeUndefined();
+});
+
+it.each([false, true])('ages matching memory instructions while waiting for a forced extraction (separate=%s)', async separate => {
+  const f = fixture(separate);
+  f.price();
+  await f.step();
+  const state = f.snapshot();
+  const memory = f.store.connection(f.memoryId);
+  const evidence = f.evidence();
+  // One extra token forces an extraction on the next request. The small
+  // growth also prevents new profitable batches within this projection.
+  evidence.growthTokens = 1;
+  const current = cachePlan(state, memory, evidence)!.candidates[0].inputTokens;
+  state.settings.cacheInputLimit = current;
+  const forecast = (intervalMs: number) => cachePlan(state, memory, { ...evidence, intervalMs })!;
+  const warm = forecast(10_000), expired = forecast(2 * 60 * 60_000);
+  expect(warm.candidates[0].fits).toBe(true);
+  expect(warm.candidates[0].forecastCost).toBeLessThan(expired.candidates[0].forecastCost!);
+  expect(warm.candidates[1].memoryCachedTokens).toBeGreaterThan(0);
+  expect(warm.candidates[1].memoryCost).toBe(expired.candidates[1].memoryCost);
+  expect(f.calls).toHaveLength(1);
 });

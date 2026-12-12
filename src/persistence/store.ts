@@ -12,6 +12,7 @@ import { defaultChatInputTarget, resolveChatDefaults, roleplayConnectionId, type
 import { libraryDeletionResultSchema, type LibraryDeletionChoice, type LibraryDeletionCommand, type LibraryDeletionReview } from '../shared/library-deletion.js';
 import { hasLibraryDependencies, libraryItemLabels, resolveLibraryDependencies, selectionKeys } from './library-dependencies.js';
 import { datasetEpoch } from './backup-store.js';
+import { clearConnectionCache } from './cache-events.js';
 import Database from 'better-sqlite3';
 import databaseOwner from '#database-owner';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -415,6 +416,13 @@ export class Store {
           this.sqlite.pragma('user_version = 26');
         })();
         version = 26;
+      }
+      if (version === 26) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0027_cache_resets.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 27');
+        })();
+        version = 27;
       }
       this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
@@ -859,15 +867,15 @@ export class Store {
   }
   // Both callers hold a write transaction covering the profile, credential and revisions.
   private saveConnection(id: string, old: typeof schema.connections.$inferSelect | undefined, settings: ConnectionRecord, apiKey?: string) {
+    const revision = (old?.revision ?? -1) + 1;
     if (old) {
       const endpointChanged = providerBaseUrl(old.settings.endpoint) !== providerBaseUrl(settings.endpoint);
       const previousKey = endpointChanged || apiKey !== undefined ? this.connectionApiKey(id) : '';
       if (endpointChanged && apiKey === undefined && previousKey) throw changedKeyEndpoint();
       if (endpointChanged || old.settings.model !== settings.model || (apiKey !== undefined && apiKey !== previousKey)) {
-        this.sqlite.prepare('DELETE FROM cache_events WHERE connection_id = ?').run(id);
+        clearConnectionCache(this.sqlite, id, revision, randomUUID());
       }
     }
-    const revision = (old?.revision ?? -1) + 1;
     this.db.insert(schema.connections).values({ id, settings, revision }).onConflictDoUpdate({
       target: schema.connections.id, set: { updatedAt: new Date().toISOString(), settings, revision },
     }).run();

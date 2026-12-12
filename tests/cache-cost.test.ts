@@ -97,3 +97,42 @@ it('clamps only active cache ceilings and preserves limits of historical request
   expect(requestInputLimit({ ...budget, memoryMode: 'maximum' }).limit).toBe(64_000);
   expect(requestInputLimit(budget).limit).toBe(9000);
 });
+
+it('keeps detail when a small expected saving reverses under plausible cache reuse but always respects capacity', () => {
+  const keep = { ...checkpoint(32_000, 10_000, 0, 0), immediate: { low: 0.064, expected: 0.046, high: 0.028 } };
+  const prepare = checkpoint(20_000, 0, 1, 0.005);
+  const decide = () => chooseCacheSchedule(story, { ...evidence, continuation: 0 }, 64_000, [keep, prepare], 1, 0);
+  const close = decide();
+  expect(close.candidates[1].forecastCost).toBeLessThan(close.candidates[0].forecastCost!);
+  expect(close).toMatchObject({ reason: 'wait', chosen: 0, uncertain: true });
+  expect(close.candidates[0]).toMatchObject({ lowReuseCost: 0.064, highReuseCost: 0.028 });
+  expect(cacheForecastSchema.parse(close)).toEqual(close);
+  keep.candidate.fits = false;
+  expect(decide()).toMatchObject({ reason: 'limit', chosen: 1 });
+  keep.candidate.fits = true;
+  keep.immediate.high = 0.0455;
+  expect(decide()).toMatchObject({ reason: 'prepare', chosen: 1 });
+});
+
+it('compares cumulative payback against the best waiting schedule, including its later paid work', () => {
+  const keep = checkpoint(30_000, 0, 0, 0);
+  const prepare = checkpoint(28_000, 0, 1, 0.009);
+  const result = chooseCacheSchedule(story, { ...evidence, futureReuse: 0 }, 64_000, [keep, prepare], 1, 0);
+  expect(result.chosen).toBe(1);
+  expect(result.candidates[1].breakEvenIn).toBe(1);
+  expect(result.candidates[0].forecastCost! - result.candidates[1].forecastCost!).toBeCloseTo(0.004, 10);
+  expect(chooseCacheSchedule(story, { ...evidence, continuation: 0 }, 64_000, [keep, prepare], 1, 0)
+    .candidates[1].breakEvenIn).toBeUndefined();
+});
+
+it('prices a deferred first step using the surviving instruction prefix and charges subsequent requests only once', () => {
+  const keep = checkpoint(30_000, 29_000, 0, 0);
+  const prepare = { ...checkpoint(28_000, 16_000, 1, 0.005), preparation: {
+    kind: 'summary' as const, cold: 0.005, repeated: 0.001,
+    deferred: (gap: number) => ({ low: 0.005, expected: gap === 1 ? 0.002 : 0.005, high: 0.001 }),
+  } };
+  const plan = chooseCacheSchedule(story, evidence, 30_000, [keep, prepare], 1, 2000);
+  expect(plan.horizon).toBe(2);
+  expect(plan.candidates[0].forecastCost).toBeCloseTo(0.0078 + 0.002 + 0.0312, 10);
+  expect(plan.candidates[0].highReuseCost).toBeCloseTo(0.0078 + 0.001 + 0.0312, 10);
+});

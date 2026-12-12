@@ -6,6 +6,7 @@ import Database from 'better-sqlite3';
 import { expect, it } from 'vitest';
 import { assembleRequest } from '../src/core/prompt.js';
 import { BackupStore } from '../src/persistence/backup-store.js';
+import { cacheStatistics } from '../src/persistence/cache-statistics.js';
 import { Store } from '../src/persistence/store.js';
 import { databaseSchemaVersion } from '../src/shared/build-info.js';
 import { openStoryStore } from './support/story-fixture.js';
@@ -29,7 +30,7 @@ it('upgrades a populated schema 25 atomically and keeps local observations acros
     store.finish(operation.id, 'succeeded', 'The door opens.', null, { inputTokens: 100, cachedInputTokens: 20, outputTokens: 4, totalTokens: 104 });
     const original = store.snapshot();
     const revision = store.libraryRevision();
-    store.sqlite.exec('DROP TABLE cache_events; PRAGMA user_version = 25');
+    store.sqlite.exec('DROP TABLE cache_resets; DROP TABLE cache_events; PRAGMA user_version = 25');
     store.close();
 
     const migrations = join(dir, 'migrations');
@@ -87,6 +88,54 @@ it('preserves observations for price and display edits but clears only the chang
     expect(observations(store)).toEqual([]);
     expect(() => observe(store)).toThrow('FOREIGN KEY');
   } finally { store.close(); }
+});
+
+it('migrates the chosen forecasts for comparable schema 26 reports without changing retained requests', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ore-cache-upgrade-'));
+  const path = join(dir, 'chat.sqlite');
+  let store = openStoryStore(path);
+  try {
+    store.saveSettings(store.snapshot().revision, profile, store.snapshot().settings, 'synthetic-secret');
+    for (const predicted of [140, 20, -1, undefined]) {
+      const { id } = store.begin(store.snapshot().revision, randomUUID(), 'I knock.');
+      const view = store.generationSnapshot(id);
+      const request = assembleRequest(profile, view.settings, view.turns, view.sources);
+      if (predicted !== undefined) request.cacheForecast = {
+        reason: 'limit', chosen: 1, observations: 2, horizon: 1, reuse: 0.5,
+        candidates: [
+          { steps: 0, paid: 0, inputTokens: 1000, cachedTokens: 400, fits: false },
+          { steps: 1, paid: 1, inputTokens: 500, cachedTokens: Math.max(0, predicted), fits: predicted >= 0 },
+        ],
+      };
+      store.saveRequest(id, request);
+      store.finish(id, 'succeeded', 'The door opens.', null, { inputTokens: 500, cachedInputTokens: 100, outputTokens: 4, totalTokens: 504 });
+      const observation = { prefix: 200, reads: 100, at: Date.now(), delayMs: 1000, kind: 'story', previous: 'story', intervening: [] };
+      store.sqlite.prepare(`INSERT INTO cache_events(connection_id,chat_id,source,attempt_id,kind,started,finished,facts)
+        VALUES ('main','main','generation',?,'story',100,200,?)`).run(id, JSON.stringify({ observation }));
+    }
+    const history = () => store.sqlite.prepare('SELECT id, request, usage FROM generations ORDER BY rowid').all();
+    const original = history();
+    store.sqlite.exec('DROP TABLE cache_resets; PRAGMA user_version = 26');
+    store.close();
+    const migrations = join(dir, 'migrations');
+    cpSync('migrations', migrations, { recursive: true });
+    appendFileSync(join(migrations, '0027_cache_resets.sql'), '\nSELECT * FROM synthetic_failure;');
+    expect(() => new Store(path, migrations)).toThrow('synthetic_failure');
+    const db = new Database(path, { readonly: true });
+    try {
+      expect(db.pragma('user_version', { simple: true })).toBe(26);
+      expect(db.prepare("SELECT 1 FROM sqlite_master WHERE name='cache_resets'").get()).toBeUndefined();
+      expect(db.prepare("SELECT count(*) FROM cache_events WHERE json_type(facts,'$.predicted') IS NULL").pluck().get()).toBe(4);
+    } finally { db.close(); }
+    store = new Store(path);
+    expect(history()).toEqual(original);
+    expect(cacheStatistics(store, 'main')).toMatchObject({ attempts: 4, observations: 4,
+      accuracy: { count: 2, meanAbsoluteError: 60, bias: -20 } });
+    expect(store.sqlite.pragma('foreign_key_check')).toEqual([]);
+  } finally {
+    if (store.sqlite.open) store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 it('clears observations on wipe and restores them on rollback', () => {

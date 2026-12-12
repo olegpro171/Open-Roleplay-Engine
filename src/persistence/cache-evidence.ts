@@ -3,7 +3,7 @@ import type { Database } from 'better-sqlite3';
 import { z } from 'zod';
 import { cacheEvidence, prefixTokens, storyKind, type CacheEvidence, type CacheSample, type CacheSource } from '../core/cache-evidence.js';
 import { learnCache, type CacheObservation } from '../core/cache-learning.js';
-import { branchSources, connectionEvents, matchesRequest, type CacheEvent } from './cache-events.js';
+import { branchSources, cacheReports, connectionEvents, matchesRequest, type CacheEvent } from './cache-events.js';
 import { chatCompletionRequest } from '../core/chat-completion.js';
 import { summarySourceSize } from '../core/context-plan.js';
 import { countText } from '../core/tokens.js';
@@ -18,14 +18,20 @@ import { datasetEpoch } from './backup-store.js';
 // and a portable import advances the dataset epoch.
 function cacheScope(db: Database, chatId: string, connectionId?: string) {
   const epoch = datasetEpoch(db);
-  const identity = db.prepare<[string | null, string], { id: string; revision: number; changed: string | null }>(`
-    SELECT c.id, c.revision, coalesce(c.updated_at, c.created_at) AS changed
+  const identity = db.prepare<[string | null, string], { id: string; revision: number; changed: string | null; reset: string | null }>(`
+    SELECT c.id, c.revision, coalesce(c.updated_at, c.created_at) AS changed, r.token AS reset
       FROM chats b JOIN chat_groups g ON b.group_id=g.id
-      JOIN connections c ON c.id=coalesce(?,json_extract(g.settings,'$.connectionId'),'main') WHERE b.id=?
+      JOIN connections c ON c.id=coalesce(?,json_extract(g.settings,'$.connectionId'),'main')
+      LEFT JOIN cache_resets r ON r.connection_id=c.id WHERE b.id=?
   `).get(connectionId ?? null, chatId);
-  const stamp = (operationId: string) => createHash('sha256')
-    .update(JSON.stringify([epoch, chatId, operationId, identity?.id, identity?.revision])).digest('hex');
-  return { stamp, epoch, changed: Date.parse(identity?.changed ?? '') };
+  const stamp = (operationId: string) => {
+    const scope = [epoch, chatId, operationId, identity?.id, identity?.revision];
+    // Preserve pre-reset stamps on untouched Connections. Future dispatches
+    // get a new scope even when the Connection revision itself didn't change.
+    if (identity?.reset) scope.push(identity.reset);
+    return createHash('sha256').update(JSON.stringify(scope)).digest('hex');
+  };
+  return { stamp, epoch, reset: identity?.reset, changed: Date.parse(identity?.changed ?? '') };
 }
 
 export function cacheOrigin(db: Database, chatId: string, operationId: string, connectionId?: string): string {
@@ -82,14 +88,14 @@ function storySamples(db: Database, snapshot: EngineSnapshot, now: number, event
     } else {
       // Pre-mode history has no stamp. Copied generation bodies retain their
       // original coverage IDs. Imported requests may have kept those IDs too.
-      if (scope.epoch !== 'initial' || !row.turnId || row.lastId !== row.turnId || !(at >= scope.changed)) continue;
+      if (scope.reset || scope.epoch !== 'initial' || !row.turnId || row.lastId !== row.turnId || !(at >= scope.changed)) continue;
     }
     const body = requestSchema.shape.body.parse(JSON.parse(row.body));
     if (!matches(row.endpoint, body)) continue;
     const since = index >= 0 ? events.slice(0, index) : events.filter(event => event.started >= at);
     if (since.length < 32) recent.push({ age: now - (event?.started ?? at), kind: event?.kind ?? 'story',
       intervening: since.reverse().map(event => event.kind), messages: body.messages });
-    samples.push({ at, messages: body.messages, inputTokens: row.inputTokens,
+    samples.push({ at, kind: event?.kind, messages: body.messages, inputTokens: row.inputTokens,
       outputTokens: row.turnId ? row.outputTokens ?? undefined : undefined,
       cachedInputTokens: row.reads ?? undefined, selection: row.selection ?? '' });
   }
@@ -117,7 +123,8 @@ function legacyMemoryStatistics(db: Database, { context }: EngineSnapshot, conne
   // reconstruct cleared observations from an old job or portable import.
   if (datasetEpoch(db) !== 'initial') return {};
   const identity = db.prepare<[string], { changed: string | null }>(
-    'SELECT updated_at AS changed FROM connections WHERE id=?').get(id);
+    `SELECT updated_at AS changed FROM connections WHERE id=?
+      AND NOT EXISTS (SELECT 1 FROM cache_resets WHERE connection_id=connections.id)`).get(id);
   if (!identity) return {};
   const matches = compatible(connection);
   const results = new Map(context.summaries.map(node => [refKey(node), node]));
@@ -201,7 +208,8 @@ function priorReports(samples: CacheSample[]): CacheObservation[] {
     const next = samples[i - 1], previous = samples[i];
     if (next.cachedInputTokens === undefined) continue;
     result.push({ at: next.at, delayMs: next.at - previous.at, reads: next.cachedInputTokens,
-      prefix: prefixTokens(previous.messages, next.messages), kind: 'story', previous: 'story', intervening: [] });
+      prefix: prefixTokens(previous.messages, next.messages), kind: next.kind ?? 'story',
+      previous: previous.kind ?? 'story', intervening: [] });
   }
   return result;
 }
@@ -214,14 +222,13 @@ export function readCacheEvidence(db: Database, snapshot: EngineSnapshot, memory
   const memoryEvents = shared ? events : connectionEvents(db, memoryId);
   const { samples, recent } = storySamples(db, snapshot, now, events);
   const rules = snapshot.connection?.pricing ?? {};
-  const reports = (rows: CacheEvent[]) => rows.flatMap(row => row.facts?.observation ?? []);
-  const storyModel = learnCache(events.length ? reports(events) : priorReports(samples), rules, now);
+  const storyModel = learnCache(events.length ? cacheReports(events) : priorReports(samples), rules, now);
   const durations = memoryEvents.flatMap(event => event.source === 'memory' && event.finished !== null
     ? [Math.max(0, event.finished - event.started)] : []).slice(0, 24).sort((a, b) => a - b);
   const session = {
     kind: storyKind(snapshot.turnInstruction), shared,
     story: { recent, model: storyModel },
-    memory: { model: shared ? storyModel : learnCache(reports(memoryEvents), memoryConnection?.pricing ?? {}, now),
+    memory: { model: shared ? storyModel : learnCache(cacheReports(memoryEvents), memoryConnection?.pricing ?? {}, now),
       recent: memoryConnection ? branchSources(db, memoryEvents, snapshot.id, chatCompletionRequest(memoryConnection, []), 'memory', now) : [] },
     memoryDuration: durations[Math.floor(durations.length / 2)] ?? 0,
   };

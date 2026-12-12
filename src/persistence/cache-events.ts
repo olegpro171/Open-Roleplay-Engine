@@ -20,6 +20,7 @@ type Measurement = {
 };
 type Facts = {
   observation?: CacheObservation;
+  predicted?: number | null;
   summary?: Measurement;
 };
 export type CacheEvent = {
@@ -36,6 +37,17 @@ export function connectionEvents(db: Database, connection: string): CacheEvent[]
     FROM cache_events WHERE connection_id=? ORDER BY sequence DESC LIMIT ?
   `).all(connection, historyLimit);
   return rows.map(row => ({ ...row, facts: row.facts && row.facts.length ? JSON.parse(row.facts) as Facts : null }));
+}
+
+export const cacheReports = (events: CacheEvent[]) => events.flatMap(event => event.facts?.observation ?? []);
+
+// Both explicit resets and provider identity changes must invalidate retained
+// prefixes from before the change. The caller owns the surrounding transaction.
+export function clearConnectionCache(db: Database, id: string, revision: number, token: string) {
+  db.prepare('DELETE FROM cache_events WHERE connection_id=?').run(id);
+  db.prepare(`INSERT INTO cache_resets(connection_id,token,revision) VALUES(?,?,?)
+    ON CONFLICT(connection_id) DO UPDATE SET token=excluded.token,revision=excluded.revision`)
+    .run(id, token, revision);
 }
 
 type Header = Pick<RequestPreview, 'endpoint' | 'body'>;
@@ -107,6 +119,12 @@ export function beginCacheEvent(db: Database, chat: string, source: InspectorSou
         if (!prefix || best && (best.prefix > prefix || best.prefix === prefix && (best.previous === kind || prior.kind !== kind))) continue;
         facts.observation = { at: started, delayMs: prior.age, prefix, reads: usage.cachedInputTokens,
           kind, previous: prior.kind, intervening: prior.intervening };
+      }
+      // Compare with the actual dispatch's original decision. A non-fitting
+      // candidate required further work outside the forecast.
+      if (source === 'generation' && facts.observation && request.cacheForecast) {
+        const chosen = request.cacheForecast.candidates[request.cacheForecast.chosen];
+        if (chosen.fits) facts.predicted = chosen.cachedTokens;
       }
     }
     // Source lengths become quality observations only on a committed result.

@@ -4,9 +4,9 @@ import type { Connection, EngineSnapshot, Message, RequestPreview } from '../sha
 import type { ContextState, SummaryNode } from '../shared/context.js';
 import { hasPromptMarker } from '../shared/library.js';
 import { requestInputLimit } from '../shared/memory-mode.js';
-import { cacheableTokens, estimateCacheReads, prefixTokens, type CacheEvidence } from './cache-evidence.js';
+import { cacheableTokens, estimateCacheMatch, prefixTokens, scenarios, type CacheEvidence, type Scenarios } from './cache-evidence.js';
 import { chooseCacheSchedule, inputCost, type Checkpoint, type FutureBatch, type PaidStep } from './cache-cost.js';
-import { requestedSummaryTokens, summaryRequest } from './context-plan.js';
+import { requestedSummaryTokens, summaryInstructions, summaryRequest } from './context-plan.js';
 import { PreparationReplay, type ReplayFrame } from './context-replay.js';
 import { AppError } from './errors.js';
 import { minimumVerbatimTurns } from './memory-tail.js';
@@ -38,8 +38,32 @@ function projectedOutput(evidence: CacheEvidence, connection: Connection, level:
 
 type Projection = { kind: PaidStep['kind']; instruction: Message };
 
+// Only the instruction is predictable across hypothetical requests. A real
+// previous call may share more when we know the complete next request.
+function memoryReads(evidence: CacheEvidence, messages: Message[], kind: PaidStep['kind'], prior: Projection[]) {
+  const session = evidence.session;
+  if (!session) return scenarios(() => 0);
+  const { memory: { recent, model }, memoryDuration } = session;
+  const paid = prior.map(step => step.kind);
+  const target = prior.length ? messages.slice(0, 1) : messages;
+  let best = scenarios(() => 0), longest = 0;
+  for (const source of recent) {
+    const prefix = prefixTokens(source.messages, target);
+    if (prefix <= longest) continue;
+    longest = prefix;
+    const reuse = model.estimate(source.age + paid.length * memoryDuration, source.kind, kind, source.intervening.concat(paid), prefix);
+    best = scenarios(key => Math.max(best[key], cacheableTokens(prefix, model.rules) * reuse[key]));
+  }
+  for (const [i, step] of prior.entries()) {
+    const prefix = prefixTokens([step.instruction], messages);
+    const reuse = model.estimate((prior.length - i) * memoryDuration, step.kind, kind, paid.slice(i + 1), prefix);
+    best = scenarios(key => Math.max(best[key], cacheableTokens(prefix, model.rules) * reuse[key]));
+  }
+  return best;
+}
+
 function preparationCost(connection: Connection, evidence: CacheEvidence, kind: PaidStep['kind'], input: number,
-  output: number, reads: number, recurringPrefix: number) {
+  output: number, reads: Scenarios, instruction: Message, recurringPrefix: number) {
   // Historical billing affects the estimated price only. The input limit and
   // exact prompt comparison always use ORE's uncalibrated token measurement.
   const factor = kind === 'summary' ? evidence.extractionOutputFactor : evidence.promotionOutputFactor;
@@ -51,32 +75,36 @@ function preparationCost(connection: Connection, evidence: CacheEvidence, kind: 
   const rates = { ...price, ...session?.memory.model.rules };
   const cost = (cached: number) => inputCost(billed, cached, rates)
     + Math.min(connection.maxOutputTokens, output * (factor ?? 1)) * rates.output / 1e6;
-  const recurring = session ? session.memory.model.reuse(session.memoryDuration, kind, kind, []) : 0;
-  const repeated = Math.round(cacheableTokens(Math.min(billed, recurringPrefix), rates) * recurring);
-  const preparation: PaidStep = { kind, cold: cost(0), repeated: cost(repeated) };
-  const cached = Math.min(cacheableTokens(billed, rates), Math.round(reads));
-  return { preparation, cached, cost: cost(cached) };
-}
-
-function memoryReads(evidence: CacheEvidence, messages: Message[], kind: PaidStep['kind'], prior: Projection[]) {
-  const session = evidence.session;
-  if (!session) return 0;
-  const { memory: { recent, model }, memoryDuration } = session;
-  let best = 0;
-  const paid = prior.map(step => step.kind);
-  // No projected earlier-memory prose may masquerade as a real cache match.
-  const header = messageFramingTokens(messages[0].role) + countText(messages[0].content);
-  for (const source of recent) {
-    const prefix = Math.min(prior.length ? header : Infinity, prefixTokens(source.messages, messages));
-    const reuse = model.reuse(source.age + prior.length * memoryDuration, source.kind, kind, source.intervening.concat(paid));
-    best = Math.max(best, cacheableTokens(prefix, model.rules) * reuse);
+  const cached = scenarios(key => Math.min(cacheableTokens(billed, rates), Math.round(reads[key])));
+  const preparation: PaidStep = { kind, cold: cost(0), repeated: cost(0) };
+  if (session) {
+    const { memory: { model, recent }, memoryDuration, shared } = session;
+    const previous = recent.find(source => source.kind === kind);
+    const actual = previous ? prefixTokens(previous.messages, [instruction]) : 0;
+    const memo = new Map<number, Scenarios>();
+    // Gap zero is back-to-back work. When a story separates two batches,
+    // age the instruction on either Connection and count only shared calls.
+    const deferred = (gap: number, projected: boolean) => {
+      const key = projected ? gap : -gap;
+      const saved = memo.get(key);
+      if (saved) return saved;
+      const prefix = Math.min(billed, projected ? recurringPrefix : actual);
+      const age = (projected ? memoryDuration : previous?.age ?? 0) + gap * (evidence.intervalMs ?? 60_000);
+      const intervening = projected ? [] : previous?.intervening.slice() ?? [];
+      if (shared) {
+        for (let i = 0; i < gap; i++) intervening.push(!projected && i === 0 ? session.kind : 'story');
+      }
+      const eligible = cacheableTokens(prefix, rates);
+      const reuse = model.estimate(age, kind, kind, intervening, prefix);
+      const result = scenarios(scenario => cost(Math.round(eligible * reuse[scenario])));
+      memo.set(key, result);
+      return result;
+    };
+    preparation.deferred = deferred;
+    preparation.repeatedCosts = deferred(0, true);
+    preparation.repeated = preparation.repeatedCosts.expected;
   }
-  for (const [i, step] of prior.entries()) {
-    const prefix = prefixTokens([step.instruction], messages);
-    const reuse = model.reuse((prior.length - i) * memoryDuration, step.kind, kind, paid.slice(i + 1));
-    best = Math.max(best, cacheableTokens(prefix, model.rules) * reuse);
-  }
-  return best;
+  return { preparation, cached: cached.expected, costs: scenarios(key => cost(cached[key])) };
 }
 
 function futureBatch(snapshot: EngineSnapshot, evidence: CacheEvidence, connection: Connection,
@@ -97,11 +125,12 @@ function futureBatch(snapshot: EngineSnapshot, evidence: CacheEvidence, connecti
   // Estimate framing for as-yet unwritten batches from the last assembled batch.
   const input = source + (overhead ?? countText(preset.extractionPrompt) + 16 * batch);
   if (input + connection.maxOutputTokens > connection.contextWindow) return;
-  const prefix = countText(preset.extractionPrompt.split('{{')[0]);
-  const price = preparationCost(connection, evidence, 'summary', input, output, 0, prefix);
+  const instruction: Message = { role: 'system', content: summaryInstructions(snapshot, preset, 1, target) };
+  const prefix = messageFramingTokens(instruction.role) + countText(instruction.content);
+  const price = preparationCost(connection, evidence, 'summary', input, output, scenarios(() => 0), instruction, prefix);
   if (!price) return;
   const added = output + countText(summaryRangeHeader(1, cutoff + 1, cutoff + batch) + '\n') + countText(summarySeparator);
-  return { first, interval: batch, cost: price.cost, preparation: price.preparation, savings: full - added, added };
+  return { first, interval: batch, cost: price.costs.expected, preparation: price.preparation, savings: full - added, added };
 }
 
 function estimateReplacement(frame: ReplayFrame, connection: Connection, evidence: CacheEvidence, step: number, projected: Projection[]) {
@@ -123,9 +152,9 @@ function estimateReplacement(frame: ReplayFrame, connection: Connection, evidenc
   const reads = memoryReads(evidence, messages, kind, projected);
   const previous = projected.at(-1);
   const prefix = previous?.kind === kind ? prefixTokens([previous.instruction], messages)
-    : countText(messages[0].content);
+    : messageFramingTokens(messages[0].role) + countText(messages[0].content);
   projected.push({ kind, instruction: messages[0] });
-  return { node, price: preparationCost(connection, evidence, kind, input, size, reads, prefix), overhead: input - sourceTokens };
+  return { node, price: preparationCost(connection, evidence, kind, input, size, reads, messages[0], prefix), overhead: input - sourceTokens };
 }
 
 export function cachePlan(snapshot: EngineSnapshot, memory: Connection | null, evidence: CacheEvidence,
@@ -136,12 +165,13 @@ export function cachePlan(snapshot: EngineSnapshot, memory: Connection | null, e
   let frame = replay.next();
   if (frame.blocked) return;
   let request = story(snapshot);
-  let estimateReads = estimateCacheReads(evidence, request.body.messages);
+  let estimateMatch = estimateCacheMatch(evidence, request.body.messages);
   const limit = requestInputLimit(request.budget).limit;
   const projected: Projection[] = [];
   let memoryCachedTokens = 0, extractions = 0, cutoff = context.archivedTurnIds.length;
   let preparation: PaidStep | undefined;
-  let memoryCost: number | undefined = 0, overhead: number | undefined;
+  let memoryCosts: Scenarios | undefined = scenarios(() => 0);
+  let overhead: number | undefined;
   let prefix = Infinity, cap = Infinity;
   const points: Checkpoint[] = [];
   // Bound synchronous work for long imports. A compulsory run continues
@@ -152,12 +182,16 @@ export function cachePlan(snapshot: EngineSnapshot, memory: Connection | null, e
     const price = pricingFor(connection, inputTokens);
     const rates = price && { ...price, ...evidence.session?.story.model.rules };
     const paid = projected.length;
-    const cachedTokens = Math.min(inputTokens, estimateReads(rates, cap, projected.map(step => step.kind)));
-    points.push({ candidate: { steps, paid, inputTokens, cachedTokens, memoryCost, fits: inputTokens <= limit,
+    const match = estimateMatch(rates, Math.min(cap, inputTokens), projected.map(step => step.kind));
+    const cachedTokens = match.reads.expected;
+    const costs: Scenarios | undefined = memoryCosts;
+    const immediate = rates && costs && scenarios(key => costs[key] + inputCost(inputTokens, match.reads[key], rates));
+    points.push({ candidate: { steps, paid, inputTokens, cachedTokens, memoryCost: costs?.expected, fits: inputTokens <= limit,
+      matchingTokens: match.matchingTokens, confidence: match.confidence, reuse: match.reuse,
       ...(paid && evidence.session ? { memoryCachedTokens, sharedConnection: evidence.session.shared } : {}),
-      inputCost: rates && inputCost(inputTokens, cachedTokens, rates) }, prefix, preparation, appendAt: appendBoundary(request) });
+      inputCost: rates && inputCost(inputTokens, cachedTokens, rates) }, immediate, prefix, preparation, appendAt: appendBoundary(request) });
     preparation = undefined;
-    if (!frame.next || steps >= maxSteps || memoryCost === undefined || !rates) break;
+    if (!frame.next || steps >= maxSteps || costs === undefined || !rates) break;
     const operation = frame.next;
     if (frame.saved) replay.advance(frame, frame.saved);
     else {
@@ -167,7 +201,8 @@ export function cachePlan(snapshot: EngineSnapshot, memory: Connection | null, e
         if (!estimate) break;
         if (operation.level === 1) overhead = estimate.overhead;
         preparation = estimate.price?.preparation;
-        memoryCost = estimate.price ? memoryCost + estimate.price.cost : undefined;
+        const price = estimate.price;
+        memoryCosts = price ? scenarios(key => costs[key] + price.costs[key]) : undefined;
         memoryCachedTokens += estimate.price?.cached ?? 0;
         replay.advance(frame, estimate.node);
       } catch (error) {
@@ -185,7 +220,7 @@ export function cachePlan(snapshot: EngineSnapshot, memory: Connection | null, e
     // already measured matches with each new boundary. Actual saved text
     // can restore an earlier prefix, so compare that representation afresh.
     if (projected.length) cap = Math.min(cap, prefix);
-    else estimateReads = estimateCacheReads(evidence, after.body.messages);
+    else estimateMatch = estimateCacheMatch(evidence, after.body.messages);
     if (operation.level === 1) {
       extractions++;
       cutoff += operation.turnIds.length;

@@ -1,5 +1,7 @@
 import { providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { builtinCatalogToken } from '../persistence/builtin-presets.js';
+import { cacheStatistics, resetCacheStatistics } from '../persistence/cache-statistics.js';
+import { resetCacheStatisticsSchema } from '../shared/cache-statistics.js';
 import { inspectedReasoning, inspectedRequest, inspectedResponse } from '../persistence/request-history.js';
 import { savedResponseSchema } from '../shared/request-response.js';
 import { captureResponse } from './response-inspection.js';
@@ -734,6 +736,17 @@ export async function createApp(options: {
     const input = z.object({ revision: revisionSchema, tagPolicy: tagPolicySchema }).strict().parse(request.body);
     const tags = store.tags.applyEmbedded(input.revision, id, input.tagPolicy); coordinator.changed({ kind: 'library' });
     return { tags, revision: store.libraryRevision() };
+  });
+  app.get('/api/library/connections/:id/cache-statistics', async request => {
+    const { id } = z.object({ id: identity }).parse(request.params);
+    return cacheStatistics(store, id);
+  });
+  app.post('/api/library/connections/:id/cache-statistics/reset', async request => {
+    const { id } = z.object({ id: identity }).parse(request.params);
+    const { token } = resetCacheStatisticsSchema.parse(request.body);
+    const statistics = resetCacheStatistics(store, id, token, () => coordinator.hasActiveWork());
+    coordinator.changed({ kind: 'library' });
+    return statistics;
   });
   app.post('/api/library/connections/:id/export', async (request, reply) => {
     const { id } = z.object({ id: identity }).parse(request.params);

@@ -634,6 +634,8 @@ it('Cache-first can pay for an extraction even with a warm cache when little pro
   expect(keep.cachedTokens).toBeGreaterThan(update.cachedTokens);
   expect(update.inputCost! + update.memoryCost!).toBeGreaterThan(keep.inputCost!);
   expect(update.forecastCost).toBeLessThan(keep.forecastCost!);
+  expect(update.breakEvenIn).toBeGreaterThan(0);
+  expect(update.breakEvenIn).toBeLessThan(plan.horizon);
 });
 
 it.each(['regenerate', 'continue', 'impersonate'] as const)('Cache-first measures the %s request and preserves its required turns', async action => {

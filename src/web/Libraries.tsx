@@ -209,7 +209,7 @@ export type LibraryDestination = LibraryTarget
 type LibraryEditorView = { kind: 'characters'; tab: CharacterTab } | { kind: 'lorebooks'; view: LorebookView }
   | { kind: 'connections'; tab: ConnectionTab } | { kind: 'prompts'; tab: PromptEditorTab };
 type LibraryEditing = {
-  kind: LibraryKind; id?: string; revision: number; data: LibraryRecord; hasApiKey?: boolean; returnTo?: SetupReturn;
+  kind: LibraryKind; id?: string; recordRevision?: number; revision: number; data: LibraryRecord; hasApiKey?: boolean; returnTo?: SetupReturn;
   listScrollTop?: number; view?: LibraryEditorView;
 };
 
@@ -222,8 +222,8 @@ function libraryScroller(panel: HTMLElement | null) {
 function savedEditor(library: LibrarySnapshot, kind: LibraryKind, id: string, returnTo?: SetupReturn): LibraryEditing | null {
   const record = library[kind].find(record => record.id === id);
   if (!record) return null;
-  const { id: _id, revision: _revision, hasApiKey, ...data } = { ...record, hasApiKey: 'hasApiKey' in record && record.hasApiKey };
-  return { kind, id, revision: library.revision, data, hasApiKey, returnTo };
+  const { id: _id, revision: recordRevision, hasApiKey, ...data } = { ...record, hasApiKey: 'hasApiKey' in record && record.hasApiKey };
+  return { kind, id, recordRevision, revision: library.revision, data, hasApiKey, returnTo };
 }
 
 function newEditor(kind: LibraryKind, revision: number): LibraryEditing {
@@ -871,6 +871,8 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
     <legend className="sr-only">{libraryEditorTitle(initial.kind, Boolean(initial.id))}</legend>
     {contextPreset ? <ContextPresetFields value={contextPreset} change={setData} connections={connections} /> : connection ? <>
       <ConnectionFields libraryRevision={currentRevision} value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
+        saved={!stale && initial.recordRevision !== undefined && 'endpoint' in initial.data
+          ? { revision: initial.recordRevision, name: initial.data.name, model: initial.data.model } : undefined}
         savedKeyEndpointChanged={savedKeyEndpointChanged} apiKey={key} setApiKey={setKey} removeKey={Boolean(removeKey)} setRemoveKey={setRemoveKey}
         windowSource={windowSource} setWindowSource={setWindowSource} baselineWindow={baselineWindow}
         numberDraft={numberDraft} outputConflict={outputConflict} busy={busy} prices={prices} setPrices={setPrices}

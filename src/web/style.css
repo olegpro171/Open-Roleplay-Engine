@@ -367,6 +367,7 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
 .cache-option { display:flex; align-items:baseline; flex-wrap:wrap; gap:3px 12px; }
 .cache-option span { color:var(--header-highlight); }
 .cache-forecast li dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr)); gap:8px; margin:6px 0 0; border:0; padding:0; }
+.cache-forecast li dl.cache-totals { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .cache-forecast li dl > div { display:grid; grid-template-rows:subgrid; grid-row:span 2; gap:2px; margin:0; }
 .cache-forecast li dd { font-size:14px; font-variant-numeric:tabular-nums; }
 .memory-overview > p { margin:0; }
@@ -2239,6 +2240,11 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .connection-pricing .connection-setting { --connection-control-width:min(8rem,42%); max-inline-size:22rem; }
 .connection-pricing > .settings-section { margin-block-start:20px; }
 .connection-pricing > p { max-inline-size:68ch; }
+.connection-cache-statistics > p { max-inline-size:68ch; overflow-wrap:anywhere; }
+.connection-cache-statistics dl { max-inline-size:28rem; margin:0; padding:0; border:0; }
+.connection-cache-statistics dl > div { font-size:14px; align-items:baseline; }
+.connection-cache-statistics dd { font-variant-numeric:tabular-nums; font-weight:600; }
+.connection-cache-statistics .actions { flex-wrap:wrap; }
 .connection-advanced-fields > :is(.actions, .connection-stop-field, div:last-child) { margin-block-start:12px; }
 .connection-tools { margin-block-start:18px; padding-block-start:18px; border-block-start:1px solid var(--line); }
 .connection-tools .actions { flex-wrap:wrap; }

@@ -5,6 +5,7 @@ import type { DraftOf } from './library-draft';
 import type { ConnectionField, ConnectionFieldError, ConnectionParameterDraft } from './connection-parameter-draft';
 import { ConnectionParameters } from './ConnectionParameters';
 import { ConnectionPricingFields } from './ConnectionPricingFields';
+import { ConnectionCacheStatistics } from './ConnectionCacheStatistics';
 import { pricingDraft, type PricingDraft } from './connection-pricing-draft';
 import { NumberInput, type useNumberDraft } from './Controls';
 import { EditorTabs } from './EditorTabs';
@@ -18,6 +19,7 @@ type WindowSource = DraftOf<'connections'>['contextWindowSource'];
 
 type Props = {
   value: ConnectionRecord; change: (value: ConnectionRecord) => void; id?: string; busy: boolean;
+  saved?: { revision: number; name: string; model: string };
   hasApiKey?: boolean; savedKeyEndpointChanged: boolean; apiKey: string; setApiKey: (key: string) => void;
   removeKey: boolean; setRemoveKey: (remove: boolean) => void;
   windowSource: WindowSource; setWindowSource: (source: WindowSource) => void; baselineWindow: number;
@@ -30,7 +32,7 @@ type Props = {
   fieldError?: ConnectionFieldError; clearFieldError: (field: ConnectionField) => void;
 };
 
-export function ConnectionFields({ libraryRevision, value, change, id, busy, hasApiKey, savedKeyEndpointChanged, apiKey, setApiKey, removeKey, setRemoveKey,
+export function ConnectionFields({ libraryRevision, value, change, id, saved, busy, hasApiKey, savedKeyEndpointChanged, apiKey, setApiKey, removeKey, setRemoveKey,
   windowSource, setWindowSource, baselineWindow, numberDraft, outputConflict, reportWindow,
   tab, selectTab, parameters, setParameters, prices, setPrices, fieldError, clearFieldError }: Props) {
   const fieldId = useId();
@@ -146,6 +148,7 @@ export function ConnectionFields({ libraryRevision, value, change, id, busy, has
       </section>
       <ConnectionPricingFields draft={prices} change={updatePrices} fieldError={fieldError} disabled={busy}
         model={value.model} endpoint={value.endpoint} connectionId={id} apiKey={removeKey ? '' : apiKey || undefined} />
+      {id && saved && <ConnectionCacheStatistics key={`${id}:${saved.revision}`} id={id} {...saved} />}
     </div>
     <div id={`${fieldId}-parameters-panel`} role="tabpanel" aria-labelledby={`${fieldId}-parameters-tab`} hidden={tab !== 'parameters'}>
       {conflict && <p className="small connection-error" role="alert">{conflict}{' '}

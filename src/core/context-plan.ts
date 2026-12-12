@@ -119,6 +119,14 @@ export function requestedSummaryTokens(config: ContextPreset, level: number, tok
   return Math.max(1, Math.round(tokens * percent / 100));
 }
 
+export function summaryInstructions(snapshot: EngineSnapshot, config: ContextPreset, level: number, targetTokens: number, repairing = false) {
+  const template = repairing ? config.repairPrompt : level === 1 ? config.extractionPrompt : config.promotionPrompt;
+  const values: Record<string, string> = { target_tokens: String(targetTokens), level: String(level), user: snapshot.sources.persona?.name ?? 'You', char: snapshot.sources.character?.name ?? 'Character' };
+  const prompt = config.summaryPercent && !repairing && !/{{\s*target_tokens\s*}}/i.test(template)
+    ? template + '\n\nAim for roughly {{target_tokens}} tokens.' : template;
+  return modelText(prompt.replace(/{{\s*(target_tokens|level|user|char)\s*}}/gi, (match, name: string) => values[name.toLowerCase()] ?? match));
+}
+
 export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOperation, connection: NonNullable<EngineSnapshot['connection']>, replacements = new Map<string, SummaryRef | null>(), previousRequest: RequestPreview | null = null): { request: RequestPreview; prior: SummaryRef[]; targetTokens: number; sourceTokens: number } {
   const config = snapshot.context.preset;
   if (!config) throw new AppError(422, 'context_required', message("errors.select_a_context_preset_first"));
@@ -139,11 +147,7 @@ export function summaryRequest(snapshot: EngineSnapshot, operation: ContextOpera
   }
   const sourceTokens = summarySourceSize(source);
   const targetTokens = requestedSummaryTokens(config, operation.level, sourceTokens, repairing ? inputs.old.text : undefined);
-  const template = repairing ? config.repairPrompt : operation.level === 1 ? config.extractionPrompt : config.promotionPrompt;
-  const values: Record<string, string> = { target_tokens: String(targetTokens), level: String(operation.level), user: snapshot.sources.persona?.name ?? 'You', char: snapshot.sources.character?.name ?? 'Character' };
-  const prompt = config.summaryPercent && !repairing && !/{{\s*target_tokens\s*}}/i.test(template)
-    ? template + '\n\nAim for roughly {{target_tokens}} tokens.' : template;
-  const instructions = modelText(prompt.replace(/{{\s*(target_tokens|level|user|char)\s*}}/gi, (match, name: string) => values[name.toLowerCase()] ?? match));
+  const instructions = summaryInstructions(snapshot, config, operation.level, targetTokens, !!repairing);
   if (inputs) {
     const payload = inputs.rebuilding ? {
       task: 'Reconstruct this memory from the complete current sources. The previous output was unusable and is deliberately unavailable. Return only the complete replacement. Incorporate the supplied clean editorial corrections, if any, and use earlier memory only to clarify references.',

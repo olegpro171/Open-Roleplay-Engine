@@ -826,6 +826,10 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   await panel.getByText('Compare preparation strategies').click();
   const candidates = panel.getByRole('listitem');
   await expect(candidates.first()).toContainText('Recommended');
+  await expect(candidates.first().getByText('Total with low reuse').locator('..').getByRole('definition')).toHaveText(/^\$/);
+  await expect(candidates.first().getByText('Total with high reuse').locator('..').getByRole('definition')).toHaveText(/^\$/);
+  await expect(panel.getByText('Input without preparation').locator('..').getByRole('definition')).toHaveText(/^\$/);
+  await expect(panel.getByText('Input and 1 summary now').locator('..').getByRole('definition')).toHaveText(/^\$/);
   await expect(candidates.nth(1)).toContainText('1 summary');
   await expect(panel).toContainText('Preparing summaries on the story Connection');
   await expect(panel.getByText('Cache block size (tokens)').locator('..').getByRole('definition')).toHaveText('64');
@@ -834,7 +838,8 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   await expect(cachedMemory(1)).toHaveText('0');
   await expect(cachedMemory(2)).toHaveText(/^[1-9]/);
   const { cacheForecast } = await read<ContextPlan>(`${path}/context/plan`);
-  expect(cacheForecast?.candidates[0]).toMatchObject({ paid: 0, cachedTokens: 0 });
+  expect(cacheForecast?.candidates[0]).toMatchObject({ paid: 0, matchingTokens: 0, cachedTokens: 0 });
+  expect(cacheForecast?.candidates[0].lowReuseCost).toBeGreaterThan(cacheForecast!.candidates[0].highReuseCost!);
   expect(cacheForecast?.candidates[1].memoryCost).toBeGreaterThan(0);
   await capture(panel, 'cache-forecast');
   await expect(memory.getByRole('button', { name: 'Save next summary' })).toBeEnabled();
@@ -846,6 +851,10 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
   await openChatTool(page, 'Inspect memory');
   await expect(panel.getByText('Estimated cached tokens').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);
+  await expect(panel.locator(':scope > dl').getByText('Matching prefix (tokens)').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);
+  await expect(panel.getByText('Confidence in reuse').locator('..').getByRole('definition')).toHaveText('Low');
+  await expect(panel.getByText('Expected reuse of eligible tokens').locator('..').getByRole('definition')).toHaveText('90%');
+  await capture(panel.locator(':scope > dl'), 'cache-warm');
   await memory.getByRole('tab', { name: 'Preparation settings' }).click();
   await expect(mode).toBeChecked();
   await expect(ceiling).toHaveValue('8000');
@@ -863,12 +872,25 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7, Reply.*succeeded$/ }).click();
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '8000');
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input limit/);
+  await expect(panel.locator(':scope > dl').getByText('Matching prefix (tokens)').locator('..').getByRole('definition')).toHaveText('0');
   await expect(panel.getByText('Reported cached tokens').locator('..').getByRole('definition')).toHaveText('0');
   await expect(panel.getByText('Tokens written to cache').locator('..').getByRole('definition')).toHaveText('64');
   await capture(panel, 'cache-history');
   const after = await state();
   expect(after.context.selected).toEqual(initial.context.selected);
   expect(after.generations[0].request?.cacheForecast?.chosen).toBe(0);
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Просмотр памяти', exact: true }).click();
+  const localized = page.getByRole('region', { name: 'Прогноз для режима «Приоритет кэша»' });
+  await expect(localized).toContainText('Вход и 1 сводка сейчас');
+  await localized.getByText('Сравнить варианты подготовки').click();
+  await expect(localized.getByRole('listitem').nth(2)).toContainText('Итог при высокой доле из кэша');
+  await page.setViewportSize({ width: 390, height: 900 });
+  const last = localized.getByRole('listitem').last();
+  await last.scrollIntoViewIfNeeded();
+  expect(await last.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await last.screenshot({ path: testInfo.outputPath('cache-option-ru-390.png'), animations: 'disabled' });
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(1);
 });
 
@@ -891,6 +913,8 @@ test('Cache-first previews a paid batch with a cheaper memory Connection and sen
   await openChatTool(page, 'Inspect memory');
   const panel = page.getByRole('region', { name: 'Cache-first forecast' });
   await expect(panel).toContainText('Prepare 2 summaries');
+  await expect(panel).toContainText('Preparing now pays off on this request.');
+  await expect(panel.getByText('Input and 2 summaries now').locator('..').getByRole('definition')).toHaveText(/^\$/);
   await panel.getByText('Compare preparation strategies').click();
   await expect(panel).not.toContainText('Preparing summaries on the story Connection');
   await expect(panel.getByRole('listitem').nth(2).getByText('Cached memory input tokens').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);

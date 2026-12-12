@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { cacheEvidence, cacheableTokens, estimateCacheReads, prefixTokens, type CacheSample } from '../src/core/cache-evidence.js';
+import { learnCache } from '../src/core/cache-learning.js';
+import { cacheEvidence, cacheableTokens, estimateCacheMatch, estimateCacheReads, prefixTokens, type CacheSample, type CacheSession } from '../src/core/cache-evidence.js';
 import { contextPlan, summaryRequest } from '../src/core/context-plan.js';
 import { cachePlan } from '../src/core/cache-plan.js';
 import { assembleRequest } from '../src/core/prompt.js';
@@ -201,4 +202,41 @@ it('projects disruption and memory reuse on the first preparation after upgradin
     expect(plan.candidates[2].memoryCachedTokens).toBeGreaterThan(0);
     expect(store.sqlite.prepare('SELECT count(*) FROM cache_events').pluck().get()).toBe(0);
   } finally { store.close(); }
+});
+
+it('prices the actual prompt variant at its matching length and rechecks eligibility after a replacement', () => {
+  const now = 10 * minute;
+  const long = [system('A lighthouse. '.repeat(500))];
+  const prefix = prefixTokens(long, long);
+  const model = learnCache(Array.from({ length: 30 }, (_, index) => ({
+    at: now, delayMs: 100, previous: 'story' as const, kind: 'impersonate' as const, intervening: [],
+    prefix: index < 20 ? 32 : prefix, reads: index < 20 ? 0 : prefix,
+  })), {}, now);
+  const session: CacheSession = { kind: 'impersonate', shared: true, memoryDuration: 100,
+    story: { model, recent: [{ messages: long, kind: 'story', age: 500, intervening: [] }] },
+    memory: { model, recent: [] } };
+  const estimate = estimateCacheMatch(cacheEvidence([], [], {}, now, session), long);
+  expect(estimate().matchingTokens).toBe(prefix);
+  expect(estimate().reads.expected).toBeGreaterThan(0.95 * prefix);
+  expect(estimate({}, 32).reads.expected).toBeLessThan(4);
+  expect(estimate({}, 32, ['summary']).reads.expected).toBeLessThanOrEqual(estimate({}, 32).reads.expected);
+  expect(estimate({}, 0).reads).toEqual({ low: 0, expected: 0, high: 0 });
+});
+
+it('uses Send intervals for future growth and the actual preceding task for the first projected Send', () => {
+  const now = 4 * minute;
+  const model = learnCache(Array.from({ length: 25 }, () => ({
+    at: now, delayMs: 3 * minute, previous: 'continue' as const, kind: 'story' as const, intervening: [],
+    prefix: 2000, reads: 0,
+  })), {}, now);
+  const history = { model, recent: [] };
+  const session: CacheSession = { kind: 'continue', shared: true, memoryDuration: 500, story: history, memory: history };
+  const evidence = cacheEvidence([sample(3), { ...sample(2), kind: 'impersonate', messages: [user('new')], outputTokens: 5000 },
+    { ...sample(1), kind: 'regenerate' }, sample(0)], [], {}, now, session);
+  expect(evidence.intervalMs).toBe(3 * minute);
+  expect(evidence.storyOutputTokens).toBe(0);
+  expect(evidence.continuation).toBeCloseTo(20 / 21);
+  expect(evidence.futureSuffix).toBe(0);
+  expect(evidence.futureAfter!([], 2000, 'story')).toMatchObject({ expected: 0.8 });
+  expect(evidence.futureAfter!([], 2000, 'continue')).toMatchObject({ expected: expect.closeTo(0.059, 2) });
 });
