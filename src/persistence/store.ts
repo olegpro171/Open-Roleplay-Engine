@@ -409,6 +409,13 @@ export class Store {
         })();
         version = 25;
       }
+      if (version === 25) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0026_cache_events.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 26');
+        })();
+        version = 26;
+      }
       this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
@@ -852,8 +859,14 @@ export class Store {
   }
   // Both callers hold a write transaction covering the profile, credential and revisions.
   private saveConnection(id: string, old: typeof schema.connections.$inferSelect | undefined, settings: ConnectionRecord, apiKey?: string) {
-    if (old && apiKey === undefined && providerBaseUrl(old.settings.endpoint) !== providerBaseUrl(settings.endpoint)
-      && this.connectionApiKey(id)) throw changedKeyEndpoint();
+    if (old) {
+      const endpointChanged = providerBaseUrl(old.settings.endpoint) !== providerBaseUrl(settings.endpoint);
+      const previousKey = endpointChanged || apiKey !== undefined ? this.connectionApiKey(id) : '';
+      if (endpointChanged && apiKey === undefined && previousKey) throw changedKeyEndpoint();
+      if (endpointChanged || old.settings.model !== settings.model || (apiKey !== undefined && apiKey !== previousKey)) {
+        this.sqlite.prepare('DELETE FROM cache_events WHERE connection_id = ?').run(id);
+      }
+    }
     const revision = (old?.revision ?? -1) + 1;
     this.db.insert(schema.connections).values({ id, settings, revision }).onConflictDoUpdate({
       target: schema.connections.id, set: { updatedAt: new Date().toISOString(), settings, revision },

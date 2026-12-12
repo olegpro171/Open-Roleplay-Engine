@@ -1,4 +1,5 @@
 import type { Database } from 'better-sqlite3';
+import { beginCacheEvent, type CacheAttempt } from './cache-events.js';
 import type { ResponseCheckpoint } from '../shared/request-response.js';
 import { message } from '../shared/localization.js';
 import type { RequestPreview } from '../shared/contracts.js';
@@ -6,7 +7,7 @@ import { inspectorKey, type InspectorSource, type InspectorAttempt, type Inspect
 
 // Capture into the owning row so deletion, branch copy and recovery follow its lifecycle.
 // A late stream can never update a finished attempt.
-export function attemptRecorder(db: Database, source: InspectorSource, chat: string, id: string) {
+export function attemptRecorder(db: Database, source: InspectorSource, chat: string, id: string, attempt?: CacheAttempt) {
   const memory = source === 'memory';
   const story = source === 'generation';
   const table = memory ? 'context_steps' : story ? 'generations' : 'guidance_operations';
@@ -21,9 +22,11 @@ export function attemptRecorder(db: Database, source: InspectorSource, chat: str
     WHERE id=@id AND ${owner}`);
   const update = statement(false);
   const failure = statement(true);
+  const finishEvent = attempt && beginCacheEvent(db, chat, source, id, attempt);
   return ({ response, reasoning, text, completed, diagnostic }: ResponseCheckpoint) => {
-    (diagnostic ? failure : update).run({ id, chat, reasoning, response: JSON.stringify(response), completed: JSON.stringify(completed),
+    const result = (diagnostic ? failure : update).run({ id, chat, reasoning, response: JSON.stringify(response), completed: JSON.stringify(completed),
       ...(diagnostic && { diagnostic: JSON.stringify(diagnostic) }), ...(story && { text, updatedAt: new Date().toISOString() }) });
+    if (completed && result.changes) finishEvent?.(response.usage);
   };
 }
 

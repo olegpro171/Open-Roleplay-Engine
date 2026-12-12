@@ -1,4 +1,5 @@
 import { cacheOrigin } from '../persistence/cache-evidence.js';
+import { storyKind } from '../core/cache-evidence.js';
 import { message } from '../shared/localization.js';
 import { EventEmitter } from 'node:events';
 import { AppError } from '../core/errors.js';
@@ -88,10 +89,9 @@ export class GenerationCoordinator {
       if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.save_a_connection_first"));
       const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context,
         { lore: loreResolution, overshoot: behavior, turnInstruction: snapshot.turnInstruction });
-      if (request.budget.memoryMode === 'cache') {
-        request.cacheOrigin = cacheOrigin(this.store.sqlite, chatId, id);
-        request.cacheForecast = forecast;
-      }
+      // Other modes can also contribute branch-local prefixes after a switch.
+      request.cacheOrigin = cacheOrigin(this.store.sqlite, chatId, id);
+      if (forecast) request.cacheForecast = forecast;
       this.store.saveRequest(id, { ...request, recordedAt: new Date().toISOString() });
       this.changed({ kind: 'chat', chatId, detail: 'state' });
       let lastPublished = 0;
@@ -109,7 +109,9 @@ export class GenerationCoordinator {
         }
       };
       const { completion } = await operation.stream.read(this.provider, request, this.store.keyForProviderRequest(snapshot.settings.connectionId ?? 'main', request.endpoint, 'chat/completions'), operation.controller.signal,
-        attemptRecorder(this.store.sqlite, 'generation', chatId, id), publish);
+        attemptRecorder(this.store.sqlite, 'generation', chatId, id, {
+          connectionId: snapshot.settings.connectionId ?? 'main', kind: storyKind(snapshot.turnInstruction), request,
+        }), publish);
       if (!this.stopping && !operation.controller.signal.aborted) {
         usage = completion?.usage ?? null;
         this.store.finish(id, 'succeeded', operation.stream.text, null, usage);

@@ -20,13 +20,16 @@ function tierPremium(connection: Connection, evidence: CacheEvidence) {
 
 export type Checkpoint = {
   candidate: CacheCandidate;
+  preparation?: PaidStep;
   // Prefix retained when moving here from the preceding checkpoint.
   prefix: number;
   // End of the existing summaries, or first changed history message.
   appendAt: number;
 };
+export type PaidStep = { kind: 'summary' | 'promotion'; cold: number; repeated: number };
 export type FutureBatch = {
   first: number; interval: number; cost: number; savings: number; added: number;
+  preparation?: PaidStep;
 };
 
 type State = {
@@ -36,14 +39,46 @@ type State = {
   cost: number;
   prefix: number;
   checkpoint: number;
+  added: number;
 };
+
+// Waiting across a story request can lose a warm summary prompt. Reprice
+// the first paid step of a future group cold, then allow its successors
+// to reuse matching instructions. Free selections never interrupt a cache.
+function transitions(points: Checkpoint[], evidence: CacheEvidence, extractions: number, batch?: FutureBatch) {
+  const memo = new Map<number, { cost: number; reuse: number }>();
+  return (from: State, to: State) => {
+    const count = to.added - from.added;
+    const key = (count * points.length + from.checkpoint) * points.length + to.checkpoint;
+    const saved = memo.get(key);
+    if (saved) return saved;
+    const steps: PaidStep[] = [];
+    const add = (start: number, end: number) => {
+      for (let i = start; i <= end; i++) {
+        const step = points[i].preparation;
+        if (step) steps.push(step);
+      }
+    };
+    add(from.checkpoint + 1, Math.min(extractions, to.checkpoint));
+    if (batch?.preparation) for (let i = 0; i < count; i++) steps.push(batch.preparation);
+    add(Math.max(from.checkpoint, extractions) + 1, to.checkpoint);
+    const result = {
+      cost: steps.length ? steps.reduce((sum, step, i) => sum + (steps[i - 1]?.kind === step.kind ? step.repeated : step.cold), 0)
+        : to.cost - from.cost,
+      reuse: steps.length && evidence.futureAfter ? evidence.futureAfter(steps.map(step => step.kind)) : evidence.futureReuse,
+    };
+    memo.set(key, result);
+    return result;
+  };
+}
 
 // Work backwards from the last projected request. Every edge charges the story
 // once, even if several memory operations are performed before dispatch. A
 // subsequent request is weighted by the chance the session will continue.
 function futureCosts(states: State[], connection: Connection, evidence: CacheEvidence, limit: number,
-  growth: number, horizon: number, extractions: number, batch?: FutureBatch) {
+  growth: number, horizon: number, points: Checkpoint[], extractions: number, batch?: FutureBatch) {
   const premium = tierPremium(connection, evidence);
+  const transition = transitions(points, evidence, extractions, batch);
   // Each checkpoint has a chain of states with zero or more later L1 batches.
   const chains: number[][] = [];
   for (const [index, state] of states.entries()) (chains[state.checkpoint] ??= []).push(index);
@@ -56,13 +91,14 @@ function futureCosts(states: State[], connection: Connection, evidence: CacheEvi
       if (state.available > t || !Number.isFinite(later[to])) continue;
       const total = state.base + t * growth;
       if (total > limit) continue;
-      const rates = pricingFor(connection, total)!;
+      const rates = { ...pricingFor(connection, total)!, ...evidence.session?.story.model.rules };
       const fixed = premium(rates) + evidence.continuation * later[to];
       const consider = (from: number, shared: number) => {
         const before = states[from];
         if (before.available >= t) return;
-        const reads = evidence.futureReuse * cacheableTokens(Math.max(0, shared), rates);
-        const price = inputCost(total, reads, rates) + (state.cost - before.cost) + fixed;
+        const { cost, reuse } = transition(before, state);
+        const reads = reuse * cacheableTokens(Math.max(0, shared), rates);
+        const price = inputCost(total, reads, rates) + cost + fixed;
         if (price < values[from]) {
           values[from] = price;
           next[from] = from === to ? nextIn[to] : t;
@@ -113,7 +149,9 @@ function futureCosts(states: State[], connection: Connection, evidence: CacheEvi
 export function chooseCacheSchedule(connection: Connection, evidence: CacheEvidence, limit: number,
   points: Checkpoint[], extractions: number, growth: number, batch?: FutureBatch): CacheForecast {
   const candidates = points.map(point => ({ ...point.candidate }));
-  const info = { candidates, reuse: evidence.reuse, observations: evidence.observations };
+  const rules = evidence.session?.story.model.rules;
+  const info = { candidates, reuse: evidence.reuse, observations: evidence.observations,
+    ...(rules && { learned: true, minimum: rules.minimum, block: rules.block }) };
   const required = !candidates[0].fits;
   const fit = candidates.findIndex(c => c.fits);
   const fallback = fit === -1 ? candidates.length - 1 : fit;
@@ -123,7 +161,7 @@ export function chooseCacheSchedule(connection: Connection, evidence: CacheEvide
   }
   const states: State[] = points.slice(0, known).map(({ candidate, prefix }, index) => ({
     parent: index - 1, available: 0, base: candidate.inputTokens, cost: candidate.memoryCost!,
-    prefix, checkpoint: index,
+    prefix, checkpoint: index, added: 0,
   }));
   // Cover multiple upcoming batch opportunities, with a fixed work bound
   // independent of the configured context window and the length of the chat.
@@ -139,12 +177,12 @@ export function chooseCacheSchedule(connection: Connection, evidence: CacheEvide
         const base = Math.max(from.base - batch.savings, prefix + batch.added - t * growth);
         if (base >= from.base) break;
         states.push({ parent, base, prefix,
-          available: t, cost: from.cost + batch.cost, checkpoint: root });
+          available: t, cost: from.cost + batch.cost, checkpoint: root, added: from.added + 1 });
         parent = states.length - 1;
       }
     }
   }
-  const { later, nextIn, horizon } = futureCosts(states, connection, evidence, limit, growth, requested, extractions, batch);
+  const { later, nextIn, horizon } = futureCosts(states, connection, evidence, limit, growth, requested, points, extractions, batch);
   const premium = tierPremium(connection, evidence);
   let chosen = fallback;
   for (let index = 0; index < known; index++) {

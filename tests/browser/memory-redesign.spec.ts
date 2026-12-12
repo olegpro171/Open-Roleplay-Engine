@@ -821,12 +821,18 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   const { model, endpoint } = initial.connection;
   // Deliberately expensive output makes even the smallest optional summary unprofitable.
   await write('PUT', `/api/library/${initial.settings.connectionId}`, { revision: (await library()).revision, kind: 'connections',
-    data: { ...initial.connection, pricing: { model, endpoint, input: 2, cached: 0.2, output: 100_000 } } });
+    data: { ...initial.connection, pricing: { model, endpoint, input: 2, cached: 0.2, output: 100_000, minimum: 128, block: 64 } } });
   await expect(panel).toContainText('Keep the current memory');
   await panel.getByText('Compare preparation strategies').click();
   const candidates = panel.getByRole('listitem');
   await expect(candidates.first()).toContainText('Recommended');
   await expect(candidates.nth(1)).toContainText('1 summary');
+  await expect(panel).toContainText('Preparing summaries on the story Connection');
+  await expect(panel.getByText('Cache block size (tokens)').locator('..').getByRole('definition')).toHaveText('64');
+  await expect(panel.getByText('Cache reports', { exact: true }).locator('..').getByRole('definition')).toHaveText('0');
+  const cachedMemory = (index: number) => candidates.nth(index).getByText('Cached memory input tokens').locator('..').getByRole('definition');
+  await expect(cachedMemory(1)).toHaveText('0');
+  await expect(cachedMemory(2)).toHaveText(/^[1-9]/);
   const { cacheForecast } = await read<ContextPlan>(`${path}/context/plan`);
   expect(cacheForecast?.candidates[0]).toMatchObject({ paid: 0, cachedTokens: 0 });
   expect(cacheForecast?.candidates[1].memoryCost).toBeGreaterThan(0);
@@ -885,6 +891,9 @@ test('Cache-first previews a paid batch with a cheaper memory Connection and sen
   await openChatTool(page, 'Inspect memory');
   const panel = page.getByRole('region', { name: 'Cache-first forecast' });
   await expect(panel).toContainText('Prepare 2 summaries');
+  await panel.getByText('Compare preparation strategies').click();
+  await expect(panel).not.toContainText('Preparing summaries on the story Connection');
+  await expect(panel.getByRole('listitem').nth(2).getByText('Cached memory input tokens').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
   await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
   await page.getByLabel('Your next turn').fill('Mira closes the gate.');

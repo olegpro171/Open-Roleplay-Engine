@@ -41,6 +41,19 @@ it('cannot erase fixed input when recent growth overestimates a nearly complete 
   expect(forecast.candidates[0].forecastCost).toBeGreaterThanOrEqual(0.036 + (forecast.horizon - 1) * 0.0032);
 });
 
+it('reprices a deferred group with its own memory discount and the learned survival of the story prefix', () => {
+  const points = [checkpoint(30_000, 29_000, 0, 0), checkpoint(29_000, 16_000, 1, 0.001), checkpoint(28_000, 16_000, 2, 0.002)];
+  for (const point of points.slice(1)) point.preparation = { kind: 'summary', cold: 0.005, repeated: 0.001 };
+  // Waiting requires both extractions on the next send. The first memory
+  // request is cold and the second can reuse its instruction prefix.
+  const forecast = (survival: number) => chooseCacheSchedule(story, {
+    ...evidence, futureAfter: calls => calls.join('/') === 'summary/summary' ? survival : 1,
+  }, 30_000, points, 2, 2000);
+  expect(forecast(0).horizon).toBe(2);
+  expect(forecast(0).candidates[0].forecastCost).toBeCloseTo(0.0078 + 0.006 + 0.0600, 10);
+  expect(forecast(1).candidates[0].forecastCost).toBeCloseTo(0.0078 + 0.006 + 0.0312, 10);
+});
+
 it('defers a warm replacement, compresses after prefix loss, and accounts for the cost of an unavoidable update', () => {
   const keep = checkpoint(32_000, 31_000, 0, 0);
   const shrink = checkpoint(30_000, 16_000, 1, 0.001);

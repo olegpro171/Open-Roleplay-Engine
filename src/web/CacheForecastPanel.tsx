@@ -17,9 +17,10 @@ export function CacheForecastPanel({ forecast, historical, usage }: {
   forecast: CacheForecast; historical?: boolean; usage?: TokenUsage | null;
 }) {
   useLocale();
-  const { candidates, chosen, observations, reuse, horizon, nextIn } = forecast;
+  const { candidates, chosen, observations, reuse, horizon, nextIn, learned, minimum, block } = forecast;
   const selected = candidates[chosen];
   const numbers = new Intl.NumberFormat(locale());
+  const rate = reuse.toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 1 });
   const dollars = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'USD', maximumSignificantDigits: 5 });
   const cost = (value?: number) => value === undefined ? '—' : dollars.format(value);
   const saving = chosen > 0 && selected.forecastCost !== undefined && candidates[0].forecastCost !== undefined
@@ -48,10 +49,17 @@ export function CacheForecastPanel({ forecast, historical, usage }: {
     <details className="editor-disclosure">
       <DisclosureSummary>{t(canCompare ? 'cache_forecast.compare' : 'cache_forecast.details')}</DisclosureSummary>
       <div className="editor-disclosure-content">
-        <p className="muted">{t('cache_forecast.reuse', {
-          rate: reuse.toLocaleString(locale(), { style: 'percent', maximumFractionDigits: 1 }), observations: numbers.format(observations),
-        })}</p>
+        {learned ? <>
+          <p className="muted">{t('cache_forecast.scope')}</p>
+          <dl className="memory-counts">
+            <div><dt>{t('cache_forecast.reports')}</dt><dd>{numbers.format(observations)}</dd></div>
+            <div><dt>{t('cache_forecast.before')}</dt><dd>{rate}</dd></div>
+            {minimum !== undefined && <div><dt>{t('pricing.minimum')}</dt><dd>{numbers.format(minimum)}</dd></div>}
+            {block !== undefined && <div><dt>{t('pricing.block')}</dt><dd>{numbers.format(block)}</dd></div>}
+          </dl>
+        </> : <p className="muted">{t('cache_forecast.reuse', { rate, observations: numbers.format(observations) })}</p>}
         {canCompare && <>
+          {candidates.some(candidate => candidate.sharedConnection) && <p className="muted">{t('cache_forecast.shared')}</p>}
           <p className="muted">{t('cache_forecast.horizon', { count: horizon })}</p>
           {saving > 0 && <p>{t('cache_forecast.saving', { amount: cost(saving) })}</p>}
           <ul>
@@ -62,8 +70,11 @@ export function CacheForecastPanel({ forecast, historical, usage }: {
               </div>
               <dl>
                 <div><dt>{t('inspector.input_tokens')}</dt><dd>{numbers.format(candidate.inputTokens)}</dd></div>
-                <div><dt>{t('inspector.cached_input_tokens')}</dt><dd>{numbers.format(candidate.cachedTokens)}</dd></div>
+                <div><dt>{t(learned ? 'cache_forecast.story_cached' : 'inspector.cached_input_tokens')}</dt><dd>{numbers.format(candidate.cachedTokens)}</dd></div>
                 <div><dt>{t('cache_forecast.paid')}</dt><dd>{numbers.format(candidate.paid)}</dd></div>
+                {candidate.paid > 0 && candidate.memoryCachedTokens !== undefined && <div>
+                  <dt>{t('cache_forecast.memory_cached')}</dt><dd>{numbers.format(candidate.memoryCachedTokens)}</dd>
+                </div>}
                 <div><dt>{t('cache_forecast.input_cost')}</dt><dd>{cost(candidate.inputCost)}</dd></div>
                 <div><dt>{t('cache_forecast.memory_cost')}</dt><dd>{cost(candidate.memoryCost)}</dd></div>
                 <div><dt>{t('cache_forecast.total')}</dt><dd>{cost(candidate.forecastCost)}</dd></div>

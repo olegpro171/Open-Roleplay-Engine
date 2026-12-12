@@ -1,5 +1,5 @@
 import { cachePlan } from '../core/cache-plan.js';
-import { readCacheEvidence } from '../persistence/cache-evidence.js';
+import { cacheOrigin, readCacheEvidence } from '../persistence/cache-evidence.js';
 import type { CacheForecast } from '../shared/cache-forecast.js';
 import { requestInputLimit } from '../shared/memory-mode.js';
 import { minimumVerbatimTurns } from '../core/memory-tail.js';
@@ -298,6 +298,7 @@ export class ContextCoordinator {
         if (operation.turnIds.length && !connectionId) throw new AppError(422, 'summary_connection_required', message("errors.select_a_roleplay_connection_to_measure_the_complete"));
         const connection = operation.turnIds.length && connectionId ? this.store.connection(connectionId) : null;
         const prepared = connection ? summaryRequest(snapshot, operation, connection, replacements, operation.repair ? this.store.contexts.sourceRequest(job.chatId, operation.repair) : null) : { request: null, prior: [] };
+        if (connectionId && prepared.request) prepared.request.cacheOrigin = cacheOrigin(this.store.sqlite, chatId, job.id, connectionId);
         const maxRetries = !repairing && job.retry ? job.retry.maxRetries || defaultChatBehavior.memoryMaxRetries : 0;
         let retries = 0;
         let saved: SummaryNode | undefined;
@@ -312,7 +313,10 @@ export class ContextCoordinator {
               if (this.phases.get(id) === phase) return;
               this.phases.set(id, phase);
               this.changed(chatId);
-            }, attemptRecorder(this.store.sqlite, 'memory', chatId, step.id), stream) : '';
+            }, attemptRecorder(this.store.sqlite, 'memory', chatId, step.id, {
+              connectionId, request: prepared.request, kind: repairing ? 'repair' : operation.level === 1 ? 'summary' : 'promotion',
+              sourceTokens: repairing ? undefined : prepared.sourceTokens,
+            }), stream) : '';
           } catch (error) {
             // Retry only provider/output failures. Planning and commit failures need user action.
             if (signal.aborted || this.stopping || !(error instanceof AppError) || error.status !== 502) throw error;

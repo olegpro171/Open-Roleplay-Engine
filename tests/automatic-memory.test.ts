@@ -14,6 +14,7 @@ import { assembleRequest } from '../src/core/prompt.js';
 import { fitsInputTarget } from '../src/core/input-target.js';
 import { contextPlan } from '../src/core/context-plan.js';
 import { validateContent } from '../src/persistence/backup-validation.js';
+import { connectionEvents } from '../src/persistence/cache-events.js';
 import { compactPrompt } from './support/compact-prompt.js';
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -649,6 +650,9 @@ it.each(['regenerate', 'continue', 'impersonate'] as const)('Cache-first measure
   expect(generation.status).toBe('succeeded');
   const steps = action === 'regenerate' ? 1 : 2;
   expect(generation.request?.cacheForecast).toMatchObject({ reason: 'prepare', chosen: steps });
+  const events = connectionEvents(f.store.sqlite, f.state().settings.connectionId!);
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({ kind: action, id, chat: f.chatId, finished: expect.any(Number) });
   expect(generation.request?.context?.archivedTurnIds).toEqual(original.slice(0, steps * 2).map(turn => turn.id));
   expect(f.calls).toEqual([...Array(steps).fill('summary'), 'story']);
   if (action === 'impersonate') expect(f.state().turns).toEqual(original);
@@ -692,7 +696,13 @@ it('Cache-first keeps completed steps after cancellation and waits for an explic
   expect(f.state().generations[0].status).toBe('cancelled');
   expect(f.state().turns.at(-1)?.complete).toBe(false);
   expect(f.state().context.archivedTurnIds).toHaveLength(2);
+  const connectionId = f.state().context.preset!.connectionId!;
+  const events = connectionEvents(f.store.sqlite, connectionId);
+  expect(events).toHaveLength(2);
+  expect(events[0]).toMatchObject({ kind: 'summary', finished: null, facts: null });
+  expect(events[1].facts?.summary?.visible).toBeGreaterThan(0);
   await f.restart();
+  expect(connectionEvents(f.store.sqlite, connectionId)).toEqual(events);
   expect(f.state().context.archivedTurnIds).toHaveLength(2);
   expect(f.calls).toHaveLength(2);
   f.hold(Infinity);

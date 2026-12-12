@@ -62,7 +62,7 @@ function fixture() {
     await coordinator.shutdown(); store.close();
     if (legacyVersion) {
       const legacy = new Database(path);
-      legacy.exec('ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text');
+      legacy.exec('DROP TABLE cache_events; ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text');
       if (legacyVersion === 21) legacy.exec('DROP TABLE builtin_presets; DROP TABLE guidance_versions; DROP TABLE guidance_operations');
       else if (legacyVersion === 23) legacy.exec('ALTER TABLE guidance_operations DROP COLUMN notice_dismissed');
       legacy.pragma(`user_version=${legacyVersion}`);
@@ -82,6 +82,9 @@ test('includes saved Automatic guidance requests in the branch request history',
   const edit = f.input('A changed answer');
   f.start(edit);
   await f.settle('updated');
+  expect(f.store.sqlite.prepare('SELECT kind,attempt_id,finished FROM cache_events').all()).toEqual([
+    { kind: 'guidance', attempt_id: edit.requestId, finished: expect.any(Number) },
+  ]);
   const history = () => f.store.requestHistory('main', { page: 1, limit: 10 });
   expect(history().items).toMatchObject([{ id: `guidance:${edit.requestId}`, kind: 'guidance',
     status: 'succeeded', createdAt: expect.any(String), usage: { totalTokens: 32 } }]);

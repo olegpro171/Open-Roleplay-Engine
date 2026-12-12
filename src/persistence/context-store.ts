@@ -1,4 +1,5 @@
 import { minimumVerbatimTurns } from '../core/memory-tail.js';
+import { acceptCacheSummary } from './cache-events.js';
 import { message, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
@@ -387,6 +388,10 @@ export class ContextStore {
       // Keep an existing candidate usable until regeneration succeeds.
       if (repair) this.discardCandidates(job.id);
       this.saveNode(job.chatId, node);
+      if (!repair && step.request) {
+        const connection = job.config.connectionId ?? snapshot.settings.connectionId ?? 'main';
+        acceptCacheSummary(this.sqlite, job.chatId, connection, step.id, job.config, node.text);
+      }
       let selectionRevision = snapshot.context.revision;
       if (after && (!replay || !this.isRegenerating(job))) {
         this.saveState(job.chatId, after, job.generationId);

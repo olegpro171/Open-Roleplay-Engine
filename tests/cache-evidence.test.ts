@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { cacheEvidence, cacheableTokens, estimateCacheReads, prefixTokens, type CacheSample } from '../src/core/cache-evidence.js';
 import { contextPlan, summaryRequest } from '../src/core/context-plan.js';
+import { cachePlan } from '../src/core/cache-plan.js';
 import { assembleRequest } from '../src/core/prompt.js';
 import { countText } from '../src/core/tokens.js';
 import { cacheOrigin, readCacheEvidence } from '../src/persistence/cache-evidence.js';
@@ -178,5 +179,26 @@ it('learns successful summary compression and billed output separately for extra
     if (!preset) throw new Error('Missing memory preset');
     store.saveLibrary(store.libraryRevision(), 'contexts', { ...preset, summaryTokens: 200 }, contextPresetId);
     expect(readCacheEvidence(store.sqlite, state(), connection).extractionRatio).toBeUndefined();
+  } finally { store.close(); }
+});
+
+it('projects disruption and memory reuse on the first preparation after upgrading an active chat', () => {
+  const { store, chat, connectionId } = fixture(':memory:');
+  try {
+    const profile = { ...connection, pricing: { endpoint: connection.endpoint, model: connection.model, input: 2, cached: 0.1, output: 5 } };
+    store.saveLibrary(store.libraryRevision(), 'connections', profile, connectionId);
+    const state = () => store.engineSnapshot(chat);
+    const long = 'The ferryman returns to the village. '.repeat(60);
+    seedTranscript(store, state().revision, chat, [{ user: long, assistant: long, complete: true }]);
+    const { id } = store.begin(state().revision, randomUUID(), long, chat);
+    const { settings, turns, sources, context } = state();
+    const request = assembleRequest(profile, settings, turns, sources, context);
+    store.saveRequest(id, { ...request, cacheOrigin: cacheOrigin(store.sqlite, chat, id), recordedAt: new Date().toISOString() });
+    store.finish(id, 'succeeded', long, null, null);
+    const plan = cachePlan(state(), profile, readCacheEvidence(store.sqlite, state(), profile))!;
+    expect(plan.candidates[0].cachedTokens).toBeGreaterThan(0);
+    expect(plan.candidates[1]).toMatchObject({ sharedConnection: true, memoryCachedTokens: 0 });
+    expect(plan.candidates[2].memoryCachedTokens).toBeGreaterThan(0);
+    expect(store.sqlite.prepare('SELECT count(*) FROM cache_events').pluck().get()).toBe(0);
   } finally { store.close(); }
 });

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import type { Database } from 'better-sqlite3';
 import { z } from 'zod';
-import { cacheEvidence, type CacheEvidence, type CacheSample } from '../core/cache-evidence.js';
+import { cacheEvidence, prefixTokens, storyKind, type CacheEvidence, type CacheSample, type CacheSource } from '../core/cache-evidence.js';
+import { learnCache, type CacheObservation } from '../core/cache-learning.js';
+import { branchSources, connectionEvents, matchesRequest, type CacheEvent } from './cache-events.js';
 import { chatCompletionRequest } from '../core/chat-completion.js';
 import { summarySourceSize } from '../core/context-plan.js';
 import { countText } from '../core/tokens.js';
@@ -15,30 +16,26 @@ import { datasetEpoch } from './backup-store.js';
 // Neither keys nor their digests belong in retained requests. A Connection edit
 // (including a key change) advances the revision. A branch copy has fresh IDs
 // and a portable import advances the dataset epoch.
-function cacheScope(db: Database, chatId: string) {
+function cacheScope(db: Database, chatId: string, connectionId?: string) {
   const epoch = datasetEpoch(db);
-  const identity = db.prepare<[string], { id: string; revision: number; changed: string | null }>(`
+  const identity = db.prepare<[string | null, string], { id: string; revision: number; changed: string | null }>(`
     SELECT c.id, c.revision, coalesce(c.updated_at, c.created_at) AS changed
       FROM chats b JOIN chat_groups g ON b.group_id=g.id
-      JOIN connections c ON c.id=coalesce(json_extract(g.settings,'$.connectionId'),'main') WHERE b.id=?
-  `).get(chatId);
-  const stamp = (generationId: string) => createHash('sha256')
-    .update(JSON.stringify([epoch, chatId, generationId, identity?.id, identity?.revision])).digest('hex');
+      JOIN connections c ON c.id=coalesce(?,json_extract(g.settings,'$.connectionId'),'main') WHERE b.id=?
+  `).get(connectionId ?? null, chatId);
+  const stamp = (operationId: string) => createHash('sha256')
+    .update(JSON.stringify([epoch, chatId, operationId, identity?.id, identity?.revision])).digest('hex');
   return { stamp, epoch, changed: Date.parse(identity?.changed ?? '') };
 }
 
-export function cacheOrigin(db: Database, chatId: string, generationId: string): string {
-  return cacheScope(db, chatId).stamp(generationId);
+export function cacheOrigin(db: Database, chatId: string, operationId: string, connectionId?: string): string {
+  return cacheScope(db, chatId, connectionId).stamp(operationId);
 }
 
 function compatible(connection: Connection | null) {
   if (!connection) return () => false;
   const request = chatCompletionRequest(connection, []);
-  const { messages: _messages, ...options } = request.body;
-  return (endpoint: string, body: z.infer<typeof requestSchema.shape.body>) => {
-    const { messages: _history, ...previous } = body;
-    return endpoint === request.endpoint && isDeepStrictEqual(previous, options);
-  };
+  return (endpoint: string, body: z.infer<typeof requestSchema.shape.body>) => matchesRequest(request, { endpoint, body });
 }
 
 type GenerationRow = {
@@ -47,7 +44,7 @@ type GenerationRow = {
   inputTokens: number; reads: number | null; outputTokens: number | null;
 };
 
-function storySamples(db: Database, snapshot: EngineSnapshot, now: number) {
+function storySamples(db: Database, snapshot: EngineSnapshot, now: number, events: CacheEvent[]) {
   const scope = cacheScope(db, snapshot.id);
   const matches = compatible(snapshot.connection);
   // Read by indexed branch/rowid, bounding both history depth and resident data.
@@ -66,6 +63,7 @@ function storySamples(db: Database, snapshot: EngineSnapshot, now: number) {
     FROM generations WHERE id=?
   `);
   const samples: CacheSample[] = [];
+  const recent: CacheSource[] = [];
   let remaining = 16 * 1024 * 1024;
   for (const { id, status, bytes } of latest) {
     if (status !== 'succeeded' || !bytes) continue;
@@ -75,7 +73,11 @@ function storySamples(db: Database, snapshot: EngineSnapshot, now: number) {
     if (!row?.at) continue;
     const at = Date.parse(row.at);
     if (!Number.isFinite(at) || at > now) continue;
-    if (row.origin !== null) {
+    const index = events.findIndex(event => event.source === 'generation' && event.id === id && event.chat === snapshot.id);
+    const event = events[index];
+    if (event) {
+      if (event.finished === null) continue;
+    } else if (row.origin !== null) {
       if (row.origin !== scope.stamp(row.id)) continue;
     } else {
       // Pre-mode history has no stamp. Copied generation bodies retain their
@@ -84,11 +86,14 @@ function storySamples(db: Database, snapshot: EngineSnapshot, now: number) {
     }
     const body = requestSchema.shape.body.parse(JSON.parse(row.body));
     if (!matches(row.endpoint, body)) continue;
+    const since = index >= 0 ? events.slice(0, index) : events.filter(event => event.started >= at);
+    if (since.length < 32) recent.push({ age: now - (event?.started ?? at), kind: event?.kind ?? 'story',
+      intervening: since.reverse().map(event => event.kind), messages: body.messages });
     samples.push({ at, messages: body.messages, inputTokens: row.inputTokens,
       outputTokens: row.turnId ? row.outputTokens ?? undefined : undefined,
       cachedInputTokens: row.reads ?? undefined, selection: row.selection ?? '' });
   }
-  return samples;
+  return { samples, recent };
 }
 
 const memoryPayload = z.object({ sources: z.array(z.union([
@@ -106,8 +111,14 @@ function sourceSize(payload: string): number {
 
 type MemoryRow = { id: string; revision: number; endpoint: string | null; body: string | null; billed: number | null };
 
-function memoryStatistics(db: Database, { context }: EngineSnapshot, connection: Connection | null) {
+function legacyMemoryStatistics(db: Database, { context }: EngineSnapshot, connection: Connection | null, id: string) {
   if (!connection || !context.preset || !context.summaries.length) return {};
+  // Unindexed, pre-upgrade jobs lack a durable credential scope. Never
+  // reconstruct cleared observations from an old job or portable import.
+  if (datasetEpoch(db) !== 'initial') return {};
+  const identity = db.prepare<[string], { changed: string | null }>(
+    'SELECT updated_at AS changed FROM connections WHERE id=?').get(id);
+  if (!identity) return {};
   const matches = compatible(connection);
   const results = new Map(context.summaries.map(node => [refKey(node), node]));
   const attempts = db.prepare<[string, number], MemoryRow>(`
@@ -116,6 +127,7 @@ function memoryStatistics(db: Database, { context }: EngineSnapshot, connection:
       json_extract(data,'$.request.response.usage.outputTokens') AS billed
     FROM (SELECT data FROM context_steps WHERE job_id=? ORDER BY rowid DESC LIMIT ?)
     WHERE json_extract(data,'$.status')='saved' AND json_extract(data,'$.operation.repair') IS NULL
+      AND json_type(data,'$.request.cacheOrigin') IS NULL
   `);
   const extraction = { source: 0, visible: 0, measured: 0, billed: 0 };
   const promotion = { ...extraction };
@@ -123,6 +135,7 @@ function memoryStatistics(db: Database, { context }: EngineSnapshot, connection:
   // Also bound lookups when recent jobs only reused saved work or failed.
   for (const job of context.jobs.slice(0, 32)) {
     if (!remaining) break;
+    if (identity.changed && job.createdAt <= identity.changed) continue;
     if (job.config.id !== context.preset.id || job.config.revision !== context.preset.revision) continue;
     for (const row of attempts.iterate(job.id, remaining)) {
       remaining--;
@@ -150,8 +163,69 @@ function memoryStatistics(db: Database, { context }: EngineSnapshot, connection:
   };
 }
 
+function measuredSummaries(events: CacheEvent[], { context }: EngineSnapshot, now: number) {
+  const totals = () => ({ source: 0, visible: 0, input: 0, billedInput: 0, output: 0, billedOutput: 0 });
+  const extraction = totals(), promotion = totals();
+  for (const event of events) {
+    const row = event.facts?.summary;
+    if (!row || row.preset !== context.preset?.id || row.revision !== context.preset.revision) continue;
+    const stats = event.kind === 'summary' ? extraction : promotion;
+    const weight = 2 ** (-Math.max(0, now - event.started) / 604_800_000);
+    stats.source += weight * row.source;
+    stats.visible += weight * row.visible;
+    if (row.billedInput) {
+      stats.input += weight * row.estimatedInput;
+      stats.billedInput += weight * row.billedInput;
+    }
+    if (row.billedOutput) {
+      stats.output += weight * row.visible;
+      stats.billedOutput += weight * row.billedOutput;
+    }
+  }
+  if (!extraction.source && !promotion.source) return;
+  return {
+    extractionRatio: extraction.source ? extraction.visible / extraction.source : undefined,
+    promotionRatio: promotion.source ? promotion.visible / promotion.source : undefined,
+    extractionOutputFactor: extraction.output ? extraction.billedOutput / extraction.output : undefined,
+    promotionOutputFactor: promotion.output ? promotion.billedOutput / promotion.output : undefined,
+    extractionInputFactor: extraction.input ? extraction.billedInput / extraction.input : undefined,
+    promotionInputFactor: promotion.input ? promotion.billedInput / promotion.input : undefined,
+  };
+}
+
+// The first forecast after an upgrade can use earlier branch reports as a
+// starting estimate. No fabricated cross-request history is saved or shared.
+function priorReports(samples: CacheSample[]): CacheObservation[] {
+  const result: CacheObservation[] = [];
+  for (let i = 1; i < samples.length; i++) {
+    const next = samples[i - 1], previous = samples[i];
+    if (next.cachedInputTokens === undefined) continue;
+    result.push({ at: next.at, delayMs: next.at - previous.at, reads: next.cachedInputTokens,
+      prefix: prefixTokens(previous.messages, next.messages), kind: 'story', previous: 'story', intervening: [] });
+  }
+  return result;
+}
+
 export function readCacheEvidence(db: Database, snapshot: EngineSnapshot, memoryConnection: Connection | null, now = Date.now()): CacheEvidence {
-  const samples = storySamples(db, snapshot, now);
-  return { ...cacheEvidence(samples, snapshot.turns, snapshot.connection?.pricing ?? {}, now),
-    ...memoryStatistics(db, snapshot, memoryConnection) };
+  const storyId = snapshot.settings.connectionId ?? 'main';
+  const memoryId = snapshot.context.preset?.connectionId ?? storyId;
+  const shared = memoryId === storyId;
+  const events = connectionEvents(db, storyId);
+  const memoryEvents = shared ? events : connectionEvents(db, memoryId);
+  const { samples, recent } = storySamples(db, snapshot, now, events);
+  const rules = snapshot.connection?.pricing ?? {};
+  const reports = (rows: CacheEvent[]) => rows.flatMap(row => row.facts?.observation ?? []);
+  const storyModel = learnCache(events.length ? reports(events) : priorReports(samples), rules, now);
+  const durations = memoryEvents.flatMap(event => event.source === 'memory' && event.finished !== null
+    ? [Math.max(0, event.finished - event.started)] : []).slice(0, 24).sort((a, b) => a - b);
+  const session = {
+    kind: storyKind(snapshot.turnInstruction), shared,
+    story: { recent, model: storyModel },
+    memory: { model: shared ? storyModel : learnCache(reports(memoryEvents), memoryConnection?.pricing ?? {}, now),
+      recent: memoryConnection ? branchSources(db, memoryEvents, snapshot.id, chatCompletionRequest(memoryConnection, []), 'memory', now) : [] },
+    memoryDuration: durations[Math.floor(durations.length / 2)] ?? 0,
+  };
+  const haveSession = memoryConnection || events.length || memoryEvents.length;
+  return { ...cacheEvidence(samples, snapshot.turns, rules, now, haveSession ? session : undefined),
+    ...(measuredSummaries(memoryEvents, snapshot, now) ?? legacyMemoryStatistics(db, snapshot, memoryConnection, memoryId)) };
 }

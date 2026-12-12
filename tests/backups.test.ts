@@ -238,6 +238,7 @@ describe('portable backup persistence',() => {
   });
 
   it.each([
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 26 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 25 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 24 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 23 },
@@ -281,6 +282,12 @@ describe('portable backup persistence',() => {
     const expectedTurns = source.snapshot(chatId).turns;
     const path = join(directory,'input.sqlite');
     writeFileSync(path,await bytes(sourceBackups));
+    if (version < 26) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("DROP TABLE cache_events; PRAGMA user_version=25; UPDATE backup_metadata SET data=json_set(data,'$.schema',25)");
+      } finally { legacy.close(); }
+    }
     if (version < 25) {
       const legacy = new Database(path);
       try {
@@ -388,19 +395,25 @@ describe('portable backup persistence',() => {
     const connection = source.saveLibrary(source.libraryRevision(),'connections',{ name: 'Private model',endpoint: 'http://127.0.0.1:9999/v1',model: 'synthetic',contextWindow: 32000,maxOutputTokens: 1000,customParameters: {} },undefined,'SYNTHETIC_SECRET_ABC');
     source.sqlite.prepare("INSERT INTO owners VALUES ('owner','synthetic-salt','synthetic-owner-hash')").run();
     source.sqlite.prepare("INSERT INTO sessions VALUES ('synthetic-session-hash',9999999999999)").run();
+    const record = "INSERT INTO cache_events(connection_id,chat_id,source,attempt_id,kind,started) VALUES (?,?,'generation','synthetic-cache-attempt','response',1)";
+    source.sqlite.prepare(record).run(connection, chatId);
     const snapshot = await bytes(backups), path = join(directory,'portable.sqlite'); writeFileSync(path,snapshot);
     const portable = new Database(path,{ readonly: true });
     expect(portable.prepare('SELECT * FROM runtime_owner').all()).toEqual([]);
     expect(portable.prepare('SELECT * FROM owners').all()).toEqual([]);
     expect(portable.prepare('SELECT * FROM sessions').all()).toEqual([]);
     expect(portable.prepare('SELECT * FROM composer_drafts').all()).toEqual([]);
+    expect(portable.prepare('SELECT * FROM cache_events').all()).toEqual([]);
     expect(portable.prepare('SELECT api_key FROM credentials WHERE id = ?').get(connection)).toEqual({ api_key: 'SYNTHETIC_SECRET_ABC' }); portable.close();
     expect(snapshot.includes(Buffer.from('synthetic-owner-hash'))).toBe(false);
     expect(snapshot.includes(Buffer.from('Unsent synthetic material'))).toBe(false);
+    expect(snapshot.includes(Buffer.from('synthetic-cache-attempt'))).toBe(false);
+    expect(source.sqlite.prepare('SELECT count(*) FROM cache_events').pluck().get()).toBe(1);
     expect(source.drafts.read(chatId).text).toBe('Unsent synthetic material');
     const destination = store('destination'), target = service(destination,'destination');
     const retained = character(destination,'Current only');
     const retainedChat = chat(destination, retained, 'Retained story');
+    const retainedConnection = destination.saveLibrary(destination.libraryRevision(), 'connections', source.connection(connection));
     const saveLocal = (id: string, text: string) => destination.drafts.save(id, { baseRevision: 0, edit: { editorId: randomUUID(), sequence: 1 }, text });
     saveLocal('main', 'This branch will be replaced.');
     saveLocal(retainedChat, 'This branch will be retained.');
@@ -409,8 +422,12 @@ describe('portable backup persistence',() => {
     const credentials = target.page(review.stageId,owner,'credentials',0);
     const leaf = target.leaf(review.stageId,owner,'credentials',credentials.items[0].key,0);
     expect(JSON.stringify(leaf)).not.toContain('SYNTHETIC_SECRET_ABC'); expect(leaf.fields).toContainEqual({ name: 'Saved API key',value: 'Present' });
+    destination.sqlite.prepare(record).run(retainedConnection, retainedChat);
+    expect(target.persistence.token).toBe(review.token);
     expect(() => target.commit(review.stageId,owner,receipt(review,false))).toThrow('overwrite approval');
+    expect(destination.sqlite.prepare('SELECT count(*) FROM cache_events').pluck().get()).toBe(1);
     const command = receipt(review); const outcome = target.commit(review.stageId,owner,command);
+    expect(destination.sqlite.prepare('SELECT count(*) FROM cache_events').pluck().get()).toBe(0);
     expect(destination.snapshot(chatId).turns[0].assistant.text).toBe('Welcome, traveler.');
     expect(destination.drafts.read(chatId).text).toBe('');
     expect(destination.drafts.read('main').text).toBe('');

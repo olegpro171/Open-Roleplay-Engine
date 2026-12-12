@@ -1,9 +1,28 @@
 import type { ConnectionPricing } from '../shared/connection-pricing.js';
-import type { Message, Turn } from '../shared/contracts.js';
+import type { Message, Turn, TurnInstruction } from '../shared/contracts.js';
+import { cacheableTokens, cachePrior as prior, cacheAgeBucket as bucket, type CacheKind, type CacheModel } from './cache-learning.js';
+export { cacheableTokens } from './cache-learning.js';
 import { modelText } from './model-text.js';
 import { countText, countTextPrefix, inputFramingTokens, messageFramingTokens } from './tokens.js';
 
 type CacheRules = Pick<ConnectionPricing, 'minimum' | 'block' | 'ttlMinutes'>;
+export type CacheSource = { messages: Message[]; age: number; kind: CacheKind; intervening: CacheKind[] };
+export type CacheHistory = {
+  model: CacheModel; recent: CacheSource[];
+};
+export type CacheSession = {
+  kind: CacheKind; shared: boolean; story: CacheHistory; memory: CacheHistory;
+  memoryDuration: number;
+};
+
+export function storyKind(instruction?: TurnInstruction): CacheKind {
+  switch (instruction?.kind) {
+    case 'impersonate': return 'impersonate';
+    case 'regeneration': return 'regenerate';
+    case 'continuation': return 'continue';
+    default: return 'story';
+  }
+}
 export type CacheSample = {
   at: number;
   messages: Message[];
@@ -21,7 +40,11 @@ export type CacheEvidence = {
   futureReuse: number;
   reuse: number;
   observations: number;
-  recent: { messages: Message[]; reuse: number }[];
+  recent: { messages: Message[]; reuse: number; source?: CacheSource }[];
+  session?: CacheSession;
+  futureAfter?: (intervening: CacheKind[]) => number;
+  extractionInputFactor?: number;
+  promotionInputFactor?: number;
   extractionRatio?: number;
   promotionRatio?: number;
   extractionOutputFactor?: number;
@@ -46,19 +69,20 @@ export function prefixTokens(left: Message[], right: Message[]): number {
   return tokens + (left.length && left.length === right.length ? inputFramingTokens : 0);
 }
 
-export function cacheableTokens(prefix: number, { minimum = 0, block = 1 }: CacheRules = {}): number {
-  const full = Math.floor(prefix / block) * block;
-  return full >= minimum ? full : 0;
+export function reuseAfter(session: CacheSession, source: CacheSource, paid: CacheKind[]) {
+  return session.story.model.reuse(source.age + paid.length * session.memoryDuration,
+    source.kind, session.kind, session.shared ? source.intervening.concat(paid) : source.intervening);
 }
 
 export function estimateCacheReads(evidence: CacheEvidence, messages: Message[]) {
-  const matches = evidence.recent.filter(sample => sample.reuse > 0).map(sample => ({
-    prefix: prefixTokens(sample.messages, messages), reuse: sample.reuse,
+  const matches = evidence.recent.map(sample => ({
+    prefix: prefixTokens(sample.messages, messages), reuse: sample.reuse, source: sample.source,
   }));
-  return (pricing: CacheRules = {}, prefixCap = Infinity) => {
+  return (pricing: CacheRules = {}, prefixCap = Infinity, paid: CacheKind[] = []) => {
     let best = 0;
-    for (const { prefix, reuse } of matches) {
-      best = Math.max(best, cacheableTokens(Math.min(prefixCap, prefix), pricing) * reuse);
+    for (const { prefix, reuse, source } of matches) {
+      const rate = source && evidence.session && paid.length ? reuseAfter(evidence.session, source, paid) : reuse;
+      best = Math.max(best, cacheableTokens(Math.min(prefixCap, prefix), evidence.session?.story.model.rules ?? pricing) * rate);
     }
     return Math.round(best);
   };
@@ -83,15 +107,10 @@ function recentGrowth(turns: Turn[], samples: CacheSample[]) {
   return { growthTokens: count ? Math.max(1, Math.round(tokens / count)) : defaultGrowth, storyOutputTokens: Math.round(output) };
 }
 
-// Priors only for intervals where this branch has no usable reports.
-// An explicit lifetime replaces the age decay and cuts off reuse at expiry.
-const prior = [0.9, 0.8, 0.5, 0.15, 0];
-const bucket = (minutes: number) => minutes < 2 ? 0 : minutes < 5 ? 1 : minutes < 15 ? 2 : minutes < 60 ? 3 : 4;
-
 /** Newest first. Measure provider reliability against comparable prefixes,
  * separately from the prefix changes caused by the user's own prompt. */
-export function cacheEvidence(samples: CacheSample[], turns: Turn[], rules: CacheRules, now: number): CacheEvidence {
-  const evidence = { ...emptyCacheEvidence(), ...recentGrowth(turns, samples) };
+export function cacheEvidence(samples: CacheSample[], turns: Turn[], rules: CacheRules, now: number, session?: CacheSession): CacheEvidence {
+  const evidence: CacheEvidence = { ...emptyCacheEvidence(), ...recentGrowth(turns, samples) };
   const totals = prior.map(() => ({ reads: 0, eligible: 0 }));
   const lifetime = rules.ttlMinutes ?? Infinity;
   const delays: number[] = [];
@@ -115,7 +134,21 @@ export function cacheEvidence(samples: CacheSample[], turns: Turn[], rules: Cach
     evidence.observations++;
   }
 
-  // Missing data at a longer delay is not evidence of improved reuse.
+  const intervals = delays.filter(minutes => minutes < 60);
+  evidence.continuation = (19 + intervals.length) / (20 + delays.length);
+  const stability = available ? shared / available : 1;
+  if (session) {
+    evidence.session = session;
+    evidence.observations = session.story.model.observations;
+    evidence.recent = session.story.recent.map(source => ({ messages: source.messages, source, reuse: reuseAfter(session, source, []) }));
+    evidence.reuse = evidence.recent[0]?.reuse ?? 0;
+    const gaps = intervals.length ? intervals : [0];
+    evidence.futureAfter = paid => stability * gaps.reduce((sum, gap) => sum + session.story.model.reuse(
+      gap * 60_000 + paid.length * session.memoryDuration, 'story', 'story', session.shared ? paid : []), 0) / gaps.length;
+    evidence.futureReuse = evidence.futureAfter([]);
+    return evidence;
+  }
+  // Pre-tracking branch history has no record of intervening operations.
   let measured = 1;
   const rates = totals.map((total, index) => {
     if (total.eligible) {
@@ -134,15 +167,9 @@ export function cacheEvidence(samples: CacheSample[], turns: Turn[], rules: Cach
     evidence.recent.push({ messages: sample.messages, reuse });
   }
   evidence.reuse = evidence.recent[0]?.reuse ?? 0;
-  if (delays.length) {
-    const intervals = delays.filter(minutes => minutes < 60);
-    // A one-hour pause ends the current forecast. A short history retains a
-    // prior of 19 follow-ups per 20 requests to avoid projecting forever.
-    evidence.continuation = (19 + intervals.length) / (20 + delays.length);
-    if (intervals.length) {
-      const meanReuse = intervals.reduce((sum, delay) => sum + reliability(delay), 0) / intervals.length;
-      evidence.futureReuse = meanReuse * (available ? shared / available : 1);
-    }
+  if (intervals.length) {
+    const meanReuse = intervals.reduce((sum, delay) => sum + reliability(delay), 0) / intervals.length;
+    evidence.futureReuse = meanReuse * stability;
   }
   return evidence;
 }

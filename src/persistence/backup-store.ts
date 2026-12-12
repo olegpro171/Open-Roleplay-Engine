@@ -44,6 +44,7 @@ export function sanitizePortable(db: Database.Database, report?: ReportBackupPro
   let done = 0;
   report?.('sanitize', done, total);
   db.transaction(() => {
+    db.exec('DELETE FROM cache_events');
     db.exec('DELETE FROM sessions; DELETE FROM owners; DELETE FROM runtime_owner; DELETE FROM lore_commands; DELETE FROM data_commands; DELETE FROM branch_commands; DELETE FROM composer_drafts; DELETE FROM composer_suggestion_sessions;');
     db.prepare("UPDATE dataset_state SET epoch = 'initial' WHERE id = 1").run();
     db.exec("UPDATE guidance_operations SET status='interrupted' WHERE status='running'; UPDATE guidance_versions SET session=NULL");
@@ -314,6 +315,7 @@ export class BackupStore {
       this.store.ensureIdle();
       if (input.token !== this.token) throw new AppError(409,'stale_backup_review',message("errors.saved_data_changed_since_review_refresh_the_preview"));
       this.store.sqlite.pragma('defer_foreign_keys = ON');
+      this.store.sqlite.exec('DELETE FROM cache_events');
       if (incoming) {
         if (!input.overwrite && importUnits(this.store.sqlite,incoming).some(unit => unit.overlap)) throw new AppError(409,'overwrite_required',message("errors.explicit_overwrite_approval_is_required_for_overlapping_identities"));
         mergeContent(this.store.sqlite,incoming,this.protectedPresets());

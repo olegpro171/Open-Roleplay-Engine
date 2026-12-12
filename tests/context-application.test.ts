@@ -141,6 +141,8 @@ it('uses English for extraction and promotion, and keeps the existing language w
   f.store.editPart(f.state().revision, old.turns[0].id, 'user', 'Мира оставила ключ дома.', f.chatId);
   const repair = await f.idle(f.start('repair'));
   expect(repair.status).toBe('awaiting_review');
+  expect(f.store.sqlite.prepare('SELECT kind,connection_id,finished FROM cache_events ORDER BY sequence DESC LIMIT 1').get())
+    .toEqual({ kind: 'repair', connection_id: summaryConnection.id, finished: expect.any(Number) });
   const request = f.calls.at(-1)!.request;
   expect(request.body.messages[0].content).toContain('Preserve all unaffected wording, sentence order, formatting, language');
   expect(JSON.parse(request.body.messages.at(-1)!.content)).toMatchObject({
