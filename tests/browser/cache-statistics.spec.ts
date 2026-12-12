@@ -58,6 +58,8 @@ test('reviews cache accuracy and resets only the confirmed Connection history, p
   const initial = await stats();
   expect(initial).toMatchObject({ attempts: 2, observations: 1, canReset: true });
   expect(initial.accuracy?.meanAbsoluteError).toBeGreaterThan(0);
+  let statisticsReads = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname === path) statisticsReads++; });
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Connections');
   const edit = page.getByRole('article').getByRole('heading').getByRole('button');
@@ -69,10 +71,15 @@ test('reviews cache accuracy and resets only the confirmed Connection history, p
   const panel = page.locator('details').filter({ has: page.getByText('Cache statistics', { exact: true }) });
   const value = (name: string) => panel.getByText(name, { exact: true }).locator('..').getByRole('definition');
   const reset = panel.getByRole('button', { name: 'Reset statistics' });
-  await panel.locator('summary').press('Enter');
+  expect(statisticsReads).toBe(0);
+  await panel.locator(':scope > summary').press('Enter');
   await expect(value('Recent requests')).toHaveText('2');
-  await expect(value('Cache reports')).toHaveText('1');
-  await expect(value('Forecasts compared with reports')).toHaveText(String(initial.accuracy?.count));
+  await expect(value('Cache reports used')).toHaveText('1');
+  await expect(value('Forecasts checked')).toHaveText(String(initial.accuracy?.count));
+  await expect(panel).toContainText(`${initial.accuracy?.bias} more cached tokens`);
+  const measurements = panel.getByText('Technical details', { exact: true });
+  await expect(value('Mean absolute error (tokens)')).toBeHidden();
+  await measurements.press('Enter');
   await expect(value('Mean absolute error (tokens)')).toHaveText(String(initial.accuracy?.meanAbsoluteError));
   await expect(value('Average bias (tokens)')).toHaveText(`+${initial.accuracy?.meanAbsoluteError}`);
   const dialog = page.getByRole('dialog', { name: 'Reset cache statistics?' });
@@ -86,6 +93,11 @@ test('reviews cache accuracy and resets only the confirmed Connection history, p
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
+      await measurements.press('Space');
+      await expect(value('Average bias (tokens)')).toBeHidden();
+      await panel.screenshot({ path: testInfo.outputPath(`overview-${theme}-${width}.png`), animations: 'disabled' });
+      await measurements.press('Enter');
+      await expect(value('Average bias (tokens)')).toBeVisible();
       await panel.evaluate(node => node.scrollIntoView({ block: 'center' }));
       await expect(reset).toBeInViewport();
       expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -101,6 +113,7 @@ test('reviews cache accuracy and resets only the confirmed Connection history, p
       await expect(reset).toBeFocused();
     }
   }
+  expect(statisticsReads).toBe(1);
   expect(await stats()).toEqual(initial);
   // A second client generates a new report while the confirmation is open.
   await reset.click();
@@ -148,14 +161,19 @@ test('recovers an unacknowledged reset by reading again without repeating the co
   const panel = page.locator('details').filter({ has: page.getByText('Статистика кэша', { exact: true }) });
   const reset = panel.getByRole('button', { name: 'Сбросить статистику' });
   await page.route(`**${path}`, route => route.abort(), { times: 1 });
-  await panel.locator('summary').click();
+  await panel.locator(':scope > summary').click();
   const retry = panel.getByRole('button', { name: 'Повторить загрузку' });
   await retry.click();
   await expect(reset).toBeEnabled();
   const attempts = panel.getByText('Недавние запросы').locator('..').getByRole('definition');
   await expect(attempts).toHaveText('1');
+  await expect(panel.getByText('Проверено прогнозов').locator('..').getByRole('definition')).toHaveText('0');
+  await expect(panel.getByText('Технические подробности')).toHaveCount(0);
   await panel.screenshot({ path: testInfo.outputPath('statistics-ru.png'), animations: 'disabled' });
+  browserApp.setUsageDetails({ prompt_tokens_details: { cached_tokens: 128 } });
   await send('A second bell rings.');
+  const updated = await stats();
+  expect(updated.accuracy?.bias).toBeLessThan(0);
   const refresh = panel.getByRole('button', { name: 'Обновить', exact: true });
   let release = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -167,6 +185,11 @@ test('recovers an unacknowledged reset by reading again without repeating the co
   release();
   await expect(attempts).toHaveText('2');
   await expect(refresh).toBeFocused();
+  await expect(panel).toContainText(new RegExp(`на ${Math.abs(updated.accuracy?.bias ?? 0)} токен(а|ов)? больше`));
+  await panel.getByText('Технические подробности').press('Enter');
+  await expect(panel.getByText('Среднее отклонение (токены)').locator('..').getByRole('definition'))
+    .toHaveText(String(updated.accuracy?.bias));
+  await panel.screenshot({ path: testInfo.outputPath('statistics-ru-updated.png'), animations: 'disabled' });
   let commands = 0;
   await page.route(`**${path}/reset`, async route => {
     commands++;

@@ -22,11 +22,16 @@ test('Cache-first defaults apply to new chats and the optional limit can be remo
   };
   await openDefaults();
   const defaults = page.getByRole('region', { name: 'New chat defaults', exact: true });
-  const toggle = defaults.getByRole('checkbox', { name: 'Limit input below the model’s capacity' });
-  await defaults.getByRole('combobox', { name: 'Memory mode' }).click();
-  await page.getByRole('option', { name: 'Cache-first', exact: true }).click();
+  const toggle = defaults.getByRole('checkbox', { name: 'Set a lower input limit' });
+  const mode = defaults.getByRole('combobox', { name: 'Memory mode' });
+  await mode.click();
+  const cache = page.getByRole('option', { name: 'Cache-first', exact: true });
+  await expect(cache).toHaveAccessibleDescription(/discount/);
+  await cache.click();
+  await expect(mode).toHaveAccessibleDescription(/Pricing/);
+  await expect(defaults.getByRole('textbox', { name: 'Target input tokens' })).toHaveAccessibleDescription(/only if/);
   await toggle.check();
-  const ceiling = defaults.getByRole('textbox', { name: 'Cache-first input limit (tokens)' });
+  const ceiling = defaults.getByRole('textbox', { name: 'Input limit (tokens)' });
   await ceiling.fill('16000');
   await expect.poll(async () => (await readDefaults(page)).settings).toMatchObject({ cacheInputLimit: 16_000, memoryMode: 'cache' });
   for (const theme of themeSchema.options) {
@@ -37,6 +42,13 @@ test('Cache-first defaults apply to new chats and the optional limit can be remo
       await page.setViewportSize({ width, height: 900 });
       expect(await defaults.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       await defaults.screenshot({ path: testInfo.outputPath(`cache-defaults-${theme}-${width}.png`) });
+      await mode.press('Enter');
+      await expect(cache).toBeInViewport({ ratio: 1 });
+      const menu = page.getByRole('listbox', { name: 'Memory mode' });
+      await expect(menu.getByRole('option').first()).toBeInViewport({ ratio: 1 });
+      await menu.screenshot({ path: testInfo.outputPath(`mode-options-${theme}-${width}.png`) });
+      await page.keyboard.press('Escape');
+      await expect(mode).toBeFocused();
     }
   }
   const { id } = await f.write('/api/chats', { title: 'A second story', characterId: null, personaId: null });

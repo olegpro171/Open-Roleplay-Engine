@@ -205,7 +205,7 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   expect(calls).toEqual([]);
 });
 
-test('an over-target managed request with pins prepares on Send without a Story panel', async ({ page, browserApp }) => {
+for (const mode of ['target', 'cache'] as const) test(`an over-limit ${mode} request with pins prepares on Send without a Story panel`, async ({ page, browserApp }) => {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
   await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
@@ -229,7 +229,8 @@ test('an over-target managed request with pins prepares on Send without a Story 
   const prompt = await command('POST', '/api/library', { revision: await libraryRevision(), kind: 'prompts',
     data: { name: 'Managed pins', blocks: defaultPrompt.blocks.filter(block => block.kind === 'marker' && ['summary', 'pinned_messages', 'messages'].includes(block.marker)) },
   });
-  const { id } = await command('POST', '/api/chats', { title: 'Managed pinned story', targetInputTokens: 400, memoryMode: 'target', connectionId: storyModel.id,
+  const { id } = await command('POST', '/api/chats', { title: 'Managed pinned story', targetInputTokens: 400, memoryMode: mode,
+    ...(mode === 'cache' && { cacheInputLimit: 400 }), connectionId: storyModel.id,
     promptId: prompt.id, contextPresetId: context.id, characterId: null, personaId: null,
   });
   const story = () => page.request.get(`/api/chats/${id}/story`).then(response => response.json() as Promise<StorySnapshot>);
@@ -248,7 +249,13 @@ test('an over-target managed request with pins prepares on Send without a Story 
   await openChatTool(page, 'Request inspector');
   const inspector = page.getByRole('region', { name: 'Request inspector' });
   await expect(inspector.getByRole('meter')).toHaveClass(/overflow/);
-  await expect(inspector.getByRole('button', { name: 'Pinned turns', exact: true })).toHaveCount(0);
+  if (mode === 'cache') {
+    await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input limit/);
+    await expect(inspector.getByRole('status').filter({ hasText: 'exceeds the Cache-first limit' })).toBeVisible();
+    await expect(inspector.getByRole('button', { name: 'Inspect memory', exact: true })).toBeVisible();
+  } else {
+    await expect(inspector.getByRole('button', { name: 'Pinned turns', exact: true })).toHaveCount(0);
+  }
   await openSidebarPromptPeek(page);
   const peek = page.getByRole('dialog', { name: 'Prompt peek', exact: true });
   await expect(peek.locator('.allocation-legend')).toContainText('Pinned turns');

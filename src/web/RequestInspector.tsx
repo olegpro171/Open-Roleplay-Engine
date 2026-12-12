@@ -37,7 +37,7 @@ function useSavedRequest(chatId: string, attempt: InspectorAttempt | null) {
 function RequestContext({ request, historical, utility, usage }: { request: RequestPreview; historical: boolean; utility: boolean; usage?: TokenUsage | null }) {
   useLocale();
   return <>
-    {request.cacheForecast && <CacheForecastPanel forecast={request.cacheForecast} historical={historical} usage={usage} />}
+    {request.cacheForecast && <CacheForecastPanel forecast={request.cacheForecast} view={historical ? 'history' : 'preview'} usage={usage} />}
     <h2>{t('inspector.allocation')}</h2>
     <p className="small muted">{t('app.reserved_output_model_window', { value: request.budget.reservedOutputTokens.toLocaleString(locale()), value2: request.budget.contextWindow.toLocaleString(locale()) })}</p>
     {request.layout?.length ? <BudgetBreakdown request={request} /> : <p className="small muted">{t('inspector.no_source_allocation')}</p>}

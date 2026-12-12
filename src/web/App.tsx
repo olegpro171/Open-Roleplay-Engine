@@ -850,10 +850,10 @@ export function App() {
   const pinsIncluded = Boolean(currentRequest?.allocations.pinned);
   const pinBudgetWarning = physicalOverflow ? 'pins.physical_budget'
     : targetOverflow && !summariesEnabled ? 'pins.required_budget' : null;
-  const inspectionBudgetWarning = pinsIncluded ? pinBudgetWarning
+  const inspectionBudgetWarning = cacheOverflow && !physicalOverflow ? 'memory.cache_over_limit'
+    : pinsIncluded ? pinBudgetWarning
     : targetOverflow ? 'errors.the_estimated_input_exceeds_your_target_prepare_context'
-    : physicalOverflow ? 'errors.the_estimated_input_plus_reserved_output_exceeds_the'
-    : cacheOverflow ? 'memory.cache_over_limit' : null;
+    : physicalOverflow ? 'errors.the_estimated_input_plus_reserved_output_exceeds_the' : null;
   const generationById = new Map(snapshot?.page.generations.map(generation => [generation.id, generation]));
   const selectedGenerations = new Map(snapshot?.page.turns.flatMap(turn => {
     const variant = turn.variants?.find(item => item.id === turn.assistant.variantId);
@@ -1686,7 +1686,8 @@ export function App() {
         refreshId={displayed.refreshId} busy={busy || !memoryRead.value} run={command} preparation={preparing}
         openSettings={() => leaveMemory(() => setTab('settings'))} openPins={() => leaveMemory(openPins)} inspectRequest={id => leaveMemory(() => {
           setInspectorRequestId(id); setInspectorView(null); setTab('request');
-        })} editPreset={id => leaveMemory(() => openLibrary({ kind: 'contexts', id }))} />}
+        })} editPreset={id => leaveMemory(() => openLibrary({ kind: 'contexts', id }))}
+        editPricing={id => leaveMemory(() => openLibrary({ kind: 'connections', id, action: 'pricing', returnTo: 'memory' }))} />}
     {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}>
       <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
         selectedId={inspectorRequestId} select={id => {

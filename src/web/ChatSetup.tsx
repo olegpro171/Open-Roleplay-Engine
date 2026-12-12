@@ -1,5 +1,5 @@
 import { ReadFailure } from './InlineNotice';
-import { CacheInputLimit, hasLimitDraft, MemoryModeField } from './MemoryModeField';
+import { CacheInputLimit, cacheSetup, hasLimitDraft, MemoryModeField } from './MemoryModeField';
 import { hasPromptMarker } from '../shared/library';
 import { roleplayConnectionId } from '../shared/chat-defaults';
 import { activeMemoryMode } from '../shared/memory-mode';
@@ -218,6 +218,7 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
               disabled={fieldsDisabled} summariesEnabled={summariesEnabled} hasPreset={Boolean(value.contextPresetId)} />
             <NumberDraftContext.Provider value={numberDraft}>
               {mode === 'cache' && <CacheInputLimit value={value.cacheInputLimit} target={value.targetInputTokens} disabled={fieldsDisabled}
+                setup={cacheSetup(library, value.connectionId, value.contextPresetId)}
                 onChange={cacheInputLimit => setValue({ ...value, cacheInputLimit })} />}
               {mode === 'target' && <label className="memory-number-field">
                 <span>{t('libraries.target_input_tokens')}</span>

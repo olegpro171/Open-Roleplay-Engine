@@ -38,6 +38,12 @@ export function EstimatedEditorTextarea({ label, help, className, options, ...te
   </label>;
 }
 
+export function revealFieldDisclosures(field: HTMLElement) {
+  for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
+}
+
 export function revealInvalidField(event: InvalidEvent<HTMLDivElement>, showPanel: () => void) {
   const field = event.target;
   if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
@@ -47,6 +53,5 @@ export function revealInvalidField(event: InvalidEvent<HTMLDivElement>, showPane
     return;
   }
   flushSync(showPanel);
-  const disclosure = field.closest('details');
-  if (disclosure) disclosure.open = true;
+  revealFieldDisclosures(field);
 }

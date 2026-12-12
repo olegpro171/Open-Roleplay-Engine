@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { test } from './isolated-app';
 import { selectLibraryCategory } from './library-card-helpers';
@@ -7,6 +7,17 @@ import { navigateWorkspace } from './workspace-navigation';
 const endpoint = 'https://openrouter.ai/api/v1';
 const model = 'synthetic/story';
 const rates = { input: 2, cached: 0.2, output: 8, write: 2.5 };
+
+async function revealHeading(label: Locator, save: Locator) {
+  const summary = label.locator('xpath=ancestor::summary[1]');
+  await summary.evaluate(node => node.scrollIntoView({ block: 'start' }));
+  const [heading, action] = await Promise.all([summary.boundingBox(), save.boundingBox()]);
+  if (!heading || !action) throw new Error('Expected visible pricing heading and Save action');
+  if (heading.x + heading.width > action.x && heading.x < action.x + action.width) {
+    expect(heading.y).toBeGreaterThanOrEqual(action.y + action.height);
+  }
+}
+
 async function editor(page: Page) {
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
@@ -30,9 +41,17 @@ test('fetches prices, validates a manual override and saves only scoped rates', 
   const save = page.getByRole('button', { name: 'Save', exact: true });
   const edit = page.getByRole('article').getByRole('heading').getByRole('button');
   const records = async () => (await (await page.request.get('/api/library')).json()).connections;
+  const cache = page.getByText('Cache writes and limits', { exact: true });
+  const tiers = page.getByText('Long context tiers', { exact: true });
+  const block = page.getByLabel('Cache block size (tokens)');
+  const add = page.getByRole('button', { name: 'Add long context tier' });
   await expect(read).toHaveValue('');
+  await expect(block).toBeHidden();
+  await expect(add).toBeHidden();
   await page.getByRole('button', { name: 'Fetch pricing' }).click();
   await expect(read).toHaveValue('0.2');
+  await cache.click();
+  await expect(page.getByLabel('Cache write', { exact: true })).toHaveValue('2.5');
   await page.getByLabel('Minimum prefix (tokens)').fill('1024');
   await save.click();
   await edit.click();
@@ -47,6 +66,7 @@ test('fetches prices, validates a manual override and saves only scoped rates', 
   await expect(read).toBeFocused();
   await expect(read).toHaveValue('-1');
   await expect(read).toHaveAccessibleDescription(/Enter a price/);
+  await expect(block).toBeHidden();
   expect(await records()).toMatchObject([{ pricing: rates }]);
   for (const theme of themeSchema.options) {
     const path = '/api/application/appearance';
@@ -56,17 +76,41 @@ test('fetches prices, validates a manual override and saves only scoped rates', 
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
-      await read.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      await revealHeading(heading, save);
       await expect(read).toBeInViewport();
+      await expect(page.getByRole('alert').filter({ hasText: 'Enter a price' })).toBeInViewport();
       expect(await read.evaluate(node => node.getBoundingClientRect().right <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`pricing-${theme}-${width}.png`), animations: 'disabled' });
+      await cache.click();
+      await tiers.click();
+      for (const [name, label] of [['cache', cache], ['tiers', tiers]] as const) {
+        const disclosure = label.locator('xpath=ancestor::details[1]');
+        await revealHeading(label, save);
+        expect(await disclosure.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await disclosure.screenshot({ path: testInfo.outputPath(`pricing-${name}-${theme}-${width}.png`), animations: 'disabled' });
+        await label.click();
+      }
     }
   }
   await read.fill('0,12');
-  await page.getByRole('button', { name: 'Add long context tier' }).click();
-  await page.getByLabel('Applies above this many input tokens').fill('24000');
+  await tiers.click();
+  await add.press('Enter');
+  const threshold = page.getByLabel('Applies above this many input tokens');
+  await expect(threshold).toBeFocused();
+  await threshold.fill('24000');
   await page.getByLabel('Regular input', { exact: true }).last().fill('4.5');
-  await page.getByLabel('Cache block size (tokens)').fill('128');
+  await cache.click();
+  await block.fill('0');
+  await cache.click();
+  await heading.click();
+  await page.getByRole('tab', { name: 'Request parameters' }).click();
+  await save.click();
+  await expect(block).toBeFocused();
+  await expect(block).toHaveValue('0');
+  await expect(block).toHaveAccessibleDescription(/Enter a whole number/);
+  await expect(threshold).toHaveValue('24000');
+  expect((await records())[0].pricing).not.toHaveProperty('tiers');
+  await block.fill('128');
   await save.click();
   await edit.click();
   const regular = { ...rates, cached: 0.12 };
@@ -117,6 +161,7 @@ test('recovers incomplete pricing after reload in Russian and preserves the rest
   await page.getByLabel('Regular input', { exact: true }).fill('2,5');
   await page.getByLabel('Cached input', { exact: true }).fill('0');
   await page.getByLabel('Output', { exact: true }).fill('1e');
+  await page.getByText('Cache writes and limits', { exact: true }).click();
   await page.getByLabel('Cache lifetime (minutes)').fill('30');
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.reload();
@@ -128,9 +173,11 @@ test('recovers incomplete pricing after reload in Russian and preserves the rest
   await expect(output).toHaveValue('1e');
   await expect(output).toHaveAccessibleDescription(/Укажите цену/);
   await expect(page.getByLabel('Чтение из кэша', { exact: true })).toHaveValue('0');
+  await page.getByText('Запись в кэш и ограничения', { exact: true }).click();
   await expect(page.getByLabel('Срок хранения кэша (минуты)')).toHaveValue('30');
   await page.setViewportSize({ width: 390, height: 844 });
-  await output.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await revealHeading(page.getByText('Цены', { exact: true }), save);
+  await expect(page.getByRole('alert').filter({ hasText: 'Укажите цену' })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('pricing-ru.png'), animations: 'disabled' });
   await output.fill('8');
   await save.click();

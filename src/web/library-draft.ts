@@ -12,7 +12,7 @@ import { pricingDraftSchema } from './connection-pricing-draft';
 const text = z.string();
 const number = z.number();
 const target = { id: z.string().min(1).max(100).optional(), revision: revisionSchema, numbers: z.record(z.string(), text).optional() };
-const setupReturn = z.enum(['story', 'settings']);
+const setupReturn = z.enum(['story', 'settings', 'memory']);
 export type SetupReturn = z.infer<typeof setupReturn>;
 const setupTarget = { ...target, returnTo: setupReturn.optional() };
 const [textBlock, markerBlock] = promptBlockSchema.options;

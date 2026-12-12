@@ -25,6 +25,7 @@ type Props = {
   windowSource: WindowSource; setWindowSource: (source: WindowSource) => void; baselineWindow: number;
   numberDraft: ReturnType<typeof useNumberDraft>; outputConflict: boolean;
   libraryRevision: number;
+  openPricing: boolean;
   reportWindow: (endpoint: string, model: DiscoveredModel) => void;
   tab: ConnectionTab; selectTab: (tab: ConnectionTab) => void;
   parameters: ConnectionParameterDraft; setParameters: (value: ConnectionParameterDraft) => void;
@@ -32,7 +33,7 @@ type Props = {
   fieldError?: ConnectionFieldError; clearFieldError: (field: ConnectionField) => void;
 };
 
-export function ConnectionFields({ libraryRevision, value, change, id, saved, busy, hasApiKey, savedKeyEndpointChanged, apiKey, setApiKey, removeKey, setRemoveKey,
+export function ConnectionFields({ libraryRevision, openPricing, value, change, id, saved, busy, hasApiKey, savedKeyEndpointChanged, apiKey, setApiKey, removeKey, setRemoveKey,
   windowSource, setWindowSource, baselineWindow, numberDraft, outputConflict, reportWindow,
   tab, selectTab, parameters, setParameters, prices, setPrices, fieldError, clearFieldError }: Props) {
   const fieldId = useId();
@@ -147,6 +148,7 @@ export function ConnectionFields({ libraryRevision, value, change, id, saved, bu
         </div>
       </section>
       <ConnectionPricingFields draft={prices} change={updatePrices} fieldError={fieldError} disabled={busy}
+        initiallyOpen={openPricing} connectionName={value.name}
         model={value.model} endpoint={value.endpoint} connectionId={id} apiKey={removeKey ? '' : apiKey || undefined} />
       {id && saved && <ConnectionCacheStatistics key={`${id}:${saved.revision}`} id={id} {...saved} />}
     </div>

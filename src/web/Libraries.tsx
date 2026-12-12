@@ -50,7 +50,7 @@ import { CharacterEditor, type CharacterTab } from './CharacterEditor';
 import { EditorActions, EditorActionsTarget } from './EditorActions';
 import type { LeaveEditor } from './EditorLeaveGuard';
 import { ContextPresetFields } from './ContextPresetFields';
-import { EditorNameField, EstimatedEditorTextarea } from './LibraryEditorFields';
+import { EditorNameField, EstimatedEditorTextarea, revealFieldDisclosures } from './LibraryEditorFields';
 import { EditorTokenCount, EditorTokenEstimates, EditorTokenLabel, useEditorTokenEstimate } from './EditorTokenEstimate';
 import { MarkerOptionDescription, PromptMarkerTools, type MarkerRepair } from './PromptMarkerTools';
 import { markerOccupied, otherActivePlacements, promptMarkerSources, type MarkerSource } from './prompt-marker-coverage';
@@ -205,6 +205,7 @@ type SetupParticipant = { kind: 'characters' | 'personas'; id: string };
 export type LibraryDestination = LibraryTarget
   | { kind: LibraryKind | 'chats'; action: 'browse' }
   | { kind: SetupLibrary; action: 'create'; returnTo: SetupReturn }
+  | { kind: 'connections'; id: string; action: 'pricing'; returnTo: 'memory' }
   | (SetupParticipant & { action: 'edit'; returnTo: 'story' });
 type LibraryEditorView = { kind: 'characters'; tab: CharacterTab } | { kind: 'lorebooks'; view: LorebookView }
   | { kind: 'connections'; tab: ConnectionTab } | { kind: 'prompts'; tab: PromptEditorTab };
@@ -822,8 +823,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
     const control = field === 'customParameters'
       ? form.querySelector<HTMLButtonElement>('.connection-json-error') : form.elements.namedItem(field);
     if (!(control instanceof HTMLElement)) return;
-    const disclosure = control.closest('details');
-    if (disclosure) disclosure.open = true;
+    revealFieldDisclosures(control);
     if (field === 'customParameters') control.click();
     else control.focus();
   }
@@ -871,6 +871,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
     <legend className="sr-only">{libraryEditorTitle(initial.kind, Boolean(initial.id))}</legend>
     {contextPreset ? <ContextPresetFields value={contextPreset} change={setData} connections={connections} /> : connection ? <>
       <ConnectionFields libraryRevision={currentRevision} value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
+        openPricing={initial.returnTo === 'memory'}
         saved={!stale && initial.recordRevision !== undefined && 'endpoint' in initial.data
           ? { revision: initial.recordRevision, name: initial.data.name, model: initial.data.model } : undefined}
         savedKeyEndpointChanged={savedKeyEndpointChanged} apiKey={key} setApiKey={setKey} removeKey={Boolean(removeKey)} setRemoveKey={setRemoveKey}

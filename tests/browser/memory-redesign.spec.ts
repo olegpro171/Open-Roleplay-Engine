@@ -6,7 +6,7 @@ import { defaultContextPreset, type ContextJobDetails, type ContextPlan } from '
 import type { LibrarySnapshot } from '../../src/shared/library';
 import type { StorySnapshot } from '../../src/shared/transcript';
 import { createCompactPrompt } from './compact-prompt';
-import { openChatTool, openNewChatSettings } from './chat-tools';
+import { openChatTool, openNewChatSettings, openSidebarPromptPeek } from './chat-tools';
 import { test } from './isolated-app';
 
 async function inspectReview(page: Page, review: Locator, testInfo: TestInfo, url: string, cancelName = 'Cancel', screenshot = 'impact') {
@@ -778,15 +778,13 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await expect(authority).toHaveText('Входит напрямую в сохранённый вход модели.');
 });
 
-test('Cache-first compares preparation costs, preserves a warm selection and retains its forecast after changing limits', async ({ page, browserApp }, testInfo) => {
-  test.setTimeout(60_000);
-  const { path, state, read, write, library } = await memoryStory(page, browserApp.url, 'Cache forecast', 6);
-  const capture = async (panel: Locator, prefix: string) => {
+function cacheLayouts(page: Page, testInfo: TestInfo, { read, write }: Awaited<ReturnType<typeof memoryStory>>) {
+  return async (panel: Locator, prefix: string, widths = [1280, 390]) => {
     for (const theme of themeSchema.options) {
       const appearance = appearanceStatusSchema.parse(await read('/api/application/appearance'));
       await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      for (const width of [1280, 390]) {
+      for (const width of widths) {
         await page.setViewportSize({ width, height: 900 });
         expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
         await panel.screenshot({ path: testInfo.outputPath(`${prefix}-${theme}-${width}.png`), animations: 'disabled' });
@@ -794,9 +792,16 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
     }
     await page.setViewportSize({ width: 1280, height: 900 });
   };
+}
+
+test('Cache-first compares preparation costs, preserves a warm selection and retains its forecast after changing limits', async ({ page, browserApp }, testInfo) => {
+  test.setTimeout(60_000);
+  const story = await memoryStory(page, browserApp.url, 'Cache forecast', 6);
+  const { path, state, read, write, library } = story;
+  const capture = cacheLayouts(page, testInfo, story);
   const mode = page.getByRole('radio', { name: 'Cache-first', exact: true });
-  const toggle = page.getByRole('checkbox', { name: 'Limit input below the model’s capacity' });
-  const ceiling = page.getByRole('textbox', { name: 'Cache-first input limit (tokens)' });
+  const toggle = page.getByRole('checkbox', { name: 'Set a lower input limit' });
+  const ceiling = page.getByRole('textbox', { name: 'Input limit (tokens)' });
   await openChatTool(page, 'Chat settings');
   await mode.check();
   await toggle.check();
@@ -806,7 +811,10 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(ceiling).toBeFocused();
   await expect(ceiling).toHaveValue('0');
+  await ceiling.fill('100000');
+  await expect(ceiling).toHaveAccessibleDescription(/already limits input to 99,000/);
   await ceiling.fill('8000');
+  await expect(ceiling).toHaveAccessibleDescription(/room for 99,000/);
   await capture(page.locator('.chat-settings-panel .memory-settings-fields'), 'cache-mode');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await openChatTool(page, 'Inspect memory');
@@ -815,6 +823,8 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '8000');
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input limit/);
   await expect(panel).toContainText('Pricing is incomplete');
+  await expect(panel.getByRole('button', { name: 'Set chat pricing for “Cache forecast”' })).toBeVisible();
+  await capture(panel, 'cache-missing');
   const initial = await state();
   expect(initial.settings).toMatchObject({ memoryMode: 'cache', cacheInputLimit: 8000, targetInputTokens: 200 });
   if (!initial.connection) throw new Error('Missing story connection');
@@ -822,26 +832,35 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   // Deliberately expensive output makes even the smallest optional summary unprofitable.
   await write('PUT', `/api/library/${initial.settings.connectionId}`, { revision: (await library()).revision, kind: 'connections',
     data: { ...initial.connection, pricing: { model, endpoint, input: 2, cached: 0.2, output: 100_000, minimum: 128, block: 64 } } });
-  await expect(panel).toContainText('Keep the current memory');
-  await panel.getByText('Compare preparation strategies').click();
+  await expect(panel).toContainText('No change to memory');
+  await expect(panel.getByRole('button')).toHaveCount(0);
+  await expect(memory.getByRole('button', { name: 'Save next summary' })).toHaveAccessibleDescription(/may cost extra/);
   const candidates = panel.getByRole('listitem');
+  await expect(candidates).toHaveCount(0);
+  await panel.getByText('Compare costs').press('Enter');
+  await expect(candidates).toHaveCount(3);
   await expect(candidates.first()).toContainText('Recommended');
+  await expect(candidates.first().getByText('Total with low reuse')).toBeHidden();
+  await expect(candidates.first().locator('summary')).toContainText(/This request\$0\.00/);
+  await expect(candidates.nth(1).locator('summary')).toContainText(/This request\$[1-9]/);
+  await capture(panel, 'cache-forecast');
+  await candidates.first().locator('summary').press('Enter');
   await expect(candidates.first().getByText('Total with low reuse').locator('..').getByRole('definition')).toHaveText(/^\$/);
   await expect(candidates.first().getByText('Total with high reuse').locator('..').getByRole('definition')).toHaveText(/^\$/);
-  await expect(panel.getByText('Input without preparation').locator('..').getByRole('definition')).toHaveText(/^\$/);
-  await expect(panel.getByText('Input and 1 summary now').locator('..').getByRole('definition')).toHaveText(/^\$/);
   await expect(candidates.nth(1)).toContainText('1 summary');
   await expect(panel).toContainText('Preparing summaries on the story Connection');
   await expect(panel.getByText('Cache block size (tokens)').locator('..').getByRole('definition')).toHaveText('64');
   await expect(panel.getByText('Cache reports', { exact: true }).locator('..').getByRole('definition')).toHaveText('0');
   const cachedMemory = (index: number) => candidates.nth(index).getByText('Cached memory input tokens').locator('..').getByRole('definition');
+  await candidates.nth(1).locator('summary').click();
   await expect(cachedMemory(1)).toHaveText('0');
+  await candidates.nth(2).locator('summary').click();
   await expect(cachedMemory(2)).toHaveText(/^[1-9]/);
   const { cacheForecast } = await read<ContextPlan>(`${path}/context/plan`);
   expect(cacheForecast?.candidates[0]).toMatchObject({ paid: 0, matchingTokens: 0, cachedTokens: 0 });
   expect(cacheForecast?.candidates[0].lowReuseCost).toBeGreaterThan(cacheForecast!.candidates[0].highReuseCost!);
   expect(cacheForecast?.candidates[1].memoryCost).toBeGreaterThan(0);
-  await capture(panel, 'cache-forecast');
+  await capture(candidates.last(), 'cache-option', [1280, 537, 536, 390]);
   await expect(memory.getByRole('button', { name: 'Save next summary' })).toBeEnabled();
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
   await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
@@ -851,10 +870,13 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
   await openChatTool(page, 'Inspect memory');
   await expect(panel.getByText('Estimated cached tokens').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);
-  await expect(panel.locator(':scope > dl').getByText('Matching prefix (tokens)').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);
+  await expect(panel.getByText('Confidence in reuse')).toBeHidden();
+  await capture(memory.locator('.memory-overview'), 'cache-warm');
+  await panel.getByText('Compare costs').click();
+  const prefix = panel.getByText('Matching prefix (tokens)').filter({ visible: true }).locator('..').getByRole('definition');
+  await expect(prefix).toHaveText(/^[1-9]/);
   await expect(panel.getByText('Confidence in reuse').locator('..').getByRole('definition')).toHaveText('Low');
   await expect(panel.getByText('Expected reuse of eligible tokens').locator('..').getByRole('definition')).toHaveText('90%');
-  await capture(panel.locator(':scope > dl'), 'cache-warm');
   await memory.getByRole('tab', { name: 'Preparation settings' }).click();
   await expect(mode).toBeChecked();
   await expect(ceiling).toHaveValue('8000');
@@ -872,10 +894,11 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7, Reply.*succeeded$/ }).click();
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '8000');
   await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input limit/);
-  await expect(panel.locator(':scope > dl').getByText('Matching prefix (tokens)').locator('..').getByRole('definition')).toHaveText('0');
   await expect(panel.getByText('Reported cached tokens').locator('..').getByRole('definition')).toHaveText('0');
   await expect(panel.getByText('Tokens written to cache').locator('..').getByRole('definition')).toHaveText('64');
   await capture(panel, 'cache-history');
+  await panel.getByText('Compare costs').click();
+  await expect(prefix).toHaveText('0');
   const after = await state();
   expect(after.context.selected).toEqual(initial.context.selected);
   expect(after.generations[0].request?.cacheForecast?.chosen).toBe(0);
@@ -883,8 +906,9 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   await page.reload();
   await page.getByRole('button', { name: 'Просмотр памяти', exact: true }).click();
   const localized = page.getByRole('region', { name: 'Прогноз для режима «Приоритет кэша»' });
-  await expect(localized).toContainText('Вход и 1 сводка сейчас');
-  await localized.getByText('Сравнить варианты подготовки').click();
+  await localized.getByText('Сравнить затраты').click();
+  await expect(localized.getByRole('listitem').nth(1).locator('summary')).toContainText(/Этот запрос.*\$/);
+  await localized.getByRole('listitem').nth(2).locator('summary').click();
   await expect(localized.getByRole('listitem').nth(2)).toContainText('Итог при высокой доле из кэша');
   await page.setViewportSize({ width: 390, height: 900 });
   const last = localized.getByRole('listitem').last();
@@ -894,8 +918,72 @@ test('Cache-first compares preparation costs, preserves a warm selection and ret
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(1);
 });
 
-test('Cache-first previews a paid batch with a cheaper memory Connection and sends the prepared story', async ({ page, browserApp }) => {
-  const { state, write, read, library, presetId } = await memoryStory(page, browserApp.url, 'Priced batches', 6);
+test('Cache-first identifies missing prices and returns to memory after editing each Connection', async ({ page, browserApp }, testInfo) => {
+  const { state, write, read, library, presetId } = await memoryStory(page, browserApp.url, 'Night train', 6);
+  const before = await state();
+  const separate = await write<{ id: string }>('POST', '/api/library', { revision: (await library()).revision, kind: 'connections',
+    data: { ...before.connection, name: 'Train memories', model: 'summary-model' } });
+  await write('PUT', `/api/library/${presetId}`, { revision: (await library()).revision, kind: 'contexts',
+    data: { ...defaultContextPreset, name: 'Train preset', connectionId: separate.id, minTail: 2, batchSize: 2, promotionGroup: 2 } });
+  await page.reload();
+  await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings' }).click();
+  const mode = page.getByRole('radio', { name: 'Cache-first', exact: true });
+  await mode.check();
+  const preset = page.getByRole('combobox', { name: 'Memory preset' });
+  await preset.click();
+  await page.getByRole('option').first().click();
+  await expect(mode).toHaveAccessibleDescription(/until you select a memory preset/);
+  await expect(page.getByLabel('Input target', { exact: true })).toHaveValue('200');
+  await preset.click();
+  await page.getByRole('option', { name: 'Train preset' }).click();
+  await expect(page.getByLabel('Input target', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tabpanel', { name: 'Preparation settings' })).toContainText('“Night train” and “Train memories”');
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.getByRole('tab', { name: 'Current memory' }).click();
+  const panel = page.getByRole('region', { name: 'Cache-first forecast' });
+  const storyPrice = panel.getByRole('button', { name: /Set chat pricing.*Night train/ });
+  const memoryPrice = panel.getByRole('button', { name: /Set summary pricing.*Train memories/ });
+  await expect(storyPrice).toBeVisible();
+  await expect(memoryPrice).toBeVisible();
+  await storyPrice.click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(storyPrice).toBeVisible();
+  for (const [button, name, width] of [[storyPrice, 'Night train', 1280], [memoryPrice, 'Train memories', 390]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await button.press('Enter');
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+    const summary = page.locator('summary').filter({ has: page.getByText('Pricing', { exact: true }) });
+    await expect(summary).toBeFocused();
+    await expect(summary).toBeInViewport();
+    await expect(page.getByLabel('Regular input', { exact: true })).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath(`direct-pricing-${width}.png`) });
+    await page.getByLabel('Regular input', { exact: true }).fill('2');
+    await page.getByLabel('Cached input', { exact: true }).fill('0');
+    if (button === memoryPrice) {
+      await page.reload();
+      await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+      await expect(page.getByLabel('Regular input', { exact: true })).toBeInViewport();
+      await expect(page.getByLabel('Cached input', { exact: true })).toHaveValue('0');
+      expect((await library()).connections.find(item => item.name === name)?.pricing).toBeUndefined();
+    }
+    await page.getByLabel('Output', { exact: true }).fill('8');
+    await save.click();
+    await expect(panel).toBeVisible();
+    await expect(button).toHaveCount(0);
+    expect((await library()).connections.find(item => item.name === name)?.pricing).toMatchObject({ input: 2, cached: 0, output: 8 });
+  }
+  await expect(panel.getByText('Compare costs')).toBeVisible();
+  expect((await state()).context.selected).toEqual(before.context.selected);
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
+});
+
+test('Cache-first previews a paid batch with a cheaper memory Connection and sends the prepared story', async ({ page, browserApp }, testInfo) => {
+  const fixture = await memoryStory(page, browserApp.url, 'Priced batches', 6);
+  const { state, write, read, library, presetId } = fixture;
+  const capture = cacheLayouts(page, testInfo, fixture);
   const initial = await state();
   const story = initial.connection!;
   const { endpoint, model } = story;
@@ -912,15 +1000,32 @@ test('Cache-first previews a paid batch with a cheaper memory Connection and sen
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await openChatTool(page, 'Inspect memory');
   const panel = page.getByRole('region', { name: 'Cache-first forecast' });
-  await expect(panel).toContainText('Prepare 2 summaries');
-  await expect(panel).toContainText('Preparing now pays off on this request.');
-  await expect(panel.getByText('Input and 2 summaries now').locator('..').getByRole('definition')).toHaveText(/^\$/);
-  await panel.getByText('Compare preparation strategies').click();
+  await expect(panel).toContainText('use 2 summaries');
+  await expect(panel.getByText(/Preparation could pay/)).toBeHidden();
+  await expect(panel).toContainText('2 model requests');
+  await expect(panel.getByText('Estimated preparation cost').filter({ visible: true }).locator('..').getByRole('definition')).toHaveText(/^\$0\.0/);
+  await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
+  await capture(panel, 'cache-prepare');
+  await panel.getByText('Compare costs').click();
+  await expect(panel.getByText(/Preparation could pay for itself on this request/)).toBeVisible();
+  await expect(panel.getByRole('listitem').nth(2).locator('summary')).toContainText(/Recommended.*This request\$/);
+  await panel.getByRole('listitem').nth(2).locator('summary').click();
   await expect(panel).not.toContainText('Preparing summaries on the story Connection');
   await expect(panel.getByRole('listitem').nth(2).getByText('Cached memory input tokens').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
   await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
   await page.getByLabel('Your next turn').fill('Mira closes the gate.');
+  await openSidebarPromptPeek(page);
+  const peek = page.getByRole('dialog', { name: 'Prompt peek' });
+  await expect(peek.getByRole('region', { name: 'Assembled prompt' })).toContainText('Unsent');
+  await expect(peek.getByRole('region', { name: 'Cache-first forecast' })).toContainText('use 2 summaries');
+  await expect(panel.getByRole('listitem')).toHaveCount(0);
+  await capture(panel, 'cache-peek');
+  await panel.locator('summary').first().press('Enter');
+  await expect(panel.getByRole('listitem').last()).toContainText('Recommended');
+  await expect(peek).toContainText('Preparation may change memory');
+  await peek.getByRole('button', { name: 'Close peek' }).click();
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
   const after = await state();
@@ -928,6 +1033,13 @@ test('Cache-first previews a paid batch with a cheaper memory Connection and sen
   expect(after.generations[0].request?.cacheForecast).toMatchObject({ chosen: 2, reason: 'prepare' });
   expect(after.generations[0].request?.context?.archivedTurnIds).toEqual(initial.turns.slice(0, 4).map(turn => turn.id));
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(3);
+  await openChatTool(page, 'Request inspector');
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await inspector.getByRole('button', { name: 'Inspect request' }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7, Reply.*succeeded$/ }).click();
+  await inspector.getByRole('tab', { name: 'Context', exact: true }).click();
+  await expect(panel).toContainText('expected to use 2 summaries');
+  await expect(panel.getByText('Reported cached tokens').locator('..').getByRole('definition')).toHaveText('Not reported');
 });
 
 test('saves maximum compression across both editors and gauges input against capacity', async ({ page, browserApp }, testInfo) => {

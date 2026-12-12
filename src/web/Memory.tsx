@@ -7,7 +7,7 @@ import { ChatWorkspace } from './ChatWorkspace';
 import { EditorTabs } from './EditorTabs';
 import { DisclosureSummary } from './DisclosureSummary';
 import { activeMemoryMode } from '../shared/memory-mode';
-import { CacheInputLimit, hasLimitDraft, MemoryModeField, memoryModeLabels } from './MemoryModeField';
+import { CacheInputLimit, cacheSetup, hasLimitDraft, MemoryModeField, memoryModeLabels } from './MemoryModeField';
 import { CacheForecastPanel } from './CacheForecastPanel';
 import { sortLibraryRecords } from './library-sorting';
 import type { MessageText } from './localization';
@@ -50,7 +50,7 @@ function useMemorySetting<T>(saved: T) {
 }
 
 type Run = (action: () => Promise<unknown>) => Promise<boolean>;
-export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, leaveGuard, refreshId, snapshot, library, busy, run, editPreset, behavior, outcomes, hasConnection, openSettings, openPins, preparation, inspectRequest }: { sidebar: ReactNode; returnToChat: () => void; initialSearch: SummarySearchTarget | null; reopenSearch: () => void; leaveGuard: ReturnType<typeof useEditorLeaveGuard>; refreshId: number; snapshot: MemorySnapshot; library: LibrarySnapshot; busy: boolean; run: Run; editPreset: (id: string) => void; openPins: () => void; outcomes: OutcomeReceipts; hasConnection: boolean; openSettings: () => void; behavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>; preparation?: StoryPreparation; inspectRequest: (id: string) => void }) {
+export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, leaveGuard, refreshId, snapshot, library, busy, run, editPreset, editPricing, behavior, outcomes, hasConnection, openSettings, openPins, preparation, inspectRequest }: { sidebar: ReactNode; returnToChat: () => void; initialSearch: SummarySearchTarget | null; reopenSearch: () => void; leaveGuard: ReturnType<typeof useEditorLeaveGuard>; refreshId: number; snapshot: MemorySnapshot; library: LibrarySnapshot; busy: boolean; run: Run; editPreset: (id: string) => void; editPricing: (id: string) => void; openPins: () => void; outcomes: OutcomeReceipts; hasConnection: boolean; openSettings: () => void; behavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>; preparation?: StoryPreparation; inspectRequest: (id: string) => void }) {
   useLocale();
   const confirmAction = useConfirmation(snapshot.id);
   const reviewMemoryCleanup = useMemoryCleanup(run, snapshot.id);
@@ -146,6 +146,7 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
   const activeMode = activeMemoryMode(savedMode, summariesEnabled, Boolean(savedPresetId));
   const forecast = activeMode === 'cache' && !active && !snapshot.generating && !blocked && !replayBlocked
     ? currentPlan?.cacheForecast : undefined;
+  const pricing = forecast && cacheSetup(library, snapshot.settings.connectionId, savedPresetId);
   function memoryStatus() {
     if (summariesEnabled && active) return t('memory.preparing_memory_steps_started_preparation_continues_if', { stepCount: active.stepCount });
     if (blocked) return blocked;
@@ -251,7 +252,13 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
               </dl>
             </div>
           </div>
-          {forecast && <CacheForecastPanel forecast={forecast} />}
+          {forecast && <CacheForecastPanel view="memory" forecast={forecast}
+            pricingActions={pricing && pricing.missing.length > 0 && <div className="cache-pricing-actions">
+              {pricing.missing.map(item => <button key={item.id} type="button" className="quiet text-link"
+                disabled={locked || unsavedSettings || summaryDirty} onClick={() => editPricing(item.id)}>
+                <Icon name="EditOutline" />{t(item.id === pricing.story?.id ? 'memory.price_story' : 'memory.price_summaries', { name: item.name })}
+              </button>)}
+            </div>} />}
           {replayBlocked && !active && replayBlocked !== blocked && replayBlocked !== stoppedMessage && <p role="status">{replayBlocked}</p>}
           {plan.overflowEstimate && <BudgetBreakdown request={plan.overflowEstimate} />}
           {(plan.blockedMessage?.key === 'pins.required_budget' || Boolean(plan.overflowEstimate?.allocations.pinned)) && <button type="button" className="secondary" onClick={openPins}>{t('pins.title')}</button>}
@@ -278,7 +285,8 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
               {Boolean(plan?.repairCount) && <button type="button" className={plan?.stale.length ? undefined : 'secondary'}
                 disabled={locked || !planCurrent || !snapshot.context.preset || Boolean(awaiting) || unsavedSettings}
                 onClick={() => void start('repair')}>{t('memory.repair_summaries')}</button>}
-              <button type="button" className="quiet" disabled={locked || retrySettingsUnavailable || !planCurrent || !plan?.next || Boolean(plan.blocked) || Boolean(awaiting) || unsavedSettings}
+              <button type="button" className="quiet" aria-describedby={forecast && operation ? 'cache-step-help' : undefined}
+                disabled={locked || retrySettingsUnavailable || !planCurrent || !plan?.next || Boolean(plan.blocked) || Boolean(awaiting) || unsavedSettings}
                 onClick={() => void start('step')}>{t('memory.save_next_summary')}</button>
             </>}
           <SummaryFiles branchId={snapshot.id} revision={snapshot.revision} hasSelection={snapshot.context.selected.length > 0} disabled={busy}
@@ -286,6 +294,7 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
               setInspected(undefined); setDeletionTarget(null); setRepairSession('');
             }} />
         </div>
+        {forecast && operation && !reviewToken && <p id="cache-step-help" className="small muted cache-step-help">{t('memory.cache_step_help')}</p>}
         {(unsavedSettings || retrySettings.error != null) && <button type="button" className="quiet text-link" onClick={() => {
           setTab('settings');
           document.getElementById('memory-view-settings-tab')?.focus();
@@ -363,7 +372,8 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
                 </div>
                 <MemoryModeField mode={mode} onChange={setMode} summariesEnabled={summariesEnabled} hasPreset={Boolean(presetId)} />
                 <NumberDraftContext.Provider value={numberDraft}>
-                  {draftMode === 'cache' && <CacheInputLimit value={cacheLimit ?? undefined} target={target} onChange={value => setCacheLimit(value ?? null)} />}
+                  {draftMode === 'cache' && <CacheInputLimit value={cacheLimit ?? undefined} target={target}
+                    setup={cacheSetup(library, snapshot.settings.connectionId, presetId)} onChange={value => setCacheLimit(value ?? null)} />}
                   {draftMode === 'target' && <label className="memory-number-field">
                     <span>{t("app.input_target")}</span>
                     <NumberInput draftField="targetInputTokens" required value={target} onChange={setTarget} />

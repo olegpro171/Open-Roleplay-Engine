@@ -140,7 +140,7 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
       <p className="small muted">{t("prompt_peek.resolved_messages_in_model_order_including_unsent")}</p>
       <WarningMessages messages={[...(stale ? [message("prompt_peek.memory_is_out_of_date_repair_and")] : []), ...requestWarnings(request)]} />
       <PromptInputSummary request={request} />
-      {!stale && request.cacheForecast && <CacheForecastPanel forecast={request.cacheForecast} />}
+      {!stale && request.cacheForecast && <CacheForecastPanel forecast={request.cacheForecast} view="peek" />}
       {request.lore && <details className="peek-lore" open={loreOpen}>
         <DisclosureSummary onClick={event => {
           event.preventDefault();
