@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { message } from '../shared/localization.js';
+import type { SuggestionChoice } from '../shared/contracts.js';
+import { responseUsageSchema } from '../shared/request-response.js';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { AppError } from '../core/errors.js';
 import { promptDiagnostics } from '../core/prompt-diagnostics.js';
@@ -112,7 +114,7 @@ export class StoryReader {
     })();
   }
 
-  suggestion(chatId: string, sessionId: string, selected?: string | number) {
+  suggestion(chatId: string, sessionId: string, selected?: string | number): SuggestionChoice | null {
     const rows = this.store.sqlite;
     const filter = "chat_id = ? AND suggestion_session = ? AND status = 'succeeded'";
     return rows.transaction(() => {
@@ -121,8 +123,8 @@ export class StoryReader {
       const selection = byNumber ? 'ORDER BY rowid LIMIT 1 OFFSET ?'
         : selected ? 'AND id = ?' : 'ORDER BY rowid DESC LIMIT 1';
       const args = byNumber ? [selected - 1] : selected ? [selected] : [];
-      const choice = z.object({ id: z.string(), ordinal: z.number(), text: z.string() }).optional().parse(
-        rows.prepare(`SELECT rowid AS ordinal, id, partial_text AS text FROM generations WHERE ${filter} ${selection}`)
+      const choice = z.object({ id: z.string(), ordinal: z.number(), text: z.string(), usage: z.string().nullable() }).optional().parse(
+        rows.prepare(`SELECT rowid AS ordinal, id, partial_text AS text, usage FROM generations WHERE ${filter} ${selection}`)
           .get(chatId, sessionId, ...args));
       if (!choice) return null;
       const neighbor = (previous: boolean) => z.string().optional().parse(rows.prepare(
@@ -131,7 +133,8 @@ export class StoryReader {
       const number = byNumber ? selected : z.number().parse(rows.prepare(
         `SELECT count(*) FROM generations WHERE ${filter} AND rowid <= ?`
       ).pluck().get(chatId, sessionId, choice.ordinal));
-      return { id: choice.id, text: choice.text, number, previous: neighbor(true), next: neighbor(false) };
+      const usage = choice.usage === null ? null : responseUsageSchema.strip().parse(JSON.parse(choice.usage));
+      return { id: choice.id, text: choice.text, usage, number, previous: neighbor(true), next: neighbor(false) };
     })();
   }
 

@@ -12,6 +12,7 @@ import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { storyShortcutProps, useStoryCommands } from './story-shortcuts';
 import { VariantSelector } from './ResponseVariants';
 import { TurnActionButton } from './TurnActionButton';
+import { TurnUsage } from './TurnUsage';
 import { ScrollFollow } from './scroll-follow';
 import { stagedCommand } from './staged-command';
 
@@ -24,10 +25,10 @@ export function impersonate(chatId: string, revision: number, draft: string, ses
 
 export type SendableSuggestion = { chatId: string; attemptId: string; text: string };
 
-export function SuggestionPanel({ retained, chatId, attempt, generation, showReasoning, draft, speechColor, textScale, canGenerate, canReplace,
+export function SuggestionPanel({ retained, chatId, attempt, generation, showReasoning, showUsage, draft, speechColor, textScale, canGenerate, canReplace,
   canSend, replace, send, onSendable, retry, stop, dismiss, preparing, actionsBlocked }: {
   retained: SuggestionReads; chatId: string; generation?: StoryGeneration; showReasoning: boolean; attempt: StorySuggestion;
-  speechColor: string; textScale: ChatTextScale;
+  showUsage: boolean; speechColor: string; textScale: ChatTextScale;
   draft: string; canGenerate: boolean; canReplace: boolean; replace: (text: string) => void;
   canSend: boolean; send: () => void; onSendable: (suggestion: SendableSuggestion | null) => void;
   retry: () => void; stop?: () => void; dismiss: () => void; preparing: boolean; actionsBlocked: boolean;
@@ -106,7 +107,10 @@ export function SuggestionPanel({ retained, chatId, attempt, generation, showRea
     : regenerate && activeNumber === total ? { label: t('impersonate.generate'), run: regenerate, shortcut: 'regenerate' as const } : undefined;
 
   return <section className="suggestion-panel" aria-label={t('impersonate.title')}>
-    <strong>{t('impersonate.title')}</strong>
+    <div className="suggestion-heading">
+      <strong>{t('impersonate.title')}</strong>
+      {showUsage && !running && ready && visibleChoice && <TurnUsage usage={visibleChoice.usage} title={t('impersonate.usage')} />}
+    </div>
     <div className="suggestion-content" ref={content} tabIndex={0}
       onLoadCapture={event => { if (follow.following) follow.scrollToEnd(event.currentTarget); }} onScroll={event => follow.readMovement(event.currentTarget)}>
       {preview && <ReasoningPreview text={preview} />}

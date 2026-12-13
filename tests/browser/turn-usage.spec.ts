@@ -2,7 +2,10 @@ import { expect, type Page } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import type { startBrowserApp } from '../support/browser-app';
 import { test } from './isolated-app';
+import { setupScene } from './scene-fixture';
 import { navigateWorkspace } from './workspace-navigation';
+
+const usageSetting = 'Show token usage for turns and suggestions';
 
 async function openChatAppearance(page: Page) {
   await navigateWorkspace(page, 'Settings');
@@ -32,7 +35,7 @@ test('shows cache reads for the selected response across reload, languages and t
   const turn = await generateReply(page, browserApp);
   const usage = turn.locator('.turn-usage');
   const settings = await openChatAppearance(page);
-  await settings.getByRole('checkbox', { name: 'Show token usage next to turn numbers', exact: true }).check();
+  await settings.getByRole('checkbox', { name: usageSetting, exact: true }).check();
   await navigateWorkspace(page, 'Story');
   await expect(usage).toHaveText('321 in, 0 cached, 17 out');
 
@@ -69,6 +72,54 @@ test('shows cache reads for the selected response across reload, languages and t
   }
 });
 
+test('shows only the selected saved suggestion’s usage when turn usage is enabled', async ({ page, browserApp }, testInfo) => {
+  const f = await setupScene(page, 'Mira waits by the dock.');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const usage = panel.locator('.turn-usage');
+  const next = panel.getByRole('button', { name: 'Next suggestion' });
+  const previous = panel.getByRole('button', { name: 'Previous suggestion' });
+  browserApp.setUsageDetails({ prompt_tokens_details: { cached_tokens: 0 } });
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  await expect(panel.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  await expect(usage).toHaveCount(0);
+  const settings = await openChatAppearance(page);
+  await settings.getByRole('checkbox', { name: usageSetting, exact: true }).check();
+  await navigateWorkspace(page, 'Story');
+  await expect(usage).toHaveText('321 in, 0 cached, 17 out');
+
+  await f.setMode('no-usage');
+  await next.click();
+  await expect(usage).toHaveText('Usage unavailable');
+  await f.setMode('hold');
+  browserApp.setUsageDetails({ prompt_tokens: 4_321, completion_tokens: 1_700, total_tokens: 6_021,
+    prompt_tokens_details: { cached_tokens: 1_280 } });
+  await next.click();
+  await expect(panel.getByText('The lantern', { exact: true })).toBeVisible();
+  await expect(usage).toHaveCount(0);
+  await f.write('/__test/finish', {});
+  await expect(usage).toHaveText('4,321 in, 1,280 cached, 1,700 out');
+  await previous.click();
+  await expect(usage).toHaveText('Usage unavailable');
+  await previous.click();
+  await expect(usage).toHaveText('321 in, 0 cached, 17 out');
+
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  const savedPanel = page.getByRole('region', { name: 'Предложенный ход' });
+  const savedUsage = savedPanel.locator('.turn-usage');
+  for (const theme of themeSchema.options) {
+    await f.setTheme(theme);
+    await expect(savedUsage).toHaveText('4 321 вход, 1 280 из кэша, 1 700 выход');
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(savedUsage).toBeInViewport({ ratio: 1 });
+      expect(await savedPanel.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+      await savedPanel.screenshot({ path: testInfo.outputPath(`suggestion-${theme}-${width}.png`) });
+    }
+  }
+  expect(await f.calls()).toHaveLength(3);
+});
+
 test('keeps turn usage hidden by default and applies visibility changes after confirmation', async ({ page, browserApp }, testInfo) => {
   const turn = await generateReply(page, browserApp);
   const usage = turn.locator('.turn-usage');
@@ -76,7 +127,7 @@ test('keeps turn usage hidden by default and applies visibility changes after co
   const readAppearance = async () => appearanceStatusSchema.parse(await page.request.get(appearancePath).then(response => response.json()));
   await expect(usage).toHaveCount(0);
   const settings = await openChatAppearance(page);
-  const showUsage = settings.getByRole('checkbox', { name: 'Show token usage next to turn numbers', exact: true });
+  const showUsage = settings.getByRole('checkbox', { name: usageSetting, exact: true });
   await expect(showUsage).not.toBeChecked();
   await showUsage.check();
   await expect.poll(async () => (await readAppearance()).settings.showTurnTokenUsage).toBe(true);

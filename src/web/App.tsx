@@ -9,6 +9,7 @@ import { WorkspaceNavigation, type WorkspaceDestination } from './WorkspaceNavig
 import { useBrowserBooleanPreference } from './useBrowserBooleanPreference';
 import { ActionMenu } from './ActionMenu';
 import { impersonate, SuggestionPanel, type SendableSuggestion } from './Impersonation';
+import { TurnUsage } from './TurnUsage';
 import { PinnedTurns, saveTurnPin } from './PinnedTurns';
 import { BranchSearch } from './BranchSearch';
 import type { BranchSearchHit } from '../shared/branch-search';
@@ -1491,14 +1492,6 @@ export function App() {
               ? formatMessage(latestError ?? msg('continue.failed')) : '';
             const selectedGeneration = selectedGenerations.get(turn.id);
             const usageGeneration = appearance.settings.showTurnTokenUsage && turn.complete && !generating ? selectedGeneration : undefined;
-            const usage = usageGeneration?.usage;
-            const tokenCounts = usage && {
-              value: usage.inputTokens.toLocaleString(locale()),
-              value2: usage.outputTokens.toLocaleString(locale()),
-            };
-            const usageLabel = !tokenCounts ? t('app.usage_unavailable')
-              : usage.cachedInputTokens === undefined ? t('app.in_out', tokenCounts)
-              : t('app.in_cached_out', { ...tokenCounts, cached: usage.cachedInputTokens.toLocaleString(locale()) });
             const reasoningGeneration = generating ? active : pendingAttempt ?? selectedGeneration;
             const reasoning = reasoningGeneration?.reasoningText?.trim() ? {
               text: reasoningGeneration.reasoningText, live: generating, chatId: snapshot.id,
@@ -1512,9 +1505,8 @@ export function App() {
               && turn[locatedTurn.part].text.slice(locatedTurn.start, locatedTurn.end) === locatedTurn.match ? locatedTurn : null;
             return <article className="turn" key={turn.id} data-turn-id={turn.id} aria-label={t("app.turn", { ordinal: turn.ordinal })}>
             <div className="turn-heading"><span className="turn-number">{turn.pinned && <span className="turn-pinned" title={t('pins.pinned')}><Icon name="Bookmark" /><span className="sr-only">{t('pins.pinned')}</span></span>}{t("app.turn_2", { ordinal: turn.ordinal, value: turn.complete ? summariesEnabled && turn.archived ? t("interface.archived") : '' : t("interface.pending") })}</span>
-              {usageGeneration && <span className="turn-usage" title={t(usageGeneration.kind === 'continuation' ? 'continue.usage' : "app.provider_reported_counts_for_the_saved_response")}>
-                {usageLabel}
-              </span>}
+              {usageGeneration && <TurnUsage usage={usageGeneration.usage}
+                title={t(usageGeneration.kind === 'continuation' ? 'continue.usage' : 'app.provider_reported_counts_for_the_saved_response')} />}
             </div>
             {(['user', 'assistant'] as const).filter(part => part !== 'user' || inputVisible).map((part) => <ChatMessage role={part} speaker={part === 'user' ? personaSpeaker : characterSpeaker} key={part}>
               {part === 'assistant' && showLiveReasoning && !continuing && <ReasoningPreview text={reasoning.text} />}
@@ -1590,7 +1582,7 @@ export function App() {
         <div className="composer-notices" ref={composerNotices.stack}>
           {suggestion?.sessionId && <SuggestionPanel retained={suggestionReads} key={snapshot.id + suggestion.sessionId}
             chatId={snapshot.id} attempt={suggestion} generation={active?.id === suggestion.id ? active : undefined}
-            showReasoning={appearance.settings.showReasoningDuringGeneration} draft={draft}
+            showReasoning={appearance.settings.showReasoningDuringGeneration} showUsage={appearance.settings.showTurnTokenUsage} draft={draft}
             speechColor={personaSpeechColor} textScale={appearance.settings.chatTextScale}
             canGenerate={canImpersonate}
             canSend={canSendSuggestion} send={() => void send()} onSendable={setSendableSuggestion}
