@@ -62,7 +62,7 @@ function fixture() {
     await coordinator.shutdown(); store.close();
     if (legacyVersion) {
       const legacy = new Database(path);
-      legacy.exec('DROP TABLE cache_resets; DROP TABLE cache_events; ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text');
+      legacy.exec('DROP TABLE regeneration_drafts; DROP TABLE cache_resets; DROP TABLE cache_events; ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text');
       if (legacyVersion === 21) legacy.exec('DROP TABLE builtin_presets; DROP TABLE guidance_versions; DROP TABLE guidance_operations');
       else if (legacyVersion === 23) legacy.exec('ALTER TABLE guidance_operations DROP COLUMN notice_dismissed');
       legacy.pragma(`user_version=${legacyVersion}`);

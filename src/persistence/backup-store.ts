@@ -45,7 +45,7 @@ export function sanitizePortable(db: Database.Database, report?: ReportBackupPro
   report?.('sanitize', done, total);
   db.transaction(() => {
     db.exec('DELETE FROM cache_events; DELETE FROM cache_resets');
-    db.exec('DELETE FROM sessions; DELETE FROM owners; DELETE FROM runtime_owner; DELETE FROM lore_commands; DELETE FROM data_commands; DELETE FROM branch_commands; DELETE FROM composer_drafts; DELETE FROM composer_suggestion_sessions;');
+    db.exec('DELETE FROM sessions; DELETE FROM owners; DELETE FROM runtime_owner; DELETE FROM lore_commands; DELETE FROM data_commands; DELETE FROM branch_commands; DELETE FROM composer_drafts; DELETE FROM regeneration_drafts; DELETE FROM composer_suggestion_sessions;');
     db.prepare("UPDATE dataset_state SET epoch = 'initial' WHERE id = 1").run();
     db.exec("UPDATE guidance_operations SET status='interrupted' WHERE status='running'; UPDATE guidance_versions SET session=NULL");
     const rotateGuidance = db.prepare('UPDATE guidance_operations SET id=?, fingerprint=? WHERE chat_id=? AND id=?');

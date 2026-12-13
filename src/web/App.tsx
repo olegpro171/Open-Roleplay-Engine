@@ -59,6 +59,7 @@ import { TranscriptScrollBoundary } from './TranscriptScrollBoundary';
 import { useChatDraft } from './useChatDraft';
 import { ComposerNoticePanel, useComposerNotices, type ComposerNotice } from './ComposerNotices';
 import { composerDraftSchema } from '../shared/composer-draft';
+import { useRegenerationDraft } from './useRegenerationDraft';
 import { regenerateResponse, usePreviousSwipesPreference } from './regenerate-response';
 import { continueResponse } from './continue-response';
 import { TurnControls } from './TurnControls';
@@ -203,6 +204,10 @@ export function App() {
   // Keep the edit or submitted draft paired with its original transcript until confirmation.
   const snapshot = view === 'story' && liveStory?.id === chatId && storyBeforeCommand?.id === chatId
     ? storyBeforeCommand : liveStory;
+  const regeneration = useRegenerationDraft(snapshot?.id === chatId && session?.authenticated && !dataChanged ? chatId : null, snapshot?.latestTurn?.complete ? snapshot.latestTurn.id : null);
+  const refreshRegeneration = useEffectEvent((id?: string, revision?: number) => {
+    if (!id || id === chatId) regeneration?.refresh(revision);
+  });
   const memoryKey = snapshot && snapshot.id === chatId && tab === 'memory' && session?.authenticated && !dataChanged
     ? JSON.stringify([snapshot.revision, snapshot.memory.revision, toolRefresh]) : null;
   const memoryRead = useRetainedRead(branchReads.memory, memoryKey, async signal => ({
@@ -601,6 +606,7 @@ export function App() {
     void refresh();
     const opened = () => {
       setServerConnection(value => value + 1);
+      refreshRegeneration();
       setOnline(true); clearServerError(); void refresh();
       if (observedDraftChat.current) void refreshDraft(observedDraftChat.current);
     };
@@ -610,6 +616,7 @@ export function App() {
         const parsed = changeSchema.safeParse(JSON.parse(event.data));
         if (parsed.success) {
           const change = parsed.data;
+          if (change.kind === 'regeneration-draft') refreshRegeneration(change.chatId, change.revision);
           if (change.kind === 'draft' && selectedChat.current === change.chatId) {
             notifyDraft(change.chatId, change.revision, observedDraftChat.current === change.chatId);
           }
@@ -921,6 +928,7 @@ export function App() {
   const enterKeyBehavior = chatBehaviorError ? 'button-only' : chatBehavior?.settings.enterKeyBehavior ?? 'button-only';
   const mobileKeyboard = isPhoneOrTablet(navigator);
   const macKeyboard = isMacKeyboard(navigator);
+  const isSendKey = (event: globalThis.KeyboardEvent) => isComposerSendKey(event, enterKeyBehavior, mobileKeyboard, macKeyboard);
   const storySendShortcut = enterKeyBehavior === 'ctrl-enter' && !composerEdit && !continuationTarget;
   const sendTitle = connectionWarning ? t('composer_draft.offline') : authorNote.pending ? t('author_note.pending') : busy ? t('app.saving_changes')
     : continuationTarget
@@ -946,8 +954,7 @@ export function App() {
   });
   const storyShortcutActive = view === 'story' && session?.authenticated === true && Boolean(snapshot && library);
   const handleStorySendShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (event.defaultPrevented || !storyShortcutActive || !storySendShortcut
-      || !isComposerSendKey(event, 'ctrl-enter', mobileKeyboard, macKeyboard)) return;
+    if (event.defaultPrevented || !storyShortcutActive || !storySendShortcut || !isSendKey(event)) return;
     if (!shortcutFocusScope(event.target) || shortcutPopupOpen() || compactChatDetailsOpen()) return;
     event.preventDefault();
     if (!event.repeat && canSubmit) void send();
@@ -1003,7 +1010,7 @@ export function App() {
     }
     // The Story handler owns modified Enter for sending. Continue and Save edit are composer actions.
     if (storySendShortcut) return;
-    if (!isComposerSendKey(event.nativeEvent, enterKeyBehavior, mobileKeyboard, macKeyboard)) return;
+    if (!isSendKey(event.nativeEvent)) return;
     event.preventDefault();
     if (!event.repeat && (composerEdit ? canSaveEdit : canSubmit)) event.currentTarget.form?.requestSubmit();
   }
@@ -1178,6 +1185,9 @@ export function App() {
   } else if (drafts.unconfirmedRequestId && !drafts.recovery) {
     notices.push({ id: 'unconfirmed-send', occurrence: drafts.unconfirmedRequestId, role: 'status', kind: 'warning', message: t('composer_draft.retry_unconfirmed') });
   }
+  if (regeneration?.warning) notices.push({
+    id: 'regeneration-draft', role: 'alert', kind: 'warning', title: t('turn_controls.regenerate'), message: t('regenerate.sync_failed'),
+  });
   if (drafts.syncError && !connectionWarning) notices.push({
     id: 'draft-sync', role: 'alert', kind: 'warning', title: t('composer_draft.sync_failed'), message: t('notice.draft_sync_detail'),
     action: <button type="button" onClick={drafts.retry}>{t('composer_draft.retry_sync')}</button>,
@@ -1205,6 +1215,7 @@ export function App() {
     'draft-review': drafts.savedRevision !== null && !drafts.recovery,
     continuation: !snapshot?.latestTurn?.continuationBlocked,
     'draft-storage': drafts.storage === 'saved',
+    'regeneration-draft': !regeneration?.unsaved,
     'draft-sync': drafts.savedRevision !== null && !drafts.syncError,
     'author-note-save': !authorNote.pending,
     'author-note-storage': !authorNote.pending,
@@ -1541,7 +1552,7 @@ export function App() {
                     kind: 'regenerate', disabled: !snapshot.connection || working || busy || authorNote.pending || Boolean(edit),
                     run: () => void command(() => turn.complete ? regenerateResponse(snapshot.id, turn.id, snapshot.revision, false)
                       : api(`/chats/${snapshot.id}/retry`, 'POST', { revision: snapshot.revision, requestId: newId() })),
-                    options: turn.complete ? { ...swipePreference, missingMessages: !hasPromptMarker(snapshot.sources.prompt, 'messages'),
+                    options: turn.complete && regeneration ? { editor: regeneration, isSendKey, ...swipePreference, missingMessages: !hasPromptMarker(snapshot.sources.prompt, 'messages'),
                       submit: guidance => command(() => regenerateResponse(snapshot.id, turn.id, snapshot.revision, swipePreference.includePreviousSwipes, guidance)),
                     } : undefined,
                   }

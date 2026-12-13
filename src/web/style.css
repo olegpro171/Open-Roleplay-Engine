@@ -2117,10 +2117,10 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .editor-token-label > :first-child { min-inline-size:0; overflow-wrap:anywhere; }
 .editor-token-estimate { flex:none; max-inline-size:50%; }
 .comparison-labels .editor-token-estimate, .composer-edit-heading .editor-token-estimate,
-:is(.context-preset-prompt-body,.guidance-section > h3,.regeneration-dialog .peek-content) > .editor-token-estimate {
+:is(.context-preset-prompt-body,.guidance-section > h3,.regeneration-field > div) > .editor-token-estimate {
   color:var(--muted); font-weight:400;
 }
-:is(.context-preset-prompt-body,.regeneration-dialog .peek-content) > .editor-token-estimate {
+:is(.context-preset-prompt-body,.regeneration-field > div) > .editor-token-estimate {
   display:block; margin-block-end:4px;
 }
 .library-editor-name { position:relative; }
@@ -2376,6 +2376,11 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .guidance-versions{display:grid;gap:6px;justify-items:start}
 .guidance-versions time{color:var(--text-secondary)}
 
+.regeneration-saved{max-block-size:8rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.regeneration-field{display:grid;align-items:center}
+.regeneration-field > *{grid-area:1/1;min-width:0}
+.regeneration-field > [role=status]{justify-self:center}
+.regeneration-field button{display:block;margin:4px 0 0 auto}
 .regeneration-dialog textarea{display:block}
 .regeneration-dialog textarea::placeholder{color:var(--muted);opacity:1}
 .regeneration-swipes{margin-block:8px 12px;overflow-wrap:anywhere}

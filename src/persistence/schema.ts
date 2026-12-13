@@ -29,6 +29,12 @@ export const composerDrafts = sqliteTable('composer_drafts', {
   text: text('text').notNull(),
   edit: text('edit', { mode: 'json' }).$type<ComposerEdit>(),
 });
+export const regenerationDrafts = sqliteTable('regeneration_drafts', {
+  chatId: text('chat_id').primaryKey().notNull().references(() => chats.id, { onDelete: 'cascade' }),
+  revision: integer('revision').notNull(),
+  targetRevision: integer('target_revision').notNull(),
+  text: text('text').notNull(),
+});
 export const connections = sqliteTable('connections', {
   ...libraryDates(),
   id: text('id').primaryKey(), settings: text('settings', { mode: 'json' }).$type<ConnectionRecord>().notNull(),

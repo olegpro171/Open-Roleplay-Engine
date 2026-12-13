@@ -5,7 +5,7 @@ import { datasetEpoch } from './api';
 // Outcomes belong to saved attempts. A collapsed recovery warning belongs to
 // the tab observing it (another tab may be online or have different edits).
 const recoverySources = ['turn-edit', 'unconfirmed-send', 'draft-review', 'continuation', 'draft-sync',
-  'draft-storage', 'author-note-save', 'author-note-storage'] as const;
+  'draft-storage', 'regeneration-draft', 'author-note-save', 'author-note-storage'] as const;
 type RecoverySource = typeof recoverySources[number];
 type CollapsedWarnings = Partial<Record<RecoverySource, string>>;
 type NoticeIdentity =

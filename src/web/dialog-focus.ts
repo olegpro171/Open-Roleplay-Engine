@@ -8,11 +8,15 @@ type OpenDialog = {
 };
 const openDialogs = new Map<HTMLDialogElement, OpenDialog>();
 
+export function topModal() {
+  return Array.from(openDialogs.keys()).at(-1) ?? null;
+}
+
 /** Open a modal on its heading and return the cleanup for its layout effect. */
 export function openModal(dialog: HTMLDialogElement | null, returnFocus?: Element | null) {
   if (!dialog) return;
   const opener = returnFocus ?? document.activeElement;
-  const state: OpenDialog = { input: popupInput(), dismissing: false, parent: Array.from(openDialogs.keys()).at(-1) ?? null };
+  const state: OpenDialog = { input: popupInput(), dismissing: false, parent: topModal() };
   const heading = dialog.querySelector('h2');
   if (heading) {
     // Native showModal otherwise focuses the first control, even without React

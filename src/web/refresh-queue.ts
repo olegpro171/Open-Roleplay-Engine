@@ -19,6 +19,7 @@ export function scopeForChange(change: Change, selectedChat: string | null, show
     case 'all': return fullRefresh;
     case 'library': return workspaceRefresh;
     case 'settings': return { [change.setting]: true };
+    case 'regeneration-draft':
     case 'draft': return null;
     case 'chat':
       if (change.detail === 'stream') return showingStory && change.chatId === selectedChat ? { story: true } : null;

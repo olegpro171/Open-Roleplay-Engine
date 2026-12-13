@@ -62,6 +62,7 @@ import { branchSearchQuerySchema } from '../shared/branch-search.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
 import { fetchModels, OpenAICompatibleProvider, ProviderResponseError, type Provider } from '../provider/openai.js';
 import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
+import { regenerationDraftSaveSchema } from '../shared/regeneration-draft.js';
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
 import { trimBoundaryNewlines } from '../shared/text.js';
@@ -827,6 +828,13 @@ export async function createApp(options: {
     const id = store.createChat(settings);
     coordinator.changed({ kind: 'chat', chatId: id, detail: 'state' });
     return { id, connectionId: settings.connectionId };
+  });
+  app.get('/api/chats/:chatId/regeneration-draft', async request => store.regenerationDrafts.read(chatId(request.params)));
+  app.put('/api/chats/:chatId/regeneration-draft', async request => {
+    const id = chatId(request.params);
+    const { draft, changed } = store.regenerationDrafts.save(id, regenerationDraftSaveSchema.parse(request.body));
+    if (changed) coordinator.changed({ kind: 'regeneration-draft', chatId: id, revision: draft.revision });
+    return draft;
   });
   app.get('/api/chats/:chatId/draft', async request => store.drafts.read(chatId(request.params)));
   app.put('/api/chats/:chatId/draft', async request => {

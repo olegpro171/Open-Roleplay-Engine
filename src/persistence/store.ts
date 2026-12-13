@@ -47,6 +47,7 @@ import { transcriptPartLimit } from '../shared/library.js';
 import { contextPresetSchema, defaultContextPreset, defaultRepairPrompt, type ContextPreset } from '../shared/context.js';
 import { legacyContextPreset, upgradedContextPrompts } from './context-prompt-upgrade.js';
 import { ContextStore } from './context-store.js';
+import { RegenerationDraftStore } from './regeneration-drafts.js';
 import { ComposerDraftStore } from './composer-drafts.js';
 import { sameComposerEdit, type ComposerDraftReference, type ComposerDraftSave } from '../shared/composer-draft.js';
 import { z } from 'zod';
@@ -125,6 +126,7 @@ export class Store {
   readonly guidance: GuidanceStore;
   readonly contexts: ContextStore;
   readonly drafts: ComposerDraftStore;
+  readonly regenerationDrafts: RegenerationDraftStore;
   readonly tags: TagStore;
   readonly pictures: PictureStore;
   private readonly ownerToken: string;
@@ -424,10 +426,18 @@ export class Store {
         })();
         version = 27;
       }
+      if (version === 27) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0028_regeneration_drafts.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 28');
+        })();
+        version = 28;
+      }
       this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
       this.contexts = new ContextStore(this);
+      this.regenerationDrafts = new RegenerationDraftStore(this);
       this.drafts = new ComposerDraftStore(this.db, this.sqlite, id => this.chat(id).revision);
       this.tags = new TagStore(this.sqlite, expected => this.checkLibrary(expected), () => this.bumpLibrary());
       if (newDatabase) this.db.update(schema.library).set({ createdAt: new Date().toISOString() }).run();
@@ -1691,6 +1701,7 @@ export class Store {
           ON CONFLICT(chat_id) DO UPDATE SET generation_id = excluded.generation_id`).run(chatId, id);
       }
       if (input.kind === 'submit') {
+        if (turn) this.regenerationDrafts.resetTarget(chatId);
         if (input.draft) this.drafts.submitted(chatId, input.draft);
         if (input.dismissSuggestionId) this.dismissSuggestion(chatId, input.dismissSuggestionId);
       }
@@ -1932,7 +1943,7 @@ export class Store {
         branches.push(this.layoutReview(chat, before, shortenedMemoryLayout(before, turns, minTail)));
       }
     }
-    return this.describeMemoryImpact(branches, ['delete-turn', chatId, turnId]);
+    return { ...this.describeMemoryImpact(branches, ['delete-turn', chatId, turnId]), deletingLatest: turn.id === latest?.id };
   }
   turnDeletionMemoryImpact(expected: number, turnId: string, chatId = 'main') {
     return this.sqlite.transaction(() => {
@@ -1946,6 +1957,7 @@ export class Store {
       const review = this.turnDeletionMemoryReview(turnId, chatId);
       assertMemoryImpact(review.impact, memoryImpactToken);
       this.applyMemoryLayoutReviews(review.branches);
+      if (review.deletingLatest) this.regenerationDrafts.resetTarget(chatId);
       this.sqlite.prepare('DELETE FROM lore_operations WHERE chat_id = ? AND operation_id IN (SELECT id FROM generations WHERE chat_id = ? AND turn_id = ?)').run(chatId, chatId, turnId);
       if (!this.db.delete(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).run().changes) throw new AppError(404, 'turn_not_found', message("errors.turn_not_found"));
       this.resetLoreEpoch(chatId);

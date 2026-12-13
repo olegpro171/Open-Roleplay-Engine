@@ -5,7 +5,7 @@ import { z } from 'zod';
 // definition for backup validation and historical migration fixtures.
 export function restoreLegacyGenerationSchema(db: Database.Database) {
   db.transaction(() => {
-    db.exec('DROP TABLE IF EXISTS cache_resets; DROP TABLE IF EXISTS cache_events');
+    db.exec('DROP TABLE IF EXISTS regeneration_drafts; DROP TABLE IF EXISTS cache_resets; DROP TABLE IF EXISTS cache_events');
     if (db.prepare("SELECT 1 FROM pragma_table_info('context_steps') WHERE name='reasoning_text'").get()) {
       db.exec('ALTER TABLE context_steps DROP COLUMN reasoning_text');
     }
