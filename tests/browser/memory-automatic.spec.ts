@@ -90,7 +90,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       await expect(page.locator('.memory-preparation-status')).toHaveCount(0);
       await page.request.post('/__test/finish');
       const progress = page.locator('.memory-preparation-status');
-      await expect(progress.getByRole('status')).toHaveText(/^Preparing memory…\s*Generating…$/);
+      await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for the next turn…\s*Generating…$/);
       const latestReply = page.locator('.part.assistant').last().getByText('The lantern flickers. 🕯', { exact: true });
       await expect(latestReply).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
@@ -103,6 +103,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await progress.getByRole('button', { name: 'Stop', exact: true }).click();
       await expect(page.locator('.memory-preparation-status')).toHaveCount(0);
+      await expect(composer).toBeFocused();
       await expect(latestReply).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole('status').filter({ hasText: 'Preparation stopped. Saved summaries remain available.' })).toHaveCount(0);
       await expect(send).toBeEnabled();
@@ -115,14 +116,14 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       await page.request.post('/__test/mode', { data: { mode: 'hold-first-token' } });
       await send.click();
       await expect(page.locator('.part.assistant').last()).toContainText('Preparing memory…');
-      await expect(progress.getByRole('status')).toHaveText(/^Preparing memory…\s*Connecting…$/);
+      await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for the reply…\s*Connecting…$/);
       await expect(page.locator('.composer')).not.toContainText('Preparing memory');
       await expect(page.locator('.composer').getByRole('button')).toHaveCount(2);
       await expect(send).toBeDisabled();
       await expect(composer).toBeEditable();
       await composer.fill('Draft during preparation.');
       await page.screenshot({ path: `test-results/${device}-before-response-memory.png` });
-      await progress.getByRole('button', { name: 'Stop', exact: true }).click();
+      await progress.getByRole('button', { name: 'Cancel reply', exact: true }).click();
       await expect(page.locator('.part.assistant').last()).not.toContainText('Preparing memory…');
       await expect(page.getByRole('article').last().getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
       expect((await state()).turns.at(-1)).toMatchObject({ complete: false, user: { text: 'My next draft stays available.' } });

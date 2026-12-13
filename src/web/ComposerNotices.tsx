@@ -1,5 +1,5 @@
 import { InlineNotice, NoticeDismiss } from './InlineNotice';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { datasetEpoch } from './api';
 
 // Outcomes belong to saved attempts. A collapsed recovery warning belongs to
@@ -168,6 +168,11 @@ export function useComposerNotices(
   };
 }
 
+// Closing a notice by pointer should leave an active draft and its keyboard in place.
+export function keepDraftFocus(event: MouseEvent) {
+  if (event.button === 0 && document.activeElement?.id === 'turn-input') event.preventDefault();
+}
+
 export function ComposerNoticePanel({ notice, dismiss }: {
   notice: ComposerNotice; dismiss: (notice: ComposerNotice, keyboard: boolean) => void;
 }) {
@@ -175,8 +180,6 @@ export function ComposerNoticePanel({ notice, dismiss }: {
   return <InlineNotice title={notice.title} message={notice.message} messageId={messageId} role={notice.role}
     tone={notice.tone} detail={notice.detail?.(messageId)} dismissButton={
       <NoticeDismiss aria-describedby={messageId} data-notice-id={notice.id}
-        onMouseDown={event => {
-          if (event.button === 0 && document.activeElement?.id === 'turn-input') event.preventDefault();
-        }} onClick={event => dismiss(notice, event.detail === 0)} />
+        onMouseDown={keepDraftFocus} onClick={event => dismiss(notice, event.detail === 0)} />
     }>{notice.action}</InlineNotice>;
 }

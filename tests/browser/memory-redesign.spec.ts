@@ -151,7 +151,7 @@ test('hides the next request estimate until post-reply preparation and counting 
   await write('POST', '/__test/finish', {});
   await expect.poll(async () => (await calls()).length).toBe(2);
   const preparation = page.locator('.memory-preparation-status');
-  await expect(preparation).toContainText('Preparing memory…');
+  await expect(preparation).toContainText('Preparing memory for the next turn…');
   const active = await state();
   expect(active.generations[0].status).toBe('succeeded');
   expect(active.context.jobs[0]).toMatchObject({ automatic: true, status: 'running' });
@@ -225,6 +225,38 @@ test('shows memory preparation in the pending response version and restores the 
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(1);
 });
 
+test('keeps suggestion preparation cancellable across retry and reload in Russian', async ({ page, browserApp }, testInfo) => {
+  const { read, write, state } = await memoryStory(page, browserApp.url, 'Suggestion retry', 8);
+  const before = await state();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await write('POST', '/__test/mode', { mode: 429 });
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  const progress = page.locator('.memory-preparation-status');
+  await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for a suggested turn…\s*Waiting to retry this step…$/);
+  await expect(progress.getByRole('button', { name: 'Cancel suggestion' })).toBeInViewport({ ratio: 1 });
+  await write('POST', '/__test/mode', { mode: 'hold-first-token' });
+  await expect(progress).toContainText('Connecting…');
+  const attempts = await read<unknown[]>('/__test/requests');
+  expect(attempts.length).toBeGreaterThanOrEqual(2);
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(progress.getByRole('status')).toHaveText(/^Подготовка памяти для варианта хода…\s*Подключение…$/);
+  expect(await progress.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+  const cancel = progress.getByRole('button', { name: 'Отменить генерацию' });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await cancel.focus();
+  await page.screenshot({ path: testInfo.outputPath('suggestion-preparation-ru.png') });
+  await cancel.press('Enter');
+  await expect(progress).toHaveCount(0);
+  await expect(page.locator('#turn-input')).toBeFocused();
+  const stopped = await state();
+  expect(stopped.turns).toEqual(before.turns);
+  expect(stopped.context.jobs[0].status).toBe('cancelled');
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(attempts.length);
+});
+
 test('Story tracks and stops regeneration outside the transcript window and reviews a preset change', async ({ page, browserApp }, testInfo) => {
   const title = 'Regeneration memory';
   const { path, state, read, write, library, presetId } = await memoryStory(page, browserApp.url, title, 170);
@@ -244,13 +276,15 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   });
   const progress = page.locator('.memory-preparation-status');
   const calls = () => read<unknown[]>('/__test/requests');
-  await expect(progress.getByRole('status')).toHaveText(/^Preparing memory…\s*Connecting…$/);
-  const popupInset = async () => {
-    const notice = await progress.boundingBox(), scrollArea = await transcript.boundingBox();
-    if (!notice || !scrollArea) throw new Error('Missing preparation popup or transcript');
-    return notice.y - scrollArea.y;
+  await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for the reply…\s*Connecting…$/);
+  const composerGap = async () => {
+    const notice = await progress.boundingBox(), input = await page.getByLabel('Your next turn').boundingBox();
+    if (!notice || !input) throw new Error('Missing preparation strip or composer');
+    return input.y - (notice.y + notice.height);
   };
-  await expect.poll(popupInset).toBeLessThan(24);
+  const gap = await composerGap();
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(48);
   await expect.poll(async () => (await calls()).length).toBe(1);
   const first = (await read<StorySnapshot>(`${path}/story`)).preparation;
   if (!first?.working) throw new Error('Missing regeneration preparation estimate');
@@ -273,7 +307,8 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   expect(second?.targetInputTokens).toBe(200);
   await expect(progress).not.toContainText('Estimated input');
   await expect(latestTurn).toHaveCount(0);
-  await expect(progress.getByRole('button', { name: 'Stop', exact: true })).toBeInViewport();
+  const cancel = progress.getByRole('button', { name: 'Cancel reply', exact: true });
+  await expect(cancel).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('regeneration-preparation.png') });
   const storyRoute = '**/api/chats/*/story?*';
   await page.route(storyRoute, route => new URL(route.request().url()).searchParams.get('shift') === '-40'
@@ -284,10 +319,12 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   const loadOlder = transcript.getByRole('button', { name: 'Load older turns', exact: true });
   await loadOlder.click({ trial: true });
   await transcript.evaluate(node => { node.scrollTop = 300; });
-  await expect.poll(popupInset).toBeLessThan(24);
+  await expect.poll(composerGap).toBe(gap);
+  const readingPosition = await transcript.evaluate(node => node.scrollTop);
   await page.unroute(storyRoute);
-  await progress.getByRole('button', { name: 'Stop', exact: true }).click();
+  await cancel.click();
   await expect(progress).toHaveCount(0);
+  await expect.poll(() => transcript.evaluate(node => node.scrollTop)).toBe(readingPosition);
   await expect(page.getByRole('status').filter({ hasText: 'The selected response was kept' })).toHaveCount(0);
   await page.request.post('/__test/finish');
   const stopped = await state();
@@ -435,7 +472,7 @@ test('Send pauses for deletion review, survives reload, and resumes only after c
   await expect(page.locator('.memory-preparation-status')).toContainText('Generating…');
   await page.request.post('/__test/finish');
   await expect.poll(async () => (await calls()).length).toBe(2);
-  await page.locator('.memory-preparation-status').getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.locator('.memory-preparation-status').getByRole('button', { name: 'Cancel reply', exact: true }).click();
   await expect(page.locator('.memory-preparation-status')).toHaveCount(0);
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
 

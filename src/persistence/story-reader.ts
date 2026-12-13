@@ -76,9 +76,9 @@ export class StoryReader {
       const latestPreparation = activePreparation ?? context.jobs[0];
       let preparation: StoryPreparation | null = null;
       if (latestPreparation && (activePreparation || latestPreparation.sourceRevision === header.revision)) {
-        const { id, generationId, mode, status, error, errorMessage, working } = latestPreparation;
+        const { id, generationId, automatic, mode, status, error, errorMessage, working } = latestPreparation;
         preparation = {
-          id, generationId, mode, status, error, errorMessage,
+          id, generationId, automatic, mode, status, error, errorMessage,
           completedSteps: (latestPreparation.reusedCount ?? 0) + (latestPreparation.generatedCount ?? 0),
           ...(working ? { working: { inputTokens: working.inputTokens, targetInputTokens: working.targetInputTokens, level: working.operation?.level ?? null } } : {}),
         };

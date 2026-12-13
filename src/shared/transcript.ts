@@ -36,7 +36,7 @@ export type TranscriptTurn = Omit<Turn, 'variants'> & {
   ordinal: number;
   archived: boolean;
 };
-export type StoryPreparation = Pick<ContextJob, 'id' | 'generationId' | 'mode' | 'status' | 'error' | 'errorMessage'> & Pick<ContextJobProgress, 'phase' | 'retrying' | 'deletionReviewToken'> & {
+export type StoryPreparation = Pick<ContextJob, 'id' | 'generationId' | 'automatic' | 'mode' | 'status' | 'error' | 'errorMessage'> & Pick<ContextJobProgress, 'phase' | 'retrying' | 'deletionReviewToken'> & {
   working?: { inputTokens: number; targetInputTokens: number; level: number | null };
   completedSteps: number;
 };

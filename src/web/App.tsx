@@ -1576,13 +1576,11 @@ export function App() {
           })}
           {snapshot.page.hasNewer && <div className="history-page-control" data-history-direction="newer"><button className="secondary" disabled={pageLoading || Boolean(edit)} onClick={() => void moveTranscript('newer')}>{pageLoading ? t("app.loading_history") : t("app.load_newer_turns")}</button></div>}
         </div>
-          {(preparing || snapshot.memory.refusalCount > 0 || memoryStale || impersonateMemoryStale) && <TranscriptNotices transcript={transcript} hasOlderTurns={snapshot.page.hasOlder}>
+          {(snapshot.memory.refusalCount > 0 || memoryStale || impersonateMemoryStale) && <TranscriptNotices transcript={transcript} hasOlderTurns={snapshot.page.hasOlder}>
             {snapshot.memory.refusalCount > 0 ? <WarningDetails label={t('refusals.review')} message={msg('refusals.notice', { count: snapshot.memory.refusalCount })}
               actions={() => <button type="button" className="secondary" onClick={() => openStoryTool('memory')}>{t('app.inspect_memory')}</button>} />
               : (memoryStale || impersonateMemoryStale) && <WarningDetails label={t("app.memory_needs_review")} message={msg("app.archived_history_changed_repair_the_affected_summaries")}
                 actions={() => <button type="button" className="secondary" onClick={() => openStoryTool('memory')}>{t('app.inspect_memory')}</button>} />}
-            {preparing && <PreparationStatus preparation={preparing} disabled={busy || dataChanged} openMemory={() => openStoryTool('memory')}
-              stop={() => void command(() => api(preparing.generationId ? `/generations/${preparing.generationId}/cancel` : `/context/jobs/${preparing.id}/cancel`, 'POST', {}))} />}
           </TranscriptNotices>}
           {(awayFromLatest || snapshot.page.hasNewer) && <button className="latest-turn secondary"
             aria-label={t("app.latest_turn")} disabled={snapshot.page.hasNewer && (loadingPage?.latest || dataChanged)}
@@ -1591,6 +1589,10 @@ export function App() {
           </button>}
         </div>
         <div className="composer-notices" ref={composerNotices.stack}>
+          {preparing && <PreparationStatus key={preparing.id} preparation={preparing} disabled={busy || dataChanged}
+            forSuggestion={active?.kind === 'impersonate' && preparing.generationId === active.id}
+            openMemory={() => openStoryTool('memory')}
+            stop={() => void command(() => api(preparing.generationId ? `/generations/${preparing.generationId}/cancel` : `/context/jobs/${preparing.id}/cancel`, 'POST', {}))} />}
           {suggestion?.sessionId && <SuggestionPanel retained={suggestionReads} key={snapshot.id + suggestion.sessionId}
             chatId={snapshot.id} attempt={suggestion} generation={active?.id === suggestion.id ? active : undefined}
             showReasoning={appearance.settings.showReasoningDuringGeneration} showUsage={appearance.settings.showTurnTokenUsage} draft={draft}
