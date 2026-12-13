@@ -1652,6 +1652,7 @@ export function App() {
                 speechColor={composerEdit?.part === 'assistant' ? characterSpeechColor : personaSpeechColor}
                 sharedScroll={isIOS} keyboardHeight={keyboardViewport?.height}
                 rows={1} id="turn-input" enterKeyHint="enter"
+                autoCapitalize="sentences" autoCorrect="on" spellCheck={true}
                 aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}
                 onKeyDown={handleComposerKeyDown}
                 placeholder={composerEdit ? undefined : t("app.what_happens_next")} value={composerEdit?.text ?? draft}
