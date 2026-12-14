@@ -1,5 +1,13 @@
 // Stable presentation keys. Editable model prompts and user content do not belong here.
 export const englishMessages = {
+  "manual.label": "MANUAL",
+  "manual.variant": "Add response variant",
+  "manual.pending": "Write response",
+  "manual.turn": "Add manual turn",
+  "manual.user": "Player message (optional)",
+  "manual.response": "Response",
+  "manual.select": "Select this variant",
+  "manual.completed_required": "Only a completed turn can have another response variant.",
   "guidance.title": "Automatic guidance",
   "guidance.dialog_title": "Guidance",
   "guidance.close": "Close Guidance",

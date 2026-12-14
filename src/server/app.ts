@@ -41,19 +41,18 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { ServerOptions } from 'node:https';
 import { importPersonas, exportCharacter, exportPersona } from '../core/cards.js';
 import { catalogDeletionIdsSchema, tagIdsSchema, tagNameSchema, tagPolicySchema } from '../shared/tags.js';
-import { hasPromptMarker, libraryCommandSchema, libraryKindSchema, editSelectionsSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
+import { hasPromptMarker, librarySaveRequestLimit, libraryCommandSchema, libraryKindSchema, editSelectionsSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
 import { libraryDeletionCommandSchema, libraryDeletionQuerySchema } from '../shared/library-deletion.js';
 import { ChatDefaultsSettings } from './chat-defaults.js';
 import { readCardFile, readCharacterCardFile, readCharacterCardUpload } from './card-import.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { AppError, BackupValidationError } from '../core/errors.js';
-import { assembleRequest, estimatePromptTextTokens, withDraftInput } from '../core/prompt.js';
+import { assembleRequest, estimatePromptTextTokens } from '../core/prompt.js';
 import { estimateCharacterTextTokens } from '../core/character-prompt.js';
 import { modelText } from '../core/model-text.js';
 import { countNonblankText, countText, withRequestMessageTokens } from '../core/tokens.js';
 import type { SummaryTokenCount } from '../shared/context.js';
-import { continuationTarget } from '../core/continuation.js';
-import { isOpeningTurn } from '../core/opening.js';
+import { previewCommand, previewStory } from './story-preview.js';
 import { prunePreUpgradeSnapshots } from '../persistence/schema-backup.js';
 import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
@@ -61,13 +60,16 @@ import { searchBranch } from '../persistence/branch-search.js';
 import { BranchRegexSearch } from './branch-search-work.js';
 import { branchSearchQuerySchema } from '../shared/branch-search.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
+import { manualTurnSchema, manualVariantSchema } from '../shared/manual-turns.js';
 import { fetchModels, OpenAICompatibleProvider, ProviderResponseError, type Provider } from '../provider/openai.js';
-import { impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
+import { impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot } from '../shared/contracts.js';
 import { regenerationDraftSaveSchema } from '../shared/regeneration-draft.js';
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
-import { trimBoundaryNewlines } from '../shared/text.js';
 import { Auth, sessionHash, sessionSeconds } from './auth.js';
+import { writeResult } from './operator-output.js';
+import { executeLocal } from './operator-local.js';
+import { removesLibraryItems } from './operator-library.js';
 import { Operator } from './operator.js';
 import { isOperatorRequest } from './operator-tools.js';
 import { GenerationCoordinator } from './coordinator.js';
@@ -112,7 +114,6 @@ function isApiMutation(method: string, route: string) {
   return route.startsWith('/api/') && method !== 'GET' && method !== 'HEAD'
     && !(method === 'POST' && sessionCommands.has(route));
 }
-const librarySaveRequestLimit = 30_000_000;
 const characterSaveRequestLimit = characterCardLimits.recordBytes + pictureBase64Limit + 100_000;
 
 export async function createApp(options: {
@@ -171,6 +172,12 @@ export async function createApp(options: {
   const app = Fastify({ logger: false, bodyLimit: 1_000_000, ...(options.https ? { https: options.https } : {}) });
   const operator = new Operator(options.database, {
     epoch: () => backups.persistence.epoch,
+    writeResult: (args, output, library) => writeResult(store, args, output, library),
+    removesItems: (id, input) => removesLibraryItems(store, id, input),
+    local: async command => {
+      chatDefaults.recoverReplacement(store);
+      return executeLocal(store, coordinator, regexSearch, command);
+    },
     // Reuse public library projections without tokenizing every prompt and
     // character or serializing unrelated content for a chat list.
     library: chatsOnly => chatsOnly ? store.libraryUpdate(store.libraryRevision()) : store.libraries(),
@@ -1210,45 +1217,13 @@ export async function createApp(options: {
       coordinator.changed({ kind: 'library' }); return mutationSnapshot(request);
     });
     app.post(prefix + '/preview', async (request, reply) => {
-      const input = z.object({ revision: revisionSchema, text: z.string().max(100_000).optional(), continuationTurnId: identity.optional(), opening: z.literal(true).optional(),
-        inspection: z.boolean().optional(), detail: z.enum(['estimate', 'full']).default('full') }).strict().parse(request.body);
-      if (input.text !== undefined) input.text = trimBoundaryNewlines(input.text);
-      const snapshot = store.engineSnapshot(chatId(request.params));
-      if (snapshot.revision !== input.revision) throw new AppError(409, 'revision_conflict', message("errors.the_chat_changed_refresh_the_preview"));
-      if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.save_a_connection_first"));
-      let turnInstruction: TurnInstruction | undefined;
-      if (input.opening) {
-        if (snapshot.turns.length || input.text?.trim() || input.continuationTurnId) {
-          throw new AppError(409, 'chat_not_empty', message('opening.empty_chat_required'));
-        }
-        turnInstruction = { kind: 'opening' };
-      }
-      if (input.continuationTurnId) {
-        if (input.text?.trim()) throw new AppError(400, 'continuation_with_draft', message('continue.empty_composer_required'));
-        continuationTarget(snapshot, input.continuationTurnId);
-        turnInstruction = { kind: 'continuation', turnId: input.continuationTurnId };
-      }
-      let turns = snapshot.turns;
-      if (!turnInstruction && input.text) {
-        if (turns.at(-1)?.complete === false) throw new AppError(409, 'pending_turn', message("errors.resolve_the_pending_turn_before_previewing_a_new"));
-        turns = withDraftInput(turns, input.text);
-      }
-      if (!turnInstruction && snapshot.turns.at(-1)?.complete === false && isOpeningTurn(snapshot.turns)) {
-        turnInstruction = { kind: 'opening' };
-      }
+      const input = previewCommand.parse(request.body);
       const controller = new AbortController();
       const disconnect = () => controller.abort();
       request.raw.once('aborted', disconnect); reply.raw.once('close', disconnect);
       try {
-        const lore = await resolveRequestLore({ ...snapshot, turns, turnInstruction }, coordinator.loreRegex, controller.signal);
-        store.checkRevision(input.revision, snapshot.id);
-        const assembled = assembleRequest(snapshot.connection, snapshot.settings, turns, snapshot.sources, snapshot.context,
-          { ...(input.inspection ? { validateLimits: false, allowStale: true } : {}), lore, turnInstruction });
-        if (input.detail === 'full') {
-          const cacheForecast = coordinator.context.forecast({ ...snapshot, turns, turnInstruction, loreResolution: lore });
-          return cacheForecast ? { ...assembled, cacheForecast } : assembled;
-        }
-        return requestEstimate(assembled);
+        const assembled = await previewStory(store, coordinator, chatId(request.params), input, controller.signal, input.detail === 'full');
+        return input.detail === 'full' ? assembled : requestEstimate(assembled);
       } finally { request.raw.removeListener('aborted', disconnect); reply.raw.removeListener('close', disconnect); }
     });
     app.post(prefix + '/turns', async (request, reply) => {
@@ -1278,6 +1253,19 @@ export async function createApp(options: {
       const { id } = z.object({ id: identity }).parse(request.params);
       const input = retrySchema.parse(request.body);
       return reply.code(202).send(coordinator.continueResponse(input.revision, input.requestId, id, chatId(request.params)));
+    });
+    app.post(prefix + '/turns/:id/variants', async request => {
+      const branch = chatId(request.params);
+      const { id } = z.object({ id: z.uuid() }).parse(request.params);
+      const result = store.writeManual(branch, { ...manualVariantSchema.parse(request.body), turnId: id });
+      coordinator.changed({ kind: 'chat', chatId: branch, detail: 'state' });
+      return result;
+    });
+    app.post(prefix + '/manual-turns', { bodyLimit: 1_300_000 }, async request => {
+      const branch = chatId(request.params);
+      const result = store.writeManual(branch, manualTurnSchema.parse(request.body));
+      coordinator.changed({ kind: 'chat', chatId: branch, detail: 'state' });
+      return result;
     });
     app.post(prefix + '/turns/:id/variants/:variantId/select', async request => {
       const { id, variantId } = z.object({ id: z.string().uuid(), variantId: z.string().min(1).max(100) }).parse(request.params);

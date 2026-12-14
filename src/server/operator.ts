@@ -38,7 +38,9 @@ async function listen(directory: string, host: OperatorHost) {
       socket.off('data', authenticate);
       socket.setTimeout(0);
       const transport = new StdioServerTransport(socket, socket, { maxBufferSize: 32_000_000 });
-      const session = serveStdio(() => createOperatorServer(host), { transport, onerror: () => socket.destroy() });
+      const disconnect = new AbortController();
+      socket.once('close', () => disconnect.abort());
+      const session = serveStdio(() => createOperatorServer(host, disconnect.signal), { transport, onerror: () => socket.destroy() });
       socket.once('close', () => { void session.close().catch(() => {}); });
       socket.write('OK\n');
     });
@@ -75,16 +77,17 @@ export class Operator {
   private readonly active = new Set<Promise<unknown>>();
   private readonly host: OperatorHost;
 
-  constructor(database: string, host: Pick<OperatorHost, 'execute' | 'epoch' | 'library'>) {
+  constructor(database: string, host: Omit<OperatorHost, 'permissions' | 'record'>) {
     this.directory = resolve(database + '.operator');
     this.file = join(this.directory, 'settings.json');
+    const track = async <T>(task: Promise<T>) => {
+      this.active.add(task);
+      try { return await task; } finally { this.active.delete(task); }
+    };
     this.host = {
       ...host,
-      execute: async command => {
-        const task = host.execute(command);
-        this.active.add(task);
-        try { return await task; } finally { this.active.delete(task); }
-      },
+      execute: command => track(host.execute(command)),
+      local: command => track(host.local(command)),
       permissions: () => this.listener && !this.stopping ? this.state.settings.permissions : null,
       record: (action, outcome) => this.record({ action, outcome, at: Date.now() }),
     };

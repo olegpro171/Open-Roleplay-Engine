@@ -42,6 +42,7 @@ import { semanticFingerprint, unchangedLoreEntries } from '../core/lorebook.js';
 import * as schema from './schema.js';
 import * as legacyLibrarySchema from './legacy-library-schema.js';
 import { appendContinuation, trimBoundaryNewlines } from '../shared/text.js';
+import { manualResultSchema, manualVariantId, type ManualCommand } from '../shared/manual-turns.js';
 import { continuationTarget } from '../core/continuation.js';
 import { transcriptPartLimit } from '../shared/library.js';
 import { contextPresetSchema, defaultContextPreset, defaultRepairPrompt, type ContextPreset } from '../shared/context.js';
@@ -954,7 +955,10 @@ export class Store {
           }
           const depthPrompt = card.depth_prompt ?? previous?.depth_prompt;
           if (depthPrompt !== undefined) instructions.depth_prompt = depthPrompt;
-          const updated: LibraryCharacter = { ...this.promptCharacter(card), ...instructions, ...(alternate_greetings !== undefined ? { alternate_greetings } : {}), ...(lorebookId !== undefined ? { lorebookId } : {}), ...(titleComment ? { titleComment } : {}), ...(speechColor ? { speechColor } : {}) };
+          // A compact client can edit the visible fields without reading or
+          // resubmitting the original import and its unsupported extensions.
+          const source = card.source ?? previous?.source;
+          const updated: LibraryCharacter = { ...this.promptCharacter(card), ...(source && { source }), ...instructions, ...(alternate_greetings !== undefined ? { alternate_greetings } : {}), ...(lorebookId !== undefined ? { lorebookId } : {}), ...(titleComment ? { titleComment } : {}), ...(speechColor ? { speechColor } : {}) };
           checkCharacterRecordSize(updated);
           data = updated;
           if (previous && previous.name !== card.name) for (const chat of this.chats()) if (chat.settings.characterId === identity) this.resetLoreEpoch(chat.id);
@@ -1787,6 +1791,61 @@ export class Store {
       .where(and(eq(schema.turns.chatId, chatId), sql`${schema.turns.pinned} = 1`)).get()?.count ?? 0;
   }
 
+  // An unselected manual reply reserves its own memory source without changing
+  // the active message revision. Never reuse that source for different text.
+  private nextReplyRevision(turn: { id: string; assistantRevision: number }) {
+    const highest = this.db.select({ value: sql<number | null>`max(${schema.responseVariants.sourceRevision})` })
+      .from(schema.responseVariants).where(eq(schema.responseVariants.turnId, turn.id)).get();
+    return Math.max(turn.assistantRevision, highest?.value ?? 0) + 1;
+  }
+
+  private appendVariant(turn: { id: string; assistantRevision: number }, variant: Omit<ResponseVariant, 'sourceRevision'>, select: boolean) {
+    const revision = this.nextReplyRevision(turn);
+    const equivalent = this.db.select({ sourceRevision: schema.responseVariants.sourceRevision })
+      .from(schema.responseVariants).where(and(eq(schema.responseVariants.turnId, turn.id), eq(schema.responseVariants.text, variant.text))).get();
+    this.db.insert(schema.responseVariants).values({ ...variant, turnId: turn.id, sourceRevision: equivalent?.sourceRevision ?? revision }).run();
+    if (select) this.db.update(schema.turns).set({ messageAt: new Date().toISOString(), assistantText: variant.text,
+      assistantRevision: revision, complete: true, selectedVariantId: variant.id }).where(eq(schema.turns.id, turn.id)).run();
+  }
+
+  writeManual(chatId: string, input: ManualCommand) {
+    const command = 'manual:' + createHash('sha256').update(JSON.stringify([chatId, input])).digest('hex');
+    return this.sqlite.transaction(() => {
+      const receipt = this.creationReceipt(input.requestId, command);
+      if (receipt) return manualResultSchema.parse(JSON.parse(receipt));
+      this.checkRevision(input.revision, chatId);
+      this.checkBranchIdle(chatId);
+      let turn: { id: string; assistantRevision: number };
+      if ('turnId' in input) {
+        const target = this.db.select().from(schema.turns).where(and(eq(schema.turns.chatId, chatId), eq(schema.turns.id, input.turnId))).get();
+        if (!target?.complete) throw new AppError(409, 'variant_unavailable', message('manual.completed_required'));
+        turn = target;
+        if (input.select) this.resetLoreEpoch(chatId);
+      } else {
+        const latest = this.db.select().from(schema.turns).where(eq(schema.turns.chatId, chatId)).orderBy(desc(schema.turns.position)).get();
+        if ('pendingTurnId' in input) {
+          if (!latest || latest.complete || latest.id !== input.pendingTurnId) {
+            throw new AppError(409, 'no_pending_turn', message('errors.there_is_no_pending_turn_to_retry'));
+          }
+          turn = latest;
+        } else {
+          if (latest && !latest.complete) throw new AppError(409, 'pending_turn', message('errors.resolve_or_delete_the_pending_turn_before_submitting'));
+          if (latest) this.regenerationDrafts.resetTarget(chatId);
+          const id = this.insertTurn(chatId, (latest?.position ?? 0) + 1,
+            { user: trimBoundaryNewlines(input.user ?? ''), assistant: '', complete: false });
+          turn = { id, assistantRevision: 0 };
+        }
+      }
+      const variantId = manualVariantId(randomUUID());
+      const selected = 'select' in input ? input.select : true;
+      const text = trimBoundaryNewlines('text' in input ? input.text : input.assistant);
+      this.appendVariant(turn, { id: variantId, text, generationId: null, createdAt: new Date().toISOString() }, selected);
+      const result = { revision: this.bumpRevision(chatId), turnId: turn.id, variantId, selected };
+      this.sqlite.prepare('INSERT INTO branch_commands VALUES (?, ?, ?)').run(input.requestId, command, JSON.stringify(result));
+      return result;
+    })();
+  }
+
   selectVariant(expected: number, turnId: string, variantId: string, chatId: string) {
     this.sqlite.transaction(() => {
       this.checkRevision(expected, chatId);
@@ -1874,10 +1933,7 @@ export class Store {
           }
         } else if (generation.request?.lore) this.commitLoreState(generation.chatId, generation.request.lore);
         const variantId = turn.selectedVariantId ? randomUUID() : `original-${turn.id}`;
-        const equivalent = this.db.select({ sourceRevision: schema.responseVariants.sourceRevision })
-          .from(schema.responseVariants).where(and(eq(schema.responseVariants.turnId, turn.id), eq(schema.responseVariants.text, reply))).get();
-        this.db.insert(schema.responseVariants).values({ id: variantId, turnId: turn.id, text: reply, sourceRevision: equivalent?.sourceRevision ?? turn.assistantRevision + 1, generationId: id, createdAt: generation.createdAt }).run();
-        this.db.update(schema.turns).set({ messageAt: new Date().toISOString(), assistantText: reply, assistantRevision: turn.assistantRevision + 1, complete: true, selectedVariantId: variantId }).where(eq(schema.turns.id, turn.id)).run();
+        this.appendVariant(turn, { id: variantId, text: reply, generationId: id, createdAt: generation.createdAt }, true);
       }
       const discardOutput = status === 'cancelled' && (continuation || generation.turnId === null);
       this.db.update(schema.generations).set({
@@ -1918,8 +1974,13 @@ export class Store {
         throw new AppError(409, 'turn_edit_conflict', message('errors.turn_edit_conflict'));
       }
       if (part === 'assistant' && !turn.complete) throw new AppError(409, 'pending_response', message("errors.a_pending_response_cannot_be_completed_by_editing"));
-      this.db.update(schema.turns).set(part === 'user' ? { userText: text, userRevision: turn.userRevision + 1 } : { assistantText: text, assistantRevision: turn.assistantRevision + 1 }).where(eq(schema.turns.id, turnId)).run();
-      if (part === 'assistant' && turn.selectedVariantId) this.db.update(schema.responseVariants).set({ text, sourceRevision: turn.assistantRevision + 1 }).where(eq(schema.responseVariants.id, turn.selectedVariantId)).run();
+      if (part === 'user') {
+        this.db.update(schema.turns).set({ userText: text, userRevision: turn.userRevision + 1 }).where(eq(schema.turns.id, turnId)).run();
+      } else {
+        const revision = this.nextReplyRevision(turn);
+        this.db.update(schema.turns).set({ assistantText: text, assistantRevision: revision }).where(eq(schema.turns.id, turnId)).run();
+        if (turn.selectedVariantId) this.db.update(schema.responseVariants).set({ text, sourceRevision: revision }).where(eq(schema.responseVariants.id, turn.selectedVariantId)).run();
+      }
       this.resetLoreEpoch(chatId);
       return { revision: this.bumpRevision(chatId), text, original: part === 'assistant' ? turn.assistantText : turn.userText, position: turn.position };
     })();

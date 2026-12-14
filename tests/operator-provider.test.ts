@@ -1,75 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { z } from 'zod';
-import { defaultContextPreset } from '../src/shared/context.js';
-import { operatorStatusSchema, standardOperatorPermissions } from '../src/shared/operator.js';
-import { compactPrompt } from './support/compact-prompt.js';
 import { startMockProvider, syntheticFailedReasoning } from './support/mock-provider.js';
-import { connectOperator } from './support/operator.js';
-import { createStoryApp } from './support/story-fixture.js';
+import { cleanup, fixture } from './support/operator-provider.js';
 import { seedTranscript } from './support/transcript-fixture.js';
 
-const cleanup: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
 const acceptedGeneration = z.object({ generationId: z.uuid() });
 const apiDenied = { isError: true, value: { code: 'permission_denied', missing: ['api'] } };
 
-async function fixture(memoryTurns = 0) {
-  const folder = mkdtempSync(join(tmpdir(), 'ore-operator-provider-'));
-  cleanup.push(async () => rmSync(folder, { recursive: true, force: true }));
-  const mock = await startMockProvider();
-  cleanup.push(() => mock.close());
-  const { app, store, coordinator } = await createStoryApp({ database: join(folder, 'story.sqlite') });
-  cleanup.push(() => app.close());
-  const host = { host: 'localhost', origin: 'http://localhost' };
-  const owner = await app.inject({ method: 'POST', url: '/api/setup', headers: host, payload: { password: 'synthetic-owner-password' } });
-  expect(owner.statusCode).toBe(200);
-  const headers = { ...host, cookie: String(owner.headers['set-cookie']).split(';')[0] };
-  const connection = { name: 'Story', model: 'story', endpoint: mock.url, contextWindow: 32_000, maxOutputTokens: 512, customParameters: {} };
-  store.saveLibrary(store.libraryRevision(), 'prompts', compactPrompt, 'default');
-  const revision = () => store.chatHeader('main').revision;
-  store.saveSettings(revision(), connection, store.chatHeader('main').settings, 'synthetic-story-key');
-  if (memoryTurns) {
-    const memoryId = store.saveLibrary(store.libraryRevision(), 'connections',
-      { ...connection, name: 'Memory', model: 'summary' }, undefined, 'synthetic-memory-key');
-    const contextPresetId = store.saveLibrary(store.libraryRevision(), 'contexts',
-      { ...defaultContextPreset, connectionId: memoryId, minTail: 2, batchSize: 2 });
-    store.updateChat(revision(), 'main', {
-      title: 'The gate', connectionId: 'main', promptId: 'default', characterId: null, personaId: null,
-      contextPresetId, memoryMode: 'maximum', targetInputTokens: 20_000,
-    });
-    seedTranscript(store, revision(), 'main', Array.from({ length: memoryTurns }, (_, index) => ({
-      user: `Visit ${index}. ` + 'I ask about the tower. '.repeat(12), assistant: 'The keeper waits. '.repeat(12), complete: true,
-    })));
-  }
-
-  let settingsRevision = 0;
-  async function configure(api: boolean, enabled = true) {
-    const response = await app.inject({
-      method: 'PUT', url: '/api/application/operator', headers,
-      payload: { revision: settingsRevision, settings: { enabled, permissions: { ...standardOperatorPermissions, api } } },
-    });
-    expect(response.statusCode, response.body).toBe(200);
-    const status = operatorStatusSchema.parse(response.json());
-    settingsRevision = status.revision;
-    return status;
-  }
-  async function connect(api: boolean) {
-    const { setup } = await configure(api);
-    if (!setup) throw new Error('Missing operator setup');
-    const client = await connectOperator(setup);
-    cleanup.push(() => client.close());
-    return client;
-  }
-  const idle = () => expect.poll(() => coordinator.hasActiveWork()).toBe(false);
-  return { store, mock, revision, connection, configure, connect, idle };
-}
-
 test('API permission covers automatic memory and the reply once, even when disabled during preparation', async () => {
-  const { store, mock, revision, configure, connect, idle } = await fixture(4);
+  const { store, coordinator, mock, revision, configure, connect, idle } = await fixture(4);
   const client = await connect(false);
   const command = { action: 'send', chatId: 'main', input: { revision: revision(), requestId: randomUUID(), text: 'I open the gate.' } };
   expect(await client.call('ore_generate', command)).toMatchObject(apiDenied);
@@ -88,7 +28,14 @@ test('API permission covers automatic memory and the reply once, even when disab
   expect((await client.call('ore_generate', command)).value).toEqual(accepted.value);
   expect(await client.call('ore_generate', { ...command, input: { ...command.input, text: 'A different command.' } }))
     .toMatchObject({ isError: true, value: { code: 'request_id_conflict' } });
+  const listeners = () => coordinator.events.listenerCount('changed');
+  const before = listeners();
+  const observer = client.call('ore_read', { action: 'wait_for_operation', input: { operationId: generationId, timeoutSeconds: 60 } });
+  const disconnected = expect(observer).rejects.toThrow('ORE bridge closed');
+  await expect.poll(listeners).toBe(before + 1);
   await configure(false, false);
+  await disconnected;
+  await expect.poll(listeners).toBe(before);
   mock.setMode('normal');
   mock.finishAll();
   await idle();
@@ -122,6 +69,11 @@ test('approving a repair can start another model request and requires API permis
   for (const index of [0, 2]) store.editPart(revision(), turns[index].id, 'user', `Correction ${index}.`);
   const jobId = await start('repair');
   expect(store.contexts.job(jobId).status).toBe('awaiting_review');
+  expect(await client.call('ore_read', { action: 'wait_for_operation', input: { operationId: jobId } }))
+    .toMatchObject({ value: { status: 'awaiting_review', needsInput: 'repair_action', timedOut: false } });
+  const compactJob = await client.call('ore_read', { action: 'job', id: jobId });
+  expect(compactJob.value).toMatchObject({ job: { id: jobId, status: 'awaiting_review' } });
+  expect(JSON.stringify(compactJob)).not.toContain('repairPrompt');
   const approve = { action: 'repair_action', id: jobId, input: { action: 'approve', revision: revision(), requestId: randomUUID() } };
   await configure(false);
   expect(await client.call('ore_edit', approve)).toMatchObject(apiDenied);
@@ -167,6 +119,8 @@ test('edits leave automatic guidance configured and only request it while API pe
   await idle();
   expect(store.readTurns('main')[0].user.text).toBe('I listen.');
   expect(mock.requests).toHaveLength(1);
+  const observed = await client.call('ore_read', { action: 'wait_for_operation', input: { operationId: command.input.requestId, kind: 'guidance' } });
+  expect(observed.value).toMatchObject({ kind: 'guidance', status: 'updated', timedOut: false });
   const reasoning = await client.call('ore_read', { action: 'reasoning', chatId: 'main', source: 'guidance', id: command.input.requestId });
   expect(reasoning.value).toEqual({ text: 'Reviewing the edit.' });
 });
@@ -220,4 +174,37 @@ test('model discovery and connection diagnostics respect API permission and neve
   expect(moved).toMatchObject({ isError: true, value: { code: 'saved_key_endpoint_changed' } });
   expect(other.modelRequests).toHaveLength(0);
   expect(JSON.stringify([discovered, diagnostic, moved])).not.toContain('synthetic-story-key');
+});
+
+test('a bounded wait releases the observer, preserves the running call and reports the final state', async () => {
+  const { mock, connect, revision, idle } = await fixture();
+  mock.setMode('hold');
+  const client = await connect(true);
+  const sent = await client.call('ore_generate', {
+    action: 'send', chatId: 'main', input: { requestId: randomUUID(), text: 'Light the candle.', revision: revision() },
+  });
+  const { generationId } = acceptedGeneration.parse(sent.value);
+  const wait = (timeoutSeconds: number) => client.call('ore_read', {
+    action: 'wait_for_operation', input: { operationId: generationId, timeoutSeconds },
+  });
+  await expect.poll(() => mock.requests.length).toBe(1);
+  expect(await wait(0.025)).toMatchObject({ isError: false, value: { timedOut: true, status: 'running' } });
+  const observation = wait(5);
+  expect(await wait(0)).toMatchObject({ value: { timedOut: true } });
+  mock.setMode('normal');
+  mock.finishAll();
+  expect(await observation).toMatchObject({ value: { timedOut: false, status: 'succeeded', kind: 'generation' } });
+  await idle();
+  expect(await wait(0)).toMatchObject({ value: { timedOut: false, status: 'succeeded', revision: revision() } });
+  expect(mock.requests).toHaveLength(1);
+  const request = { action: 'request', chatId: 'main', source: 'generation', id: generationId };
+  const compact = await client.call('ore_read', request);
+  expect(compact.value).toHaveProperty('request.estimatedInput');
+  expect(JSON.stringify(compact)).not.toContain('Light the candle.');
+  const full = await client.call('ore_read', { ...request, input: { detail: 'full' } });
+  expect(full.value).toHaveProperty('request.body', mock.requests[0].body);
+  const preview = await client.call('ore_read', { action: 'preview', chatId: 'main', input: { revision: revision() } });
+  expect(preview.value).toHaveProperty('allocations');
+  expect(preview.value).not.toHaveProperty('body');
+  expect(mock.requests).toHaveLength(1);
 });

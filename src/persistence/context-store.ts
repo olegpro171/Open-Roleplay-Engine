@@ -50,10 +50,20 @@ export class ContextStore {
   running(chatId?: string): boolean {
     return Boolean(chatId ? this.sqlite.prepare("SELECT id FROM context_jobs WHERE chat_id = ? AND json_extract(data, '$.status') = 'running'").get(chatId) : this.sqlite.prepare("SELECT id FROM context_jobs WHERE json_extract(data, '$.status') = 'running'").get());
   }
+  savedSelection(chatId: string): Omit<ContextState, 'summaries'> {
+    const row = this.sqlite.prepare<[string], JsonRow & { revision: number }>('SELECT data, revision FROM context_states WHERE chat_id = ?').get(chatId);
+    const { selected, archivedTurnIds } = row ? JSON.parse(row.data) as ContextState : emptyContextState();
+    return { selected: selected ?? [], archivedTurnIds: archivedTurnIds ?? [], revision: row?.revision ?? 0 };
+  }
   savedState(chatId: string): ContextState {
-    const row = this.sqlite.prepare('SELECT data, revision FROM context_states WHERE chat_id = ?').get(chatId) as (JsonRow & { revision: number }) | undefined;
-    const summaries = (this.sqlite.prepare('SELECT data FROM summaries WHERE chat_id = ? ORDER BY rowid').all(chatId) as JsonRow[]).map(row => JSON.parse(row.data) as SummaryNode);
-    return { ...emptyContextState(), ...(row ? JSON.parse(row.data) as ContextState : {}), revision: row?.revision ?? 0, summaries };
+    const summaries = this.sqlite.prepare<[string], JsonRow>('SELECT data FROM summaries WHERE chat_id = ? ORDER BY rowid').all(chatId).map(row => JSON.parse(row.data) as SummaryNode);
+    return { ...this.savedSelection(chatId), summaries };
+  }
+  // Provenance is sufficient to check freshness. Load approved prose only
+  // for summaries in the requested page, never all historical versions.
+  summaryMetadata(chatId: string) {
+    const rows = this.sqlite.prepare<[string], JsonRow>("SELECT json_remove(data, '$.text') AS data FROM summaries WHERE chat_id = ? ORDER BY rowid").iterate(chatId);
+    return Array.from(rows, row => JSON.parse(row.data) as Omit<SummaryNode, 'text'>);
   }
   approvedSummaryText(chatId: string, ref: SummaryRef): string {
     return readApprovedSummaryText(this.sqlite, chatId, ref);
@@ -145,13 +155,28 @@ export class ContextStore {
     }
   }
   sourceRequest(chatId: string, ref: SummaryRef): RequestPreview | null {
-    const row = this.sqlite.prepare("SELECT context_steps.data FROM context_steps JOIN context_jobs ON context_jobs.id = context_steps.job_id WHERE context_jobs.chat_id = ? AND json_extract(context_steps.data, '$.result.id') = ? AND json_extract(context_steps.data, '$.result.revision') = ? AND json_type(context_steps.data, '$.request') = 'object' ORDER BY context_steps.rowid DESC LIMIT 1").get(chatId, ref.id, ref.revision) as JsonRow | undefined;
-    if (row) return (JSON.parse(row.data) as ContextStep).request;
-    const inherited = this.sqlite.prepare('SELECT fork_source_request AS data FROM summaries WHERE chat_id = ? AND id = ? AND revision = ? AND fork_source_request IS NOT NULL')
-      .get(chatId, ref.id, ref.revision) as JsonRow | undefined;
-    if (inherited) return JSON.parse(inherited.data) as RequestPreview;
-    const node = nodeFor(this.store.engineSnapshot(chatId).context, ref);
-    return node?.basedOn ? this.sourceRequest(chatId, node.basedOn) : null;
+    const request = this.sqlite.prepare<[string, string, number], JsonRow>(`
+      SELECT context_steps.data FROM context_steps JOIN context_jobs ON context_jobs.id = context_steps.job_id
+      WHERE context_jobs.chat_id = ? AND json_extract(context_steps.data, '$.result.id') = ?
+        AND json_extract(context_steps.data, '$.result.revision') = ? AND json_type(context_steps.data, '$.request') = 'object'
+      ORDER BY context_steps.rowid DESC LIMIT 1`);
+    const version = this.sqlite.prepare<[string, string, number], { inherited: string | null; basedOn: string | null }>(`
+      SELECT fork_source_request AS inherited, json_extract(data, '$.basedOn') AS basedOn
+      FROM summaries WHERE chat_id = ? AND id = ? AND revision = ?`);
+    // A chain of manual edits shares the original extraction. Follow its
+    // revision links without reading every turn and alternative at each step.
+    let current = ref;
+    const visited = new Set<string>();
+    while (!visited.has(refKey(current))) {
+      visited.add(refKey(current));
+      const row = request.get(chatId, current.id, current.revision);
+      if (row) return (JSON.parse(row.data) as ContextStep).request;
+      const item = version.get(chatId, current.id, current.revision);
+      if (item?.inherited) return JSON.parse(item.inherited) as RequestPreview;
+      if (!item?.basedOn) return null;
+      current = JSON.parse(item.basedOn) as SummaryRef;
+    }
+    throw new AppError(422, 'invalid_context', message('errors.memory_dependencies_form_a_cycle_review_the_conflicting'));
   }
   private saveJob(job: ContextJob) { this.sqlite.prepare('UPDATE context_jobs SET data = ? WHERE id = ?').run(JSON.stringify(job), job.id); }
   private saveStep(step: ContextStep) { this.sqlite.prepare('UPDATE context_steps SET data = ? WHERE id = ?').run(JSON.stringify(step), step.id); }

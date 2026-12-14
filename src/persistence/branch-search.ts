@@ -64,6 +64,10 @@ function collectGroups(sqlite: Database.Database, chatId: string, query: BranchS
   const archived = new Set(archivedTurnIds);
   const needsTurns = query.query && query.scope !== 'summaries' && query.status !== 'retained';
   const ordinals = new Map<string, number>();
+  const variants = (query.includeVariants || query.variantsOnly) && query.part !== 'user'
+    ? sqlite.prepare<[string,string], { id: string; text: string; revision: number }>(`
+        SELECT id,text,source_revision AS revision FROM response_variants
+        WHERE turn_id=? AND id<>? ORDER BY rowid`) : null;
   if (needsTurns) {
     // SQLite yields one turn at a time. Never materialize the full transcript or variant history.
     const rows = sqlite.prepare<[string], SearchTurn>(`
@@ -78,13 +82,24 @@ function collectGroups(sqlite: Database.Database, chatId: string, query: BranchS
       ordinals.set(turn.id, ordinal);
       const status = archived.has(turn.id) ? 'archived' : 'active';
       if (query.status !== 'all' && query.status !== status) continue;
+      if ((query.fromTurn && ordinal < query.fromTurn) || (query.toTurn && ordinal > query.toTurn)) continue;
       checkSelectedReply(Boolean(turn.complete), turn.assistant, turn.selected);
       for (const part of ['user', 'assistant'] as const) {
+        if (query.variantsOnly || (query.part && part !== query.part)) continue;
         const count = matchCount(turn[part], pattern);
         if (count) groups.push({ count, source: {
           kind: 'turn', id: turn.id, part, partRevision: part === 'user' ? turn.userRevision : turn.assistantRevision,
           selectedVariantId: turn.selectedVariantId, status, firstTurn: ordinal, lastTurn: ordinal,
         } });
+      }
+      if (variants && turn.selectedVariantId) {
+        for (const variant of variants.iterate(turn.id, turn.selectedVariantId)) {
+          const count = matchCount(variant.text, pattern);
+          if (count) groups.push({ count, source: {
+            kind: 'turn', id: turn.id, part: 'assistant', partRevision: variant.revision,
+            selectedVariantId: turn.selectedVariantId, variantId: variant.id, status, firstTurn: ordinal, lastTurn: ordinal,
+          } });
+        }
       }
     }
   } else {
@@ -103,17 +118,21 @@ function collectGroups(sqlite: Database.Database, chatId: string, query: BranchS
       const isLatest = !latest.has(node.id);
       if (isLatest) latest.set(node.id, node.revision);
       links.set(refKey(node), { children: node.children, corrections: node.corrections });
-      const count = query.query && query.scope !== 'turns' && (isLatest || query.includeHistorical) ? matchCount(node.text, pattern) : 0;
+
       // Retained imports can contain reordered or deleted source turns, even whole missing ranges.
       let first = Infinity, last = 0;
+      let overlaps = !query.fromTurn && !query.toTurn;
       for (const { turnId } of node.turns) {
         const ordinal = ordinals.get(turnId);
         if (ordinal !== undefined) {
           first = Math.min(first, ordinal);
           last = Math.max(last, ordinal);
+          if (ordinal >= (query.fromTurn ?? 1) && ordinal <= (query.toTurn ?? Infinity)) overlaps = true;
         }
       }
-      summaries.push({ count, source: {
+      const matches = query.query && query.scope !== 'turns' && (isLatest || query.includeHistorical)
+        && (!query.level || query.level === node.level) && overlaps;
+      summaries.push({ count: matches ? matchCount(node.text, pattern) : 0, source: {
         kind: 'summary', id: node.id, revision: node.revision, level: node.level,
         firstTurn: Number.isFinite(first) ? first : 0, lastTurn: last,
       } });
@@ -184,6 +203,7 @@ export function searchBranch(sqlite: Database.Database, chatId: string, query: B
     const hits: BranchSearchHit[] = [];
     const readTurn = sqlite.prepare<[string, string], Pick<SearchTurn, 'user' | 'assistant'>>(
       'SELECT user_text AS user, assistant_text AS assistant FROM turns WHERE chat_id = ? AND id = ?');
+    const readVariant = sqlite.prepare<[string, string], { text: string }>('SELECT text FROM response_variants WHERE turn_id = ? AND id = ?');
     const spans = new Map<string, SummarySpan>();
     let index = 0;
     for (const group of groups) {
@@ -201,7 +221,8 @@ export function searchBranch(sqlite: Database.Database, chatId: string, query: B
       if (index + group.count > offset && hits.length < branchSearchPageSize) {
         const { source } = group;
         // A matched turn is still present in this same SQLite read transaction.
-        const text = source.kind === 'summary' ? readApprovedSummaryText(sqlite, chatId, source) : readTurn.get(chatId, source.id)![source.part];
+        const text = source.kind === 'summary' ? readApprovedSummaryText(sqlite, chatId, source)
+          : source.variantId ? readVariant.get(source.id, source.variantId)!.text : readTurn.get(chatId, source.id)![source.part];
         addHits(hits, source, text, pattern, Math.max(0, offset - index));
       }
       index += group.count;

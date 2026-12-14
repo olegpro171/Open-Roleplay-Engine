@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { appearanceStatusSchema } from '../shared/appearance.js';
 import { authorNoteStatusSchema } from '../shared/author-note.js';
 import { dataCommandSchema } from '../shared/backups.js';
-import { branchSearchQuerySchema } from '../shared/branch-search.js';
+import { analysisInput, compareInput, loreInput } from './operator-inspection.js';
+import { libraryFilter, detailInput } from './operator-output.js';
+import { readActions } from './operator-reads.js';
+import { waitSchema } from './operator-wait.js';
+import { libraryActions } from './operator-library.js';
+import { librarySearch, operatorSearch } from './operator-search.js';
+import { manualTurnSchema, manualVariantSchema } from '../shared/manual-turns.js';
 import { copyBranchSchema, deleteChatSchema, renameBranchSchema } from '../shared/branches.js';
 import { chatBehaviorStatusSchema } from '../shared/chat-behavior.js';
 import { chatDefaultCommandSchema } from '../shared/chat-defaults.js';
@@ -18,7 +24,7 @@ import { protectedFilePasswordSchema } from '../shared/protected-files.js';
 import { regenerationDraftSaveSchema } from '../shared/regeneration-draft.js';
 import { inspectorHistoryQuery } from '../shared/request-history.js';
 import { summaryImportCommandSchema } from '../shared/summary-file.js';
-import { transcriptQuerySchema, turnPinSchema } from '../shared/transcript.js';
+import { turnPinSchema } from '../shared/transcript.js';
 import { diagnoseCommand, modelsCommand, prepareCommand, repairCommand, selectionCommand } from './command-schemas.js';
 
 export type Permission = keyof OperatorPermissions;
@@ -46,31 +52,34 @@ const put = (path: string, input: Action['input'], permissions?: Permission[]): 
 const patch = (path: string, input: Action['input']): Action => ({ method: 'PATCH', path, input });
 const remove = (path: string, input: Action['input']): Action => ({ method: 'DELETE', path, input });
 
-// Only named operations are reachable. Writes use the corresponding web
-// handler for validation, revisions, coordination and notifications.
+// Only named operations are reachable. /operator paths are in-process only.
 export const operatorGroups: Record<string, Group> = {
   ore_read: {
-    description: 'Read saved ORE state. Start with list_chats and list_library. Use story for the latest turns, search for older text and memory for summaries. Use library with input {kind,id} for one record.',
+    description: 'Read saved ORE state. Start with list_chats, overview and list_library. story and memory default to compact. Use detail full for web snapshots. Use story for the latest turns, search for older text and memory for summaries. Use library with input {kind,id,fields?} for one record. Pass the parent library record as id for entries, blocks and greetings.',
     permissions: [],
     actions: {
       list_chats: read(library), list_library: read(library),
-      library: read(library, '{kind, id?} where kind is characters, personas, prompts, contexts, connections, lorebooks, tags, characterTags, characterPictures, dates, builtinPresets or lorebookUses'),
-      story: read(chat + '/story', transcriptQuerySchema),
-      search: post(chat + '/search', branchSearchQuerySchema),
-      pins: read(chat + '/pins'), turn_source: read(turn + '/source', revision),
+      library: read(library, libraryFilter),
+      ...readActions,
+      compare_generations: read('/operator/:chatId/compare', compareInput),
+      inspect_lore: read('/operator/:chatId/lore', loreInput), analyze_prompt: read('/operator/:chatId/analyze', analysisInput),
+      ...libraryActions.ore_read,
+      wait_for_operation: read('/operator/wait', waitSchema),
+      search: read('/operator/:chatId/search', operatorSearch), search_library: read('/operator/search-library', librarySearch),
+      pins: read(chat + '/pins', detailInput), turn_source: read(turn + '/source', revision),
       draft: read(chat + '/draft'), regeneration_draft: read(chat + '/regeneration-draft'),
       suggestion: read(chat + '/suggestions/:sessionId', '{selected? or version?}'),
       author_note: read(chat + '/author-note'),
       guidance_versions: read(chat + '/guidance/versions', '{before?}'),
       compare_guidance: read(chat + '/guidance/versions/:version'),
-      preview: post(chat + '/preview', '{revision, text?, opening?:true, continuationTurnId?, inspection?:boolean, detail?:"estimate"|"full"}'),
+      preview: post(chat + '/preview', '{revision, text?, opening?:true, continuationTurnId?, inspection?:boolean, detail?:"compact" (estimate, default)|"estimate"|"full"}'),
       prompt_diagnostics: post(chat + '/prompt-diagnostics', '{revision, settings} as in change_selections'),
       requests: read(chat + '/requests', inspectorHistoryQuery),
-      request: read(request), response: read(request + '/response'), reasoning: read(request + '/reasoning'),
+      request: read(request, detailInput), response: read(request + '/response'), reasoning: read(request + '/reasoning'),
       generations: read(chat + '/generations', generationPageSchema),
       generation_reasoning: read(chat + '/generations/:id/reasoning'),
-      memory: read(chat + '/tools'), memory_plan: read(memory + '/plan'),
-      job: read(job), job_progress: read(job + '/progress'), job_frames: read(memory + '/jobs/:id/frames'),
+      memory_plan: read(memory + '/plan', detailInput),
+      job: read(job, detailInput), job_progress: read(job + '/progress'), job_frames: read(memory + '/jobs/:id/frames', detailInput),
       job_deletion: read(job + '/deletion'),
       summary_tokens: read(memory + '/summaries/:id/versions/:revision/token-count'),
       selection_impact: post(chat + '/settings/memory-impact', '{revision,contextPresetId:string|null}'),
@@ -93,9 +102,11 @@ export const operatorGroups: Record<string, Group> = {
     },
   },
   ore_edit: {
-    description: 'Create and change stories, branches, turns, drafts, summaries and library records. edit_turn uses part user or assistant. With API access off, edits skip automatic guidance. Imports take content supplied by the client, never filesystem paths.',
+    description: 'Create and change stories, branches, turns, drafts, summaries and library records. add_turn and add_variant save handwritten replies without generation. add_variant selects by default. edit_turn uses part user or assistant. With API access off, edits skip automatic guidance. Imports take content supplied by the client, never filesystem paths.',
     permissions: ['edit'],
     actions: {
+      ...libraryActions.ore_edit,
+      add_variant: post(turn + '/variants', manualVariantSchema), add_turn: post(chat + '/manual-turns', manualTurnSchema),
       create_chat: post('/chats', createChatSchema),
       change_selections: put(chat + '/selections', selectionCommand),
       import_chat: post('/chats/import', importChatSchema),
@@ -131,7 +142,7 @@ export const operatorGroups: Record<string, Group> = {
     },
   },
   ore_generate: {
-    description: 'Start ORE provider work, including normal memory preparation, retries and possible charges. Pass a fresh UUID requestId and reuse it only for an identical retry. Poll story or job_progress for completion.',
+    description: 'Start ORE provider work, including normal memory preparation, retries and possible charges. Pass a fresh UUID requestId and reuse it only for an identical retry. Use wait_for_operation with generationId or jobId as operationId to observe completion.',
     permissions: ['edit', 'api'],
     actions: {
       send: post(chat + '/turns', submissionSchema), retry: post(chat + '/retry', retrySchema),
@@ -153,6 +164,7 @@ export const operatorGroups: Record<string, Group> = {
     description: 'Permanently remove saved ORE data. For library deletion first read library_deletion and use its action token and choice. For wipe use wipe_preview.',
     permissions: ['delete'],
     actions: {
+      ...libraryActions.ore_delete,
       delete_chat: remove(chat, deleteChatSchema), delete_branch: remove(chat + '/branch', revision),
       delete_turn: remove(turn, '{revision,memoryImpactToken?} from turn_deletion_impact'),
       clear_memory: post(memory + '/clear', revision),
@@ -184,7 +196,7 @@ export const operatorGroups: Record<string, Group> = {
 
 export function additionalPermissions(action: string, input: Record<string, unknown>): Permission[] {
   const result: Permission[] = [];
-  if (input.kind === 'connections' && ['create_record', 'update_record', 'delete_record'].includes(action)) result.push('connections');
+  if (input.kind === 'connections' && ['create_record', 'update_record', 'patch_record', 'delete_record'].includes(action)) result.push('connections');
   const removePicture = action === 'update_record' && z.object({ mode: z.literal('remove') }).safeParse(input.picture).success;
   if (removePicture || input.memoryImpactToken !== undefined || (action === 'resolve_refusals' && input.action === 'delete')
     || (action === 'import_summaries' && input.token !== undefined) || (action === 'update_builtin' && input.confirmModified === true)) result.push('delete');

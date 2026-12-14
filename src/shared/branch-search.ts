@@ -15,7 +15,13 @@ export const branchSearchQuerySchema = z.strictObject({
   offset: z.number().int().nonnegative().default(0),
   revision: revisionSchema.optional(),
 });
-export type BranchSearchQuery = z.infer<typeof branchSearchQuerySchema>;
+// Extended filters are opt-in. Browser searches keep their existing scope.
+export const filteredSearchSchema = branchSearchQuerySchema.extend({
+  fromTurn: z.number().int().positive().optional(), toTurn: z.number().int().positive().optional(),
+  level: z.number().int().positive().optional(), part: z.enum(['user', 'assistant']).optional(),
+  includeVariants: z.boolean().optional(), variantsOnly: z.boolean().optional(),
+}).refine(q => !q.fromTurn || !q.toTurn || q.fromTurn <= q.toTurn, 'Invalid turn range');
+export type BranchSearchQuery = z.infer<typeof filteredSearchSchema>;
 export type BranchSearchStatus = Exclude<BranchSearchQuery['status'], 'all'>;
 
 export type BranchSearchSource = {
@@ -23,7 +29,7 @@ export type BranchSearchSource = {
   firstTurn: number;
   lastTurn: number;
 } & (
-  | { kind: 'turn'; id: string; part: 'user' | 'assistant'; partRevision: number; selectedVariantId: string | null; status: 'active' | 'archived' }
+  | { kind: 'turn'; id: string; part: 'user' | 'assistant'; partRevision: number; selectedVariantId: string | null; variantId?: string; status: 'active' | 'archived' }
   | { kind: 'summary'; id: string; revision: number; level: number; latest: boolean; status: BranchSearchStatus }
 );
 export type BranchSearchHit = BranchSearchSource & {

@@ -2422,6 +2422,9 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .regeneration-field > [role=status]{justify-self:center}
 .regeneration-field button{display:block;margin:4px 0 0 auto}
 .regeneration-dialog textarea{display:block}
+.manual-turn-dialog { max-width:720px; }
+.manual-turn-dialog label { margin-block-end:16px; }
+.manual-turn-dialog .actions { justify-content:flex-end; }
 .regeneration-dialog textarea::placeholder{color:var(--muted);opacity:1}
 .regeneration-swipes{margin-block:8px 12px;overflow-wrap:anywhere}
 .regeneration-swipes > .checkbox{min-block-size:44px;inline-size:fit-content;max-inline-size:100%}

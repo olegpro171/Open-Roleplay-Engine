@@ -9,7 +9,7 @@ import { ReasoningDialog, type ReasoningProps } from './Reasoning';
 import { ResponseVariants } from './ResponseVariants';
 import { TurnActionButton } from './TurnActionButton';
 
-export function TurnControls({ latest, turn, revision, transcriptFrame, locked, editing, inputVisible, action, regenerateShortcut, continuing, reasoning, select, edit, remove, fork, pin }: {
+export function TurnControls({ latest, turn, revision, transcriptFrame, locked, editing, inputVisible, action, regenerateShortcut, continuing, reasoning, select, edit, remove, fork, pin, write }: {
   latest: boolean;
   turn: TranscriptTurn;
   revision: number;
@@ -25,6 +25,7 @@ export function TurnControls({ latest, turn, revision, transcriptFrame, locked, 
   select: (id: string) => Promise<boolean>;
   edit: (part: 'user' | 'assistant') => void;
   remove: () => void;
+  write?: () => void;
   pin?: { disabled: boolean; toggle: () => void };
   fork?: { disabled: boolean; open: () => void };
 }) {
@@ -59,6 +60,8 @@ export function TurnControls({ latest, turn, revision, transcriptFrame, locked, 
           onClick={() => setInspectedGeneration(reasoning.generationId)}><Icon name="LightBulb" />{t('reasoning.show_reasoning')}</button>}
         {fork && <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
           disabled={locked || editing || fork.disabled} onClick={fork.open}><Icon name="GitBranch" />{t('branches.fork')}</button>}
+        <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
+          disabled={!write} onClick={write}><Icon name="Plus" />{t(turn.complete ? 'manual.variant' : 'manual.pending')}</button>
         <button {...storyShortcutProps(latest ? 'remove' : undefined)} type="button" className="secondary turn-action-delete" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
           disabled={locked} onClick={remove}><Icon name="TrashOutline" />{t('app.delete_turn_2')}</button>
       </ActionMenu>

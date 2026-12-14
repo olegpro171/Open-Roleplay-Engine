@@ -64,6 +64,8 @@ import { useRegenerationDraft } from './useRegenerationDraft';
 import { regenerateResponse, usePreviousSwipesPreference } from './regenerate-response';
 import { continueResponse } from './continue-response';
 import { TurnControls } from './TurnControls';
+import { isManualVariant } from '../shared/manual-turns';
+import { ManualTurnDialog, type ManualTarget } from './ManualTurnDialog';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { ChatMessage } from './ChatMessage';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -296,9 +298,10 @@ export function App() {
   const editMatch = useRef<TurnHit | null>(null);
   const [jumpTarget, setJumpTarget] = useState<TranscriptJump | null>(null);
   const [branchDialog, setBranchDialog] = useState<{ through?: { id: string; ordinal: number } } | null>(null);
+  const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null);
   const [viewGuideVersion, setViewGuideVersion] = useState<number | null>(null);
   const [authorNoteOpen, setAuthorNoteOpen] = useState(false);
-  useEffect(() => { setAuthorNoteOpen(false); setBranchDialog(null); }, [chatId, tab]);
+  useEffect(() => { setAuthorNoteOpen(false); setBranchDialog(null); setManualTarget(null); }, [chatId, tab]);
   useEffect(() => {
     if (view !== 'memory') setSummaryTarget(null);
     if (view !== 'story' || dataChanged || !session?.authenticated) {
@@ -924,6 +927,8 @@ export function App() {
     : canSendTurn && (Boolean(unconfirmed) || hasDraft || Boolean(continuationTarget && !continuationBlocked));
   const canGenerateOpening = canStartAction && !memoryStale && snapshot?.totalTurns === 0;
   const canImpersonate = canStartAction && !impersonateMemoryStale && !pending && !drafts.unconfirmedRequestId;
+  const canWriteManual = Boolean(snapshot && !snapshot.memory.awaitingReview && !connectionWarning && !busy && !working
+    && !authorNote.pending && !dataChanged && !edit && !drafts.unconfirmedRequestId);
   const automaticGuidanceEnabled = snapshot?.settings.authorNote?.automaticGuidanceEnabled === true;
   const guidanceSavePending = authorNote.pending && (automaticGuidanceEnabled || authorNote.draft?.automaticGuidanceEnabled);
   const canSaveEdit = Boolean(composerEdit && snapshot?.id === chatId && !busy && !working && !dataChanged && !guidanceSavePending);
@@ -1517,7 +1522,8 @@ export function App() {
             const match = locatedTurn?.id === turn.id && locatedTurn.partRevision === turn[locatedTurn.part].revision
               && turn[locatedTurn.part].text.slice(locatedTurn.start, locatedTurn.end) === locatedTurn.match ? locatedTurn : null;
             return <article className="turn" key={turn.id} data-turn-id={turn.id} aria-label={t("app.turn", { ordinal: turn.ordinal })}>
-            <div className="turn-heading"><span className="turn-number">{turn.pinned && <span className="turn-pinned" title={t('pins.pinned')}><Icon name="Bookmark" /><span className="sr-only">{t('pins.pinned')}</span></span>}{t("app.turn_2", { ordinal: turn.ordinal, value: turn.complete ? summariesEnabled && turn.archived ? t("interface.archived") : '' : t("interface.pending") })}</span>
+            <div className="turn-heading"><span className="turn-number">{turn.pinned && <span className="turn-pinned" title={t('pins.pinned')}><Icon name="Bookmark" /><span className="sr-only">{t('pins.pinned')}</span></span>}{t("app.turn_2", { ordinal: turn.ordinal, value: turn.complete ? summariesEnabled && turn.archived ? t("interface.archived") : '' : t("interface.pending") })}
+              {!generating && isManualVariant(turn.assistant.variantId) && <span>{t('manual.label')}</span>}</span>
               {usageGeneration && <TurnUsage usage={usageGeneration.usage}
                 title={t(usageGeneration.kind === 'continuation' ? 'continue.usage' : 'app.provider_reported_counts_for_the_saved_response')} />}
             </div>
@@ -1560,6 +1566,8 @@ export function App() {
                   }
                   : null}
               select={id => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/turns/${turn.id}/variants/${id}/select`, 'POST', { revision: snapshot.revision }))}
+              write={canWriteManual ? () => setManualTarget({ chatId: snapshot.id, revision: snapshot.revision,
+                turnId: turn.id, kind: turn.complete ? 'variant' : 'pending' }) : undefined}
               edit={part => beginTurnEdit(snapshot, turn, part)}
               remove={() => {
                 const path = `/chats/${snapshot.id}/turns/${turn.id}`;
@@ -1622,7 +1630,7 @@ export function App() {
               <ActionMenu placement="composer" focusMode={keyboardViewport ? 'editing' : 'item'} label={t('impersonate.more')}
                 triggerRef={composerNotices.trigger} triggerIcon={hasHiddenNotices ? 'ErrorOutline' : undefined}
                 triggerDescription={hasHiddenNotices ? showComposerNotices : undefined}
-                disabled={!hasHiddenNotices && !composerEdit && !canImpersonate} revision={snapshot.revision}>
+                disabled={!hasHiddenNotices && !composerEdit && !canImpersonate && !canWriteManual} revision={snapshot.revision}>
                 {hasHiddenNotices && <button type="button" className="secondary" role="menuitem" tabIndex={-1}
                   onClick={event => composerNotices.restore(event.detail === 0)}>
                   <Icon name="ErrorOutline" />{showComposerNotices}
@@ -1631,6 +1639,11 @@ export function App() {
                   aria-keyshortcuts={mobileKeyboard ? undefined : macKeyboard ? 'Meta+I' : 'Control+I'} onClick={requestImpersonation}>
                   {t('impersonate.action')}
                   {!mobileKeyboard && <kbd className="composer-action-shortcut" aria-hidden="true">{macKeyboard ? '⌘I' : 'Ctrl+I'}</kbd>}
+                </button>
+                <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={!canWriteManual} aria-haspopup="dialog"
+                  onClick={() => setManualTarget({ chatId: snapshot.id, revision: snapshot.revision, ...(snapshot.latestTurn && !snapshot.latestTurn.complete
+                    ? { kind: 'pending', turnId: snapshot.latestTurn.id } : { kind: 'turn' }) })}>
+                  {t(pending ? 'manual.pending' : 'manual.turn')}
                 </button>
               </ActionMenu>
             </div>
@@ -1710,6 +1723,8 @@ export function App() {
           {summariesEnabled && <button type="button" className="secondary" onClick={() => setTab('memory')}>{t('app.inspect_memory')}</button>}
         </InlineNotice>} />
     </ChatWorkspace>}
+    {manualTarget && manualTarget.chatId === chatId && view === 'story' &&
+      <ManualTurnDialog target={manualTarget} disabled={!canWriteManual} save={branchCommand} close={() => setManualTarget(null)} />}
     {branchDialog && activeBranch?.id === chatId && tab === 'story' && <ChatBranches key={activeBranch.id} current={{ ...activeBranch, revision: snapshot?.revision ?? activeBranch.revision }}
       branches={chatBranches} fork={branchDialog.through} locked={authorNote.pending} close={() => setBranchDialog(null)}
       open={id => openChat(id)} refresh={refresh} />}

@@ -19,6 +19,7 @@ import { refreshContext } from '../src/core/context-refresh.js';
 import { savedReplacement } from '../src/core/context-reuse.js';
 import { sourceOf } from '../src/core/context.js';
 import { parseLoreDirectives } from '../src/core/lorebook-directives.js';
+import type { LoreTrigger } from '../src/core/lorebook.js';
 import { LoreRegexPool } from '../src/server/lore-regex.js';
 import { resolveRequestLore } from '../src/server/lore-resolution.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
@@ -64,6 +65,31 @@ function measure(snapshot: Pick<ChatSnapshot, 'connection' | 'settings' | 'turns
 }
 
 describe('frozen lore across request and memory representations', () => {
+  it('can trace first primary triggers without changing saved lore or advancing match state', async () => {
+    const f = fixture([
+      loreEntry('literal', { keys: ['absent', '{{char}}'], scanDepth: 2, content: 'A hidden letter.' }),
+      loreEntry('pattern', { useRegex: true, keys: ['missing', '/^sealed/iu'], scanDepth: 1 }),
+      loreEntry('child', { keys: ['letter'], scanDepth: 0 }),
+      loreEntry('excluded', { keys: ['sealed'], selective: true, secondaryKeys: ['absent'] }),
+    ], defaultPrompt, [
+      { user: 'Hello', assistant: 'No secret here.', complete: true },
+      { user: 'MIRA', assistant: 'Sealed envelope.', complete: true },
+    ]);
+    const snapshot = f.snapshot();
+    const trace = new Map<string, LoreTrigger>();
+    const resolved = await resolveRequestLore(snapshot, f.pool, undefined, trace);
+    expect(resolved).toEqual(await resolveRequestLore(snapshot, f.pool));
+    const outcomes = resolved!.outcomes;
+    const source = (name: string) => outcomes.find(outcome => outcome.name === name)!.id;
+    const turnId = snapshot.turns[1].id;
+    expect(trace.get(source('literal'))).toEqual({ key: 'Mira', turnId, role: 'user' });
+    expect(trace.get(source('pattern'))).toEqual({ key: '/^sealed/iu', turnId, role: 'assistant' });
+    expect(trace.get(source('child'))).toEqual({ key: 'letter', entryId: source('literal') });
+    expect(trace.get(source('excluded'))).toEqual({ key: 'sealed', turnId, role: 'assistant' });
+    expect(outcomes.find(outcome => outcome.name === 'excluded')?.reason).toBe('secondary_condition');
+    expect(f.snapshot().loreState?.entries).toEqual({});
+  });
+
   it('admits lore from Impersonate guidance like pending Send input and advances matches only on Send', async () => {
     const draft = 'I ask about the harbor.';
     const f = fixture([
@@ -233,6 +259,9 @@ describe('frozen lore across request and memory representations', () => {
     const without = measure({ ...base, sources: { ...base.sources, lorebook: null } });
     const constrained = { ...base, settings: { ...base.settings, targetInputTokens: without.budget.inputTokens } };
     const snapshot = await f.withLore(constrained);
+    const trace = new Map<string, LoreTrigger>();
+    expect(await resolveRequestLore(constrained, f.pool, undefined, trace)).toEqual(snapshot.loreResolution);
+    expect(trace.size).toBe(0);
     expect(snapshot.loreResolution?.pressure).toBe(true);
     expect(snapshot.loreResolution?.outcomes.map(value => [value.name, value.status, value.reason])).toEqual([['optional', 'excluded', 'pressure'], ['child', 'excluded', 'no_match']]);
     const relaxed = measure({ ...snapshot, settings: { ...snapshot.settings, targetInputTokens: 50000 } });

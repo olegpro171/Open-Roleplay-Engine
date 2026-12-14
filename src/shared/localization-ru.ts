@@ -7,6 +7,14 @@ type PluralBase = { [K in EnglishKey]: K extends `${infer Base}_one`
 type RussianKey = EnglishKey | `${PluralBase}_${'few' | 'many'}`;
 
 export const russianMessages = {
+  "manual.label": "ВРУЧНУЮ",
+  "manual.variant": "Добавить вариант ответа",
+  "manual.pending": "Написать ответ",
+  "manual.turn": "Добавить ход вручную",
+  "manual.user": "Сообщение игрока (необязательно)",
+  "manual.response": "Ответ",
+  "manual.select": "Выбрать этот вариант",
+  "manual.completed_required": "Добавить вариант ответа можно только к завершённому ходу.",
   "guidance.title": "Автоматические указания",
   "guidance.dialog_title": "Указания",
   "guidance.close": "Закрыть указания",

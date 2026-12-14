@@ -562,3 +562,114 @@ it.each([false, true])('upgrades populated schema 10 atomically and preserves le
   expect(after.revision).toBe(before.revision);
   expect(f.store.sqlite.pragma('foreign_key_check')).toEqual([]);
 });
+
+describe('handwritten responses', () => {
+  it('keeps selected memory intact until a manual alternative becomes active and restores freshness on return', () => {
+    const f = fixture(2);
+    const first = f.state().turns[0];
+    const node: SummaryNode = { id: randomUUID(), revision: 0, level: 1, text: 'The first scene.', turns: [sourceOf(first)],
+      children: [], prior: [], approved: true, manual: false, createdAt: '' };
+    f.store.sqlite.prepare('INSERT INTO summaries(id, revision, chat_id, data) VALUES (?, ?, ?, ?)').run(node.id, 0, 'main', JSON.stringify(node));
+    f.store.sqlite.prepare('INSERT INTO context_states(chat_id, revision, data) VALUES (?, ?, ?)').run('main', 1, JSON.stringify({
+      selected: [{ id: node.id, revision: 0 }], archivedTurnIds: [first.id],
+    }));
+    const stale = () => staleSummaries(f.state().turns, f.state().context).size;
+    const saved = f.store.writeManual('main', { requestId: randomUUID(), revision: f.state().revision,
+      turnId: first.id, select: false, text: 'Another path.' });
+    expect(stale()).toBe(0);
+    f.select(saved.variantId, first.id);
+    expect(stale()).toBe(1);
+    f.select(required(first.assistant.variantId), first.id);
+    expect(stale()).toBe(0);
+    f.store.writeManual('main', { requestId: randomUUID(), revision: f.state().revision, turnId: first.id, select: true, text: 'Third path.' });
+    expect(stale()).toBe(1);
+    expect(f.calls).toEqual([]);
+  });
+
+  it('adds an unselected version without touching the live reply and keeps memory sources distinct through edit and regeneration', async () => {
+    const f = fixture();
+    const before = f.state(), first = before.turns[0];
+    const input = { requestId: randomUUID(), revision: before.revision, turnId: first.id, select: false, text: '\nA quiet hello.\n' };
+    const saved = f.store.writeManual('main', input);
+    expect(f.state().turns[0].assistant).toEqual(first.assistant);
+    expect(f.state().context).toEqual(before.context);
+    expect(f.state().generations).toEqual([]);
+    expect(f.state().turns[0].variants).toEqual([first.variants?.[0], expect.objectContaining({
+      id: saved.variantId, text: 'A quiet hello.', generationId: null,
+    })]);
+    expect(f.calls).toEqual([]);
+    await f.reopen();
+    expect(f.store.writeManual('main', input)).toEqual(saved);
+    expect(() => f.store.writeManual('main', { ...input, text: 'Changed' })).toThrow('identity');
+    expect(() => f.store.writeManual('main', { ...input, requestId: randomUUID() })).toThrow('changed on another device');
+    f.store.editPart(saved.revision, first.id, 'assistant', 'Edited original.');
+    f.store.writeManual('main', { ...input, requestId: randomUUID(), revision: f.state().revision, text: 'Another hello.' });
+    f.regen(randomUUID(), '', true);
+    await f.idle();
+    expect(f.calls).toHaveLength(1);
+    expect(JSON.stringify(f.calls[0].body.messages)).toContain('A quiet hello.');
+    const variants = required(f.state().turns[0].variants);
+    expect(variants.map(item => item.text)).toEqual(['Edited original.', 'A quiet hello.', 'Another hello.', 'Alternative B.']);
+    expect(new Set(variants.map(item => item.sourceRevision)).size).toBe(4);
+    f.select(saved.variantId);
+    expect(f.state().turns[0].assistant.text).toBe('A quiet hello.');
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it('preserves original generated prose, reasoning, later turns and manual provenance in duplicates and retained backups', async () => {
+    const f = fixture();
+    f.output('A generated answer.', 'Thinking.');
+    f.regen(); await f.idle();
+    const generated = f.state();
+    const first = generated.turns[0];
+    const draft = f.store.drafts.save('main', { baseRevision: 0, edit: { editorId: randomUUID(), sequence: 1 }, text: 'Keep this draft.' }).draft;
+    f.store.regenerationDrafts.save('main', { baseRevision: 0, turnId: first.id, text: 'Guidance for this turn.' });
+    f.store.writeManual('main', { requestId: randomUUID(), revision: generated.revision, assistant: 'An interlude.' });
+    expect(f.store.regenerationDrafts.read('main').text).toBe('');
+    const later = f.state().turns[1];
+    expect(later.user.text).toBe('');
+    const written = f.store.writeManual('main', {
+      requestId: randomUUID(), revision: f.state().revision, turnId: first.id, text: 'The alternative.', select: true,
+    });
+    const after = f.state();
+    expect(after.turns[0].variants?.slice(0, 2)).toEqual(first.variants);
+    expect(after.turns[0].assistant).toMatchObject({ text: 'The alternative.', variantId: written.variantId });
+    expect(after.turns[1]).toEqual(later);
+    expect(after.generations).toEqual(generated.generations);
+    expect(f.store.drafts.read('main')).toEqual(draft);
+    const copy = { revision: after.revision, requestId: randomUUID(), name: 'Parallel' };
+    const source = f.store.forkSource('main', copy);
+    const branch = f.store.commitBranch('main', copy, source, source.snapshot.context);
+    const fork = f.store.snapshot(branch);
+    expect(fork.turns[0].assistant.variantId).not.toBe(written.variantId);
+    expect(fork.turns.map(t => t.assistant.variantId)).toEqual([expect.stringMatching(/^manual-/), expect.stringMatching(/^manual-/)]);
+    expect(fork.turns[0].variants?.map(item => item.text)).toEqual(after.turns[0].variants?.map(item => item.text));
+    expect(() => validateContent(f.store.sqlite)).not.toThrow();
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it('requires an explicit pending target, honors operation ownership, and rolls back all writes on failure', () => {
+    const f = fixture();
+    const running = f.store.begin(f.state().revision, randomUUID(), 'I knock.');
+    const pendingTurnId = f.state().turns[1].id;
+    const input = { requestId: randomUUID(), revision: f.state().revision, assistant: 'A reply.' };
+    expect(() => f.store.writeManual('main', { ...input, pendingTurnId })).toThrow(expect.objectContaining({ code: 'generation_running' }));
+    f.store.finish(running.id, 'failed', 'A partial reply.', 'synthetic interruption');
+    const before = f.state();
+    input.revision = before.revision;
+    expect(() => f.store.writeManual('main', input)).toThrow(expect.objectContaining({ code: 'pending_turn' }));
+    expect(() => f.store.writeManual('main', { ...input, pendingTurnId: randomUUID() })).toThrow(expect.objectContaining({ code: 'no_pending_turn' }));
+    const committed = f.store.writeManual('main', { ...input, pendingTurnId });
+    expect(f.state().turns[1]).toMatchObject({ complete: true, user: { text: 'I knock.' }, assistant: { text: 'A reply.' } });
+    expect(f.state().generations).toEqual(before.generations);
+    const state = f.state();
+    const command = { ...input, revision: committed.revision, requestId: randomUUID(), user: 'One more.' };
+    f.store.sqlite.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON branch_commands BEGIN SELECT RAISE(ABORT, 'receipt failure'); END");
+    expect(() => f.store.writeManual('main', command)).toThrow('receipt failure');
+    expect(f.state()).toEqual(state);
+    f.store.sqlite.exec('DROP TRIGGER fail_receipt');
+    f.store.writeManual('main', command);
+    expect(f.state().turns).toHaveLength(3);
+    expect(f.calls).toHaveLength(0);
+  });
+});

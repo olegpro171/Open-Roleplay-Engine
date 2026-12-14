@@ -29,22 +29,29 @@ export class StoryReader {
     return { user: turn.user.text, assistant: turn.assistant.text };
   }
 
+  // Transcript positions can have gaps after deletions. Both Story and
+  // operator reads use ordinals of surviving turns on this branch.
+  window(chatId: string, input: Pick<TranscriptQuery, 'anchor' | 'shift' | 'limit'>) {
+    const count = (position?: number) => this.store.db.select({ value: sql<number>`count(*)` }).from(schema.turns)
+      .where(and(eq(schema.turns.chatId, chatId), position === undefined ? undefined : sql`${schema.turns.position} < ${position}`)).get()?.value ?? 0;
+    const totalTurns = count();
+    let start = Math.max(0, totalTurns - input.limit);
+    if (input.anchor) {
+      const anchor = this.store.db.select({ position: schema.turns.position }).from(schema.turns)
+        .where(and(eq(schema.turns.chatId, chatId), eq(schema.turns.id, input.anchor))).get();
+      if (!anchor) throw new AppError(409, 'transcript_changed', message("errors.the_displayed_history_changed_reload_the_transcript_to"));
+      start = Math.min(Math.max(0, count(anchor.position) + input.shift), Math.max(0, totalTurns - input.limit));
+    }
+    return { totalTurns, start };
+  }
+
   read(chatId: string, query: TranscriptQuery): StorySnapshot {
     const input = transcriptQuerySchema.parse(query);
     return this.store.sqlite.transaction(() => {
       const header = this.store.chatHeader(chatId);
       if (input.revision !== undefined) this.store.checkRevision(input.revision, chatId);
-      const count = (position?: number) => this.store.db.select({ value: sql<number>`count(*)` }).from(schema.turns)
-        .where(and(eq(schema.turns.chatId, chatId), position === undefined ? undefined : sql`${schema.turns.position} < ${position}`)).get()?.value ?? 0;
-      const totalTurns = count();
+      const { totalTurns, start } = this.window(chatId, input);
       const pinCount = this.store.pinCount(chatId);
-      let start = Math.max(0, totalTurns - input.limit);
-      if (input.anchor) {
-        const anchor = this.store.db.select({ position: schema.turns.position }).from(schema.turns)
-          .where(and(eq(schema.turns.chatId, chatId), eq(schema.turns.id, input.anchor))).get();
-        if (!anchor) throw new AppError(409, 'transcript_changed', message("errors.the_displayed_history_changed_reload_the_transcript_to"));
-        start = Math.min(Math.max(0, count(anchor.position) + input.shift), Math.max(0, totalTurns - input.limit));
-      }
       const positions = this.store.db.select({ position: schema.turns.position }).from(schema.turns)
         .where(eq(schema.turns.chatId, chatId)).orderBy(asc(schema.turns.position)).limit(input.limit).offset(start).all();
       const first = positions[0], last = positions.at(-1);

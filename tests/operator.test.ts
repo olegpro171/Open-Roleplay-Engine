@@ -227,7 +227,7 @@ test('large results page without another command, and a wipe invalidates old cur
       kind: 'personas', data: { name: 'Keeper', description: text } },
   };
   const { id } = identity.parse((await call('ore_edit', record)).value);
-  const first = await call('ore_read', { action: 'library', input: { kind: 'personas', id } });
+  const first = await call('ore_read', { action: 'library', input: { kind: 'personas', id, detail: 'full' } });
   const { cursor, nextOffset, chunk } = z.object({ cursor: z.string(), nextOffset: z.number(), chunk: z.string() }).parse(first.value);
   const more = { cursor, offset: nextOffset };
   const second = await call('ore_read_more', more);
@@ -264,7 +264,7 @@ test('resetting all built-ins cannot discard modified presets with editing alone
     .parse((await call('ore_read', { action: 'list_library' })).value);
   const { id } = original.prompts[0];
   const readPreset = async () => {
-    const first = await call('ore_read', { action: 'library', input: { kind: 'prompts', id } });
+    const first = await call('ore_read', { action: 'library', input: { kind: 'prompts', id, detail: 'full' } });
     const page = z.object({ cursor: z.string(), chunk: z.string(), nextOffset: z.number().nullable() });
     const initial = page.safeParse(first.value);
     let value = first.value;
@@ -281,13 +281,82 @@ test('resetting all built-ins cannot discard modified presets with editing alone
   };
   const baseline = await readPreset();
   const modified = await call('ore_edit', {
-    action: 'update_record', id, input: { revision: original.revision, kind: 'prompts', data: { name: 'Edited preset', blocks: [] } },
+    action: 'update_record', id, input: { revision: original.revision, kind: 'prompts', data: { name: 'Edited preset', blocks: baseline.blocks } },
   });
   const { libraryRevision } = z.object({ libraryRevision: z.number() }).parse(modified.value);
   const reset = { action: 'restore_builtins', input: { revision: libraryRevision, catalog: original.builtinPresetCatalog } };
   expect(await call('ore_edit', reset)).toMatchObject({ isError: true, value: { missing: ['delete'] } });
-  expect(await readPreset()).toEqual({ id, name: 'Edited preset', blocks: [] });
+  expect(await readPreset()).toEqual({ id, name: 'Edited preset', blocks: baseline.blocks });
   await configure({ delete: true });
-  expect((await call('ore_edit', reset)).value).toEqual({ ok: true });
+  expect((await call('ore_edit', reset)).value).toEqual({ ok: true, libraryRevision: libraryRevision + 1 });
   expect(await readPreset()).toEqual(baseline);
+});
+
+test('manual replies, optional selection and contextual variant search work through the local bridge without API access', async () => {
+  const { call } = await connect();
+  const imported = await call('ore_edit', { action: 'import_chat', input: { requestId: randomUUID(), title: 'Letter',
+    turns: [{ user: 'Before', assistant: 'Early', complete: true }, { user: 'Open it?', assistant: 'Wait', complete: true },
+      { user: 'Later', assistant: '', complete: false }] } });
+  const { id: chatId, chatRevision } = identity.extend({ chatRevision: z.number() }).parse(imported.value);
+  const search = async (input: object) => call('ore_read', { action: 'search', chatId, input });
+  const page = await search({ query: 'later' });
+  const [pending] = z.object({ hits: z.array(identity) }).parse(page.value).hits;
+  const finish = { action: 'add_turn', chatId, input: { requestId: randomUUID(), revision: chatRevision, pendingTurnId: pending.id, assistant: 'I agree.' } };
+  expect(await call('ore_edit', { ...finish, input: { revision: chatRevision, requestId: randomUUID(), assistant: 'Extra' } }))
+    .toMatchObject({ isError: true, value: { code: 'pending_turn' } });
+  const finished = await call('ore_edit', finish);
+  expect(finished.value).toMatchObject({ selected: true, turnId: pending.id });
+  expect(await call('ore_edit', finish)).toEqual(finished);
+  const added = await call('ore_edit', { action: 'add_turn', chatId, input: { requestId: randomUUID(),
+    revision: revision.parse(finished.value).revision, user: 'Then?', assistant: 'Letter.' } });
+  const current = revision.parse(added.value).revision;
+  const [turn] = z.object({ hits: z.array(identity) }).parse((await search({ query: 'Wait' })).value).hits;
+  const variant = { action: 'add_variant', chatId, id: turn.id, input: { requestId: randomUUID(), text: 'Open the envelope.', revision: current } };
+  const selected = await call('ore_edit', variant);
+  expect(selected.value).toMatchObject({ selected: true, turnId: turn.id });
+  expect(await call('ore_edit', variant)).toEqual(selected);
+  expect(await call('ore_edit', { ...variant, input: { ...variant.input, text: 'Changed' } }))
+    .toMatchObject({ isError: true, value: { code: 'request_id_conflict' } });
+  const other = { ...variant, input: { requestId: randomUUID(), text: 'Burn the envelope.', select: false,
+    revision: revision.parse(selected.value).revision } };
+  const alternate = await call('ore_edit', other);
+  const { variantId } = z.object({ variantId: z.string(), selected: z.literal(false) }).parse(alternate.value);
+  // A replay after more writes still describes the original committed change.
+  expect(await call('ore_edit', finish)).toEqual(finished);
+  expect(await call('ore_edit', variant)).toEqual(selected);
+  expect((await search({ query: 'burn' })).value).toMatchObject({ total: 0 });
+  const match = await search({ query: 'burn.*envelope', regex: true, includeVariants: true, fromTurn: 2, toTurn: 2,
+    contextBefore: 1, contextAfter: 1 });
+  expect(match.value).toMatchObject({ total: 1, hits: [{ id: turn.id, variantId, match: 'Burn the envelope' }],
+    context: [{ ordinal: 1 }, { ordinal: 2, assistant: 'Open the envelope.' }, { ordinal: 3, assistant: 'I agree.' }] });
+  expect(match.value).not.toHaveProperty('map');
+  expect((await search({ query: 'envelope', variantsOnly: true })).value).toMatchObject({ total: 1 });
+  expect((await search({ query: 'envelope', part: 'user' })).value).toMatchObject({ total: 0 });
+  expect((await search({ query: 'envelope', part: 'assistant', includeVariants: true, detail: 'full' })).value)
+    .toMatchObject({ total: 2, map: [{ count: 2 }] });
+  expect((await search({ query: 'envelope', fromTurn: 3, includeVariants: true })).value).toMatchObject({ total: 0 });
+  const fork = await call('ore_edit', { action: 'fork_branch', chatId, input: {
+    revision: revision.parse(alternate.value).revision, requestId: randomUUID(), name: 'Alternate', through: turn.id } });
+  const branch = identity.parse(fork.value).id;
+  expect((await search({ query: 'envelope', branches: [branch] })).value)
+    .toMatchObject({ branches: [{ chatId, total: 1 }, { chatId: branch, total: 1 }] });
+  expect((await search({ query: 'envelope', branches: [randomUUID()] })).isError).toBe(true);
+  await configure({ edit: false });
+  expect(await call('ore_edit', other)).toMatchObject({ isError: true, value: { missing: ['edit'] } });
+});
+
+test('compact library discovery, field projection and literal card search exclude unrelated text', async () => {
+  const { call } = await connect();
+  const { revision: initial } = revision.parse((await call('ore_read', { action: 'list_library' })).value);
+  const data = { name: 'Hunter', description: 'A secret [wax] seal.', personality: 'Hidden', scenario: '', first_mes: '', mes_example: '' };
+  const saved = await call('ore_edit', { action: 'create_record', input: { kind: 'characters', revision: initial, data } });
+  const { id, libraryRevision, recordRevision } = identity.extend({ libraryRevision: z.number(), recordRevision: z.number() }).parse(saved.value);
+  const minimal = await call('ore_read', { action: 'library', input: { kind: 'characters', id } });
+  expect(minimal.value).toMatchObject({ revision: libraryRevision, characters: [{ id, name: 'Hunter', revision: recordRevision }] });
+  expect(JSON.stringify(minimal)).not.toContain('secret');
+  const part = await call('ore_read', { action: 'library', input: { kind: 'characters', id, fields: ['description'] } });
+  expect(part.value).toEqual({ revision: libraryRevision, characters: [{ id, revision: recordRevision, description: data.description }] });
+  const hits = await call('ore_read', { action: 'search_library', input: { query: '[WAX]' } });
+  expect(hits.value).toMatchObject({ total: 1, hits: [{ id, field: 'description', excerpt: data.description }] });
+  expect(JSON.stringify(hits)).not.toContain('Hidden');
 });

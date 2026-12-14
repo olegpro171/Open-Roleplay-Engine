@@ -159,13 +159,15 @@ export const editSelectionsSchema = selectionsSchema.partial({ promptId: true, c
 // Omitted selections use current server defaults; explicit selections remain authoritative.
 export const createChatSchema = selectionsSchema.partial({ connectionId: true, promptId: true, targetInputTokens: true })
   .extend({ interfaceLocale: localeSchema.optional() });
+export const librarySaveRequestLimit = 30_000_000;
+export const libraryApiKeySchema = z.string().max(10_000).refine(v => !/[\r\n]/.test(v)).optional();
 export const libraryCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('personas'), revision: revisionSchema, data: libraryPersonaSchema }).strict(),
   z.object({ kind: z.literal('characters'), revision: revisionSchema, data: libraryCharacterSchema, tagIds: tagIdsSchema.optional(), requestId: z.string().uuid().optional(), expectedPicture: z.string().uuid().nullable().optional(), picture: pictureMutationSchema.optional() }).strict(),
   z.object({ kind: z.literal('prompts'), revision: revisionSchema, data: promptSchema }).strict(),
   z.object({ kind: z.literal('contexts'), revision: revisionSchema, data: contextPresetSchema, memoryImpactToken: memoryImpactTokenSchema.optional() }).strict(),
   z.object({ kind: z.literal('lorebooks'), revision: revisionSchema, data: lorebookSchema }).strict(),
-  z.object({ kind: z.literal('connections'), revision: revisionSchema, data: connectionRecordSchema, apiKey: z.string().max(10_000).refine(v => !/[\r\n]/.test(v)).optional() }).strict(),
+  z.object({ kind: z.literal('connections'), revision: revisionSchema, data: connectionRecordSchema, apiKey: libraryApiKeySchema }).strict(),
 ]);
 export const transcriptFileLimit = 128_000_000;
 export const transcriptEntryLimit = 50_000;
@@ -175,7 +177,7 @@ export const transcriptRequestLimit = 25_000_000;
 // Reserve room for the request fields: a title and two IDs of up to 100
 // UTF-16 units each can take 1,800 bytes even with six-byte JSON escapes.
 export const transcriptTurnsByteLimit = transcriptRequestLimit - 2_000;
-const transcriptText = z.string().max(transcriptPartLimit)
+export const transcriptText = z.string().max(transcriptPartLimit)
   .refine(value => !/[\uD800-\uDFFF]/u.test(value), 'Transcript text contains an invalid Unicode character.');
 const importedTurnSchema = z.object({ user: transcriptText, assistant: transcriptText, complete: z.boolean() }).strict();
 export const importedTurnsSchema = z.array(importedTurnSchema).min(1).max(transcriptEntryLimit).superRefine((turns, ctx) => {

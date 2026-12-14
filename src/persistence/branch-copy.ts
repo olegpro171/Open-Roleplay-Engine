@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { manualVariantId, isManualVariant } from '../shared/manual-turns.js';
 import { z } from 'zod';
 import type Database from 'better-sqlite3';
 import { refKey, type ContextRefresh, type ContextState, type SummaryRef } from '../shared/context.js';
@@ -20,7 +21,8 @@ function identities() {
 /** Called inside the branch creation transaction. Copy local links without rewriting provider bodies. */
 export function copyBranchContent(db: Database.Database, source: EngineSnapshot, destination: string, state: ContextState, earlier: boolean) {
   const turnId = identities();
-  const variantId = identities();
+  const variantUuid = identities();
+  const variantId = (id: string) => isManualVariant(id) ? manualVariantId(variantUuid(id)) : variantUuid(id);
   const generationId = identities();
   const sessionId = identities();
   const summaryId = identities();
