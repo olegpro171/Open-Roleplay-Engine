@@ -1,0 +1,293 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { z } from 'zod';
+import { createApp } from '../src/server/app.js';
+import { importConnection } from '../src/server/connection-files.js';
+import { cardPng, quadrantPicture } from './support/pictures.js';
+import { operatorHistoryLimit, operatorStatusSchema, standardOperatorPermissions, type OperatorPermissions } from '../src/shared/operator.js';
+import { connectOperator } from './support/operator.js';
+
+const path = '/api/application/operator';
+const origin = { host: 'localhost', origin: 'http://localhost' };
+let directory: string;
+let database: string;
+let app: Awaited<ReturnType<typeof createApp>>['app'];
+let headers: Record<string, string>;
+const clients = new Set<Awaited<ReturnType<typeof connectOperator>>>();
+const identity = z.object({ id: z.string() });
+const revision = z.object({ revision: z.number() });
+const endpoint = () => z.object({ port: z.number(), token: z.string() }).parse(JSON.parse(readFileSync(database + '.operator/endpoint.json', 'utf8')));
+
+beforeEach(async () => {
+  directory = mkdtempSync(join(tmpdir(), 'ORE connector тест '));
+  database = join(directory, 'story.sqlite');
+  ({ app } = await createApp({ database }));
+  const setup = await app.inject({ method: 'POST', url: '/api/setup', headers: origin, payload: { password: 'synthetic-operator-owner' } });
+  expect(setup.statusCode).toBe(200);
+  headers = { ...origin, cookie: String(setup.headers['set-cookie']).split(';')[0] };
+});
+afterEach(async () => {
+  await app.close();
+  for (const client of clients) await client.close();
+  clients.clear();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+async function status() {
+  return operatorStatusSchema.parse((await app.inject({ url: path, headers })).json());
+}
+
+async function configure(permissions: Partial<OperatorPermissions> = {}, enabled = true) {
+  const { revision } = await status();
+  const response = await app.inject({ method: 'PUT', url: path, headers, payload: {
+    revision, settings: { enabled, permissions: { ...standardOperatorPermissions, ...permissions } },
+  } });
+  expect(response.statusCode, response.body).toBe(200);
+  return operatorStatusSchema.parse(response.json());
+}
+
+async function connect(permissions?: Partial<OperatorPermissions>) {
+  const { setup } = await configure(permissions);
+  if (!setup) throw new Error('Setup unavailable');
+  const client = await connectOperator(setup);
+  clients.add(client);
+  return client;
+}
+
+test('only local owners can enable the connector, and revocation stops existing and cached launches', async () => {
+  const initial = await status();
+  expect(initial).toEqual({ settings: { enabled: false, permissions: standardOperatorPermissions }, revision: 0, setup: null, history: [] });
+  expect(existsSync(database + '.operator')).toBe(false);
+  const payload = { revision: 0, settings: { ...initial.settings, enabled: true } };
+  expect((await app.inject({ method: 'PUT', url: path, headers: origin, payload })).statusCode).toBe(401);
+  expect((await app.inject({ method: 'PUT', url: path, headers: { ...headers, origin: 'https://elsewhere.invalid' }, payload })).statusCode).toBe(403);
+  for (const method of ['GET', 'PUT', 'POST']) {
+    const result = await app.inject({ method, url: path + (method === 'POST' ? '/clear' : ''), headers,
+      remoteAddress: '192.168.1.20', ...(method !== 'GET' ? { payload } : {}) });
+    expect(result.statusCode).toBe(403);
+  }
+  const client = await connect();
+  const { setup } = await status();
+  if (!setup) throw new Error('Setup unavailable');
+  expect((await app.inject({ method: 'PUT', url: path, headers, payload })).statusCode).toBe(409);
+  const { token, port } = endpoint();
+  expect(JSON.stringify(await status())).not.toContain(token);
+  const unauthenticated = createConnection({ port, host: '127.0.0.1' });
+  let output = '';
+  unauthenticated.on('data', bytes => { output += bytes; });
+  unauthenticated.write('0'.repeat(token.length) + '\n');
+  await once(unauthenticated, 'close');
+  expect(output).toBe('');
+  for (const url of ['/api/library', path]) {
+    const response = await app.inject({ url, headers: { ...origin, authorization: 'Bearer ' + token, 'x-ore-operator': token } });
+    expect(response.statusCode).toBe(401);
+  }
+  const listing = await client.rpc('tools/list', {});
+  expect(listing).toMatchObject({ tools: expect.arrayContaining([
+    expect.objectContaining({ name: 'ore_read', annotations: expect.objectContaining({ readOnlyHint: true }) }),
+    expect.objectContaining({ name: 'ore_generate' }),
+  ]) });
+  expect(JSON.stringify(listing)).not.toMatch(/operator\/clear|api\/setup|api\/login/);
+  expect(await client.call('ore_help', { action: 'create_record', kind: 'personas' })).toMatchObject({
+    value: { tool: 'ore_edit', input: { properties: { kind: { const: 'personas' } } } },
+  });
+  await configure({}, false);
+  expect(existsSync(database + '.operator/endpoint.json')).toBe(false);
+  await expect(client.call('ore_read', { action: 'list_chats' })).rejects.toThrow(/closed/);
+  await expect(connectOperator(setup)).rejects.toThrow(/closed/);
+  await configure();
+  expect(endpoint().token).not.toBe(token);
+});
+
+test('an independent grant survives sign-out and restart with bounded metadata and a working Clear action', async () => {
+  const client = await connect({ edit: false });
+  const { token } = endpoint();
+  const { setup } = await status();
+  if (!setup) throw new Error('No setup');
+  await app.inject({ method: 'POST', url: '/api/logout', headers, payload: {} });
+  expect((await app.inject({ url: path, headers })).statusCode).toBe(401);
+  expect((await client.call('ore_read', { action: 'list_chats' })).value).toMatchObject({ chats: [] });
+  for (let i = 0; i < operatorHistoryLimit; i++) {
+    expect(await client.call('ore_edit', { action: 'create_chat', input: { title: 'private diary' } })).toMatchObject({ isError: true, value: { missing: ['edit'] } });
+  }
+  await app.close();
+  ({ app } = await createApp({ database, databaseMustExist: true }));
+  expect(endpoint().token).not.toBe(token);
+  const reopened = await connectOperator(setup);
+  clients.add(reopened);
+  expect((await reopened.call('ore_read', { action: 'list_chats' })).value).toMatchObject({ chats: [] });
+  const login = await app.inject({ method: 'POST', url: '/api/login', headers: origin, payload: { password: 'synthetic-operator-owner' } });
+  headers.cookie = String(login.headers['set-cookie']).split(';')[0];
+  const { history } = await status();
+  expect(history).toHaveLength(operatorHistoryLimit);
+  expect(history[0]).toMatchObject({ action: 'list_chats', outcome: 'ok' });
+  expect(history.at(-1)).toMatchObject({ action: 'create_chat', outcome: 'denied' });
+  expect(readFileSync(database + '.operator/settings.json', 'utf8')).not.toContain('private diary');
+  expect((await app.inject({ method: 'POST', url: path + '/clear', headers, payload: {} })).statusCode).toBe(200);
+  expect((await status()).history).toEqual([]);
+  await app.close();
+  ({ app } = await createApp({ database, databaseMustExist: true }));
+  expect((await status()).history).toEqual([]);
+});
+
+test('the operator imports a story, finds and edits a turn, forks it and exports the branch without a model call', async () => {
+  const { call } = await connect();
+  const input = { requestId: randomUUID(), title: 'Cove', turns: [
+    { user: 'A lantern.', assistant: 'Fog gathers.', complete: true },
+    { user: 'Another step.', assistant: 'Salt.', complete: true },
+  ] };
+  const imported = await call('ore_edit', { action: 'import_chat', input });
+  const chatId = identity.parse(imported.value).id;
+  expect(await call('ore_edit', { action: 'import_chat', input })).toEqual(imported);
+  const chats = await call('ore_read', { action: 'list_chats' });
+  expect(chats.value).toMatchObject({ chats: [{ id: chatId, title: 'Cove', turnCount: 2 }] });
+  const search = await call('ore_read', { action: 'search', chatId, input: { query: 'fog' } });
+  const { hits: [hit], revision: before } = revision.extend({ hits: z.array(identity) }).parse(search.value);
+  const edit = { action: 'edit_turn', chatId, id: hit.id, part: 'assistant', input: { revision: before, requestId: randomUUID(), text: 'Rain.' } };
+  const updated = await call('ore_edit', edit);
+  const after = revision.parse(updated.value).revision;
+  expect(after).toBeGreaterThan(before);
+  const stale = await call('ore_edit', { ...edit, input: { ...edit.input, requestId: randomUUID(), text: 'Gust.' } });
+  expect(stale).toMatchObject({ isError: true, value: { code: 'revision_conflict' } });
+  const fork = await call('ore_edit', { action: 'fork_branch', chatId, input: { revision: after, requestId: randomUUID(), name: 'Earlier', through: hit.id } });
+  const branch = identity.parse(fork.value).id;
+  const story = await call('ore_read', { action: 'story', chatId: branch });
+  expect(story.value).toMatchObject({ totalTurns: 1, page: { turns: [{ assistant: { text: 'Rain.' } }] } });
+  const branchRevision = revision.parse(story.value).revision;
+  const exported = await call('ore_read', { action: 'export_transcript', chatId: branch, input: { revision: branchRevision } });
+  expect(exported.value).toMatchObject({ text: expect.stringContaining('Rain.') });
+  const remove = { action: 'delete_branch', chatId: branch, input: { revision: branchRevision } };
+  expect(await call('ore_delete', remove)).toMatchObject({ isError: true, value: { missing: ['delete'] } });
+  await configure({ delete: true });
+  expect((await call('ore_delete', remove)).isError).toBe(false);
+  expect((await call('ore_read', { action: 'list_chats' })).value).toMatchObject({ chats: [{ id: chatId, turnCount: 2 }] });
+});
+
+test('Connection writes, ordinary preferences and phone security use separate live permissions', async () => {
+  const { call } = await connect();
+  const libraryRevision = revision.parse((await call('ore_read', { action: 'list_library' })).value).revision;
+  const data = { name: 'Mock', endpoint: 'http://127.0.0.1:10001/v1', model: 'a', contextWindow: 32000, maxOutputTokens: 300, customParameters: {} };
+  const command = { action: 'create_record', input: { revision: libraryRevision, kind: 'connections', data, apiKey: 'private-provider-key' } };
+  expect(await call('ore_edit', command)).toMatchObject({ isError: true, value: { missing: ['connections'] } });
+  await configure({ connections: true });
+  const { id } = identity.parse((await call('ore_edit', command)).value);
+  const current = await call('ore_read', { action: 'library', input: { kind: 'connections', id } });
+  expect(current.value).toMatchObject({ connections: [{ id, name: 'Mock', hasApiKey: true }] });
+  expect(JSON.stringify(current)).not.toContain('private-provider-key');
+  const exported = await call('ore_read', { action: 'export_connection', id });
+  const { base64 } = z.object({ base64: z.string() }).parse(exported.value);
+  const profile = await importConnection(base64, '');
+  expect(profile.connection.name).toBe('Mock');
+  expect(profile.apiKey).toBeUndefined();
+  expect((await call('ore_read', { action: 'export_connection', id, input: { includeApiKey: true } })).isError).toBe(true);
+  const prefs = await call('ore_read', { action: 'chat_behavior' });
+  const behavior = revision.extend({ settings: z.record(z.string(), z.unknown()) }).parse(prefs.value);
+  const change = { action: 'set_chat_behavior', input: { ...behavior, settings: { ...behavior.settings, memoryMaxRetries: 7 } } };
+  expect(await call('ore_settings', change)).toMatchObject({ isError: true, value: { missing: ['settings'] } });
+  await configure({ settings: true });
+  expect((await call('ore_settings', change)).value).toMatchObject({ settings: { memoryMaxRetries: 7 } });
+  const certificate = { action: 'manage_certificate', input: { revision: 0, action: 'create' } };
+  expect(await call('ore_network', certificate)).toMatchObject({ isError: true, value: { missing: ['network'] } });
+  await configure({ network: true });
+  expect((await call('ore_network', certificate)).value).toMatchObject({ hasCertificate: true });
+  expect((await call('ore_read', { action: 'phone_access' })).value).toMatchObject({ hasCertificate: true, settings: { enabled: false } });
+  const update = { ...command, action: 'update_record', id, input: { ...command.input, revision: revision.parse(current.value).revision } };
+  expect(await call('ore_edit', update)).toMatchObject({ isError: true, value: { missing: ['connections'] } });
+  expect(readFileSync(database + '.operator/settings.json', 'utf8')).not.toContain('private-provider-key');
+});
+
+test('a client can import its own character card and inspect the saved image without giving ORE a file path', async () => {
+  const { call, rpc } = await connect();
+  const data = { name: 'Keeper', description: 'Fog', personality: '', scenario: '', first_mes: '', mes_example: '' };
+  const bytes = cardPng(await quadrantPicture(), { spec: 'chara_card_v3', data });
+  const card = { kind: 'characters', requestId: randomUUID(), tagPolicy: 'none',
+    revision: revision.parse((await call('ore_read', { action: 'list_library' })).value).revision };
+  expect((await call('ore_edit', { action: 'import_card', input: { ...card, path: database } })).isError).toBe(true);
+  const created = await call('ore_edit', { action: 'import_card', input: { ...card, base64: bytes.toString('base64') } });
+  const { ids: [id] } = z.object({ ids: z.array(z.string()) }).parse(created.value);
+  const pictures = await call('ore_read', { action: 'library', input: { kind: 'characterPictures', id } });
+  const { characterPictures: [{ key }] } = z.object({ characterPictures: z.array(z.object({ key: z.string() })) }).parse(pictures.value);
+  const thumbnail = await rpc('tools/call', { name: 'ore_read', arguments: { action: 'character_picture', kind: 'thumbnail', key, id } });
+  expect(thumbnail).toMatchObject({ content: [{ type: 'image', mimeType: 'image/png', data: expect.stringMatching(/^iVBOR/) }] });
+  const remove = { action: 'update_record', id, input: { ...card, requestId: randomUUID(), data, expectedPicture: key,
+    revision: revision.parse(pictures.value).revision, picture: { mode: 'remove' } } };
+  expect(await call('ore_edit', remove)).toMatchObject({ isError: true, value: { missing: ['delete'] } });
+});
+
+test('large results page without another command, and a wipe invalidates old cursors and stale writes', async () => {
+  const { call } = await connect({ delete: true });
+  const text = 'An old lighthouse. '.repeat(2000);
+  const record = {
+    action: 'create_record', input: { revision: revision.parse((await call('ore_read', { action: 'list_library' })).value).revision,
+      kind: 'personas', data: { name: 'Keeper', description: text } },
+  };
+  const { id } = identity.parse((await call('ore_edit', record)).value);
+  const first = await call('ore_read', { action: 'library', input: { kind: 'personas', id } });
+  const { cursor, nextOffset, chunk } = z.object({ cursor: z.string(), nextOffset: z.number(), chunk: z.string() }).parse(first.value);
+  const more = { cursor, offset: nextOffset };
+  const second = await call('ore_read_more', more);
+  const rest = z.object({ chunk: z.string(), nextOffset: z.null() }).parse(second.value);
+  expect(JSON.parse(chunk + rest.chunk)).toMatchObject({ personas: [{ id, description: text }] });
+  expect(await call('ore_read', { action: 'wipe_preview' })).toMatchObject({ isError: true, value: { missing: ['wipe'] } });
+  await configure({ delete: true, wipe: true });
+  const review = await call('ore_read', { action: 'wipe_preview' });
+  const tokens = z.object({ token: z.string(), digest: z.string() }).parse(review.value);
+  const wipe = { action: 'wipe', input: { ...tokens, requestId: randomUUID(), overwrite: true } };
+  const result = await call('ore_delete', wipe);
+  const { epoch } = z.object({ epoch: z.string(), kind: z.literal('wipe') }).parse(result.value);
+  expect((await call('ore_read_more', more)).isError).toBe(true);
+  expect((await call('ore_read', { action: 'list_library' })).value).toMatchObject({ personas: [] });
+  const create = { action: 'create_chat', input: { title: 'After', characterId: null, personaId: null } };
+  expect(await call('ore_edit', create)).toMatchObject({ isError: true, value: { code: 'dataset_changed' } });
+  expect((await call('ore_edit', { ...create, epoch })).value).toMatchObject({ id: expect.any(String) });
+});
+
+test('an unreadable permission file keeps the connector off without stopping ORE', async () => {
+  await configure();
+  await app.close();
+  writeFileSync(database + '.operator/endpoint.json', JSON.stringify({ port: 12345, token: 'expired' }));
+  writeFileSync(database + '.operator/settings.json', '{"version":1,"settings":{"enabled":true}}');
+  ({ app } = await createApp({ database, databaseMustExist: true }));
+  expect((await app.inject({ url: '/api/library', headers })).statusCode).toBe(200);
+  expect((await app.inject({ url: path, headers })).statusCode).toBe(503);
+  expect(existsSync(database + '.operator/endpoint.json')).toBe(false);
+});
+
+test('resetting all built-ins cannot discard modified presets with editing alone', async () => {
+  const { call } = await connect();
+  const original = revision.extend({ builtinPresetCatalog: z.string(), prompts: z.array(identity.extend({ name: z.string() })) })
+    .parse((await call('ore_read', { action: 'list_library' })).value);
+  const { id } = original.prompts[0];
+  const readPreset = async () => {
+    const first = await call('ore_read', { action: 'library', input: { kind: 'prompts', id } });
+    const page = z.object({ cursor: z.string(), chunk: z.string(), nextOffset: z.number().nullable() });
+    const initial = page.safeParse(first.value);
+    let value = first.value;
+    if (initial.success) {
+      let { cursor, chunk, nextOffset } = initial.data;
+      while (nextOffset !== null) {
+        const next = page.parse((await call('ore_read_more', { cursor, offset: nextOffset })).value);
+        chunk += next.chunk;
+        nextOffset = next.nextOffset;
+      }
+      value = JSON.parse(chunk);
+    }
+    return z.object({ prompts: z.array(identity.extend({ name: z.string(), blocks: z.array(z.unknown()) })) }).parse(value).prompts[0];
+  };
+  const baseline = await readPreset();
+  const modified = await call('ore_edit', {
+    action: 'update_record', id, input: { revision: original.revision, kind: 'prompts', data: { name: 'Edited preset', blocks: [] } },
+  });
+  const { libraryRevision } = z.object({ libraryRevision: z.number() }).parse(modified.value);
+  const reset = { action: 'restore_builtins', input: { revision: libraryRevision, catalog: original.builtinPresetCatalog } };
+  expect(await call('ore_edit', reset)).toMatchObject({ isError: true, value: { missing: ['delete'] } });
+  expect(await readPreset()).toEqual({ id, name: 'Edited preset', blocks: [] });
+  await configure({ delete: true });
+  expect((await call('ore_edit', reset)).value).toEqual({ ok: true });
+  expect(await readPreset()).toEqual(baseline);
+});

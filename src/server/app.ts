@@ -12,7 +12,8 @@ import { editedPartSchema, turnEditCommandSchema } from '../shared/guidance.js';
 import { authorNoteStatusSchema } from '../shared/author-note.js';
 import { copyBranchSchema, deleteChatSchema, renameBranchSchema } from '../shared/branches.js';
 import { refreshContext } from '../core/context-refresh.js';
-import { contextPresetSchema, summaryRetrySchema } from '../shared/context.js';
+import { diagnoseCommand, modelsCommand, prepareCommand, repairCommand, selectionCommand } from './command-schemas.js';
+import { contextPresetSchema } from '../shared/context.js';
 import { memoryImpactTokenSchema } from '../shared/memory-cleanup.js';
 import { buildInfo } from './installation.js';
 import { LauncherUpdateObserver, type LauncherUpdateFile } from './launcher-update.js';
@@ -61,12 +62,14 @@ import { BranchRegexSearch } from './branch-search-work.js';
 import { branchSearchQuerySchema } from '../shared/branch-search.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
 import { fetchModels, OpenAICompatibleProvider, ProviderResponseError, type Provider } from '../provider/openai.js';
-import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
+import { impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
 import { regenerationDraftSaveSchema } from '../shared/regeneration-draft.js';
 import { composerDraftSaveSchema } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
 import { trimBoundaryNewlines } from '../shared/text.js';
 import { Auth, sessionHash, sessionSeconds } from './auth.js';
+import { Operator } from './operator.js';
+import { isOperatorRequest } from './operator-tools.js';
 import { GenerationCoordinator } from './coordinator.js';
 import { contextPlan } from '../core/context-plan.js';
 import { inspectPreparation, replayChangesSelection } from '../core/context-replay.js';
@@ -166,6 +169,19 @@ export async function createApp(options: {
   const languages = new Languages(options.languagesDirectory ?? join(dirname(options.database), 'languages'));
   const legacyHttps = Boolean(options.https);
   const app = Fastify({ logger: false, bodyLimit: 1_000_000, ...(options.https ? { https: options.https } : {}) });
+  const operator = new Operator(options.database, {
+    epoch: () => backups.persistence.epoch,
+    // Reuse public library projections without tokenizing every prompt and
+    // character or serializing unrelated content for a chat list.
+    library: chatsOnly => chatsOnly ? store.libraryUpdate(store.libraryRevision()) : store.libraries(),
+    execute: async command => app.inject({
+      ...command,
+      headers: {
+        ...command.headers, host: 'localhost', origin: legacyHttps ? 'https://localhost' : 'http://localhost',
+        ...(command.method === 'GET' ? {} : { 'content-type': 'application/json' }),
+      },
+    }),
+  });
   const lan = new LanAccess(options.lan?.settingsFile ?? `${options.database}.lan.json`, (request, response) => app.routing(request, response), {
     interfaces: options.lan?.interfaces, hostname: options.lan?.hostname, publishHostname: options.lan?.publishHostname,
     unavailable: legacyHttps ? message('lan_settings.legacy_https') : undefined,
@@ -263,7 +279,9 @@ export async function createApp(options: {
     if (publicLanguageRead || publicSessionCommand) return;
     const token = request.cookies.session;
     const logout = request.method === 'POST' && path === '/api/logout';
-    if (token && (logout ? auth.authenticated(token) : auth.renewSession(token))) {
+    if (isOperatorRequest(request.raw, path)) {
+      if (auth.setupRequired()) throw new AppError(401, 'login_required', message('errors.sign_in_to_continue'));
+    } else if (token && (logout ? auth.authenticated(token) : auth.renewSession(token))) {
       if (!logout) renewedSessions.set(request, token);
     } else if (path !== '/api/session' || !['GET', 'HEAD'].includes(request.method)) {
       throw new AppError(401, 'login_required', message("errors.sign_in_to_continue"));
@@ -319,6 +337,19 @@ export async function createApp(options: {
   function requireDesktop(request: FastifyRequest) {
     if (!isDesktopRequest(request)) throw new AppError(403, 'desktop_required', message('errors.desktop_required'));
   }
+  app.get('/api/application/operator', async request => {
+    requireDesktop(request);
+    return operator.status();
+  });
+  app.put('/api/application/operator', async request => {
+    requireDesktop(request);
+    return operator.save(request.body);
+  });
+  app.post('/api/application/operator/clear', async request => {
+    requireDesktop(request);
+    z.strictObject({}).parse(request.body);
+    return operator.clear();
+  });
   app.get('/api/application/lan', async request => lan.status(isDesktopRequest(request)));
   app.get('/api/application/lan/certificate', async (request, reply) => {
     requireDesktop(request);
@@ -477,11 +508,11 @@ export async function createApp(options: {
   const discoverModels = (endpoint: string, input: { connectionId?: string; apiKey?: string }) =>
     fetchModels(endpoint, connectionKey(input, providerUrl(endpoint, 'models'), 'models'));
   app.post('/api/models', async request => {
-    const input = z.object({ endpoint: connectionSchema.shape.endpoint, connectionId: identity.optional(), apiKey: saveSettingsSchema.shape.apiKey }).strict().parse(request.body);
+    const input = modelsCommand.parse(request.body);
     return { models: await discoverModels(input.endpoint, input) };
   });
   app.post('/api/connections/diagnose', async request => {
-    const input = z.object({ action: z.enum(['check', 'test']), connection: connectionSchema, connectionId: identity.optional(), apiKey: saveSettingsSchema.shape.apiKey }).strict().parse(request.body);
+    const input = diagnoseCommand.parse(request.body);
     if (input.action === 'check') {
       await discoverModels(input.connection.endpoint, input);
       const localized = message('libraries.connection_check_completed');
@@ -858,7 +889,7 @@ export async function createApp(options: {
     return { id: result.id };
   });
   app.put('/api/chats/:chatId/selections', async request => {
-    const input = z.object({ revision: revisionSchema, settings: editSelectionsSchema, memoryImpactToken: memoryImpactTokenSchema.optional() }).strict().parse(request.body);
+    const input = selectionCommand.parse(request.body);
     store.updateChat(input.revision, chatId(request.params), input.settings, input.memoryImpactToken); coordinator.changed({ kind: 'library' }); return mutationSnapshot(request);
   });
   app.post('/api/chats/:chatId/settings/memory-impact', async request => {
@@ -1080,7 +1111,7 @@ export async function createApp(options: {
     return { text: generation.status === 'running' ? coordinator.reasoningText(id) : generation.reasoningText };
   });
   app.post('/api/chats/:chatId/context/prepare', async (request, reply) => {
-    const input = z.object({ revision: revisionSchema, requestId: z.string().uuid(), mode: z.enum(['prepare', 'step', 'repair']), retry: summaryRetrySchema.optional() }).strict().refine(input => input.mode !== 'repair' || !input.retry, 'Retry controls apply to preparation only').parse(request.body);
+    const input = prepareCommand.parse(request.body);
     return reply.code(202).send(await coordinator.context.startResolved(chatId(request.params), input.revision, input.requestId, input.mode, input.retry));
   });
   app.post('/api/chats/:chatId/context/clear', async request => {
@@ -1168,7 +1199,7 @@ export async function createApp(options: {
   });
   app.post('/api/context/jobs/:id/repair', { bodyLimit: 1_100_000 }, async request => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const input = z.object({ revision: revisionSchema, requestId: z.string().uuid(), action: z.enum(['approve', 'regenerate', 'close']), text: z.string().max(1_000_000).optional() }).strict().parse(request.body);
+    const input = repairCommand.parse(request.body);
     return coordinator.context.repairActionResolved(id, input.revision, input.requestId, input.action, input.text);
   });
   for (const prefix of ['/api', '/api/chats/:chatId']) {
@@ -1354,7 +1385,14 @@ export async function createApp(options: {
     app.get('/index.html', async (request, reply) => sendIndex(request, reply));
     app.setNotFoundHandler(sendIndex);
   }
-  app.addHook('preClose', async () => { cardUploadShutdown.abort(); regexSearch.close(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
+  app.addHook('preClose', async () => {
+    cardUploadShutdown.abort();
+    regexSearch.close();
+    await operator.close();
+    await lan.close();
+    await pictures.close();
+    await services?.coordinator.shutdown();
+  });
   app.addHook('onClose', async () => { try { downloads.close(); await services?.backups.close(); } finally { services?.store.close(); } });
   try {
     if (options.listen) {
@@ -1371,6 +1409,7 @@ export async function createApp(options: {
     throw error;
   }
   const { store, storyReader, auth, coordinator, backups } = services;
+  await operator.start(!auth.setupRequired());
   if (!options.listen?.signal.aborted) {
     try { prunePreUpgradeSnapshots(options.database); }
     catch (error) { console.warn('Pre-upgrade backup cleanup deferred.', error); }

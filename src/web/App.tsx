@@ -28,6 +28,7 @@ import { roleplayConnectionId, chatDefaultsStatusSchema, initialChatDefaults, ty
 import { newId } from './uuid';
 import { Icon } from './Icon';
 import { ApplicationSettings } from './ApplicationSettings';
+import { useOperatorAutosave } from './OperatorSettings';
 import { useMemoryCleanup } from './MemoryCleanupReview';
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { ownerPasswordMinLength, ownerPasswordMaxLength, type MemorySnapshot } from '../shared/contracts';
@@ -154,6 +155,7 @@ export function App() {
     status: null, path: '/application/lan', parse: value => lanStatusSchema.parse(value),
     body: ({ revision, settings }) => ({ revision, ...settings }),
   });
+  const operatorEditor = useOperatorAutosave();
   const sendInFlight = useRef(false);
   const pendingDraftSend = useRef<string | null>(null);
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
@@ -1457,7 +1459,7 @@ export function App() {
     {tab === 'data' && <ApplicationSettings desktop={session.desktop} serverConnection={serverConnection} serverUnavailable={Boolean(connectionWarning)} signOut={signOut} signingOutDisabled={busy}
       presetRevision={library.revision} presetCatalog={library.builtinPresetCatalog} runCommand={command}
       onDataCommandRecoveryChange={setDataCommandRecovery}
-      chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
+      chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} operator={operatorEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
     {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <ConditionWarning key={snapshot.id} message={toolError}
       recovery={{ label: t('app.retry_loading'), run: memoryRead.retry }} />}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}

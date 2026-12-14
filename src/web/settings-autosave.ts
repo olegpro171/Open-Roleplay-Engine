@@ -60,6 +60,8 @@ export class SettingsAutosave<Settings extends object, Status extends SettingsSt
 
   observe(status: Status) {
     if (this.status && status.revision < this.status.revision) return;
+    // A command can update runtime data (e.g. clear activity) at the same settings revision.
+    this.generation++;
     this.status = status;
     this.publish();
   }

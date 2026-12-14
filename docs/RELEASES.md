@@ -87,6 +87,14 @@ The shared temporary-database startup probe allows 60 seconds for cold startup a
 
 The pinned [Node 24 platform contract](https://github.com/nodejs/node/blob/v24.19.0/BUILDING.md#platform-list) lists Windows x64 starting at Windows 10/Server 2016, subject to vendor support. [sharp’s prebuilt platform requirements](https://sharp.pixelplumbing.com/install/#prebuilt-binaries) include Windows x64. These upstream limits do not qualify every Windows version for ORE. CI verifies the packaged application on its selected Windows runner; pristine accounts, actual Explorer download/trust or organization-policy prompts, older Windows versions and ARM64/emulation need separate observation. A Windows run does not qualify macOS/Linux support.
 
+## ChatGPT desktop setup
+
+1. Start ORE and sign in on the same computer as ChatGPT Desktop. Open **Settings → Access → ChatGPT**.
+2. Read the sharing notice, review **Agent permissions** and enable **Enable ChatGPT access**. The [local operator contract](../CONCEPTS.md#chatgpt-as-a-local-operator) covers provider charges and what happens when you disable access.
+3. Choose **Connect to ChatGPT** and install **ORE** in the desktop app. Start a new local conversation and ask `@ORE list my chats`. Keep the ORE server running. You can close the browser.
+
+The link uses the desktop app’s [local plugin link format](https://learn.chatgpt.com/docs/app/commands). If the link does not open the plugin, expand **Manual setup**. In a desktop client with [local MCP support](https://learn.chatgpt.com/docs/extend/mcp?surface=app), add a STDIO server named `ore`, copy the command and argument into their separate fields, save and restart the client. Repeat setup if moving the installation changes those paths. Client policies and confirmation prompts still apply. No public URL or tunnel is needed.
+
 ## Phone access over HTTPS
 
 1. On the desktop, sign in to ORE at its local address. Open **Settings → Access → Phone access** and select **Turn on phone access**. To prepare the phone before enabling access, open **Prepare a phone while access is off** and choose **Create certificate**.

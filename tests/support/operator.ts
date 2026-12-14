@@ -1,0 +1,59 @@
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { z } from 'zod';
+import type { OperatorStatus } from '../../src/shared/operator.js';
+
+const response = z.object({ id: z.number(), result: z.unknown(), error: z.unknown().optional() });
+const result = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ type: z.literal('text'), text: z.string() })).min(1) });
+
+// Exercise the same executable, pipes and MCP negotiation as a desktop client.
+export async function connectOperator(setup: NonNullable<OperatorStatus['setup']>) {
+  const child = spawn(setup.command, setup.args, { stdio: 'pipe' });
+  const lines = createInterface({ input: child.stdout });
+  let sequence = 0;
+  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  const stopped = new Promise<void>(resolve => {
+    child.once('close', () => {
+      for (const { reject } of pending.values()) reject(new Error('ORE bridge closed'));
+      pending.clear();
+      resolve();
+    });
+  });
+  child.on('error', () => child.kill());
+  child.stdin.on('error', () => child.kill());
+  lines.on('line', line => {
+    const packet = response.safeParse(JSON.parse(line));
+    if (!packet.success) return;
+    const { id, error, result } = packet.data;
+    const request = pending.get(id);
+    pending.delete(id);
+    if (error) request?.reject(new Error(JSON.stringify(error)));
+    else request?.resolve(result);
+  });
+  function write(method: string, params: object, id?: number) {
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  }
+  function rpc(method: string, params: object) {
+    return new Promise<unknown>((resolve, reject) => {
+      if (child.stdin.destroyed) return reject(new Error('ORE bridge closed'));
+      const id = ++sequence;
+      pending.set(id, { resolve, reject });
+      write(method, params, id);
+    });
+  }
+  try {
+    await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'ore-test', version: '1' } });
+    write('notifications/initialized', {});
+  } catch (error) { child.kill(); throw error; }
+  return {
+    rpc,
+    async call(name: string, args: Record<string, unknown>) {
+      const { content, isError } = result.parse(await rpc('tools/call', { name, arguments: args }));
+      const text = content[0].text;
+      let value: unknown;
+      try { value = JSON.parse(text); } catch { value = text; }
+      return { isError, value };
+    },
+    async close() { child.stdin.end(); await stopped; },
+  };
+}

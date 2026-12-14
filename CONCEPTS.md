@@ -96,6 +96,14 @@ One local owner controls the installation. Credentials stay on the server except
 
 Owner sign-in expires after 30 days without an authenticated application request. Activity renews the browser cookie and the saved session, including the session check when reopening ORE and the connection to live updates. Live updates and heartbeats sent over an already open stream do not count as activity. A still-valid session from an older build picks up the longer window on its next request. [Data wipe](docs/DATA.md#wipe-scope)
 
+### ChatGPT as a local operator
+
+The desktop owner can enable a [local MCP connector](docs/RELEASES.md#chatgpt-desktop-setup) for ChatGPT. It starts off. Enabling it grants read access to all saved content, including provider requests and reasoning. The setup notice explains that ChatGPT sends retrieved content to OpenAI for processing. ORE can run without an open browser. The agent works on saved state and cannot navigate a browser tab or change its own permissions.
+
+Standard access allows creation and editing. Deletion, provider calls, Connection management, application preferences, phone access and data wipe have separate controls. Full access enables every connector permission. ORE applies the choices without a per-command prompt. The API permission allows unlimited calls, including automatic memory work, retries and guidance. With that permission off, turn edits use the existing option to skip guidance. Normal revisions, memory impact checks and command recovery still apply.
+
+Revocation blocks new commands immediately. An accepted operation retains its normal lifecycle, including any remaining provider calls. Signing out of the browser does not disable the connector. [Data boundaries](docs/DATA.md#local-operator-access)
+
 ## Open decisions and scope
 
 These remain open/future decisions, not tasks or permanent prohibitions: earlier-turn regeneration, product agents/triggers, retrieval and scene detection, character-specific memory permissions, broad provider adaptation, multimedia/multiplayer/plugins, additional formats/bounded CHARX extraction, persona portraits/current-artwork PNG export, semantic authority for conflicting manual additions, handwritten memory with new coverage, accepting partial/empty generated responses, automatic restoration, future summary schemas/strategies, pruning/backup schedules, HTTPS provisioning, stronger local credential protection, signing/platform qualification, and optional startup at login.

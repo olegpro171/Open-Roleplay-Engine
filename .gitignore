@@ -31,3 +31,4 @@ release-artifacts/
 ore-development/
 /ORE-internal/
 /languages/
+*.operator/

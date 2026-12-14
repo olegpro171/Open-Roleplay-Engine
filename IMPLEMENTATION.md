@@ -91,6 +91,12 @@ Regeneration guidance has an independent draft revision per branch and loads on 
 
 Story turn edits check the target message revision (older callers use the branch revision) and reserve any enabled automatic guidance work in the edit transaction. Dispatch after commit. Applying the utility result requires the captured branch revision and guide version. A failed utility operation preserves the saved edit. Guidance history, dismissals and manual editing sessions must reconcile across clients. [Guidance coordinator](src/server/guidance.ts), [Author’s note placement and recovery](docs/COMPATIBILITY.md#chat-authors-notes)
 
+## Local MCP connector
+
+[Operator](src/server/operator.ts) owns the optional loopback listener, live permissions and bounded activity history. [Desktop setup](src/server/operator-desktop.ts) publishes the plugin and a stable [stdio bridge](src/server/operator-bridge.ts) beside the database. Each launch reads the current local endpoint. The bridge authenticates before forwarding MCP traffic. Neither the HTTP application nor the phone listener serves MCP.
+
+Expose named commands in the [action catalog](src/server/operator-actions.ts). Check indirect effects too, such as approving a repair that starts another provider call. [Tool dispatch](src/server/operator-tools.ts) uses public library projections for discovery and Fastify's in-process request prototype for the corresponding registered routes. Keep permission checks ahead of dispatch. Preserve dataset epochs, request identities, service ownership and ordinary change notifications. A large result can be read in chunks without repeating the operation. [Product contract](CONCEPTS.md#chatgpt-as-a-local-operator)
+
 ## LAN admission
 
 Keep local loopback available separately from the optional listener. `lan-policy.ts` admits eligible private RFC1918 IPv4 interfaces with contiguous /8–/30 masks, excludes tunnel/virtual adapters, and validates the actual socket address, exact hostname/IP+port and current-subnet peer. Forwarded headers never confer trust. The LAN listener cannot create the owner or change LAN settings, including from the server computer. The managed listener accepts HTTPS only. Cookie issuance, renewal, sign-out and command origin checks follow the listener that admitted the request. Upgrading invalidates earlier bearer sessions because their records did not distinguish tokens sent over plaintext LAN. The owner account and saved content are preserved.

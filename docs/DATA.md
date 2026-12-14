@@ -4,7 +4,15 @@ Agent reference for content backup/import/wipe, schema compatibility, credential
 
 Settings → Data → Data backup exports a consistent portable SQLite snapshot, inspects uploads and imports their entire content after review. Import is append-by-identity with explicitly confirmed overlap replacement, not a file-level database overwrite. Application settings, languages, owner authentication and runtime authority remain separate. Local Connection keys and pre-upgrade snapshots are not application-encrypted; portable wrappers do not change that.
 
-Full backup creation and download, Connection exports that include a saved API key, and application data wipes require an authenticated session at the local address on the server computer. A LAN session can edit and chat using saved Connections, export profiles without keys, and import backups.
+In the browser, full backup creation and download, Connection exports that include a saved API key, and application data wipes require an authenticated session at the local address on the server computer. A LAN session can edit and chat using saved Connections, export profiles without keys, and import backups.
+
+## Local operator access
+
+Only an authenticated desktop owner can enable the [operator](../CONCEPTS.md#chatgpt-as-a-local-operator), adjust its permissions or clear its activity history. The private `<database>.operator/` directory holds local settings, recent activity, the desktop plugin and the renewable endpoint credential. Keep it private to the operating system account running ORE. Local programs running as that account can use the same grant. The connector gives each client the same access. It works independently of browser sessions and cannot renew them.
+
+Activity records contain a time, command name and outcome. Accepted means that ORE took responsibility for the work. Inspect the branch or job for its final result. Connector settings and activity stay outside portable backups and survive a content import or wipe. An operator wipe requires both deletion and wipe permissions, and revokes all browser sessions because the operator has no browser session to retain.
+
+Clients can supply supported import content directly. The connector does not open paths supplied by clients, transfer full database backups or include saved keys in Connection exports.
 
 ## Content backups
 

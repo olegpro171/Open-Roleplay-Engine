@@ -136,6 +136,12 @@ it('starts off, requires owner authentication, and applies saved LAN settings wi
   expect(logout.headers['set-cookie']?.join(';')).toContain('Secure');
   const remoteStatus = await phone('/api/application/lan', { authenticated: true });
   expect(lanStatusSchema.parse(JSON.parse(remoteStatus.body))).toMatchObject({ canConfigure: false, firewallHelp: null });
+  // Even a loopback peer on the managed phone listener is not the desktop.
+  for (const [method, path] of [['GET', '/api/application/operator'], ['PUT', '/api/application/operator'], ['POST', '/api/application/operator/clear']]) {
+    const access = await phone(path, { method, authenticated: true, origin: `https://127.0.0.1:${port}`, body: method === 'GET' ? undefined : {} });
+    expect(access.status).toBe(403);
+    expect(JSON.parse(access.body)).toMatchObject({ code: 'desktop_required' });
+  }
   expect((await save({ enabled: false })).statusCode).toBe(200);
   await expect(phone()).rejects.toThrow();
   expect((await status()).runtime.state).toBe('off');

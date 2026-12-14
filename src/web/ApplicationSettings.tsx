@@ -13,6 +13,7 @@ import { BackupUploadError, uploadBackup } from './backup-upload';
 import { Icon } from './Icon';
 import { startDownload } from './downloads';
 import { LanSettings } from './LanSettings';
+import { OperatorSettings, type OperatorEditor } from './OperatorSettings';
 import { ChatAppearanceSettings, InterfaceAppearanceSettings } from './ChatAppearanceSettings';
 import { ChatBehaviorSettings } from './ChatBehaviorSettings';
 import { NewChatDefaultsSettings } from './NewChatDefaultsSettings';
@@ -49,7 +50,7 @@ function recoveredCommand(): Command | null {
   try { const saved = localStorage.getItem(commandKey); return saved ? commandSchema.parse(JSON.parse(saved)) : null; }
   catch { return null; }
 }
-export function ApplicationSettings({ desktop, serverConnection, serverUnavailable, openLibraries, appearance, chatBehavior, chatDefaults, lan, signOut, signingOutDisabled, presetRevision, presetCatalog, runCommand, onDataCommandRecoveryChange }: {
+export function ApplicationSettings({ desktop, serverConnection, serverUnavailable, openLibraries, appearance, chatBehavior, chatDefaults, lan, operator, signOut, signingOutDisabled, presetRevision, presetCatalog, runCommand, onDataCommandRecoveryChange }: {
   desktop: boolean;
   serverConnection: number;
   serverUnavailable: boolean;
@@ -64,6 +65,7 @@ export function ApplicationSettings({ desktop, serverConnection, serverUnavailab
   chatBehavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>;
   chatDefaults: SettingsAutosave<ChatDefaultsStatus['settings'], ChatDefaultsStatus>;
   lan: SettingsAutosave<LanConfiguration, LanStatus>;
+  operator: OperatorEditor;
 }) {
   useLocale();
   const [review,setReview] = useState<(BackupReview & { file: BackupFileInfo }) | null>(null);
@@ -292,6 +294,7 @@ export function ApplicationSettings({ desktop, serverConnection, serverUnavailab
     <section className="settings-group" aria-labelledby="access-heading">
       <h2 id="access-heading" tabIndex={-1}>{t('application_settings.access')}</h2>
       <LanSettings desktop={desktop} autosave={lan} serverUnavailable={serverUnavailable} />
+      {desktop && <OperatorSettings autosave={operator} serverUnavailable={serverUnavailable} />}
       <section className="settings-section settings-session" aria-labelledby="session-heading">
         <h3 id="session-heading">{t('application_settings.session')}</h3>
         <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>

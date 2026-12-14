@@ -209,6 +209,7 @@ test('enables LAN from Application Settings and uses the app over HTTPS with its
     await expect(phoneSettings.getByRole('link', { name: 'Download ORE root certificate' })).toHaveCount(0);
     await phone.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
     await expect(phoneSettings).toContainText('Connected over HTTPS');
+    await expect(phone.getByRole('region', { name: 'ChatGPT', exact: true })).toHaveCount(0);
     await expect(phoneSettings).toContainText('Manage phone access from ORE’s local address');
     await expect(phoneSettings.getByRole('button')).toHaveCount(0);
     await expect(phoneSettings.getByRole('checkbox')).toHaveCount(0);

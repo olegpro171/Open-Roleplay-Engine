@@ -96,6 +96,19 @@ describe('application settings autosave', () => {
     expect(autosave.getSnapshot().error).toBeNull();
   });
 
+  it('keeps activity cleared while an earlier settings read is in flight at the same revision', async () => {
+    const status = { ...initial, history: ['list_chats'] };
+    const previous = deferred<typeof status>();
+    const autosave = new SettingsAutosave<Settings, typeof status>(status, {
+      read: () => previous.promise, write: async () => status, committed: vi.fn(),
+    });
+    const refresh = autosave.refresh();
+    autosave.observe({ ...status, history: [] });
+    previous.resolve(status);
+    await refresh;
+    expect(autosave.getSnapshot().status?.history).toEqual([]);
+  });
+
   it('allows explicit listener recovery even when the settings already match', async () => {
     const { autosave, write } = fixture(async value => ({ ...value, revision: value.revision + 1 }));
     autosave.update(initial.settings, true);
