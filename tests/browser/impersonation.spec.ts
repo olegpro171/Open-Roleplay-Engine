@@ -635,7 +635,7 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
   await expect(panel.getByRole('status')).toHaveText('Processing…');
-  await expect(panel.getByLabel('Generating', { exact: true })).toHaveCount(1);
+  await expect(panel.getByLabel('Generating', { exact: true })).toHaveCount(0);
   await expect(cancel).toBeEnabled();
   await expect(version).toHaveValue('1');
   await expect(next).toBeDisabled();
@@ -666,6 +666,7 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   await f.setMode('reasoning');
   await next.click();
   await expect(panel.getByRole('status')).toHaveText('Reasoning…');
+  await expect(panel.getByLabel('Generating', { exact: true })).toBeVisible();
   await expect(preview).toHaveCount(0);
   await expect(version).toHaveValue('2');
   const appearance = await page.request.get('/api/application/appearance').then(response => response.json());

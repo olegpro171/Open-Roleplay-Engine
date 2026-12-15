@@ -116,6 +116,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       await page.request.post('/__test/mode', { data: { mode: 'hold-first-token' } });
       await send.click();
       await expect(page.locator('.part.assistant').last()).toContainText('Preparing memory…');
+      await expect(page.locator('.part.assistant').last().getByLabel('Generating', { exact: true })).toHaveCount(0);
       await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for the reply…\s*Processing…$/);
       await expect(page.locator('.composer')).not.toContainText('Preparing memory');
       await expect(page.locator('.composer').getByRole('button')).toHaveCount(2);

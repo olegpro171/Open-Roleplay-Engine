@@ -24,9 +24,13 @@ export function GenerationProgress({ streaming, preparing, phase = 'connecting' 
   streaming: boolean; preparing?: boolean; phase?: StreamPhase;
 }) {
   useLocale();
-  return <>{!streaming && <span className="muted" role="status">
-    {t(preparing ? 'app.preparing_memory' : progressLabels[phase])}
-  </span>}<span className="cursor" aria-label={t('app.generating')} /></>;
+  const showCaret = streaming || (!preparing && phase === 'reasoning');
+  return <>
+    {!streaming && <span className="muted" role="status">
+      {t(preparing ? 'app.preparing_memory' : progressLabels[phase])}
+    </span>}
+    {showCaret && <span className="cursor" aria-label={t('app.generating')} />}
+  </>;
 }
 
 export function ReasoningPreview({ text }: { text: string }) {

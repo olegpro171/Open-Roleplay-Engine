@@ -71,6 +71,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     const send = page.getByRole('button', { name: 'Send', exact: true });
     const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
     const prose = turn.locator('.part.assistant > .prose');
+    const caret = prose.getByLabel('Generating', { exact: true });
     const preview = turn.getByLabel('Latest model reasoning');
     const cancel = turn.getByRole('button', { name: 'Cancel', exact: true });
 
@@ -95,14 +96,17 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     else await extend.tap();
     await expect(prose.getByText(original, { exact: true })).toBeVisible();
     await expect(prose.getByRole('status')).toHaveText('Connecting…');
+    await expect(caret).toHaveCount(0);
     await expect(extend).toBeDisabled();
     await expect(cancel).toBeEnabled();
     await expect.poll(calls).toHaveLength(1);
     await advance();
     await expect(prose.getByRole('status')).toHaveText('Processing…');
+    await expect(caret).toHaveCount(0);
     await prose.screenshot({ path: testInfo.outputPath('processing.png') });
     await advance();
     await expect(prose.getByRole('status')).toHaveText('Reasoning…');
+    await expect(caret).toBeVisible();
     await expect(preview).toHaveCount(0);
     await prose.screenshot({ path: testInfo.outputPath('hidden-reasoning.png') });
     if (theme === 'dark') {
@@ -119,6 +123,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     await cancel.click();
     await expect(extend).toBeEnabled();
     await expect(turn.getByRole('status')).toHaveCount(0);
+    await expect(caret).toHaveCount(0);
     const cancelled = await state();
     expect(cancelled.turns[0].variants?.map(item => item.text)).toEqual([original]);
     expect(cancelled.generations[0]).toMatchObject({ status: 'cancelled', partialText: '' });
@@ -134,6 +139,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     await mode('reasoning');
     await extend.click();
     await expect(prose.getByRole('status')).toHaveText('Reasoning…');
+    await expect(caret).toBeVisible();
     await expect(preview).toContainText('Reasoning line 80');
     const saved = await prose.getByText(original, { exact: true }).boundingBox();
     const reason = await preview.boundingBox();
@@ -148,10 +154,12 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     expect((await preview.boundingBox())?.height).toBe(reason?.height);
     await advance();
     await expect(prose.locator('p')).toHaveText([original, 'The lantern']);
+    await expect(caret).toBeVisible();
     await expect(preview).toHaveCount(0);
     expect((await state()).turns[0].assistant.text).toBe(original);
     await advance();
     await expect(prose.locator('p')).toHaveText([original, reply]);
+    await expect(caret).toHaveCount(0);
     await expect(turn.getByRole('textbox', { name: 'Response version', exact: true })).toHaveValue('2');
     const after = await state();
     expect(after.turns).toHaveLength(1);
