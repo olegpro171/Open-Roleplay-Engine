@@ -344,9 +344,9 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
     if (!scroller) return;
     const top = closedEditor.kind === section ? closedEditor.listScrollTop ?? 0 : 0;
     const overflow = scroller.style.overflow;
-    // Remove the scrolling box for a rendered frame to stop editor momentum
-    // before restoring the list position.
-    scroller.style.overflow = 'clip';
+    // Stop editor momentum for one frame before restoring the list. Keep
+    // classic scrollbar gutters during that frame: clip would discard them.
+    scroller.style.overflow = scroller.offsetWidth > scroller.clientWidth ? 'hidden' : 'clip';
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         scroller.style.overflow = overflow;

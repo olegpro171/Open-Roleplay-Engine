@@ -3,6 +3,7 @@
   height: min(56rem, calc(100dvh - 32px));
   max-height: calc(100dvh - 16px);
   overflow: hidden;
+  scrollbar-gutter: auto;
   --search-inset: clamp(14px, 3vw, 24px);
 }
 .branch-search-dialog .catalog-dialog-heading {
@@ -114,8 +115,8 @@
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
-  scrollbar-color: var(--scrollbar) transparent;
   padding: 0 var(--search-inset);
 }
 .branch-search-body > .inline-notice { flex: none; margin-block: 12px; }
@@ -266,10 +267,9 @@ button.branch-search-marker {
   .branch-search-filters { column-gap: 8px; }
   .branch-search-filters .select-trigger { padding-inline: 8px; gap: 6px; }
   .branch-search-map { padding: 8px 10px; }
-  .branch-search-body { scrollbar-gutter: auto; }
 }
 @media (max-height: 370px) {
-  .catalog-dialog.branch-search-dialog { overflow: auto; }
+  .catalog-dialog.branch-search-dialog { overflow: auto; scrollbar-gutter: stable; }
   .branch-search-body { min-height: 9rem; }
 }
 .search-summary-span {

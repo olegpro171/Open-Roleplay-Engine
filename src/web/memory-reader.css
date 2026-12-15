@@ -5,7 +5,7 @@
 .memory-coverage-index,.memory-coverage-list,.memory-coverage-reader{min-inline-size:0}
 .memory-coverage-list{position:relative;display:grid;align-content:start;gap:4px}
 .memory-coverage[data-split=true] .memory-coverage-index{display:flex;flex-direction:column;max-block-size:65dvh}
-.memory-coverage[data-split=true] .memory-coverage-list{overflow-y:auto;min-block-size:0;padding:3px;scrollbar-width:thin}
+.memory-coverage[data-split=true] .memory-coverage-list{overflow-y:auto;scrollbar-gutter:stable;min-block-size:0;padding:3px;scrollbar-width:thin}
 .memory-coverage[data-split=true]:has(.memory-coverage-reader) .memory-coverage-index{contain:size;align-self:stretch;min-block-size:min(10rem,40dvh)}
 .memory-coverage-pages{flex:none}
 .memory-coverage-list .memory-coverage-row{display:grid;gap:3px;min-inline-size:0;text-align:start;justify-content:stretch;padding:10px 12px}
@@ -24,7 +24,7 @@
 .summary-inspection .summary-text:focus-visible{outline-offset:2px}
 .summary-inspection .summary-source-links{display:grid;gap:4px;justify-items:start;margin-block:8px}
 .summary-inspection details,.memory-verbatim-reader details{margin:4px 0}
-.summary-inspection pre{max-block-size:20rem;overflow:auto}
+.summary-inspection pre{max-block-size:20rem;overflow:auto;scrollbar-gutter:stable}
 
 .summary-inspection[data-versions=true] .summary-text{height:min(360px,42dvh)}
 .summary-inspection[data-versions=true] .summary-reader-heading{min-block-size:68px}
