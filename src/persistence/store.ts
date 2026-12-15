@@ -1,3 +1,4 @@
+import { chatGPTReasoningEfforts } from '../shared/chatgpt.js';
 import { providerBaseUrl, providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { standardPresets } from '../shared/standard-presets.js';
 import { builtinCatalogToken, builtinMetadata, builtinStatuses, initializeBuiltinPresets, insertBuiltin, markInstalled, presetDigest } from './builtin-presets.js';
@@ -1611,10 +1612,12 @@ export class Store {
       const { groupId, settings: previous } = this.chat(chatId);
       const connectionId = settings.connectionId ?? 'main';
       const old = this.db.select().from(schema.connections).where(eq(schema.connections.id, connectionId)).get();
-      const report = old?.settings.modelWindowReport;
-      const record = connectionSettings(connection);
-      const settingsToSave = report && report.endpoint === record.endpoint && report.model === record.model
-        ? { ...record, modelWindowReport: report } : record;
+      const settingsToSave: ConnectionRecord = connectionSettings(connection);
+      if (old && old.settings.endpoint === connection.endpoint && old.settings.model === connection.model
+        && old.settings.chatgptAccountId === connection.chatgptAccountId) {
+        settingsToSave.modelWindowReport = old.settings.modelWindowReport;
+        settingsToSave.reasoningReport = old.settings.reasoningReport;
+      }
       this.saveConnection(connectionId, old, settingsToSave, apiKey);
       this.saveSharedSettings(chatId, { ...settings, memoryMode: settings.memoryMode ?? previous.memoryMode,
         cacheInputLimit: settings.memoryMode === undefined ? settings.cacheInputLimit ?? previous.cacheInputLimit : settings.cacheInputLimit, authorNote: settings.authorNote ?? previous.authorNote, connectionId,
@@ -1879,8 +1882,13 @@ export class Store {
   keyForGeneration(id: string, request: RequestPreview): string {
     if (!request.chatgptAccountId) return this.keyForProviderRequest(id, request.endpoint, 'chat/completions');
     // OAuth authorization is resolved only at dispatch and never stored in SQLite.
-    if (this.connection(id).chatgptAccountId !== request.chatgptAccountId) {
+    const { settings } = this.connectionCredential(id);
+    if (settings.chatgptAccountId !== request.chatgptAccountId || settings.model !== request.body.model) {
       throw new AppError(409, 'connection_changed', message('chatgpt.invalid_settings'));
+    }
+    const effort = request.body.reasoning_effort;
+    if (effort && !chatGPTReasoningEfforts(settings.model, settings.reasoningReport?.efforts).includes(effort)) {
+      throw new AppError(409, 'invalid_connection', message('chatgpt.reasoning_unsupported'));
     }
     return '';
   }

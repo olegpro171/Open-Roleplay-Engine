@@ -171,3 +171,60 @@ test('cancels a pending login and ignores a completion belonging to another tab'
   await expect(page.getByRole('alert')).toContainText('Could not complete ChatGPT authorization');
   await expect(page.getByRole('button', { name: 'Model identifier' })).toBeDisabled();
 });
+
+test('keeps an incompatible effort visible until corrected and remembers the selected catalog limits', async ({ page, browserApp }, testInfo) => {
+  test.setTimeout(60_000);
+  await page.route('**/api/chatgpt/accounts', route => route.fulfill({ json: { accounts: [account], state: 'idle' } }));
+  await page.route('**/api/models', route => route.fulfill({ json: { models: [
+    { id: 'flexible' }, { id: 'gpt-6.2-sol' }, { id: 'restricted', reasoningEfforts: ['medium', 'high'] },
+  ] } }));
+  await editor(page);
+  const model = page.getByRole('button', { name: 'Model identifier' });
+  const parameters = page.getByRole('tab', { name: 'Request parameters' });
+  const settings = page.getByRole('tab', { name: 'Connection settings' });
+  const effort = page.getByRole('combobox', { name: 'Reasoning effort' });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await model.click();
+  await page.getByRole('button', { name: 'flexible' }).click();
+  await parameters.click();
+  await choose(page, 'Reasoning effort', 'none');
+  await settings.click();
+  await model.click();
+  await page.getByRole('button', { name: 'gpt-6.2-sol' }).click();
+  await save.click();
+  await expect(effort).toBeFocused();
+  await expect(effort).toContainText('none');
+  await expect(page.getByText(/does not support the selected reasoning effort/)).toBeVisible();
+  expect((await library(page)).connections.some(item => item.name === 'Novel')).toBe(false);
+  for (const theme of themeSchema.options) {
+    const path = '/api/application/appearance';
+    const current = appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
+    expect((await page.request.put(path, { headers: { Origin: browserApp.url }, data: {
+      revision: current.revision, settings: { ...current.settings, theme },
+    } })).ok()).toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await effort.click();
+      await expect(page.getByRole('option', { name: 'none', exact: true })).toBeDisabled();
+      await expect(page.getByRole('option', { name: 'minimal', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('option', { name: 'low', exact: true })).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`effort-${theme}-${width}.png`), animations: 'disabled' });
+      await page.keyboard.press('Escape');
+    }
+  }
+  await choose(page, 'Reasoning effort', 'high');
+  await settings.click();
+  await model.click();
+  await page.getByRole('button', { name: 'restricted', exact: true }).click();
+  await save.click();
+  const card = page.getByRole('article').filter({ hasText: 'Novel' });
+  await card.getByRole('heading').getByRole('button').click();
+  await parameters.click();
+  await effort.click();
+  await expect(page.getByRole('option')).toHaveText(['Provider default', 'medium', 'high']);
+  await page.getByRole('option', { name: 'Provider default' }).click();
+  await save.click();
+  await expect(card).toBeVisible();
+  expect((await library(page)).connections.find(item => item.name === 'Novel')?.customParameters).toEqual({});
+});

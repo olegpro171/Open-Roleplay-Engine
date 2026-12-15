@@ -29,42 +29,62 @@ export interface Provider {
   stream(request: RequestPreview, apiKey: string, signal: AbortSignal, onText: (text: string) => void, onReasoning?: (text: string) => void): Promise<ProviderCompletion | void>;
 }
 
-const providerErrorEnvelope = z.object({ error: z.object({ code: z.unknown().optional(), type: z.unknown().optional() }) });
+const faultFields = z.object({ code: z.unknown().optional(), type: z.unknown().optional(), param: z.unknown().optional() });
+const providerErrorEnvelope = z.union([
+  z.object({ error: faultFields }).transform(value => value.error),
+  z.object({ type: z.literal('response.failed'), response: z.object({ error: faultFields }) }).transform(value => value.response.error),
+  faultFields.extend({ type: z.literal('error') }),
+]);
 
-export function providerCode(raw: unknown) {
+export type ProviderFault = { code?: ResponseDetails['providerCode']; reasoning: boolean };
+
+export function providerFault(raw: unknown): ProviderFault | undefined {
   const parsed = providerErrorEnvelope.safeParse(raw);
-  if (!parsed.success) return undefined;
-  for (const candidate of [parsed.data.error.code, parsed.data.error.type]) {
-    const code = providerErrorCodeSchema.safeParse(candidate);
-    if (code.success) return code.data;
-  }
+  if (!parsed.success) return;
+  const { code, type, param } = parsed.data;
+  return {
+    code: providerErrorCodeSchema.safeParse(code).data ?? providerErrorCodeSchema.safeParse(type).data,
+    reasoning: param === 'reasoning.effort' || param === 'reasoning_effort' || param === 'reasoning',
+  };
 }
 
-async function readProviderErrorCode(response: Response) {
-  if (!response.body) return undefined;
-  if (!response.headers.get('content-type')?.includes('json')) {
-    await response.body.cancel().catch(() => {});
-    return undefined;
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+export function providerCode(raw: unknown) {
+  return providerFault(raw)?.code;
+}
+
+function parseFault(text: string) {
+  try { return providerFault(JSON.parse(text)); } catch { return undefined; }
+}
+
+const errorByteLimit = 16_384;
+
+async function readFault(reader: ReadableStreamDefaultReader<Uint8Array>, decoder: TextDecoder, text = '', bytes = 0) {
+  if (bytes > errorByteLimit) return undefined;
   const deadline = AbortSignal.timeout(1000);
   const cancel = () => { void reader.cancel().catch(() => {}); };
   deadline.addEventListener('abort', cancel, { once: true });
-  let bytes = 0, text = '';
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > 16_384) return undefined;
+      if (bytes > errorByteLimit) return undefined;
       text += decoder.decode(value, { stream: true });
     }
-    return deadline.aborted ? undefined : providerCode(JSON.parse(text + decoder.decode()));
+    return deadline.aborted ? undefined : parseFault(text + decoder.decode());
   } catch {
     return undefined;
   } finally {
     deadline.removeEventListener('abort', cancel);
+  }
+}
+
+export async function readProviderFault(response: Response) {
+  if (!response.body) return undefined;
+  const reader = response.body.getReader();
+  try {
+    return await readFault(reader, new TextDecoder());
+  } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
@@ -97,9 +117,10 @@ type Exchange = {
   signal: AbortSignal;
   onText: (text: string) => void;
   onReasoning?: (text: string) => void;
-  httpFailure: (status: number) => { diagnostic: LocalizedMessage; status?: number };
+  httpFailure: (status: number, fault?: ProviderFault) => { diagnostic: LocalizedMessage; status?: number };
   invalidStream: LocalizedMessage;
   allowMissingContentType?: boolean;
+  acceptJsonErrors?: boolean;
 };
 
 export type ProviderStream = {
@@ -134,19 +155,23 @@ export async function streamResponse(exchange: Exchange, consume: (data: string,
     });
   } catch { throw transportFailure(); }
   details.httpStatus = response.status;
-  if (!response.ok) {
-    details.providerCode = await readProviderErrorCode(response);
-    const failure = exchange.httpFailure(response.status);
-    throw fail('provider_error', failure.diagnostic, failure.status);
-  }
-  const contentType = response.headers.get('content-type');
-  const eventStream = contentType === null ? exchange.allowMissingContentType : contentType.includes('text/event-stream');
-  if (!response.body || !eventStream) {
-    details.providerCode = await readProviderErrorCode(response);
-    throw fail('invalid_stream', exchange.invalidStream);
+  const rejectResponse = (fault?: ProviderFault) => {
+    details.providerCode = fault?.code;
+    if (response.ok && !(exchange.acceptJsonErrors && fault?.code)) {
+      return fail('invalid_stream', exchange.invalidStream, exchange.acceptJsonErrors && fault ? 409 : 502);
+    }
+    const failure = exchange.httpFailure(response.status, fault);
+    return fail('provider_error', failure.diagnostic, failure.status);
+  };
+  const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+  const eventStream = mediaType === undefined ? exchange.allowMissingContentType : mediaType === 'text/event-stream';
+  if (!response.ok || !response.body || !eventStream) {
+    throw rejectResponse(await readProviderFault(response));
   }
   details.streamDone = false;
   let buffer = '';
+  let previousCR = false;
+  let detectJson = exchange.acceptJsonErrors;
   let outputLength = 0;
   let reasoningLength = 0;
   const stream: ProviderStream = {
@@ -169,8 +194,23 @@ export async function streamResponse(exchange: Exchange, consume: (data: string,
       const item = await reader.read().catch(() => { throw transportFailure(); });
       if (dispatchSignal.aborted) throw transportFailure();
       if (item.done) break;
-      buffer += decoder.decode(item.value, { stream: true });
-      buffer = buffer.replace(/\r\n/g, '\n');
+      let chunk = decoder.decode(item.value, { stream: true });
+      if (!chunk) continue;
+      // A plan admission error can arrive as plain JSON even on HTTP 200.
+      // This path can only report a failure, never accept non-streamed output.
+      if (detectJson && chunk.trimStart()) {
+        if (chunk.trimStart().startsWith('{')) {
+          const fault = await readFault(reader, decoder, chunk, item.value.byteLength);
+          if (dispatchSignal.aborted) throw transportFailure();
+          throw rejectResponse(fault);
+        }
+        detectJson = false;
+      }
+      // SSE accepts CR, LF and CRLF. Consume a CR immediately, then skip
+      // the paired LF even if it arrives in a later network chunk.
+      if (previousCR && chunk.startsWith('\n')) chunk = chunk.slice(1);
+      previousCR = chunk.endsWith('\r');
+      buffer += chunk.replace(/\r\n?/g, '\n');
       let boundary: number;
       while ((boundary = buffer.indexOf('\n\n')) >= 0) {
         if (boundary > 1_000_000) throw unexpected('response_limit');

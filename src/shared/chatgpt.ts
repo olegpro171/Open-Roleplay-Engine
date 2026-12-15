@@ -1,7 +1,26 @@
-import type { RequestBody, RequestPreview } from './contracts.js';
+import { reasoningEffortSchema } from './connection-parameters.js';
+import type { DiscoveredModel, RequestBody, RequestPreview } from './contracts.js';
 
 export const chatGPTEndpoint = 'https://api.openai.com/v1';
 export const chatGPTResponsesUrl = chatGPTEndpoint + '/responses';
+
+// The catalog may omit capabilities. Use documented constraints for known
+// Responses models, without guessing the limits of future model families.
+export function chatGPTReasoningEfforts(model: string, reported?: readonly string[]) {
+  const id = model.replace(/-\d{4}-\d{2}-\d{2}$/, '');
+  const minimumLow = ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra'].includes(id);
+  return reasoningEffortSchema.options.filter(effort => {
+    if (reported && !reported.includes(effort)) return false;
+    if (effort === 'none') return !minimumLow && id !== 'gpt-6-astra';
+    if (effort === 'minimal') return !minimumLow && id !== 'gpt-6.1-terra' && id !== 'gpt-6-luna';
+    return true;
+  });
+}
+
+export function reasoningReport(accountId: string | undefined, model: DiscoveredModel) {
+  return accountId && model.reasoningEfforts
+    ? { accountId, model: model.id, efforts: model.reasoningEfforts } : undefined;
+}
 
 export type ChatGPTAccounts = {
   accounts: { id: string; label: string; signedIn: boolean }[];

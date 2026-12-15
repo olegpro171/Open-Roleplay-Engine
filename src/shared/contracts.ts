@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { authorNoteSchema } from './author-note.js';
 import { composerDraftReferenceSchema } from './composer-draft.js';
 
-import { customParametersSchema, type builtInParametersSchema } from './connection-parameters.js';
+import { customParametersSchema, reasoningEffortSchema, type builtInParametersSchema } from './connection-parameters.js';
 
 export const connectionSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -39,26 +39,34 @@ export function outputFitsContextWindow({ contextWindow, maxOutputTokens }: { co
   return maxOutputTokens < contextWindow;
 }
 
+const reasoningEffortsSchema = z.array(reasoningEffortSchema).max(reasoningEffortSchema.options.length);
 export const connectionRecordSchema = connectionSchema.safeExtend({
+  reasoningReport: z.strictObject({
+    accountId: z.uuid(), model: connectionSchema.shape.model, efforts: reasoningEffortsSchema,
+  }).optional(),
   modelWindowReport: z.strictObject({
     endpoint: connectionSchema.shape.endpoint,
     model: connectionSchema.shape.model,
     tokens: connectionSchema.shape.contextWindow,
   }).optional(),
-}).refine(({ endpoint, model, modelWindowReport }) =>
+}).refine(({ chatgptAccountId, model, reasoningReport }) =>
+  !reasoningReport || (reasoningReport.accountId === chatgptAccountId && reasoningReport.model === model),
+  { message: 'Invalid settings for this Connection type.', path: ['reasoningReport'] })
+.refine(({ endpoint, model, modelWindowReport }) =>
   !modelWindowReport || (modelWindowReport.endpoint === endpoint && modelWindowReport.model === model), {
   message: 'The reported window must match the Connection endpoint and model.', path: ['modelWindowReport'],
 });
 
 export type ConnectionRecord = z.infer<typeof connectionRecordSchema>;
 
-export function connectionSettings({ modelWindowReport: _report, requestUsage: _legacyUsage, ...settings }: ConnectionRecord): Connection {
+export function connectionSettings({ modelWindowReport: _report, reasoningReport: _efforts, requestUsage: _legacyUsage, ...settings }: ConnectionRecord): Connection {
   return settings;
 }
 
 export const modelDiscoveryLimit = 10_000;
 const discoveredModelSchema = z.object({
   id: connectionSchema.shape.model,
+  reasoningEfforts: reasoningEffortsSchema.optional(),
   displayName: z.string().trim().min(1).max(200).optional(),
   contextWindow: connectionSchema.shape.contextWindow.optional(),
   pricing: pricingRatesSchema.optional(),

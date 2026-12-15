@@ -8,8 +8,8 @@ import { EditorFieldError } from './LibraryEditorFields';
 import { formatMessage, t, useLocale } from './localization';
 import type { ConnectionFieldError, ConnectionParameterDraft } from './connection-parameter-draft';
 
-export function ConnectionParameters({ reasoningOnly, draft, change, disabled, fieldError, clearFieldError }: {
-  reasoningOnly?: boolean;
+export function ConnectionParameters({ planEfforts, draft, change, disabled, fieldError, clearFieldError }: {
+  planEfforts?: (typeof reasoningEffortSchema.options)[number][];
   draft: ConnectionParameterDraft;
   disabled: boolean;
   change: (draft: ConnectionParameterDraft) => void;
@@ -55,10 +55,11 @@ export function ConnectionParameters({ reasoningOnly, draft, change, disabled, f
     const remaining = stopSequences.filter((_, position) => position !== index);
     changeBuiltIn({ stop: remaining.length ? remaining : undefined });
   }
-  const reasoning = <div className="settings-section">
+  const unsupported = planEfforts && reasoningEffort && !planEfforts.includes(reasoningEffort);
+  const reasoning = <div className="settings-section" data-reasoning-effort>
       <label className="library-editor-setting connection-setting">
         <span>{t('connection_parameters.reasoning_effort')}
-          <small className="muted" id={reasoningHelpId}>{t('connection_parameters.reasoning_effort_help')}</small>
+          <small className="muted" id={reasoningHelpId}>{t(unsupported ? 'chatgpt.reasoning_unsupported' : 'connection_parameters.reasoning_effort_help')}</small>
         </span>
         <Dropdown aria-label={t('connection_parameters.reasoning_effort')} aria-describedby={reasoningHelpId}
           disabled={disabled} value={reasoningEffort ?? ''}
@@ -67,12 +68,13 @@ export function ConnectionParameters({ reasoningOnly, draft, change, disabled, f
             changeBuiltIn({ reasoning_effort: choice.success ? choice.data : undefined });
           }}
           options={[
+            ...(unsupported ? [{ value: reasoningEffort, label: reasoningEffort, disabled: true }] : []),
             { value: '', label: t('connection_parameters.provider_default') },
-            ...reasoningEffortSchema.options.map(effort => ({ value: effort, label: effort })),
+            ...(planEfforts ?? reasoningEffortSchema.options).map(effort => ({ value: effort, label: effort })),
           ]} />
       </label>
     </div>;
-  if (reasoningOnly) return reasoning;
+  if (planEfforts) return reasoning;
   return <>
     {reasoning}
     <section className="settings-section">

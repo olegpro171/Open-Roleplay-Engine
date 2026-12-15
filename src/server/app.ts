@@ -145,7 +145,7 @@ export async function createApp(options: {
     signal.throwIfAborted();
     try { return await run(token); }
     catch (error) {
-      if (error instanceof AppError && error.localized?.key === 'chatgpt.sign_in_required') session.invalidate(accountId, token);
+      if (error instanceof AppError && error.localized?.key === 'chatgpt.access_rejected') session.invalidate(accountId, token);
       throw error;
     }
   }

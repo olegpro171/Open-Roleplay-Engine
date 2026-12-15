@@ -9,7 +9,10 @@ export const providerErrorCodeSchema = z.enum([
   'authentication_error', 'invalid_api_key', 'permission_denied', 'insufficient_quota', 'rate_limit_exceeded',
   'invalid_request_error', 'context_length_exceeded', 'model_not_found', 'unsupported_parameter',
   'invalid_value', 'content_policy_violation', 'overloaded_error', 'server_error', 'service_unavailable',
-  'subscription_sharing_usage_limit_exceeded',
+  'subscription_sharing_usage_limit_exceeded', 'subscription_sharing_usage_unavailable',
+  'subscription_sharing_user_not_eligible', 'subscription_sharing_user_unavailable', 'subscription_sharing_invalid_user',
+  'subscription_sharing_unsupported_capability', 'subscription_sharing_route_not_supported',
+  'chatpass_v2_scope_not_authorized', 'chatpass_v2_invalid_authorization_context', 'unsupported_value',
 ]);
 
 export const responseFailureSchema = z.enum([

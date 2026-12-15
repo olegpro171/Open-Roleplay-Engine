@@ -48,9 +48,12 @@ const patchBase = { revision: libraryRevision };
 // Zod applies a field's default even inside partial(). Only a full preset
 // should fill in a missing repair prompt, never an unrelated edit.
 const contextChanges = contextPresetSchema.extend({ repairPrompt: contextPresetSchema.shape.repairPrompt.removeDefault() }).partial();
-const connectionChanges = z.strictObject(connectionRecordSchema.shape).omit({ requestUsage: true }).partial().extend({
+const connectionChanges = z.strictObject({
+  ...connectionRecordSchema.shape, maxOutputTokens: connectionRecordSchema.shape.maxOutputTokens.removeDefault(),
+}).omit({ requestUsage: true }).partial().extend({
   pricing: connectionRecordSchema.shape.pricing.nullable(),
   modelWindowReport: connectionRecordSchema.shape.modelWindowReport.nullable(),
+  reasoningReport: connectionRecordSchema.shape.reasoningReport.nullable(),
 });
 export const patchRecord = z.discriminatedUnion('kind', [
   z.strictObject({ ...patchBase, kind: z.literal('characters'), changes: libraryCharacterSchema.omit({ source: true, alternate_greetings: true }).partial() }),
@@ -172,6 +175,8 @@ export function executeLibrary(store: Store, name: string, args: Arguments) {
       const patch = patchRecord.parse(input);
       const data = { ...recordData(store, patch.kind, id), ...patch.changes };
       if (patch.kind === 'connections') {
+        if ('reasoningReport' in data && (!data.reasoningReport || data.reasoningReport.accountId !== data.chatgptAccountId
+          || data.reasoningReport.model !== data.model)) delete data.reasoningReport;
         if ('pricing' in data && data.pricing === null) delete data.pricing;
         if ('modelWindowReport' in data && data.modelWindowReport === null) delete data.modelWindowReport;
         return save(patch.kind, patch.revision, data, { apiKey: patch.apiKey });

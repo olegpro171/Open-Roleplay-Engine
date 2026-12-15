@@ -71,3 +71,21 @@ describe('provider reasoning stream', () => {
     expect(reply).not.toHaveBeenCalled();
   });
 });
+
+it.each(['\r', '\n', '\r\n'])('reads mixed-case SSE with split byte and line boundaries %j', async newline => {
+  const wire = (event({ content: 'Тест' }, 'stop') + 'data: [DONE]\n\n').replaceAll('\n', newline);
+  const body = new ReadableStream<Uint8Array>({ start(controller) {
+    for (const byte of new TextEncoder().encode(wire)) controller.enqueue(Uint8Array.of(byte));
+    controller.close();
+  } });
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'Text/Event-Stream; charset=utf-8' } }));
+  const reply = vi.fn();
+  await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, reply)).resolves.toMatchObject({ finishReason: 'stop' });
+  expect(reply).toHaveBeenCalledExactlyOnceWith('Тест');
+});
+
+it('rejects a non-SSE media type containing the SSE name', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(event({ content: 'text' }, 'stop') + 'data: [DONE]\n\n',
+    { headers: { 'Content-Type': 'text/event-streaming' } }));
+  await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn())).rejects.toMatchObject({ code: 'invalid_stream' });
+});

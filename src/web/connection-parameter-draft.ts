@@ -6,7 +6,7 @@ import type { LocalizedMessage } from '../shared/localization';
 import { validationMessage } from '../shared/localization-validation';
 import { LocalizedError, message } from './localization';
 
-export type ConnectionField = NumericConnectionParameter | 'customParameters' | 'name' | 'endpoint' | 'apiKey' | 'model' | `price.${string}`;
+export type ConnectionField = NumericConnectionParameter | 'reasoning_effort' | 'customParameters' | 'name' | 'endpoint' | 'apiKey' | 'model' | `price.${string}`;
 
 export class ConnectionFieldError extends LocalizedError {
   constructor(message: LocalizedMessage, readonly field: ConnectionField = 'customParameters', readonly offset = 0) {

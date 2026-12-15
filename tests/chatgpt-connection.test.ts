@@ -22,6 +22,7 @@ let directory: string, database: string, cookie: string;
 let connection: Connection;
 let status: number;
 let answer: string;
+let mock: ChatGPTLoginMock;
 const requests: { url: string; authorization: string | null; body?: unknown }[] = [];
 
 function call(url: string, value?: unknown, remoteAddress = '127.0.0.1') {
@@ -67,7 +68,7 @@ beforeEach(async () => {
     const wire = events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('');
     return new Response(new TextEncoder().encode(wire));
   });
-  const mock = new ChatGPTLoginMock().install();
+  mock = new ChatGPTLoginMock().install();
   const setup = await call('setup', { password: 'test-password-1234' });
   cookie = String(setup.headers['set-cookie']).split(';')[0];
   const start = (await call('chatgpt/start', {})).json<ChatGPTStart>();
@@ -181,9 +182,12 @@ it('preserves pending input on plan limits, blocks revoked credentials and only 
   status = 401;
   coordinator.start(retried.revision, randomUUID(), 'And then?');
   expect((await idle()).generations[0].status).toBe('failed');
-  expect((await accounts()).accounts[0].signedIn).toBe(false);
+  expect((await accounts()).accounts[0].signedIn).toBe(true);
+  expect(requests).toHaveLength(3);
+  mock.refresh = async () => Response.json({ error: 'invalid_grant' }, { status: 400 });
   const result = await call('connections/diagnose', { action: 'test', connection });
   expect(result.json().localized.key).toBe('chatgpt.sign_in_required');
+  expect((await accounts()).accounts[0].signedIn).toBe(false);
   expect(requests).toHaveLength(3);
 });
 
@@ -271,4 +275,69 @@ it('rejects changing a saved Connection to use an API key and detects incomplete
   expect(store.connectionApiKey('main')).toBe('');
   store.sqlite.exec("UPDATE connections SET settings = json_remove(settings, '$.maxOutputTokens') WHERE id='main'");
   expect(() => validateContent(store.sqlite)).toThrow();
+});
+
+it.each(['permission', 'limit', 'context', 'temporary'])('applies Memory retry policy to %s errors', async kind => {
+  const { store, coordinator } = instance;
+  const contextPresetId = store.saveLibrary(store.libraryRevision(), 'contexts', { ...defaultContextPreset, batchSize: 3, minTail: 1 });
+  const state = store.snapshot();
+  store.saveSettings(state.revision, connection, { ...state.settings, contextPresetId, targetInputTokens: 110 });
+  seedTranscript(store, store.snapshot().revision, 'main', Array.from({ length: 5 }, (_, i) => ({
+    user: 'A traveler. '.repeat(25), assistant: 'At the pier. '.repeat(20) + i, complete: true,
+  })));
+  const code = kind === 'permission' ? 'chatpass_v2_scope_not_authorized' : kind === 'limit' ? 'subscription_sharing_usage_limit_exceeded'
+    : kind === 'context' ? 'context_length_exceeded' : 'subscription_sharing_usage_unavailable';
+  const error = { code, message: 'private failure' };
+  const wire = kind === 'limit' ? JSON.stringify({ error }) : 'data: ' + JSON.stringify({ type: 'error', error }) + '\n\n';
+  const fetch = vi.mocked(globalThis.fetch).mockClear().mockResolvedValueOnce(new Response(new TextEncoder().encode(wire)));
+  const { jobId } = coordinator.context.start('main', store.snapshot().revision, randomUUID(), 'step', undefined, { maxRetries: 1 });
+  // Retry waits one second, longer than the default expect.poll deadline.
+  await expect.poll(() => coordinator.hasActiveWork(), { timeout: 4000 }).toBe(false);
+  const transient = kind === 'temporary';
+  expect(fetch).toHaveBeenCalledTimes(transient ? 2 : 1);
+  expect(store.contexts.job(jobId).status).toBe(transient ? 'succeeded' : 'failed');
+  const steps = store.contexts.steps(jobId);
+  expect(steps[0].request?.response).toMatchObject({ providerCode: code, httpStatus: 200 });
+  expect(JSON.stringify(steps)).not.toContain('private failure');
+  validateContent(store.sqlite);
+});
+
+it('renews a rejected session on explicit retry after restart without replaying the generation', async () => {
+  status = 401;
+  instance.coordinator.start(instance.store.snapshot().revision, randomUUID(), 'Wait.');
+  const pending = await idle();
+  expect(pending.generations[0].request?.requestError?.key).toBe('chatgpt.access_rejected');
+  expect(requests).toHaveLength(1);
+  expect(mock.exchanges).toHaveLength(1);
+  await instance.app.close();
+  instance = await createApp({ database });
+  status = 200;
+  expect((await accounts()).accounts[0].signedIn).toBe(true);
+  instance.coordinator.start(pending.revision, randomUUID());
+  expect((await idle()).turns[0].assistant.text).toBe(answer);
+  expect(requests.map(r => r.authorization)).toEqual(['Bearer access-token', 'Bearer new-access']);
+  expect(mock.exchanges).toHaveLength(2);
+});
+
+it('respects saved catalog restrictions across restart without changing the historical request', async () => {
+  const { store } = instance;
+  const reasoningReport = { accountId: connection.chatgptAccountId!, model: connection.model, efforts: ['high' as const] };
+  store.saveLibrary(store.libraryRevision(), 'connections', { ...connection, reasoningReport }, 'main');
+  const before = store.snapshot();
+  store.saveSettings(before.revision, connection, before.settings);
+  validateContent(store.sqlite);
+  await instance.app.close();
+  instance = await createApp({ database });
+  instance.coordinator.start(instance.store.snapshot().revision, randomUUID(), 'Wait.');
+  const failed = await idle();
+  expect(requests).toHaveLength(0);
+  expect(failed.generations[0].status).toBe('failed');
+  expect(failed.generations[0].request?.body.reasoning_effort).toBe('medium');
+  instance.store.saveLibrary(instance.store.libraryRevision(), 'connections',
+    { ...connection, reasoningReport, customParameters: { reasoning_effort: 'high' } }, 'main');
+  instance.coordinator.start(instance.store.snapshot().revision, randomUUID());
+  expect((await idle()).turns[0].assistant.text).toBe(answer);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].body).toMatchObject({ reasoning: { effort: 'high' } });
+  validateContent(instance.store.sqlite);
 });

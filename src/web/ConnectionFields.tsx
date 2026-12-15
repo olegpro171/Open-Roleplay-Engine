@@ -1,3 +1,4 @@
+import { chatGPTReasoningEfforts, reasoningReport } from '../shared/chatgpt';
 import { providerBaseUrl } from '../shared/provider-endpoint';
 import { useId, useState } from 'react';
 import { connectionSchema, type ConnectionRecord, type DiscoveredModel } from '../shared/contracts';
@@ -86,7 +87,7 @@ export function ConnectionFields({ accounts, accountUnavailable, switchProvider,
       ? { endpoint: value.endpoint, model: model.id, tokens: model.contextWindow }
       : modelChanged ? undefined : value.modelWindowReport;
     if (modelChanged) updatePrices(pricingDraft());
-    const next = { ...value, model: model.id, modelWindowReport, pricing: modelChanged ? undefined : value.pricing };
+    const next = { ...value, model: model.id, modelWindowReport, reasoningReport: reasoningReport(value.chatgptAccountId, model), pricing: modelChanged ? undefined : value.pricing };
     if (!id && model.contextWindow !== undefined && (modelChanged || windowSource !== 'manual')) {
       replaceContextWindow(next, 'provider', model.contextWindow);
     } else if (modelChanged && windowSource === 'provider') {
@@ -172,7 +173,7 @@ export function ConnectionFields({ accounts, accountUnavailable, switchProvider,
       {conflict && <p className="small connection-error" role="alert">{conflict}{' '}
         <button type="button" className="text-link" onClick={() => selectTab('settings')}>{t('libraries.connection_settings')}</button>
       </p>}
-      <ConnectionParameters reasoningOnly={chatgpt} draft={parameters} change={setParameters} disabled={busy}
+      <ConnectionParameters planEfforts={chatgpt ? chatGPTReasoningEfforts(value.model, value.reasoningReport?.efforts) : undefined} draft={parameters} change={setParameters} disabled={busy}
         fieldError={fieldError} clearFieldError={clearFieldError} />
     </div>
   </>;

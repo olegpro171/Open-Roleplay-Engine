@@ -1,4 +1,4 @@
-import { chatGPTEndpoint, requestWireBody } from '../shared/chatgpt';
+import { chatGPTEndpoint, chatGPTReasoningEfforts, reasoningReport, requestWireBody } from '../shared/chatgpt';
 import { useChatGPTAccounts } from './ChatGPTAccounts';
 import { providerBaseUrl } from '../shared/provider-endpoint';
 import { InlineNotice } from './InlineNotice';
@@ -746,6 +746,10 @@ function comparableLibraryFields(data: StandardDraft['data']) {
 function connectionFromDraft(connection: ConnectionRecord, parameters: ConnectionParameterDraft, apiKey?: string): ConnectionRecord {
   if (!connection.model.trim()) throw new ConnectionFieldError(msg(connection.chatgptAccountId ? 'chatgpt_ui.model_required' : 'model_picker.required'), 'model');
   const customParameters = parseConnectionParameters(parameters);
+  if (connection.chatgptAccountId && customParameters.reasoning_effort
+    && !chatGPTReasoningEfforts(connection.model, connection.reasoningReport?.efforts).includes(customParameters.reasoning_effort)) {
+    throw new ConnectionFieldError(msg('chatgpt.reasoning_unsupported'), 'reasoning_effort');
+  }
   const fields = [
     ['name', connectionSchema.shape.name, connection.name],
     ['endpoint', connectionSchema.shape.endpoint, connection.endpoint],
@@ -807,9 +811,10 @@ function LibraryEditor({ desktop, initial, recovered, connections, currentRevisi
   const reviewMemoryCleanup = useMemoryCleanup(run, initial.id);
   const rememberModelWindow = useCallback((endpoint: string, model: DiscoveredModel) => {
     setData(current => {
-      if (!('endpoint' in current) || current.endpoint !== endpoint || current.model !== model.id
-        || current.modelWindowReport?.tokens === model.contextWindow) return current;
-      return { ...current, modelWindowReport: model.contextWindow === undefined ? undefined
+      if (!('endpoint' in current) || current.endpoint !== endpoint || current.model !== model.id) return current;
+      const report = reasoningReport(current.chatgptAccountId, model);
+      if (current.modelWindowReport?.tokens === model.contextWindow && sameDraftValue(current.reasoningReport, report)) return current;
+      return { ...current, reasoningReport: report, modelWindowReport: model.contextWindow === undefined ? undefined
         : { endpoint, model: model.id, tokens: model.contextWindow } };
     });
   }, []);
@@ -823,8 +828,9 @@ function LibraryEditor({ desktop, initial, recovered, connections, currentRevisi
       else if (field !== 'name') setConnectionTab('parameters');
       setFieldError(field === 'customParameters' ? undefined : error);
     });
-    const control = field === 'customParameters'
-      ? form.querySelector<HTMLButtonElement>('.connection-json-error') : form.elements.namedItem(field);
+    const control = field === 'reasoning_effort' ? form.querySelector<HTMLButtonElement>('[data-reasoning-effort] [role="combobox"]')
+      : field === 'customParameters' ? form.querySelector<HTMLButtonElement>('.connection-json-error')
+      : form.elements.namedItem(field);
     if (!(control instanceof HTMLElement)) return;
     revealFieldDisclosures(control);
     if (field === 'customParameters') control.click();
@@ -851,7 +857,7 @@ function LibraryEditor({ desktop, initial, recovered, connections, currentRevisi
     clearFieldError('model');
     const restoreWindow = windowSource === 'provider';
     if (restoreWindow) setWindowSource(undefined);
-    setData({ ...connection, chatgptAccountId: id, model: '', modelWindowReport: undefined,
+    setData({ ...connection, chatgptAccountId: id, model: '', modelWindowReport: undefined, reasoningReport: undefined,
       contextWindow: restoreWindow ? baselineWindow : connection.contextWindow });
   });
   const accountBusy = chatgpt && (accounts.submitting || !!accounts.attempt);
@@ -909,7 +915,7 @@ function LibraryEditor({ desktop, initial, recovered, connections, currentRevisi
         numberDraft={numberDraft} outputConflict={outputConflict} busy={busy} prices={prices} setPrices={setPrices}
         reportWindow={rememberModelWindow} tab={connectionTab} selectTab={setConnectionTab} parameters={parameters} setParameters={setParameters}
         fieldError={fieldError} clearFieldError={clearFieldError} />
-      <ConnectionTools connection={connectionSettings(connection)} parameters={parameters} connectionId={initial.id}
+      <ConnectionTools connection={connection} parameters={parameters} connectionId={initial.id}
         apiKey={draftApiKey} onSignInRequired={accounts.refresh} disabled={stale || outputConflict || accountUnavailable} revealFieldError={revealFieldError} />
     </> : prompt ? <PromptEditor value={prompt} change={setData} activeTab={promptTab} setActiveTab={setPromptTab} /> :
     persona && <EditorTokenEstimates>
@@ -934,7 +940,7 @@ function LibraryEditor({ desktop, initial, recovered, connections, currentRevisi
 }
 function ConnectionTools({ connection, parameters, connectionId, apiKey, disabled, revealFieldError, onSignInRequired }: {
   onSignInRequired: () => void;
-  connection: Connection; parameters: ConnectionParameterDraft; connectionId?: string; apiKey?: string; disabled: boolean;
+  connection: ConnectionRecord; parameters: ConnectionParameterDraft; connectionId?: string; apiKey?: string; disabled: boolean;
   revealFieldError: (form: HTMLFormElement, error: ConnectionFieldError) => void;
 }) {
   useLocale();
@@ -951,7 +957,7 @@ function ConnectionTools({ connection, parameters, connectionId, apiKey, disable
     if (form?.querySelector('[role="tabpanel"] input:invalid') && !form.reportValidity()) return;
     const id = ++attempt.current; setTesting(true); setResult(null); setError('');
     try {
-      const input = connectionFromDraft(connection, parameters, apiKey);
+      const input = connectionSettings(connectionFromDraft(connection, parameters, apiKey));
       const value = await api<ConnectionDiagnostic>('/connections/diagnose', 'POST', { action, connection: input, connectionId, apiKey });
       if (attempt.current === id) setResult(value);
     } catch (error) {

@@ -135,7 +135,7 @@ describe('ChatGPT plan transport', () => {
   });
 
   it.each([
-    [401, 'chatgpt.sign_in_required'], [403, 'chatgpt.unavailable'], [429, 'chatgpt.usage_limit'],
+    [401, 'chatgpt.access_rejected'], [403, 'chatgpt.permission'], [429, 'chatgpt.usage_limit'],
   ])('keeps HTTP %i out of automatic memory retries and redacts upstream diagnostics', async (status, key) => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ error: { code: token, message: token } }, { status }));
     const error = await generateSummary(provider, request, token, signal).catch((failure: unknown) => failure);
@@ -182,4 +182,95 @@ describe('ChatGPT plan transport', () => {
     await expect(provider.stream(request, token, controller.signal, text)).rejects.toMatchObject({ code: 'transport_error' });
     expect(text).toHaveBeenCalledExactlyOnceWith('First');
   });
+});
+
+describe('ChatGPT recovery', () => {
+  it.each([
+    ['chatpass_v2_scope_not_authorized', 403, 409, 'chatgpt.permission'],
+    ['subscription_sharing_usage_unavailable', 503, 502, 'chatgpt.usage_unavailable'],
+    ['subscription_sharing_user_unavailable', 503, 502, 'chatgpt.account_unavailable'],
+    ['subscription_sharing_invalid_user', 401, 409, 'chatgpt.access_rejected'],
+    ['subscription_sharing_unsupported_capability', 400, 409, 'chatgpt.unsupported'],
+    ['subscription_sharing_user_not_eligible', 403, 409, 'chatgpt.ineligible'],
+    ['subscription_sharing_usage_limit_exceeded', 429, 409, 'chatgpt.usage_limit'],
+    ['context_length_exceeded', 400, 409, 'chatgpt.context_length'],
+    ['rate_limit_exceeded', 429, 409, 'chatgpt.rate_limit'],
+    ['server_error', 500, 502, 'chatgpt.temporary'],
+    ['model_not_found', 404, 409, 'chatgpt.model_unavailable'],
+  ] as const)('classifies %s consistently across envelopes', async (code, http, status, key) => {
+    const error = { code, message: token };
+    const json = JSON.stringify({ error });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+    for (const response of [
+      Response.json({ error }, { status: http }), Response.json({ error }),
+      new Response(new TextEncoder().encode(json), { status: http }),
+      new Response(new TextEncoder().encode(json)),
+      new Response(new TextEncoder().encode('data: ' + JSON.stringify({ type: 'response.failed', response: { status: 'failed', error } }) + '\n\n')),
+    ]) {
+      fetch.mockResolvedValueOnce(response);
+      const failure = await generateSummary(provider, request, token, signal).catch((e: unknown) => e);
+      expect(failure).toMatchObject({ status, localized: { key }, details: { providerCode: code, httpStatus: response.status } });
+      expect(JSON.stringify(failure)).not.toContain(token);
+    }
+    expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it('recognizes rejected reasoning without reflecting arbitrary error fields', async () => {
+    mockStream({ type: 'error', code: 'invalid_value', param: 'reasoning.effort', message: token });
+    await expect(provider.stream(request, token, signal, vi.fn())).rejects.toMatchObject({
+      status: 409, localized: { key: 'chatgpt.reasoning_unsupported' }, details: { providerCode: 'invalid_value' },
+    });
+  });
+
+  it('blocks unsupported Sol effort before dispatch and retains the provider default', async () => {
+    const fetch = mockStream(delta('OK'), complete(message('OK')));
+    const body = { ...request.body, model: 'gpt-6.2-sol' };
+    for (const reasoning_effort of ['none', 'minimal'] as const) {
+      await expect(provider.stream({ ...request, body: { ...body, reasoning_effort } }, token, signal, vi.fn()))
+        .rejects.toMatchObject({ status: 409, localized: { key: 'chatgpt.reasoning_unsupported' } });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    await provider.stream({ ...request, body: { ...body, reasoning_effort: undefined } }, token, signal, vi.fn());
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).not.toHaveProperty('reasoning');
+  });
+
+  it('reads supported efforts from the model list without exposing unrecognized values', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ models: [
+      { visibility: 'list', slug: 'new-model', supported_reasoning_levels: [{ effort: 'low' }, { effort: token }, { effort: 'high' }] },
+    ] }));
+    expect(await discoverChatGPTModels(token, signal)).toEqual([{ id: 'new-model', displayName: 'new-model', reasoningEfforts: ['low', 'high'] }]);
+  });
+});
+
+it('recognizes a blocked account during model discovery, including HTTP 200 errors', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch');
+  for (const status of [200, 403]) {
+    fetch.mockResolvedValueOnce(Response.json({ error: { code: 'subscription_sharing_user_not_eligible', message: token } }, { status }));
+    await expect(discoverChatGPTModels(token, signal)).rejects.toMatchObject({
+      code: 'model_list_unavailable', status: 409, localized: { key: 'chatgpt.ineligible' },
+    });
+  }
+});
+
+it('handles a fragmented JSON failure without a media type and preserves no provider prose', async () => {
+  const code = 'subscription_sharing_usage_limit_exceeded';
+  const wire = '  \n' + JSON.stringify({ type: 'error', code, message: token });
+  const body = new ReadableStream<Uint8Array>({ start(controller) {
+    for (const byte of new TextEncoder().encode(wire)) controller.enqueue(Uint8Array.of(byte));
+    controller.close();
+  } });
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(body));
+  const text = vi.fn();
+  const failure = await provider.stream(request, token, signal, text).catch((error: unknown) => error);
+  expect(failure).toMatchObject({ status: 409, localized: { key: 'chatgpt.usage_limit' }, details: { providerCode: code } });
+  expect(text).not.toHaveBeenCalled();
+  expect(JSON.stringify(failure)).not.toContain(token);
+});
+
+it('requires the same terminal answer with CR-only framing and mixed-case SSE headers', async () => {
+  const wire = [delta('Привет'), complete(message('Привет'))].map(item => 'data: ' + JSON.stringify(item) + '\r\r').join('');
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(wire, { headers: { 'Content-Type': 'TEXT/Event-Stream' } }));
+  const text = vi.fn();
+  await expect(provider.stream(request, token, signal, text)).resolves.toMatchObject({ finishReason: 'stop' });
+  expect(text).toHaveBeenCalledExactlyOnceWith('Привет');
 });

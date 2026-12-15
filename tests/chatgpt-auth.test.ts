@@ -213,9 +213,24 @@ it('invalidates only the rejected access token and retains the registration afte
   auth.invalidate(id, 'access-token');
   expect(await auth.token(id, signal)).toBe('new-access');
   auth.invalidate(id, 'new-access');
+  expect(auth.accounts()[0].signedIn).toBe(true);
+  mock.refresh = async () => Response.json({ error: 'refresh_token_invalidated' }, { status: 401 });
   await expect(auth.token(id, signal)).rejects.toMatchObject({ code: 'chatgpt_sign_in_required' });
   auth.close();
   auth = new ChatGPTAuth(database, 'owner');
   expect(auth.accounts()).toEqual([expect.objectContaining({ id, signedIn: false })]);
   expect(new URL((await auth.start(id)).url).searchParams.get('client_id')).toBe(mock.client);
+});
+
+it('preserves a rotating renewal when an older request fails during refresh', async () => {
+  mock.expiresIn = 30;
+  const id = await login();
+  const pending = auth.token(id, signal);
+  auth.invalidate(id, 'access-token');
+  await expect(pending).resolves.toBe('new-access');
+  auth.close();
+  auth = new ChatGPTAuth(database, 'owner');
+  expect(await auth.token(id, signal)).toBe('new-access');
+  await auth.signOut(id);
+  expect(mock.revocation[0].get('token')).toBe('new-refresh');
 });

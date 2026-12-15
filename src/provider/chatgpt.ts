@@ -1,25 +1,57 @@
 import { z } from 'zod';
 import { AppError } from '../core/errors.js';
-import { chatGPTBody, chatGPTEndpoint, chatGPTResponsesUrl } from '../shared/chatgpt.js';
+import { chatGPTReasoningEfforts, chatGPTBody, chatGPTEndpoint, chatGPTResponsesUrl } from '../shared/chatgpt.js';
 import { connectionSchema, modelDiscoveryLimit, type DiscoveredModel, type RequestPreview, type TokenUsage } from '../shared/contracts.js';
-import { message } from '../shared/localization.js';
-import { providerCode, readModelCatalog, streamResponse, type Provider, type ProviderStream } from './stream.js';
+import { message, type MessageKey } from '../shared/localization.js';
+import { providerFault, readProviderFault, type ProviderFault, readModelCatalog, streamResponse, type Provider, type ProviderStream } from './stream.js';
 
 const catalog = z.object({
   models: z.array(z.object({
     visibility: z.string(),
+    supported_reasoning_levels: z.array(z.object({ effort: z.string() })).optional().catch(undefined),
     slug: connectionSchema.shape.model,
     display_name: connectionSchema.shape.model.optional().catch(undefined),
     context_window: connectionSchema.shape.contextWindow.optional().catch(undefined),
   })).max(modelDiscoveryLimit),
 });
 
-// Account restrictions and plan limits require user action. The local 409
-// keeps these out of Memory's 502 retry loop and avoids expiring the ORE session.
-function httpFailure(status: number) {
-  const diagnostic = status === 401 ? message('chatgpt.sign_in_required')
-    : status === 429 ? message('chatgpt.usage_limit') : message('chatgpt.unavailable');
-  return { diagnostic, status: status >= 400 && status < 500 ? 409 : 502 };
+// Apply the same recovery to HTTP errors, JSON admission errors and SSE
+// failures. Memory retries 502, while 409 leaves the next attempt to the user.
+function planFailure(http: number, fault?: ProviderFault) {
+  const stop = (key: MessageKey) => ({ diagnostic: message(key), status: 409 });
+  const temporary = (key: MessageKey) => ({ diagnostic: message(key), status: 502 });
+  switch (fault?.code) {
+    case 'authentication_error':
+    case 'invalid_api_key':
+    case 'subscription_sharing_invalid_user': return stop('chatgpt.access_rejected');
+    case 'subscription_sharing_user_not_eligible': return stop('chatgpt.ineligible');
+    case 'chatpass_v2_invalid_authorization_context':
+    case 'chatpass_v2_scope_not_authorized':
+    case 'permission_denied': return stop('chatgpt.permission');
+    case 'subscription_sharing_route_not_supported': return stop('chatgpt.route');
+    case 'subscription_sharing_usage_limit_exceeded':
+    case 'insufficient_quota': return stop('chatgpt.usage_limit');
+    case 'rate_limit_exceeded': return stop('chatgpt.rate_limit');
+    case 'context_length_exceeded': return stop('chatgpt.context_length');
+    case 'model_not_found': return stop('chatgpt.model_unavailable');
+    case 'content_policy_violation': return stop('errors.the_model_refused_or_filtered_the_request_no');
+    case 'invalid_request_error':
+    case 'invalid_value':
+    case 'unsupported_value':
+    case 'unsupported_parameter':
+    case 'subscription_sharing_unsupported_capability':
+      return stop(fault.reasoning ? 'chatgpt.reasoning_unsupported' : 'chatgpt.unsupported');
+    case 'subscription_sharing_usage_unavailable': return temporary('chatgpt.usage_unavailable');
+    case 'subscription_sharing_user_unavailable': return temporary('chatgpt.account_unavailable');
+    case 'service_unavailable':
+    case 'server_error':
+    case 'overloaded_error': return temporary('chatgpt.temporary');
+  }
+  if (http === 401) return stop('chatgpt.access_rejected');
+  if (http === 403) return stop('chatgpt.permission');
+  if (http === 429) return stop('chatgpt.usage_limit');
+  if (http === 408 || http >= 500) return temporary('chatgpt.temporary');
+  return stop('chatgpt.unavailable');
 }
 
 export async function discoverChatGPTModels(accessToken: string, signal: AbortSignal): Promise<DiscoveredModel[]> {
@@ -30,22 +62,26 @@ export async function discoverChatGPTModels(accessToken: string, signal: AbortSi
       signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]), redirect: 'error',
       headers: { Accept: 'application/json', Authorization: 'Bearer ' + accessToken },
     });
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      const { status, diagnostic } = httpFailure(response.status);
+    const raw = response.ok ? await readModelCatalog(response, 8_000_000) : undefined;
+    const fault = response.ok ? providerFault(raw) : await readProviderFault(response);
+    if (!response.ok || fault) {
+      const { status, diagnostic } = planFailure(response.status, fault);
       throw new AppError(status, 'model_list_unavailable', diagnostic);
     }
-    const { models } = catalog.parse(await readModelCatalog(response, 8_000_000));
+    const { models } = catalog.parse(raw);
     const result = new Map<string, DiscoveredModel>();
     // The signed-in catalog's order is meaningful. Keep the slug for inference.
-    for (const { visibility, slug, display_name, context_window } of models) {
+    for (const { visibility, slug, display_name, context_window, supported_reasoning_levels } of models) {
       if (visibility !== 'list') continue;
+      const reasoningEfforts = supported_reasoning_levels && chatGPTReasoningEfforts(slug, supported_reasoning_levels.map(level => level.effort));
       const prior = result.get(slug);
       if (prior) {
         if (prior.contextWindow !== context_window) delete prior.contextWindow;
+        if (JSON.stringify(prior.reasoningEfforts) !== JSON.stringify(reasoningEfforts)) delete prior.reasoningEfforts;
         continue;
       }
-      result.set(slug, { id: slug, displayName: display_name ?? slug, ...(context_window && { contextWindow: context_window }) });
+      result.set(slug, { id: slug, displayName: display_name ?? slug, ...(context_window && { contextWindow: context_window }),
+        ...(reasoningEfforts && { reasoningEfforts }) });
     }
     return [...result.values()];
   } catch (error) {
@@ -70,7 +106,7 @@ function reportedUsage(raw: unknown): TokenUsage | undefined {
 
 const eventSchema = z.object({
   type: z.string().min(1), delta: z.unknown().optional(), response: z.unknown().optional(), code: z.unknown().optional(),
-  error: z.unknown().optional(), item: z.object({ phase: z.string().nullish() }).optional(), output_index: count.optional(),
+  error: z.unknown().optional(), param: z.unknown().optional(), item: z.object({ phase: z.string().nullish() }).optional(), output_index: count.optional(),
 });
 const responseSchema = z.object({
   status: z.string(), usage: z.unknown().optional(), error: z.unknown().optional(), output: z.unknown().optional(),
@@ -87,25 +123,21 @@ const outputSchema = z.array(z.discriminatedUnion('type', [
   }),
 ]));
 
-const providerError = z.object({ code: z.string() });
 function finishResponse(event: z.infer<typeof eventSchema>, stream: ProviderStream, output: string, refused: boolean) {
   const { type } = event;
   const { details, fail, unexpected } = stream;
   const response = responseSchema.safeParse(event.response).data;
   details.usage = reportedUsage(response?.usage);
   if (type === 'error' || type === 'response.failed' || response?.error) {
-    const error = response?.error ?? event.error ?? event;
-    details.providerCode = providerCode({ error });
-    const code = providerError.safeParse(error).data?.code;
-    if (code === 'subscription_sharing_usage_limit_exceeded') throw fail('provider_error', message('chatgpt.usage_limit'), 409);
-    if (code === 'subscription_sharing_invalid_user') throw fail('provider_error', message('chatgpt.sign_in_required'), 409);
-    if (code?.startsWith('subscription_sharing_')) throw fail('provider_error', message('chatgpt.unavailable'), 409);
-    throw unexpected('provider_event_error');
+    const fault = response?.error ? providerFault(response) : providerFault(event);
+    details.providerCode = fault?.code;
+    const { diagnostic, status } = planFailure(details.httpStatus ?? 200, fault);
+    throw fail(fault?.code ? 'provider_error' : 'provider_event_error', diagnostic, status);
   }
   if (!response) throw unexpected('malformed_event');
   const refusal = () => {
     details.finishReason = 'content_filter';
-    return fail('provider_refusal', message('errors.the_model_refused_or_filtered_the_request_no'));
+    return fail('provider_refusal', message('errors.the_model_refused_or_filtered_the_request_no'), 409);
   };
   if (response.incomplete_details?.reason === 'content_filter' || refused) throw refusal();
   if (type !== 'response.completed' || response.status !== 'completed' || response.incomplete_details) {
@@ -132,13 +164,17 @@ export class ChatGPTProvider implements Provider {
   async stream(request: RequestPreview, accessToken: string, signal: AbortSignal, onText: (text: string) => void, onReasoning?: (text: string) => void) {
     if (!accessToken) throw new AppError(409, 'provider_error', message('chatgpt.sign_in_required'));
     if (request.endpoint !== chatGPTResponsesUrl) throw new AppError(409, 'provider_error', message('chatgpt.unavailable'));
+    const { model, reasoning_effort } = request.body;
+    if (reasoning_effort && !chatGPTReasoningEfforts(model).includes(reasoning_effort)) {
+      throw new AppError(409, 'invalid_connection', message('chatgpt.reasoning_unsupported'));
+    }
     let output = '';
     let refused = false;
     const commentary = new Set<number>();
     return streamResponse({
       endpoint: chatGPTResponsesUrl, body: chatGPTBody(request.body), apiKey: accessToken, signal, onText, onReasoning,
       // Plan inference can omit Content-Type. Still require valid Responses events and a matching terminal answer.
-      allowMissingContentType: true, httpFailure, invalidStream: message('chatgpt.invalid_stream'),
+      allowMissingContentType: true, acceptJsonErrors: true, httpFailure: planFailure, invalidStream: message('chatgpt.invalid_stream'),
     }, (data, stream) => {
       const { unexpected, text, reasoning } = stream;
       let raw: unknown;

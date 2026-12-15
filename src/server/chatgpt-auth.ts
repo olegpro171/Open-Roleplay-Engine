@@ -170,7 +170,7 @@ export class ChatGPTAuth {
     const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(30_000)]);
     let credentials;
     try { credentials = await renew(account.client, account.credentials, signal); }
-    catch { throw authFailed(); }
+    catch { throw new AppError(409, 'chatgpt_auth_failed', message('chatgpt.refresh_failed')); }
     // A successful reauthorization wins over an older refresh result.
     if (this.get(account.id) !== account || signal.aborted) return;
     this.save({ ...account, credentials: credentials ?? undefined, needsConsent: credentials === undefined });
@@ -194,11 +194,13 @@ export class ChatGPTAuth {
   }
 
   invalidate(accountId: string, accessToken: string) {
-    // A delayed 401 for a previous access token cannot revoke a newer login.
+    // A rejected access token says nothing about the renewable grant.
+    // Force renewal on the next request, without replaying this one. A
+    // refresh already in progress owns the replacement and its outcome.
     const account = this.get(accountId);
-    if (account?.credentials?.access === accessToken && !this.signingOut.has(accountId)) {
-      this.save({ ...account, credentials: undefined });
-    }
+    if (account?.credentials?.access !== accessToken || this.signingOut.has(accountId)
+      || this.refreshing.has(accountId) || account.credentials.expiresAt <= Date.now()) return;
+    this.save({ ...account, credentials: { ...account.credentials, expiresAt: Date.now() } });
   }
 
   async signOut(accountId: string) {
