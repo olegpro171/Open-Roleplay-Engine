@@ -194,7 +194,7 @@ test('shows memory preparation in the pending response version and restores the 
 
   await write('POST', '/__test/mode', { mode: 'hold-first-token' });
   await turn.getByRole('button', { name: 'Next response', exact: true }).click();
-  await expect(page.locator('.memory-preparation-status')).toContainText('Connecting…');
+  await expect(page.locator('.memory-preparation-status')).toContainText('Processing…');
   await expect(version).toHaveValue('2');
   await expect(status).toHaveText('Preparing memory…');
   await expect(reply).not.toContainText(before.assistant.text);
@@ -236,13 +236,13 @@ test('keeps suggestion preparation cancellable across retry and reload in Russia
   await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for a suggested turn…\s*Waiting to retry this step…$/);
   await expect(progress.getByRole('button', { name: 'Cancel suggestion' })).toBeInViewport({ ratio: 1 });
   await write('POST', '/__test/mode', { mode: 'hold-first-token' });
-  await expect(progress).toContainText('Connecting…');
+  await expect(progress).toContainText('Processing…');
   const attempts = await read<unknown[]>('/__test/requests');
   expect(attempts.length).toBeGreaterThanOrEqual(2);
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
-  await expect(progress.getByRole('status')).toHaveText(/^Подготовка памяти для варианта хода…\s*Подключение…$/);
+  await expect(progress.getByRole('status')).toHaveText(/^Подготовка памяти для варианта хода…\s*Обработка…$/);
   expect(await progress.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
   const cancel = progress.getByRole('button', { name: 'Отменить генерацию' });
   await expect(cancel).toBeInViewport({ ratio: 1 });
@@ -276,7 +276,7 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   });
   const progress = page.locator('.memory-preparation-status');
   const calls = () => read<unknown[]>('/__test/requests');
-  await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for the reply…\s*Connecting…$/);
+  await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for the reply…\s*Processing…$/);
   const composerGap = async () => {
     const notice = await progress.boundingBox(), input = await page.getByLabel('Your next turn').boundingBox();
     if (!notice || !input) throw new Error('Missing preparation strip or composer');

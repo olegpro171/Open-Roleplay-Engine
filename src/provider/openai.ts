@@ -5,7 +5,7 @@ import { message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { z } from 'zod';
 import { connectionSchema, modelDiscoveryLimit, type DiscoveredModel, type RequestPreview, type TokenUsage } from '../shared/contracts.js';
-import { providerCode, readModelCatalog, streamResponse, type Provider } from './stream.js';
+import { providerCode, readModelCatalog, streamResponse, type Provider, type ProviderActivity } from './stream.js';
 
 export { ProviderResponseError, type Provider, type ProviderCompletion } from './stream.js';
 
@@ -116,9 +116,10 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
 }
 
 export class OpenAICompatibleProvider implements Provider {
-  async stream(request: RequestPreview, apiKey: string, signal: AbortSignal, onText: (text: string) => void, onReasoning?: (text: string) => void) {
+  async stream(request: RequestPreview, apiKey: string, signal: AbortSignal, onText: (text: string) => void,
+    onReasoning?: (text: string) => void, onActivity?: ProviderActivity) {
     return streamResponse({
-      endpoint: request.endpoint, body: request.body, apiKey, signal, onText, onReasoning,
+      endpoint: request.endpoint, body: request.body, apiKey, signal, onText, onReasoning, onActivity,
       httpFailure: status => ({ diagnostic: httpFailureMessage(status, Boolean(apiKey), 'generation') }),
       invalidStream: message('errors.the_endpoint_did_not_return_a_chat_completions'),
     }, (data, { details, fail, unexpected, text, reasoning }) => {
@@ -150,6 +151,7 @@ export class OpenAICompatibleProvider implements Provider {
         detail.type === 'reasoning.text' ? detail.text ?? '' : detail.type === 'reasoning.summary' ? detail.summary ?? '' : '',
       ).join('');
       if (thought) reasoning(thought);
+      else if (delta?.reasoning_details?.some(detail => detail.type === 'reasoning.encrypted')) onActivity?.('reasoning');
       if (delta?.content) text(delta.content);
     });
   }

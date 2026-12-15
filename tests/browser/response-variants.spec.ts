@@ -139,7 +139,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await page.getByLabel('Your next turn').fill('Unsent draft stays here');
   await page.getByRole('button', { name: 'Regenerate…', exact: true }).click();
   await page.getByRole('dialog', { name: 'Regenerate', exact: true }).getByRole('button', { name: 'Regenerate', exact: true }).click();
-  await expect(turn.locator('.part.assistant .prose')).toHaveText('Connecting…');
+  await expect(turn.locator('.part.assistant .prose')).toHaveText('Processing…');
   await expect(page.getByLabel('Regeneration preview')).toHaveCount(0);
   await expect(turn.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
   await expect(turn.getByRole('button', { name: 'Regenerate…', exact: true })).toHaveCount(0);
@@ -182,7 +182,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
     await phone.getByRole('dialog', { name: 'Regenerate', exact: true }).getByRole('button', { name: 'Regenerate', exact: true }).tap();
     const stop = phone.getByRole('button', { name: 'Cancel', exact: true });
     await expect(stop).toBeEnabled();
-    await expect(phone.getByText('Connecting…', { exact: true })).toBeVisible();
+    await expect(phone.getByText('Processing…', { exact: true })).toBeVisible();
     // Chromium clears touch hover here; retain it explicitly to model sticky-hover phone browsers.
     await stop.hover();
     await expect(stop).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -201,7 +201,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   const callsBeforeSuccess = await request.get('/__test/requests').then(response => response.json()).then(calls => calls.length);
   await page.getByRole('button', { name: 'Regenerate…', exact: true }).click();
   await page.getByRole('dialog', { name: 'Regenerate', exact: true }).getByRole('button', { name: 'Regenerate', exact: true }).click();
-  await expect(turn.locator('.part.assistant .prose')).toHaveText('Connecting…');
+  await expect(turn.locator('.part.assistant .prose')).toHaveText('Processing…');
   await expect.poll(() => request.get('/__test/requests').then(response => response.json()).then(calls => calls.length)).toBe(callsBeforeSuccess + 1);
   await request.post('/__test/finish', { data: {} });
   await expect(turn.locator('.part.assistant .prose')).toHaveText('The lantern');

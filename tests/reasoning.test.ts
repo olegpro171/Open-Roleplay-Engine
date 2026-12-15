@@ -46,10 +46,11 @@ describe('provider reasoning stream', () => {
     await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), vi.fn())).rejects.toMatchObject({ code: 'empty_response' });
   });
 
-  it('ignores encrypted reasoning and signatures', async () => {
+  it('reports encrypted reasoning as activity without forwarding the data or signatures', async () => {
     stream([{ reasoning_details: [{ type: 'reasoning.encrypted', data: 'private-data', signature: 'private-signature' }] }]);
-    const reasoning = vi.fn();
-    await new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), reasoning);
+    const reasoning = vi.fn(), activity = vi.fn();
+    await new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), reasoning, activity);
+    expect(activity.mock.calls).toEqual([['processing'], ['reasoning']]);
     expect(reasoning).not.toHaveBeenCalled();
   });
 

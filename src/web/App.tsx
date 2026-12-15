@@ -1518,7 +1518,7 @@ export function App() {
             } : null;
             const showLiveReasoning = appearance.settings.showReasoningDuringGeneration && reasoning && generating && !(continuing ? streamedAddition : responseText);
             const progress = generating && <GenerationProgress streaming={Boolean(continuing ? streamedAddition : visibleResponse)}
-              preparing={preparing?.generationId === active.id} reasoning={Boolean(reasoning)} />;
+              preparing={preparing?.generationId === active.id} phase={active.phase} />;
             const inputVisible = !((turn.complete || turn.ordinal === 1) && turn.user.text === '' && turn.user.revision === 0);
             const match = locatedTurn?.id === turn.id && locatedTurn.partRevision === turn[locatedTurn.part].revision
               && turn[locatedTurn.part].text.slice(locatedTurn.start, locatedTurn.end) === locatedTurn.match ? locatedTurn : null;

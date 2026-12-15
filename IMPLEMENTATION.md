@@ -77,6 +77,8 @@ Branch copies remap local identities and dependencies while preserving retained 
 
 Classify [plan errors](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) consistently across HTTP, JSON and streamed failures. Memory can retry temporary service failures within the configured allowance. A permission denial, usage limit or rejected input stops the attempt. A rejected access token triggers renewal on the next request. Preserve the renewable session until sign-out, loss of the required grant or terminal refresh rejection. Never replay an inference request as part of renewal.
 
+Story and memory report live reasoning only when the provider signals it. An open stream alone indicates processing. A reasoning item can change the status without providing readable text. Keep that activity transient and exclude encrypted content from previews and saved reasoning.
+
 Keep reported reasoning levels scoped to the selected ChatGPT account and model. Apply [documented model constraints](https://developers.openai.com/api/docs/guides/deployment-checklist) even when the catalog omits its levels. Preserve an incompatible saved choice for correction and keep historical request bodies unchanged.
 
 ## Reads, notifications and bounded work

@@ -35,6 +35,13 @@ export class GenerationCoordinator {
   changed(change: Change = { kind: 'all' }) { this.events.emit('changed', change); }
   reasoningText(id: string) { return this.active.get(id)?.stream.reasoning ?? ''; }
   partialText(id: string) { return this.active.get(id)?.stream.text ?? ''; }
+  liveGeneration(id: string) {
+    const reasoning = this.reasoningText(id);
+    return {
+      phase: this.active.get(id)?.stream.phase, partialText: this.partialText(id),
+      reasoningText: reasoning.slice(-2000), reasoningLength: reasoning.length,
+    };
+  }
 
   start(revision: number, requestId: string, text?: string, chatId = 'main', draft?: ComposerDraftReference, dismissSuggestionId?: string) {
     if (this.stopping) throw new AppError(503, 'server_stopping', message("errors.the_server_is_stopping_retry_after_it_restarts"));

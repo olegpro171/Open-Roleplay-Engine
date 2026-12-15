@@ -634,7 +634,7 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   await f.setMode('hold-first-token');
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
-  await expect(panel.getByRole('status')).toHaveText('Connecting…');
+  await expect(panel.getByRole('status')).toHaveText('Processing…');
   await expect(panel.getByLabel('Generating', { exact: true })).toHaveCount(1);
   await expect(cancel).toBeEnabled();
   await expect(version).toHaveValue('1');

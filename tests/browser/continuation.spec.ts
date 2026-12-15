@@ -90,7 +90,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
       await navigateWorkspace(page, 'Story');
     }
 
-    await mode('hold-first-token');
+    await mode('hidden-reasoning');
     if (device === 'desktop') await composer.press('Control+Enter');
     else await extend.tap();
     await expect(prose.getByText(original, { exact: true })).toBeVisible();
@@ -98,6 +98,19 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     await expect(extend).toBeDisabled();
     await expect(cancel).toBeEnabled();
     await expect.poll(calls).toHaveLength(1);
+    await advance();
+    await expect(prose.getByRole('status')).toHaveText('Processing…');
+    await prose.screenshot({ path: testInfo.outputPath('processing.png') });
+    await advance();
+    await expect(prose.getByRole('status')).toHaveText('Reasoning…');
+    await expect(preview).toHaveCount(0);
+    await prose.screenshot({ path: testInfo.outputPath('hidden-reasoning.png') });
+    if (theme === 'dark') {
+      await page.reload();
+      await expect(prose.getByRole('status')).toHaveText('Reasoning…');
+      await expect(preview).toHaveCount(0);
+      expect(await calls()).toHaveLength(1);
+    }
     if (previewedBody) expect((await calls())[0].body).toEqual(previewedBody);
     if (previewedBody) {
       await advance();

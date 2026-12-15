@@ -36,7 +36,7 @@ for (const entry of ['arrow', 'dialog', 'short chat'] as const) {
     }
 
     await expect(turn.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
-    await expect(reply).toHaveText('Connecting…');
+    await expect(reply).toHaveText('Processing…');
     await expect.poll(async () => (await scene.calls()).length).toBe(1);
     if (short) {
       expect(initialGap).toBeGreaterThan(65);

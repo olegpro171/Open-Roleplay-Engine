@@ -43,6 +43,29 @@ function mockStream(...events: unknown[]) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('ChatGPT plan transport', () => {
+  it('reports reasoning activity in Memory even without a reasoning summary', async () => {
+    const item = { type: 'reasoning', encrypted_content: token };
+    const answer = 'The traveler crosses the river.';
+    mockStream({ type: 'response.created' }, { type: 'response.in_progress' },
+      { type: 'response.output_item.added', item, output_index: 0 },
+      { type: 'response.output_item.done', item, output_index: 0 },
+      delta(answer), complete(item, message(answer)));
+    const phases: string[] = [];
+    await expect(generateSummary(provider, request, token, signal, phase => phases.push(phase))).resolves.toBe(answer);
+    expect(phases).toEqual(['connecting', 'processing', 'reasoning', 'processing', 'generating']);
+  });
+
+  it('does not infer reasoning from model settings, commentary or a terminal reasoning item', async () => {
+    const answer = 'The traveler crosses the river.';
+    mockStream({ type: 'response.in_progress' },
+      { type: 'response.output_item.added', item: { type: 'message', phase: 'commentary' }, output_index: 0 },
+      { ...delta('Commentary'), output_index: 0 },
+      delta(answer), complete({ type: 'reasoning' }, message(answer)));
+    const phases: string[] = [];
+    await generateSummary(provider, request, token, signal, phase => phases.push(phase));
+    expect(phases).toEqual(['connecting', 'processing', 'generating']);
+  });
+
   it('uses the signed-in catalog order, display labels and slugs and ignores hidden models', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ models: [
       { slug: 'z', visibility: 'list', display_name: 'Writer', context_window: 32_000, extra: token },

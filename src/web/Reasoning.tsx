@@ -9,15 +9,23 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './api';
 import { ScrollFollow } from './scroll-follow';
+import type { StreamPhase } from '../shared/contracts';
 
 export type ReasoningProps = { text: string; live: boolean; chatId: string; generationId: string; length: number };
 
-export function GenerationProgress({ streaming, preparing, reasoning }: {
-  streaming: boolean; preparing?: boolean; reasoning?: boolean;
+const progressLabels = {
+  connecting: 'app.waiting_for_first_token',
+  processing: 'repair_review.phase_processing',
+  reasoning: 'app.reasoning',
+  generating: 'repair_review.phase_generating',
+} as const;
+
+export function GenerationProgress({ streaming, preparing, phase = 'connecting' }: {
+  streaming: boolean; preparing?: boolean; phase?: StreamPhase;
 }) {
   useLocale();
   return <>{!streaming && <span className="muted" role="status">
-    {t(preparing ? 'app.preparing_memory' : reasoning ? 'app.reasoning' : 'app.waiting_for_first_token')}
+    {t(preparing ? 'app.preparing_memory' : progressLabels[phase])}
   </span>}<span className="cursor" aria-label={t('app.generating')} /></>;
 }
 

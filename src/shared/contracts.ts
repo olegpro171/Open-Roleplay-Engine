@@ -160,7 +160,9 @@ export function requestEstimate(request: RequestPreview): RequestEstimate {
     ...(request.history ? { history: { mode: request.history.mode, verbatimTurns: request.history.verbatimTurnIds.filter(id => id !== 'draft').length } } : {}) };
 }
 export type GenerationStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
+export type StreamPhase = 'connecting' | 'processing' | 'reasoning' | 'generating';
 export type Generation = {
+  phase?: StreamPhase; // Live only. A reasoning item need not contain readable text.
   errorMessage?: import('./localization.js').LocalizedMessage | null;
   id: string; turnId: string | null; status: GenerationStatus; sourceRevision: number;
   kind?: 'response' | 'regeneration' | 'continuation' | 'impersonate';
@@ -187,7 +189,7 @@ export type MemorySnapshot = Pick<ChatToolsSnapshot, 'id' | 'revision' | 'settin
   summariesEnabled: boolean;
   turnSources: import('./context.js').TurnSource[];
 };
-export type GenerationDescriptor = Omit<Generation, 'request' | 'partialText' | 'reasoningText' | 'reasoningLength'> & { requestAvailable: boolean; turnOrdinal: number | null };
+export type GenerationDescriptor = Omit<Generation, 'request' | 'partialText' | 'reasoningText' | 'reasoningLength' | 'phase'> & { requestAvailable: boolean; turnOrdinal: number | null };
 export type GenerationPage = { items: GenerationDescriptor[]; nextBefore: string | null; selected?: GenerationDescriptor | null };
 export type NumberedGenerationPage = GenerationPage & { page: number; totalPages: number };
 // Portable backups preserve bounded opaque record identities, including older

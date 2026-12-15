@@ -3,7 +3,7 @@ import { AppError } from '../core/errors.js';
 import { chatGPTReasoningEfforts, chatGPTBody, chatGPTEndpoint, chatGPTResponsesUrl } from '../shared/chatgpt.js';
 import { connectionSchema, modelDiscoveryLimit, type DiscoveredModel, type RequestPreview, type TokenUsage } from '../shared/contracts.js';
 import { message, type MessageKey } from '../shared/localization.js';
-import { providerFault, readProviderFault, type ProviderFault, readModelCatalog, streamResponse, type Provider, type ProviderStream } from './stream.js';
+import { providerFault, readProviderFault, type ProviderFault, readModelCatalog, streamResponse, type Provider, type ProviderActivity, type ProviderStream } from './stream.js';
 
 const catalog = z.object({
   models: z.array(z.object({
@@ -106,7 +106,8 @@ function reportedUsage(raw: unknown): TokenUsage | undefined {
 
 const eventSchema = z.object({
   type: z.string().min(1), delta: z.unknown().optional(), response: z.unknown().optional(), code: z.unknown().optional(),
-  error: z.unknown().optional(), param: z.unknown().optional(), item: z.object({ phase: z.string().nullish() }).optional(), output_index: count.optional(),
+  error: z.unknown().optional(), param: z.unknown().optional(),
+  item: z.object({ type: z.string().optional(), phase: z.string().nullish() }).optional(), output_index: count.optional(),
 });
 const responseSchema = z.object({
   status: z.string(), usage: z.unknown().optional(), error: z.unknown().optional(), output: z.unknown().optional(),
@@ -161,7 +162,8 @@ function finishResponse(event: z.infer<typeof eventSchema>, stream: ProviderStre
 }
 
 export class ChatGPTProvider implements Provider {
-  async stream(request: RequestPreview, accessToken: string, signal: AbortSignal, onText: (text: string) => void, onReasoning?: (text: string) => void) {
+  async stream(request: RequestPreview, accessToken: string, signal: AbortSignal, onText: (text: string) => void,
+    onReasoning?: (text: string) => void, onActivity?: ProviderActivity) {
     if (!accessToken) throw new AppError(409, 'provider_error', message('chatgpt.sign_in_required'));
     if (request.endpoint !== chatGPTResponsesUrl) throw new AppError(409, 'provider_error', message('chatgpt.unavailable'));
     const { model, reasoning_effort } = request.body;
@@ -172,7 +174,7 @@ export class ChatGPTProvider implements Provider {
     let refused = false;
     const commentary = new Set<number>();
     return streamResponse({
-      endpoint: chatGPTResponsesUrl, body: chatGPTBody(request.body), apiKey: accessToken, signal, onText, onReasoning,
+      endpoint: chatGPTResponsesUrl, body: chatGPTBody(request.body), apiKey: accessToken, signal, onText, onReasoning, onActivity,
       // Plan inference can omit Content-Type. Still require valid Responses events and a matching terminal answer.
       allowMissingContentType: true, acceptJsonErrors: true, httpFailure: planFailure, invalidStream: message('chatgpt.invalid_stream'),
     }, (data, stream) => {
@@ -182,7 +184,11 @@ export class ChatGPTProvider implements Provider {
       const parsed = eventSchema.safeParse(raw);
       if (!parsed.success) throw unexpected('malformed_event');
       const { type, delta, output_index, item } = parsed.data;
-      if (type === 'response.output_item.added' && item?.phase === 'commentary' && output_index !== undefined) {
+      if ((type === 'response.output_item.added' && item?.type === 'reasoning') || type === 'response.reasoning_summary_part.added') {
+        onActivity?.('reasoning');
+      } else if (type === 'response.output_item.done' && item?.type === 'reasoning') {
+        onActivity?.('processing');
+      } else if (type === 'response.output_item.added' && item?.phase === 'commentary' && output_index !== undefined) {
         commentary.add(output_index);
       } else if (type === 'response.output_text.delta') {
         if (typeof delta !== 'string') throw unexpected('malformed_event');

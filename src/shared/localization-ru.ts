@@ -1910,6 +1910,7 @@ export const russianMessages = {
   "repair_review.previous_earlier_memory": "Прежняя предшествующая память",
   "repair_review.current_earlier_memory": "Текущая предшествующая память",
   "repair_review.phase_connecting": "Подключение…",
+  "repair_review.phase_processing": "Обработка…",
   "repair_review.phase_reasoning": "Рассуждение…",
   "repair_review.phase_generating": "Генерация…",
   "repair_review.remaining_one": ", осталось: {{count}}",

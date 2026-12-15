@@ -144,6 +144,47 @@ it('matches previews and retained requests, survives restart and preserves the p
   validateContent(instance.store.sqlite);
 });
 
+it('reports live activity without fabricating reasoning text on a headerless plan stream', async () => {
+  let writer!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start(controller) { writer = controller; } });
+  const send = (event: object) => writer.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+  let accept!: (response: Response) => void;
+  const response = new Promise<Response>(resolve => { accept = resolve; });
+  const stream = new Response(body);
+  const fetch = vi.mocked(globalThis.fetch).mockClear().mockReturnValueOnce(response);
+  const { generationId } = instance.coordinator.start(instance.store.snapshot().revision, randomUUID(), 'Wait.');
+  const story = async () => (await call('chats/main/story')).json().latestGeneration;
+  try {
+    await expect.poll(() => fetch.mock.calls.length).toBe(1);
+    expect(await story()).toMatchObject({ id: generationId, phase: 'connecting' });
+    accept(stream);
+    send({ type: 'response.created', response: { status: 'in_progress' } });
+    send({ type: 'response.in_progress' });
+    await expect.poll(story).toMatchObject({ phase: 'processing', partialText: '' });
+    const item = { type: 'reasoning', encrypted_content: 'opaque-private-data' };
+    send({ type: 'response.output_item.added', output_index: 0, item });
+    await expect.poll(story).toMatchObject({ phase: 'reasoning', reasoningLength: 0, reasoningText: '', partialText: '' });
+    expect((await call('chat')).json().generations[0]).toMatchObject({ phase: 'reasoning', reasoningText: '' });
+    send({ type: 'response.output_item.done', output_index: 0, item });
+    await expect.poll(story).toMatchObject({ phase: 'processing' });
+    send({ type: 'response.output_text.delta', output_index: 1, delta: answer });
+    send({ type: 'response.output_item.added', output_index: 2, item });
+    await expect.poll(story).toMatchObject({ phase: 'generating', partialText: answer });
+    send({ type: 'response.completed', response: { status: 'completed', output: [
+      item, { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: answer }] },
+    ] } });
+    const saved = await idle();
+    expect(saved.turns[0].assistant.text).toBe(answer);
+    expect(JSON.stringify(saved)).not.toContain('opaque-private-data');
+    expect((await call(`chats/main/generations/${generationId}/reasoning`)).json()).toEqual({ text: '' });
+    expect(await story()).not.toHaveProperty('phase');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    accept(stream);
+    if (writer.desiredSize !== null && writer.desiredSize > 0) writer.close();
+  }
+});
+
 it('retains a nested plan error from an untyped HTTP 200 stream for the inspector', async () => {
   const code = 'subscription_sharing_usage_limit_exceeded';
   const error = { code, message: 'private failure' };

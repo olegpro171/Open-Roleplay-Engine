@@ -93,7 +93,7 @@ export function SuggestionPanel({ retained, chatId, attempt, generation, showRea
     if (follow.following) follow.scrollToEnd(node);
   }, [follow, view, running, text, preview, loadingText]);
 
-  const progress = running && <GenerationProgress streaming={Boolean(partial)} preparing={preparing} reasoning={Boolean(reasoning)} />;
+  const progress = running && <GenerationProgress streaming={Boolean(partial)} preparing={preparing} phase={generation?.phase} />;
   const actionableChoice = ready && !actionsBlocked && !running ? visibleChoice : null;
   const actionableText = actionableChoice?.text;
   useLayoutEffect(() => {

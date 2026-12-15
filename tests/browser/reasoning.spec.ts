@@ -193,7 +193,7 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   await expect(turn.locator('.turn-heading button, .part-heading button')).toHaveCount(0);
   await page.screenshot({ path: `test-results/turn-controls-${theme}-${width}.png`, fullPage: true });
   await openMenu();
-  await expect(menu.getByRole('menuitem')).toHaveText(['Reasoning', 'Branch', 'Delete turn']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Reasoning', 'Branch', 'Add response variant', 'Delete turn']);
   const menuBox = await menu.boundingBox();
   if (!menuBox) throw new Error('Missing turn menu');
   expect(menuBox.x).toBeGreaterThanOrEqual(0);

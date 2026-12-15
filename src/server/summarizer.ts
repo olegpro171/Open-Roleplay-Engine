@@ -26,10 +26,7 @@ export async function generateSummary(provider: Provider, request: RequestPrevie
     onPhase?.(phase);
   };
   try {
-    const result = await stream.read(provider, request, apiKey, signal, onResponse, field => {
-      if (field === 'text') updatePhase('generating');
-      else if (phase !== 'generating') updatePhase('reasoning');
-    });
+    const result = await stream.read(provider, request, apiKey, signal, onResponse, updatePhase);
     text = result.text;
     completion = result.completion;
   } catch (error) {

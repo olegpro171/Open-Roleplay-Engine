@@ -1,6 +1,6 @@
 import { AppError } from '../core/errors.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
-import type { RequestPreview } from '../shared/contracts.js';
+import type { RequestPreview, StreamPhase } from '../shared/contracts.js';
 import { ProviderResponseError, type Provider, type ProviderCompletion } from '../provider/openai.js';
 import { responseTextLimit, type ResponseCheckpoint, type SavedResponse } from '../shared/request-response.js';
 
@@ -30,6 +30,7 @@ export type ResponseRecorder = (checkpoint: ResponseCheckpoint) => void;
 export class RecordedStream {
   text = '';
   reasoning = '';
+  phase: StreamPhase = 'connecting';
   private pending?: () => void;
 
   flush() {
@@ -38,10 +39,11 @@ export class RecordedStream {
   }
 
   async read(provider: Provider, request: RequestPreview, apiKey: string, signal: AbortSignal,
-    save?: ResponseRecorder, changed?: (field: 'text' | 'reasoning') => void) {
+    save?: ResponseRecorder, changed?: (phase: StreamPhase) => void) {
     signal.throwIfAborted();
     this.text = '';
     this.reasoning = '';
+    this.phase = 'connecting';
     let checkpointAt = 0;
     const record = (completed: boolean, outcome?: ProviderCompletion | ProviderResponseError | void, diagnostic?: LocalizedMessage) => {
       try {
@@ -53,19 +55,27 @@ export class RecordedStream {
       }
     };
     const checkpoint = () => record(false);
+    // Activity alone never creates text or a checkpoint. Once output starts,
+    // later reasoning events cannot hide the answer in progress.
+    const activity = (phase: 'processing' | 'reasoning') => {
+      if (signal.aborted || this.phase === 'generating' || this.phase === phase) return;
+      this.phase = phase;
+      changed?.(phase);
+    };
     const append = (field: 'text' | 'reasoning', delta: string) => {
       if (signal.aborted || !delta) return;
       this[field] += delta;
+      this.phase = this.text ? 'generating' : 'reasoning';
       this.pending = checkpoint;
       if (Date.now() >= checkpointAt) {
         this.flush();
         checkpointAt = Date.now() + 250;
       }
-      changed?.(field);
+      changed?.(this.phase);
     };
     let completion: ProviderCompletion | void;
     try {
-      completion = await provider.stream(request, apiKey, signal, delta => append('text', delta), delta => append('reasoning', delta));
+      completion = await provider.stream(request, apiKey, signal, delta => append('text', delta), delta => append('reasoning', delta), activity);
     } catch (error) {
       if (error instanceof AppError && error.code === 'request_recording_failed') throw error;
       if (!signal.aborted) {

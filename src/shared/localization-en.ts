@@ -1871,6 +1871,7 @@ export const englishMessages = {
   "repair_review.previous_earlier_memory": "Previous earlier memory",
   "repair_review.current_earlier_memory": "Current earlier memory",
   "repair_review.phase_connecting": "Connecting…",
+  "repair_review.phase_processing": "Processing…",
   "repair_review.phase_reasoning": "Reasoning…",
   "repair_review.phase_generating": "Generating…",
   "repair_review.remaining_one": ", {{count}} remaining",

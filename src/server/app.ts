@@ -152,10 +152,10 @@ export async function createApp(options: {
   const compatible = new OpenAICompatibleProvider();
   const plan = new ChatGPTProvider();
   const provider: Provider = options.provider ?? {
-    async stream(request, apiKey, signal, onText, onReasoning) {
-      if (!request.chatgptAccountId) return compatible.stream(request, apiKey, signal, onText, onReasoning);
+    async stream(request, apiKey, signal, onText, onReasoning, onActivity) {
+      if (!request.chatgptAccountId) return compatible.stream(request, apiKey, signal, onText, onReasoning, onActivity);
       if (apiKey || request.endpoint !== chatGPTResponsesUrl) throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
-      return withChatGPTToken(request.chatgptAccountId, signal, token => plan.stream(request, token, signal, onText, onReasoning));
+      return withChatGPTToken(request.chatgptAccountId, signal, token => plan.stream(request, token, signal, onText, onReasoning, onActivity));
     },
   };
   const chatBehavior = new ChatBehaviorSettings(`${options.database}.chat-behavior.json`);
@@ -178,7 +178,7 @@ export async function createApp(options: {
   function publicSnapshot(id: string): ChatSnapshot {
     const { loreState: _state, loreResolution: _resolution, ...snapshot } = store.snapshot(id);
     return { ...snapshot, promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings, snapshot.turns.some(turn => turn.pinned)), sources: { ...snapshot.sources, lorebook: undefined }, generations: snapshot.generations.map(generation => ({ ...generation,
-      ...(generation.status === 'running' ? { partialText: coordinator.partialText(generation.id), reasoningText: coordinator.reasoningText(generation.id).slice(-2000), reasoningLength: coordinator.reasoningText(generation.id).length } : {}),
+      ...(generation.status === 'running' ? coordinator.liveGeneration(generation.id) : {}),
       request: generation.request?.lore ? { ...generation.request, lore: { ...generation.request.lore, detailsAvailable: true, outcomes: [], diagnostics: [], scan: [], stateBefore: {}, stateDelta: {} } } : generation.request,
     })) };
   }
@@ -1041,7 +1041,7 @@ export async function createApp(options: {
   function readStory(id: string, query: unknown) {
     const snapshot = storyReader.read(id, transcriptQuerySchema.parse(query));
     const live = (generation: NonNullable<typeof snapshot.latestGeneration>) => generation.status === 'running'
-      ? { ...generation, partialText: coordinator.partialText(generation.id), reasoningText: coordinator.reasoningText(generation.id).slice(-2000), reasoningLength: coordinator.reasoningText(generation.id).length }
+      ? { ...generation, ...coordinator.liveGeneration(generation.id) }
       : generation;
     const preparation = snapshot.preparation?.status === 'running'
       ? { ...snapshot.preparation, ...coordinator.context.liveProgress(snapshot.preparation.id) }

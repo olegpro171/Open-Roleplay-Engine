@@ -25,8 +25,11 @@ export class ProviderResponseError extends AppError {
   }
 }
 
+export type ProviderActivity = (phase: 'processing' | 'reasoning') => void;
+
 export interface Provider {
-  stream(request: RequestPreview, apiKey: string, signal: AbortSignal, onText: (text: string) => void, onReasoning?: (text: string) => void): Promise<ProviderCompletion | void>;
+  stream(request: RequestPreview, apiKey: string, signal: AbortSignal, onText: (text: string) => void,
+    onReasoning?: (text: string) => void, onActivity?: ProviderActivity): Promise<ProviderCompletion | void>;
 }
 
 const faultFields = z.object({ code: z.unknown().optional(), type: z.unknown().optional(), param: z.unknown().optional() });
@@ -117,6 +120,7 @@ type Exchange = {
   signal: AbortSignal;
   onText: (text: string) => void;
   onReasoning?: (text: string) => void;
+  onActivity?: ProviderActivity;
   httpFailure: (status: number, fault?: ProviderFault) => { diagnostic: LocalizedMessage; status?: number };
   invalidStream: LocalizedMessage;
   allowMissingContentType?: boolean;
@@ -190,6 +194,7 @@ export async function streamResponse(exchange: Exchange, consume: (data: string,
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   try {
+    exchange.onActivity?.('processing');
     while (!details.streamDone) {
       const item = await reader.read().catch(() => { throw transportFailure(); });
       if (dispatchSignal.aborted) throw transportFailure();
