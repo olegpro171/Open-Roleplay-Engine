@@ -170,6 +170,10 @@ export class StoryReader {
   }
 
   private generations(chatId: string, turnIds: string[] | undefined): StoryGeneration[] {
+    // Combining the turn filter with the branch and ORDER BY lets SQLite walk
+    // the entire branch in rowid order. Resolve the visible rowids by turn first.
+    const visible = turnIds && this.store.db.select({ rowid: sql<number>`rowid` }).from(schema.generations)
+      .where(inArray(schema.generations.turnId, turnIds));
     const selection = this.store.db.select({
       id: schema.generations.id, turnId: schema.generations.turnId, status: schema.generations.status,
       sourceRevision: schema.generations.sourceRevision, kind: schema.generationKind,
@@ -177,7 +181,7 @@ export class StoryReader {
       partialText: sql<string>`CASE WHEN ${schema.generations.status} = 'succeeded' OR ${schema.generations.suggestionSession} IS NOT NULL THEN '' ELSE ${schema.generations.partialText} END`,
       reasoningText: sql<string>`substr(${schema.generations.reasoningText}, -2000)`,
       error: schema.generations.error, errorMessage: schema.generations.errorMessage, createdAt: schema.generations.createdAt, updatedAt: schema.generations.updatedAt,
-    }).from(schema.generations).where(and(eq(schema.generations.chatId, chatId), turnIds ? inArray(schema.generations.turnId, turnIds) : undefined))
+    }).from(schema.generations).where(and(eq(schema.generations.chatId, chatId), visible && inArray(sql<number>`rowid`, visible)))
       .orderBy(desc(sql`${schema.generations}.rowid`));
     const rows = turnIds ? selection.all() : selection.limit(1).all();
     return rows.map(row => ({ ...row, requestAvailable: Boolean(row.requestAvailable) }));

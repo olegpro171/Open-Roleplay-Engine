@@ -1,3 +1,4 @@
+import { restoreSchema28Indexes } from '../src/persistence/legacy-indexes.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,6 +63,7 @@ function fixture() {
     await coordinator.shutdown(); store.close();
     if (legacyVersion) {
       const legacy = new Database(path);
+      restoreSchema28Indexes(legacy);
       legacy.exec('DROP TABLE regeneration_drafts; DROP TABLE cache_resets; DROP TABLE cache_events; ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text');
       if (legacyVersion === 21) legacy.exec('DROP TABLE builtin_presets; DROP TABLE guidance_versions; DROP TABLE guidance_operations');
       else if (legacyVersion === 23) legacy.exec('ALTER TABLE guidance_operations DROP COLUMN notice_dismissed');

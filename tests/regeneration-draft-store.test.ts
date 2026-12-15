@@ -1,3 +1,4 @@
+import { restoreSchema28Indexes } from '../src/persistence/legacy-indexes.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -123,6 +124,7 @@ test('schema 28 preserves a populated schema 27 story and keeps saved guidance a
     store.saveRequest(operation.id, request);
     store.finish(operation.id, 'succeeded', 'A voice answers.');
     const before = store.snapshot();
+    restoreSchema28Indexes(store.sqlite);
     store.sqlite.exec('DROP TABLE regeneration_drafts; PRAGMA user_version = 27');
     store.close();
     store = new Store(path);

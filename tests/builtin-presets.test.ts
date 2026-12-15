@@ -1,3 +1,4 @@
+import { restoreSchema28Indexes } from '../src/persistence/legacy-indexes.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,6 +49,7 @@ it('upgrades a populated schema 22, preserving linked edited RU content, a delet
   const branch = store.importBranch(chat, { name: 'Fork', requestId: randomUUID(), turns: [{ user: 'Wait', assistant: 'Silence', complete: true }] }).id;
   const before = [store.snapshot(chat), store.snapshot(branch)];
   const prompt = store.libraries().prompts.find(preset => preset.id === 'default');
+  restoreSchema28Indexes(store.sqlite);
   store.sqlite.exec("DROP TABLE regeneration_drafts; DROP TABLE cache_resets; DROP TABLE cache_events; ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN notice_dismissed; DROP TABLE builtin_presets; DELETE FROM library WHERE id IN ('default-context', 'default-context-en', 'default-en'); PRAGMA user_version=22");
   store.close();
 
@@ -95,6 +97,7 @@ it('recognizes the exact historical RU payload, offers updates only for retained
   const id = store.saveLibrary(store.libraryRevision(), 'prompts', ownPrompt);
   store.sqlite.prepare("UPDATE library SET data=? WHERE id='default'").run(JSON.stringify(historicalPrompt('ru')));
   store.sqlite.prepare("UPDATE library SET data=? WHERE id='default-context'").run(JSON.stringify(defaultContextPreset));
+  restoreSchema28Indexes(store.sqlite);
   store.sqlite.exec("DROP TABLE regeneration_drafts; DROP TABLE cache_resets; DROP TABLE cache_events; ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN notice_dismissed; DROP TABLE builtin_presets; DELETE FROM library WHERE id IN ('default-en', 'default-context-en'); PRAGMA user_version=22");
   store.sqlite.prepare("UPDATE library SET id='default-en' WHERE id=?").run(id);
   store.close();

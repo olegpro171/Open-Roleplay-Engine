@@ -1,3 +1,4 @@
+import { restoreSchema28Indexes } from '../src/persistence/legacy-indexes.js';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,6 +31,7 @@ it('upgrades a populated schema 25 atomically and keeps local observations acros
     store.finish(operation.id, 'succeeded', 'The door opens.', null, { inputTokens: 100, cachedInputTokens: 20, outputTokens: 4, totalTokens: 104 });
     const original = store.snapshot();
     const revision = store.libraryRevision();
+    restoreSchema28Indexes(store.sqlite);
     store.sqlite.exec('DROP TABLE regeneration_drafts; DROP TABLE cache_resets; DROP TABLE cache_events; PRAGMA user_version = 25');
     store.close();
 
@@ -115,6 +117,7 @@ it('migrates the chosen forecasts for comparable schema 26 reports without chang
     }
     const history = () => store.sqlite.prepare('SELECT id, request, usage FROM generations ORDER BY rowid').all();
     const original = history();
+    restoreSchema28Indexes(store.sqlite);
     store.sqlite.exec('DROP TABLE regeneration_drafts; DROP TABLE cache_resets; PRAGMA user_version = 26');
     store.close();
     const migrations = join(dir, 'migrations');

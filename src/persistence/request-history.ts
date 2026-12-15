@@ -46,16 +46,44 @@ function providerStatus(column: string, root: string, legacy: string) {
     ELSE ${legacy} END`;
 }
 
-const candidates = `WITH attempts AS (
-  SELECT 'generation' AS source, g.id AS requestId, g.rowid AS sequence, COALESCE(json_extract(g.request, '$.recordedAt'), g.created_at) AS createdAt,
+// Count and page on the narrow timestamp indexes. SQLite can otherwise scan
+// whole request tables after ANALYZE, or parse each step via context_steps_job.
+// An off-page selection can use the primary keys directly.
+function historyKeys(mode: 'page' | 'selection') {
+  const selected = mode === 'selection';
+  const index = (name: string) => selected ? '' : `INDEXED BY ${name}`;
+  return `SELECT 'generation' AS source, g.rowid AS sequence,
+      COALESCE(json_extract(g.request, '$.recordedAt'), g.created_at) AS createdAt
+    FROM generations g ${index('generation_request_history')} WHERE g.chat_id = @chatId
+      ${selected ? "AND @source = 'generation' AND g.id = @requestId" : ''}
+    UNION ALL
+    SELECT 'memory', s.rowid, json_extract(s.data, '$.createdAt')
+    FROM context_jobs j ${index('context_jobs_status')}
+    ${selected ? 'JOIN' : 'CROSS JOIN'} context_steps s ${index('context_step_request_history')} ON s.job_id = j.id
+    WHERE j.chat_id = @chatId AND json_type(s.data, '$.request') = 'object'
+      ${selected ? "AND @source = 'memory' AND s.id = @requestId" : ''}
+    UNION ALL
+    SELECT 'guidance', a.rowid, json_extract(a.request, '$.recordedAt')
+    FROM guidance_operations a ${index('guidance_request_history')}
+    WHERE a.chat_id = @chatId AND a.request IS NOT NULL
+      ${selected ? "AND @source = 'guidance' AND a.id = @requestId" : ''}`;
+}
+
+const pageKeys = historyKeys('page');
+const historyOrder = 'ORDER BY createdAt DESC, source, sequence DESC';
+// CROSS JOIN keeps the bounded set on the outside of the lookup loop, even
+// when SQLite's statistics would favor scanning the payload table first.
+// Rowids are local to a source and valid only within this SQLite snapshot.
+const descriptors = (keys: string) => `WITH picked AS MATERIALIZED (${keys}), attempts AS (
+  SELECT p.source, g.id AS requestId, p.sequence, p.createdAt,
     g.turn_id AS turnId, CASE WHEN g.suggestion_session IS NOT NULL THEN 'impersonate'
       WHEN g.continuation_variant_id IS NOT NULL THEN 'continuation' ELSE g.kind END AS kind,
     ${providerStatus('g.request', '$', 'g.status')} AS status, g.request IS NOT NULL AS requestAvailable,
     COALESCE(g.usage, json_extract(g.request,'$.response.usage')) AS usage, g.error, g.error_message AS errorMessage, json_extract(g.request,'$.requestError') AS transportError,
     CASE WHEN g.status='succeeded' THEN 'saved' ELSE g.status END AS localStatus
-    FROM generations g WHERE g.chat_id = @chatId
+    FROM picked p CROSS JOIN generations g ON p.source = 'generation' AND g.rowid = p.sequence
   UNION ALL
-  SELECT 'memory', s.id, s.rowid, json_extract(s.data, '$.createdAt'), NULL,
+  SELECT p.source, s.id, p.sequence, p.createdAt, NULL,
     CASE WHEN json_type(s.data, '$.operation.repair') = 'object' THEN 'repair'
          WHEN json_extract(s.data, '$.operation.level') > 1 THEN 'promote' ELSE 'extract' END,
     ${providerStatus('s.data', '$.request', `COALESCE(json_extract(s.data, '$.requestStatus'), CASE
@@ -67,29 +95,26 @@ const candidates = `WITH attempts AS (
     1, json_extract(s.data, '$.request.response.usage'), json_extract(s.data, '$.error'), json_extract(s.data, '$.errorMessage'), json_extract(s.data,'$.request.requestError'),
     CASE WHEN json_extract(s.data, '$.resultDeleted')=1 THEN 'removed'
       WHEN json_extract(s.data, '$.status')='candidate' THEN 'awaiting_review' ELSE json_extract(s.data, '$.status') END
-    FROM context_jobs j JOIN context_steps s ON s.job_id = j.id
-    WHERE j.chat_id = @chatId AND json_type(s.data, '$.request') = 'object'
+    FROM picked p CROSS JOIN context_steps s ON p.source = 'memory' AND s.rowid = p.sequence
   UNION ALL
-  SELECT 'guidance', a.id, a.rowid, json_extract(a.request, '$.recordedAt'), a.turn_id, 'guidance',
+  SELECT p.source, a.id, p.sequence, p.createdAt, a.turn_id, 'guidance',
     ${providerStatus('a.request', '$', "CASE WHEN a.status IN ('updated','unchanged','stale') THEN 'succeeded' ELSE a.status END")},
     1, COALESCE(a.usage, json_extract(a.request,'$.response.usage')), json_extract(a.request, '$.requestError.fallback'), json_extract(a.request, '$.requestError'), NULL, a.status
-    FROM guidance_operations a WHERE a.chat_id = @chatId AND a.request IS NOT NULL
-)`;
-const descriptor = `SELECT source, requestId, createdAt, kind, status, requestAvailable, usage, error, errorMessage, transportError, localStatus,
+    FROM picked p CROSS JOIN guidance_operations a ON p.source = 'guidance' AND a.rowid = p.sequence
+)
+SELECT source, requestId, createdAt, kind, status, requestAvailable, usage, error, errorMessage, transportError, localStatus,
   (SELECT nullif(count(*), 0) FROM turns AS prior WHERE prior.chat_id = @chatId AND prior.position <=
     (SELECT target.position FROM turns AS target WHERE target.id = attempts.turnId AND target.chat_id = @chatId)) AS turnOrdinal
-  FROM attempts`;
+  FROM attempts ${historyOrder}`;
+const pageQuery = descriptors(`${pageKeys} ${historyOrder} LIMIT @limit OFFSET @offset`);
+const selectionQuery = descriptors(historyKeys('selection'));
 
 // Both the requested page and any selection outside it come from one snapshot.
 // Request bodies are deliberately absent from the returned rows.
 export function inspectorHistory(db: Database, chatId: string, input: { page: number; limit: number; selected?: string }): InspectorHistoryPage {
   return db.transaction(() => {
     const params = { chatId };
-    const count = db.prepare(`SELECT
-      (SELECT count(*) FROM generations WHERE chat_id = @chatId) +
-      (SELECT count(*) FROM context_jobs j JOIN context_steps s ON s.job_id = j.id
-        WHERE j.chat_id = @chatId AND json_type(s.data, '$.request') = 'object') +
-      (SELECT count(*) FROM guidance_operations WHERE chat_id = @chatId AND request IS NOT NULL)`).pluck().get(params) as number;
+    const count = db.prepare(`SELECT count(*) FROM (${pageKeys})`).pluck().get(params) as number;
     const totalPages = Math.max(1, Math.ceil(count / input.limit));
     const page = Math.min(input.page, totalPages);
     const parse = ({ usage, errorMessage, requestAvailable, error, transportError, localStatus, ...row }: Row): InspectorAttempt => {
@@ -106,14 +131,13 @@ export function inspectorHistory(db: Database, chatId: string, input: { page: nu
         ...(resultError ? { resultError } : {}),
       };
     };
-    const rows = db.prepare(`${candidates} ${descriptor}
-      ORDER BY createdAt DESC, source, sequence DESC LIMIT @limit OFFSET @offset`)
+    const rows = db.prepare(pageQuery)
       .all({ ...params, limit: input.limit, offset: (page - 1) * input.limit }) as Row[];
     const items = rows.map(parse);
     if (!input.selected) return { items, page, totalPages };
     const separator = input.selected.indexOf(':');
     const onPage = items.find(item => item.id === input.selected);
-    const selected = onPage ? undefined : db.prepare(`${candidates} ${descriptor} WHERE source = @source AND requestId = @requestId`)
+    const selected = onPage ? undefined : db.prepare(selectionQuery)
       .get({ ...params, source: input.selected.slice(0, separator), requestId: input.selected.slice(separator + 1) }) as Row | undefined;
     return { items, page, totalPages, selected: onPage ?? (selected ? parse(selected) : null) };
   })();

@@ -10,6 +10,7 @@ import { PassThrough, Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { defaultMigrationsDirectory, Store } from '../persistence/store.js';
+import { restoreSchema28Indexes } from '../persistence/legacy-indexes.js';
 import { restoreLegacyGenerationSchema } from '../persistence/legacy-generation-schema.js';
 import { BackupStore } from '../persistence/backup-store.js';
 import { invalidBackup, rowSchema } from '../persistence/backup-validation.js';
@@ -30,22 +31,7 @@ export class BackupService {
   readonly persistence: BackupStore;
   private readonly directory: string;
   private readonly template: Buffer;
-  private readonly schema: ReturnType<typeof schemaEntries>;
-  private readonly schema27: ReturnType<typeof schemaEntries>;
-  private readonly schema26: ReturnType<typeof schemaEntries>;
-  private readonly schema25: ReturnType<typeof schemaEntries>;
-  private readonly schema24: ReturnType<typeof schemaEntries>;
-  private readonly schema23: ReturnType<typeof schemaEntries>;
-  private readonly schema22: ReturnType<typeof schemaEntries>;
-  private readonly schema21: ReturnType<typeof schemaEntries>;
-  private readonly schema20: ReturnType<typeof schemaEntries>;
-  private readonly schema19: ReturnType<typeof schemaEntries>;
-  private readonly schema18: ReturnType<typeof schemaEntries>;
-  private readonly schema17: ReturnType<typeof schemaEntries>;
-  private readonly schema16: ReturnType<typeof schemaEntries>;
-  private readonly schema15: ReturnType<typeof schemaEntries>;
-  private readonly schema14: ReturnType<typeof schemaEntries>;
-  private readonly legacySchema: ReturnType<typeof schemaEntries>;
+  private readonly schemas = new Map<number, ReturnType<typeof schemaEntries>>();
   private readonly build = buildInfo().commit ?? 'unrecorded-development';
   private readonly stages = new Map<string, { path: string; owner: string; digest: string; expires: number; metadata: BackupMetadata | null; plan: ReturnType<BackupStore['preflight']> }>();
   private readonly timer: ReturnType<typeof setInterval>;
@@ -64,32 +50,34 @@ export class BackupService {
     const factory = new Store(':memory:',migrationsDirectory);
     try {
       this.template = factory.sqlite.serialize();
-      this.schema = schemaEntries(factory.sqlite);
+      this.schemas.set(databaseSchemaVersion, schemaEntries(factory.sqlite));
+      restoreSchema28Indexes(factory.sqlite);
+      this.schemas.set(28, schemaEntries(factory.sqlite));
       factory.sqlite.exec('DROP TABLE regeneration_drafts');
-      this.schema27 = schemaEntries(factory.sqlite);
+      this.schemas.set(27, schemaEntries(factory.sqlite));
       factory.sqlite.exec('DROP TABLE cache_resets');
-      this.schema26 = schemaEntries(factory.sqlite);
+      this.schemas.set(26, schemaEntries(factory.sqlite));
       factory.sqlite.exec('DROP TABLE cache_events');
-      this.schema25 = schemaEntries(factory.sqlite);
+      this.schemas.set(25, schemaEntries(factory.sqlite));
       factory.sqlite.exec('ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text');
-      this.schema24 = schemaEntries(factory.sqlite);
+      this.schemas.set(24, schemaEntries(factory.sqlite));
       factory.sqlite.exec('ALTER TABLE guidance_operations DROP COLUMN notice_dismissed');
-      this.schema23 = schemaEntries(factory.sqlite);
+      this.schemas.set(23, schemaEntries(factory.sqlite));
       factory.sqlite.exec('DROP TABLE builtin_presets');
-      this.schema22 = schemaEntries(factory.sqlite);
+      this.schemas.set(22, schemaEntries(factory.sqlite));
       factory.sqlite.exec('DROP TABLE guidance_operations; DROP TABLE guidance_versions');
-      this.schema21 = schemaEntries(factory.sqlite);
+      this.schemas.set(21, schemaEntries(factory.sqlite));
       restoreLegacyGenerationSchema(factory.sqlite);
-      this.schema20 = schemaEntries(factory.sqlite);
+      this.schemas.set(20, schemaEntries(factory.sqlite));
       factory.sqlite.exec('DROP TABLE composer_drafts');
-      this.schema19 = schemaEntries(factory.sqlite);
+      this.schemas.set(19, schemaEntries(factory.sqlite));
       factory.sqlite.exec('ALTER TABLE generations DROP COLUMN continuation_variant_id');
-      this.schema18 = schemaEntries(factory.sqlite);
+      this.schemas.set(18, schemaEntries(factory.sqlite));
       factory.sqlite.exec('DROP TABLE character_pictures; DROP TABLE picture_assets');
       factory.sqlite.exec(readFileSync(join(migrationsDirectory ?? defaultMigrationsDirectory, '0010_pictures.sql'), 'utf8'));
-      this.schema17 = schemaEntries(factory.sqlite);
+      this.schemas.set(17, schemaEntries(factory.sqlite));
       factory.sqlite.exec('DROP INDEX turns_pinned; ALTER TABLE turns DROP COLUMN pinned');
-      this.schema16 = schemaEntries(factory.sqlite);
+      this.schemas.set(16, schemaEntries(factory.sqlite));
       factory.sqlite.exec(`DROP INDEX chats_group;
         DROP INDEX context_step_source_request;
         ALTER TABLE summaries DROP COLUMN fork_source_request;
@@ -97,16 +85,18 @@ export class BackupService {
         ALTER TABLE chats DROP COLUMN group_id;
         DROP TABLE chat_groups;
         DROP TABLE branch_commands;`);
-      this.schema15 = schemaEntries(factory.sqlite);
+      this.schemas.set(15, schemaEntries(factory.sqlite));
       factory.sqlite.exec('ALTER TABLE generations DROP COLUMN error_message');
-      this.schema14 = schemaEntries(factory.sqlite);
+      this.schemas.set(14, schemaEntries(factory.sqlite));
       // Reconstruct exact shipped older table definitions for strict upload validation.
       factory.sqlite.exec('DROP INDEX turn_message_date');
       for (const table of ['library', 'connections', 'chats']) {
         factory.sqlite.exec(`ALTER TABLE ${table} DROP COLUMN created_at; ALTER TABLE ${table} DROP COLUMN updated_at;`);
       }
       factory.sqlite.exec('ALTER TABLE turns DROP COLUMN message_at');
-      this.legacySchema = schemaEntries(factory.sqlite);
+      this.schemas.set(13, schemaEntries(factory.sqlite));
+      factory.sqlite.exec('DROP TABLE dataset_state; DROP TABLE data_commands');
+      this.schemas.set(12, schemaEntries(factory.sqlite));
     } finally { factory.close(); }
     this.timer = setInterval(() => this.expire(),60_000); this.timer.unref();
   }
@@ -127,8 +117,8 @@ export class BackupService {
   }
   private validateSchema(db: Database.Database) {
     const version = db.pragma('user_version',{ simple: true });
-    if (typeof version !== 'number' || version < 12 || version > databaseSchemaVersion) throw invalidBackup(`Unsupported database schema version ${String(version)}; supported versions are 12 through ${databaseSchemaVersion}.`);
-    const expected = (version === databaseSchemaVersion ? this.schema : version === 27 ? this.schema27 : version === 26 ? this.schema26 : version === 25 ? this.schema25 : version === 24 ? this.schema24 : version === 23 ? this.schema23 : version === 22 ? this.schema22 : version === 21 ? this.schema21 : version === 20 ? this.schema20 : version === 19 ? this.schema19 : version === 18 ? this.schema18 : version === 17 ? this.schema17 : version === 16 ? this.schema16 : version === 15 ? this.schema15 : version === 14 ? this.schema14 : this.legacySchema).filter(entry => version !== 12 || !['dataset_state','data_commands'].includes(entry.tbl_name));
+    const expected = typeof version === 'number' && this.schemas.get(version);
+    if (!expected) throw invalidBackup(`Unsupported database schema version ${String(version)}; supported versions are 12 through ${databaseSchemaVersion}.`);
     const maxObjects = expected.length + 1;
     const maxSqlLength = Math.max(metadataSql.length, ...expected.map(entry => entry.sql?.length ?? 0)) * 2 + 1;
     const actual = masterSchema.parse(db.prepare(`SELECT substr(type, 1, 50) AS type, substr(name, 1, 200) AS name,

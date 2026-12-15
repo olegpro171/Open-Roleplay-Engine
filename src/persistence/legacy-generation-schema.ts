@@ -1,10 +1,12 @@
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
+import { restoreSchema28Indexes } from './legacy-indexes.js';
 
 // Used only on trusted disposable databases to reproduce the exact schema 20
 // definition for backup validation and historical migration fixtures.
 export function restoreLegacyGenerationSchema(db: Database.Database) {
   db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'context_step_result'").get()) restoreSchema28Indexes(db);
     db.exec('DROP TABLE IF EXISTS regeneration_drafts; DROP TABLE IF EXISTS cache_resets; DROP TABLE IF EXISTS cache_events');
     if (db.prepare("SELECT 1 FROM pragma_table_info('context_steps') WHERE name='reasoning_text'").get()) {
       db.exec('ALTER TABLE context_steps DROP COLUMN reasoning_text');
