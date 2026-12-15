@@ -59,7 +59,7 @@ async function connect(permissions?: Partial<OperatorPermissions>) {
   return client;
 }
 
-test('only local owners can enable the connector, and revocation stops existing and cached launches', async () => {
+test('only local owners can enable the connector, and revocation blocks existing and newly launched clients', async () => {
   const initial = await status();
   expect(initial).toEqual({ settings: { enabled: false, permissions: standardOperatorPermissions }, revision: 0, setup: null, history: [] });
   expect(existsSync(database + '.operator')).toBe(false);
@@ -98,10 +98,32 @@ test('only local owners can enable the connector, and revocation stops existing 
   });
   await configure({}, false);
   expect(existsSync(database + '.operator/endpoint.json')).toBe(false);
-  await expect(client.call('ore_read', { action: 'list_chats' })).rejects.toThrow(/closed/);
-  await expect(connectOperator(setup)).rejects.toThrow(/closed/);
-  await configure();
+  await expect(client.call('ore_read', { action: 'list_chats' })).rejects.toThrow(/Request not sent/);
+  await expect(connectOperator(setup)).rejects.toThrow(/Request not sent/);
+  await configure({ edit: false });
   expect(endpoint().token).not.toBe(token);
+  expect((await client.call('ore_help', { action: 'story' })).value).toMatchObject({ permissions: { edit: false } });
+  expect(await client.call('ore_edit', { action: 'create_chat', input: { title: 'Revoked' } }))
+    .toMatchObject({ isError: true, value: { missing: ['edit'] } });
+});
+
+test('two open desktop clients can read the same story across ORE restarts without relaunching', async () => {
+  const first = await connect();
+  const second = await connect();
+  const { id: chatId } = identity.parse((await first.call('ore_edit', { action: 'import_chat', input: {
+    requestId: randomUUID(), title: 'Harbor', turns: [{ user: 'Go.', assistant: 'Fog.', complete: true }],
+  } })).value);
+  const read = (client: typeof first) => client.call('ore_read', { action: 'story', chatId });
+  const story = await read(first);
+  expect(story.value).toMatchObject({ totalTurns: 1, page: { turns: [{ assistant: { text: 'Fog.' } }] } });
+  expect(await read(second)).toEqual(story);
+  for (let restart = 0; restart < 2; restart++) {
+    const { token } = endpoint();
+    await app.close();
+    ({ app } = await createApp({ database, databaseMustExist: true }));
+    expect(endpoint().token).not.toBe(token);
+    expect(await Promise.all([read(first), read(second)])).toEqual([story, story]);
+  }
 });
 
 test('an independent grant survives sign-out and restart with bounded metadata and a working Clear action', async () => {

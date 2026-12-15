@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { OperatorStatus } from '../shared/operator.js';
 
@@ -45,8 +46,9 @@ function runtimeCommand(directory: string) {
 export function prepareDesktop(directory: string): NonNullable<OperatorStatus['setup']> {
   const root = resolve(directory);
   const bridge = join(root, 'ore.mjs');
-  const source = new URL(import.meta.url.endsWith('.ts') ? './operator-bridge.ts' : './operator-bridge.js', import.meta.url);
-  publish(bridge, readFileSync(source, 'utf8'));
+  const development = import.meta.url.endsWith('.ts');
+  const source = readFileSync(new URL(development ? './operator-bridge.ts' : './operator-bridge.js', import.meta.url), 'utf8');
+  publish(bridge, development ? stripTypeScriptTypes(source) : source);
   const command = runtimeCommand(root);
   const args = [bridge];
 

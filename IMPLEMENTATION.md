@@ -101,7 +101,9 @@ Story turn edits check the target message revision (older callers use the branch
 
 ## Local MCP connector
 
-[Operator](src/server/operator.ts) owns the optional loopback listener, live permissions and bounded activity history. [Desktop setup](src/server/operator-desktop.ts) publishes the plugin and a stable [stdio bridge](src/server/operator-bridge.ts) beside the database. Each launch reads the current local endpoint. The bridge authenticates before forwarding MCP traffic. Neither the HTTP application nor the phone listener serves MCP.
+[Operator](src/server/operator.ts) owns the optional loopback listener, live permissions and bounded activity history. [Desktop setup](src/server/operator-desktop.ts) publishes the plugin and a standalone [stdio bridge](src/server/operator-bridge.ts) beside the database. Neither the HTTP application nor the phone listener serves MCP.
+
+The desktop client owns the bridge lifetime through stdin. After a TCP disconnect the next request reads the current endpoint, authenticates and restores any negotiated MCP initialization before sending the request. Only initialization can be replayed. A lost reply can mean that ORE already committed an edit or accepted paid work. Report the uncertain outcome for each unanswered request and leave reconciliation to the client. [Desktop recovery](docs/RELEASES.md#chatgpt-desktop-setup)
 
 Expose named commands in the [action catalog](src/server/operator-actions.ts). [Tool dispatch](src/server/operator-tools.ts) checks permissions, including indirect effects such as approving a repair that starts another provider call. Reuse public projections and Fastify's in-process request prototype for existing routes. The [local dispatcher](src/server/operator-local.ts) handles connector-specific reads and targeted edits. Its catalog paths are internal and must stay off both HTTP listeners. Preserve dataset epochs, request identities, service ownership and ordinary change notifications. A large result can be read in chunks without repeating the operation. [Product contract](CONCEPTS.md#chatgpt-as-a-local-operator)
 

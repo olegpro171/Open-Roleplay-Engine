@@ -3,7 +3,10 @@ import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import type { OperatorStatus } from '../../src/shared/operator.js';
 
-const response = z.object({ id: z.number(), result: z.unknown(), error: z.unknown().optional() });
+const response = z.union([
+  z.object({ id: z.number(), result: z.unknown() }),
+  z.object({ id: z.number(), error: z.object({ code: z.number(), message: z.string() }) }),
+]);
 const result = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ type: z.literal('text'), text: z.string() })).min(1) });
 
 // Exercise the same executable, pipes and MCP negotiation as a desktop client.
@@ -24,11 +27,11 @@ export async function connectOperator(setup: NonNullable<OperatorStatus['setup']
   lines.on('line', line => {
     const packet = response.safeParse(JSON.parse(line));
     if (!packet.success) return;
-    const { id, error, result } = packet.data;
+    const { id } = packet.data;
     const request = pending.get(id);
     pending.delete(id);
-    if (error) request?.reject(new Error(JSON.stringify(error)));
-    else request?.resolve(result);
+    if ('error' in packet.data) request?.reject(new Error(JSON.stringify(packet.data.error)));
+    else request?.resolve(packet.data.result);
   });
   function write(method: string, params: object, id?: number) {
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');

@@ -31,7 +31,7 @@ test('API permission covers automatic memory and the reply once, even when disab
   const listeners = () => coordinator.events.listenerCount('changed');
   const before = listeners();
   const observer = client.call('ore_read', { action: 'wait_for_operation', input: { operationId: generationId, timeoutSeconds: 60 } });
-  const disconnected = expect(observer).rejects.toThrow('ORE bridge closed');
+  const disconnected = expect(observer).rejects.toThrow(/Outcome unknown/);
   await expect.poll(listeners).toBe(before + 1);
   await configure(false, false);
   await disconnected;
@@ -45,8 +45,10 @@ test('API permission covers automatic memory and the reply once, even when disab
   expect(saved.turns.at(-1)).toMatchObject({ complete: true, user: { text: command.input.text }, assistant: { text: 'The lantern flickers. 🕯' } });
   expect(mock.requests[1]).toEqual({ authorization: 'Bearer synthetic-story-key', body: saved.generations[0].request?.body });
   expect(saved.generations[0].request?.body.messages.at(-1)).toEqual({ role: 'user', content: command.input.text });
-  const resumed = await connect(true);
-  expect((await resumed.call('ore_generate', command)).value).toEqual(accepted.value);
+  await configure(true);
+  expect((await client.call('ore_read', { action: 'wait_for_operation', input: { operationId: generationId } })).value)
+    .toMatchObject({ status: 'succeeded' });
+  expect((await client.call('ore_generate', command)).value).toEqual(accepted.value);
   await idle();
   expect(mock.requests).toHaveLength(2);
   expect(store.readTurns('main')).toHaveLength(5);

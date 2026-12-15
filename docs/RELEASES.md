@@ -93,6 +93,8 @@ The pinned [Node 24 platform contract](https://github.com/nodejs/node/blob/v24.1
 2. Read the sharing notice, review **Agent permissions** and enable **Enable ChatGPT access**. The [local operator contract](../CONCEPTS.md#chatgpt-as-a-local-operator) covers provider charges and what happens when you disable access.
 3. Choose **Connect to ChatGPT** and install **ORE** in the desktop app. Start a new local conversation and ask `@ORE list my chats`. Keep the ORE server running. You can close the browser.
 
+If ORE restarts while the conversation stays open, the next request reconnects once ORE is running with access enabled. Requests made while offline are never queued for later execution. If a call lost its reply, check the saved branch or operation before retrying. A generation may already have started. If the desktop client has already lost its stdio transport (`Transport closed`), it must launch the updated bridge once. Restarting ORE alone cannot revive a terminated bridge.
+
 The link uses the desktop app’s [local plugin link format](https://learn.chatgpt.com/docs/app/commands). If the link does not open the plugin, expand **Manual setup**. In a desktop client with [local MCP support](https://learn.chatgpt.com/docs/extend/mcp?surface=app), add a STDIO server named `ore`, copy the command and argument into their separate fields, save and restart the client. Repeat setup if moving the installation changes those paths. Client policies and confirmation prompts still apply. No public URL or tunnel is needed.
 
 ## Phone access over HTTPS
