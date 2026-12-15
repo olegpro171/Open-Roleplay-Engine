@@ -1,3 +1,4 @@
+import { chatGPTEndpoint } from './chatgpt.js';
 import { memoryModeSchema, type MemoryMode } from './memory-mode.js';
 import { connectionPricingSchema, pricingRatesSchema, supportsPriceLookup } from './connection-pricing.js';
 import { z } from 'zod';
@@ -16,12 +17,18 @@ export const connectionSchema = z.object({
   }, 'Use an HTTP(S) API base URL without credentials, query parameters, or a fragment.'),
   model: z.string().trim().min(1).max(200),
   contextWindow: z.number().int().positive().max(10_000_000),
-  maxOutputTokens: z.number().int().positive().max(1_000_000),
+  // Zero is exclusive to ChatGPT. Its plan endpoint has no output cap.
+  maxOutputTokens: z.number().int().nonnegative().max(1_000_000).default(0),
+  chatgptAccountId: z.uuid().optional(),
   customParameters: customParametersSchema,
   pricing: connectionPricingSchema.optional(),
   // Older records, drafts and version 1 profiles may carry this retired flag.
   requestUsage: z.boolean().optional().overwrite(() => undefined),
-}).strict().refine(outputFitsContextWindow, {
+}).strict().refine(value => value.chatgptAccountId
+  ? value.endpoint === chatGPTEndpoint && value.maxOutputTokens === 0 && !value.pricing
+    && Object.keys(value.customParameters).every(key => key === 'reasoning_effort')
+  : value.maxOutputTokens > 0, { message: 'Invalid settings for this Connection type.' })
+.refine(outputFitsContextWindow, {
   message: 'Reserved output must be smaller than the context window.', path: ['maxOutputTokens'],
 }).refine(({ pricing, endpoint, model }) => !pricing || (pricing.endpoint === endpoint && pricing.model === model
   && (!pricing.fetchedAt || supportsPriceLookup(endpoint))), {
@@ -52,6 +59,7 @@ export function connectionSettings({ modelWindowReport: _report, requestUsage: _
 export const modelDiscoveryLimit = 10_000;
 const discoveredModelSchema = z.object({
   id: connectionSchema.shape.model,
+  displayName: z.string().trim().min(1).max(200).optional(),
   contextWindow: connectionSchema.shape.contextWindow.optional(),
   pricing: pricingRatesSchema.optional(),
 });
@@ -85,7 +93,7 @@ export type Turn = {
   variants?: ResponseVariant[];
 };
 export type RequestBody = {
-  model: string; messages: Message[]; stream: true; max_tokens: number;
+  model: string; messages: Message[]; stream: true; max_tokens?: number;
   stream_options?: { include_usage: true };
 } & z.infer<typeof builtInParametersSchema> & Record<string, unknown>;
 export const pinnedSourceSchema = z.object({ turnId: z.string().min(1).max(100), ordinal: z.number().int().positive().safe() }).strict();
@@ -116,6 +124,8 @@ export type RequestPreview = {
   warnings?: string[];
   warningMessages?: import('./localization.js').LocalizedMessage[];
   endpoint: string;
+  /** Opaque local registration, never an OAuth token or a provider parameter. */
+  chatgptAccountId?: string;
   body: RequestBody;
   coverage: { turnId: string; userRevision: number; assistantRevision: number; complete: boolean }[];
   context?: { selected: import('./context.js').SummaryRef[]; archivedTurnIds: string[] };

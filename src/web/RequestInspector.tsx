@@ -1,3 +1,4 @@
+import { requestParameters, requestWireBody } from '../shared/chatgpt';
 import { InlineNotice, ReadFailure } from './InlineNotice';
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { RequestPreview, TokenUsage } from '../shared/contracts';
@@ -39,7 +40,9 @@ function RequestContext({ request, historical, utility, usage }: { request: Requ
   return <>
     {request.cacheForecast && <CacheForecastPanel forecast={request.cacheForecast} view={historical ? 'history' : 'preview'} usage={usage} />}
     <h2>{t('inspector.allocation')}</h2>
-    <p className="small muted">{t('app.reserved_output_model_window', { value: request.budget.reservedOutputTokens.toLocaleString(locale()), value2: request.budget.contextWindow.toLocaleString(locale()) })}</p>
+    <p className="small muted">{request.chatgptAccountId
+      ? t('chatgpt.window', { tokens: request.budget.contextWindow.toLocaleString(locale()) })
+      : t('app.reserved_output_model_window', { value: request.budget.reservedOutputTokens.toLocaleString(locale()), value2: request.budget.contextWindow.toLocaleString(locale()) })}</p>
     {request.layout?.length ? <BudgetBreakdown request={request} /> : <p className="small muted">{t('inspector.no_source_allocation')}</p>}
     {!utility && <><h2>{t('prompt_peek.resolved_lore')}</h2>
       <LoreInspection request={request} historical={historical} /></>}
@@ -48,13 +51,13 @@ function RequestContext({ request, historical, utility, usage }: { request: Requ
 
 function RequestParameters({ request }: { request: RequestPreview }) {
   useLocale();
-  const { messages, ...parameters } = request.body;
+  const parameters = requestParameters(request);
   return <>
     <h2>{t('app.endpoint')}</h2>
     <code className="inspector-endpoint">{request.endpoint}</code>
     <div className="inspector-section-heading">
       <h2 id="inspector-parameters-heading">{t('prompt_peek.effective_request_parameters')}</h2>
-      <CopyText text={() => JSON.stringify(request.body, null, 2)} label={t('inspector.copy_request_json')} manualLabel={t('inspector.copy_manually')} />
+      <CopyText text={() => JSON.stringify(requestWireBody(request), null, 2)} label={t('inspector.copy_request_json')} manualLabel={t('inspector.copy_manually')} />
     </div>
     <dl className="inspector-parameters" aria-labelledby="inspector-parameters-heading">
       {Object.entries(parameters).map(([name, value]) => <div key={name}>
@@ -66,8 +69,8 @@ function RequestParameters({ request }: { request: RequestPreview }) {
 
 function CompareBodies({ saved, target, label }: { saved: RequestPreview; target: RequestPreview; label: string }) {
   useLocale();
-  const original = useMemo(() => JSON.stringify(saved.body, null, 2), [saved.body]);
-  const next = useMemo(() => JSON.stringify(target.body, null, 2), [target.body]);
+  const original = useMemo(() => JSON.stringify(requestWireBody(saved), null, 2), [saved.body]);
+  const next = useMemo(() => JSON.stringify(requestWireBody(target), null, 2), [target.body]);
   return <Suspense fallback={<p role="status">{t('inspector.loading_compare')}</p>}>
     <TextComparison initiallyCollapsed original={original} value={next}
       originalLabel={t('inspector.saved')} modifiedLabel={label} />

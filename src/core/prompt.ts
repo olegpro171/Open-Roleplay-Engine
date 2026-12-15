@@ -338,7 +338,8 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
       : mode === 'cache' ? "memory.cache_over_limit" : "errors.the_estimated_input_exceeds_your_target_prepare_context"));
   }
   if (options.validateLimits !== false && inputTokens + connection.maxOutputTokens > connection.contextWindow) {
-    throw new AppError(422, 'context_window_exceeded', message(hasPinnedBlock ? "pins.physical_budget" : "errors.the_estimated_input_plus_reserved_output_exceeds_the"));
+    throw new AppError(422, 'context_window_exceeded', message(hasPinnedBlock ? "pins.physical_budget"
+      : connection.chatgptAccountId ? "chatgpt.overflow" : "errors.the_estimated_input_plus_reserved_output_exceeds_the"));
   }
   return {
     warnings: warningMessages.map(warning => warning.fallback), warningMessages, layout,

@@ -8,7 +8,7 @@ import { libraryCommandSchema, libraryKindSchema, type LibrarySnapshot, type Unc
 import { protectedFilePasswordSchema } from '../shared/protected-files.js';
 import type { OperatorPermissions, OperatorStatus } from '../shared/operator.js';
 import { transcriptQuerySchema } from '../shared/transcript.js';
-import { compactRead, detailInput, libraryResult, type OperatorWrite } from './operator-output.js';
+import { compactRead, detailInput, libraryResult, providerResult, type OperatorWrite } from './operator-output.js';
 import { message } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { patchRecord } from './operator-library.js';
@@ -193,7 +193,7 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
           return { content: [{ type: 'image' as const, mimeType, data: response.rawPayload.toString('base64') }] };
         }
         let output = action === 'export_connection' ? { base64: response.rawPayload.toString('base64') }
-          : compact ? compactRead(action, <T>() => response.json<T>()) : response.json<unknown>();
+          : (compact ? compactRead : providerResult)(action, <T>() => response.json<T>());
         if (epoch === host.epoch() && (tool === 'ore_edit' || tool === 'ore_delete') && response.statusCode !== 202) {
           output = host.writeResult(args, output, route.startsWith('/library'));
         }

@@ -1,3 +1,4 @@
+import { requestMessages, requestParameters, type WireMessage } from '../shared/chatgpt';
 import { InlineNotice } from './InlineNotice';
 import { CopyText, promptText } from './CopyText';
 import { FadingLabel } from './Controls';
@@ -152,10 +153,10 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
         <LoreInspection request={request} />
       </details>}
       <div className="peek-prompt-heading"><h3>{t('prompt_peek.assembled_prompt')}</h3>
-        <CopyText text={() => promptText(request.body.messages)} label={t('prompt_peek.copy_prompt')} manualLabel={t('prompt_peek.copy_prompt_manually')} />
+        <CopyText text={() => promptText(requestMessages(request))} label={t('prompt_peek.copy_prompt')} manualLabel={t('prompt_peek.copy_prompt_manually')} />
       </div>
       <section className="prompt-message-list" aria-label={t("prompt_peek.assembled_prompt")}><PromptMessages request={request} entries={entries} /></section>
-      <details><DisclosureSummary>{t("prompt_peek.effective_request_parameters")}</DisclosureSummary><pre>{JSON.stringify({ ...request.body, messages: undefined }, null, 2)}</pre></details>
+      <details><DisclosureSummary>{t("prompt_peek.effective_request_parameters")}</DisclosureSummary><pre>{JSON.stringify(requestParameters(request), null, 2)}</pre></details>
       </> : error ? <InlineNotice message={error}>
         {retry && <button type="button" className="secondary" onClick={retry}>{t('app.retry_preview')}</button>}
       </InlineNotice> : <p role="status">{t('app.counting_current_input')}</p>}
@@ -165,7 +166,7 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
 
 function PromptMessages({ request, entries }: { request: RequestPreview; entries: Map<number, PromptEntry> }) {
   useLocale();
-  return request.body.messages.map((value, index) =>
+  return requestMessages(request).map((value, index) =>
     <PromptMessage key={index} value={value} index={index} part={entries.get(index)} />);
 }
 
@@ -174,7 +175,7 @@ export function promptMessageLabel(part?: PromptEntry) {
 }
 
 export function PromptMessage({ value, index, part, tokens = part?.tokens, excerpt }: {
-  value: RequestPreview['body']['messages'][number]; index: number; part?: PromptEntry; tokens?: number; excerpt?: string;
+  value: WireMessage; index: number; part?: PromptEntry; tokens?: number; excerpt?: string;
 }) {
   useLocale();
   const [open, setOpen] = useState(false);

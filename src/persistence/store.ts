@@ -878,19 +878,22 @@ export class Store {
   }
   // Both callers hold a write transaction covering the profile, credential and revisions.
   private saveConnection(id: string, old: typeof schema.connections.$inferSelect | undefined, settings: ConnectionRecord, apiKey?: string) {
+    if ((settings.chatgptAccountId && apiKey) || (old && Boolean(old.settings.chatgptAccountId) !== Boolean(settings.chatgptAccountId))) {
+      throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
+    }
     const revision = (old?.revision ?? -1) + 1;
     if (old) {
       const endpointChanged = providerBaseUrl(old.settings.endpoint) !== providerBaseUrl(settings.endpoint);
       const previousKey = endpointChanged || apiKey !== undefined ? this.connectionApiKey(id) : '';
       if (endpointChanged && apiKey === undefined && previousKey) throw changedKeyEndpoint();
-      if (endpointChanged || old.settings.model !== settings.model || (apiKey !== undefined && apiKey !== previousKey)) {
+      if (endpointChanged || old.settings.chatgptAccountId !== settings.chatgptAccountId || old.settings.model !== settings.model || (apiKey !== undefined && apiKey !== previousKey)) {
         clearConnectionCache(this.sqlite, id, revision, randomUUID());
       }
     }
     this.db.insert(schema.connections).values({ id, settings, revision }).onConflictDoUpdate({
       target: schema.connections.id, set: { updatedAt: new Date().toISOString(), settings, revision },
     }).run();
-    if (apiKey !== undefined) this.db.insert(schema.credentials).values({ id, apiKey })
+    if (!settings.chatgptAccountId && apiKey !== undefined) this.db.insert(schema.credentials).values({ id, apiKey })
       .onConflictDoUpdate({ target: schema.credentials.id, set: { apiKey } }).run();
   }
   saveLibrary(expected: number, kind: LibraryKind, data: LibraryCharacter | LibraryPersona | PromptPreset | ContextPreset | ConnectionRecord | Lorebook, id?: string, apiKey?: string, tagIds?: string[], memoryImpactToken?: string) {
@@ -1872,6 +1875,14 @@ export class Store {
   }
   connectionApiKey(id: string): string {
     return this.connectionCredential(id).apiKey ?? '';
+  }
+  keyForGeneration(id: string, request: RequestPreview): string {
+    if (!request.chatgptAccountId) return this.keyForProviderRequest(id, request.endpoint, 'chat/completions');
+    // OAuth authorization is resolved only at dispatch and never stored in SQLite.
+    if (this.connection(id).chatgptAccountId !== request.chatgptAccountId) {
+      throw new AppError(409, 'connection_changed', message('chatgpt.invalid_settings'));
+    }
+    return '';
   }
   keyForProviderRequest(id: string, url: string, resource: ProviderResource): string {
     const { settings, apiKey } = this.connectionCredential(id);

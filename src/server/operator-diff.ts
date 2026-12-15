@@ -1,5 +1,6 @@
+import { requestMessages, type WireMessage } from '../shared/chatgpt.js';
 import { isDeepStrictEqual } from 'node:util';
-import type { RequestPreview, Message } from '../shared/contracts.js';
+import type { RequestPreview } from '../shared/contracts.js';
 import type { LoreResolution } from '../shared/lorebook.js';
 import { refKey } from '../shared/context.js';
 
@@ -32,8 +33,8 @@ export function propertyChanges(first: Record<string, unknown>, second: Record<s
 
 // Match unchanged messages in order. Advance each position at most once,
 // even when long transcripts repeat the same message many times.
-function anchors(first: Message[], second: Message[]) {
-  const key = (m: Message) => m.role + '/' + m.content;
+function anchors(first: WireMessage[], second: WireMessage[]) {
+  const key = (m: WireMessage) => m.role + '/' + m.content;
   const positions = new Map<string, number[]>();
   for (let i = second.length - 1; i >= 0; i--) {
     const value = key(second[i]);
@@ -58,7 +59,7 @@ function anchors(first: Message[], second: Message[]) {
 }
 
 export function promptChanges(a: RequestPreview, b: RequestPreview, full: boolean) {
-  const first = a.body.messages, second = b.body.messages;
+  const first = requestMessages(a), second = requestMessages(b);
   const added = [], removed = [], modified = [];
   let i = 0, j = 0;
   for (const [endA, endB] of anchors(first, second)) {

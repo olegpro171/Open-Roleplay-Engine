@@ -866,7 +866,8 @@ export function App() {
   const inspectionBudgetWarning = cacheOverflow && !physicalOverflow ? 'memory.cache_over_limit'
     : pinsIncluded ? pinBudgetWarning
     : targetOverflow ? 'errors.the_estimated_input_exceeds_your_target_prepare_context'
-    : physicalOverflow ? 'errors.the_estimated_input_plus_reserved_output_exceeds_the' : null;
+    : physicalOverflow ? (inspectedBudget?.reservedOutputTokens === 0 ? 'chatgpt.overflow'
+      : 'errors.the_estimated_input_plus_reserved_output_exceeds_the') : null;
   const generationById = new Map(snapshot?.page.generations.map(generation => [generation.id, generation]));
   const selectedGenerations = new Map(snapshot?.page.turns.flatMap(turn => {
     const variant = turn.variants?.find(item => item.id === turn.assistant.variantId);

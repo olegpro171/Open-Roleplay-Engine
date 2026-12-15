@@ -55,7 +55,7 @@ export class GuidanceCoordinator {
         budget: { ...measurement, targetInputTokens, contextWindow: connection.contextWindow, reservedOutputTokens: connection.maxOutputTokens } };
       if (measurement.inputTokens > targetInputTokens) throw new Error('Input exceeds capacity');
       this.store.guidance.recordRequest(chat,id,request);
-      const { text, completion } = await stream.read(this.provider, request, this.store.keyForProviderRequest(settings.connectionId ?? 'main', request.endpoint, 'chat/completions'), signal,
+      const { text, completion } = await stream.read(this.provider, request, this.store.keyForGeneration(settings.connectionId ?? 'main', request), signal,
         attemptRecorder(this.store.sqlite, 'guidance', chat, id, { connectionId: settings.connectionId ?? 'main', kind: 'guidance', request }));
       if (signal.aborted) return;
       usage = completion?.usage;

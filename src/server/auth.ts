@@ -16,6 +16,11 @@ export class Auth {
   private attempts = new Map<string, { count: number; until: number }>();
   constructor(private store: Store) {}
   setupRequired() { return !this.store.db.select().from(owners).get(); }
+  ownerIdentity() {
+    const owner = this.store.db.select({ salt: owners.salt }).from(owners).get();
+    if (!owner) throw new AppError(401, 'login_required', message('errors.sign_in_to_continue'));
+    return owner.salt;
+  }
   authenticated(token?: string) {
     return Boolean(token && this.remainingSessionSeconds(token) > 0);
   }

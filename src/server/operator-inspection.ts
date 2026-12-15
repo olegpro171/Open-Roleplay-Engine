@@ -1,3 +1,4 @@
+import { requestMessages, requestParameters } from '../shared/chatgpt.js';
 import { z } from 'zod';
 import { AppError } from '../core/errors.js';
 import type { LoreTrigger } from '../core/lorebook.js';
@@ -53,11 +54,6 @@ function loadSaved(store: Store, chat: string, value: z.infer<typeof saved>, rea
   return { request, ...(reasoning && { reasoning: inspectedReasoning(store.sqlite, chatId, source, id) || null }) };
 }
 
-function parameters(request: RequestPreview) {
-  const { messages, ...values } = request.body;
-  return values;
-}
-
 function usage(request: RequestPreview) {
   return { estimatedInput: request.budget.inputTokens, reported: request.response?.usage ?? null };
 }
@@ -83,7 +79,7 @@ function compare(first: Inspected, second: Inspected, options: z.infer<typeof co
     ...(sections.has('prompt') && { prompt: promptChanges(a, b, full) }),
     ...(sections.has('lore') && { lore: loreChanges(a.lore, b.lore, full) }),
     ...(sections.has('memory') && { memory: memoryChanges(a, b, full) }),
-    ...(sections.has('parameters') && { parameters: propertyChanges(parameters(a), parameters(b), full),
+    ...(sections.has('parameters') && { parameters: propertyChanges(requestParameters(a), requestParameters(b), full),
       ...(full || a.endpoint !== b.endpoint ? { endpoint: { first: a.endpoint, second: b.endpoint } } : {}) }),
     ...(sections.has('usage') && { usage: propertyChanges(usage(a), usage(b), full) }),
     ...(sections.has('responses') && { responses: compareResponses() }),
@@ -98,7 +94,7 @@ export function analyzePrompt(raw: RequestPreview, full = false) {
   const groups = new Map<string, number>();
   const blocks = new Map<string, { name: string; tokens: number }>();
   let content = 0;
-  const messages = request.body.messages.map(({ role }, index) => {
+  const messages = requestMessages(request).map(({ role }, index) => {
     const item = byIndex.get(index);
     const tokens = item?.tokens ?? request.messageTokens?.[index] ?? 0;
     content += tokens;

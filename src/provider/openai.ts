@@ -5,32 +5,9 @@ import { message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { z } from 'zod';
 import { connectionSchema, modelDiscoveryLimit, type DiscoveredModel, type RequestPreview, type TokenUsage } from '../shared/contracts.js';
-import { providerErrorCodeSchema, type ResponseDetails, type ResponseFailure } from '../shared/request-response.js';
+import { providerCode, readModelCatalog, streamResponse, type Provider } from './stream.js';
 
-export interface ProviderCompletion {
-  finishReason: 'stop' | 'length';
-  usage?: TokenUsage;
-  details?: ResponseDetails;
-}
-
-const unexpectedDiagnostics = {
-  provider_event_error: 'diagnostics.provider_event_error',
-  malformed_event: 'diagnostics.provider_malformed_event',
-  response_limit: 'diagnostics.provider_response_limit',
-  unsupported_finish: 'diagnostics.provider_unsupported_finish',
-  transport_error: 'diagnostics.provider_transport_error',
-  timeout: 'diagnostics.provider_timeout',
-} as const satisfies Partial<Record<ResponseFailure, import('../shared/localization.js').MessageKey>>;
-
-export class ProviderResponseError extends AppError {
-  constructor(code: ResponseFailure, diagnostic: LocalizedMessage, readonly details: ResponseDetails, readonly unexpected = false) {
-    super(502, code, diagnostic);
-  }
-}
-
-export interface Provider {
-  stream(request: RequestPreview, apiKey: string, signal: AbortSignal, onText: (text: string) => void, onReasoning?: (text: string) => void): Promise<ProviderCompletion | void>;
-}
+export { ProviderResponseError, type Provider, type ProviderCompletion } from './stream.js';
 
 const choicesSchema = z.array(z.object({
   index: z.number().int(),
@@ -53,47 +30,6 @@ const reportedUsageSchema = z.object({
   prompt_tokens_details: z.object({ cached_tokens: optionalTokenCount, cache_write_tokens: optionalTokenCount }).optional().catch(undefined),
   prompt_cache_hit_tokens: optionalTokenCount,
 });
-
-const providerErrorEnvelope = z.object({ error: z.object({ code: z.unknown().optional(), type: z.unknown().optional() }) });
-
-function providerCode(raw: unknown) {
-  const parsed = providerErrorEnvelope.safeParse(raw);
-  if (!parsed.success) return undefined;
-  for (const candidate of [parsed.data.error.code, parsed.data.error.type]) {
-    const code = providerErrorCodeSchema.safeParse(candidate);
-    if (code.success) return code.data;
-  }
-}
-
-async function readProviderErrorCode(response: Response) {
-  if (!response.body) return undefined;
-  if (!response.headers.get('content-type')?.includes('json')) {
-    await response.body.cancel().catch(() => {});
-    return undefined;
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  const deadline = AbortSignal.timeout(1000);
-  const cancel = () => { void reader.cancel().catch(() => {}); };
-  deadline.addEventListener('abort', cancel, { once: true });
-  let bytes = 0, text = '';
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > 16_384) return undefined;
-      text += decoder.decode(value, { stream: true });
-    }
-    return deadline.aborted ? undefined : providerCode(JSON.parse(text + decoder.decode()));
-  } catch {
-    return undefined;
-  } finally {
-    deadline.removeEventListener('abort', cancel);
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
-}
 
 function reportedUsage(raw: unknown): TokenUsage | undefined {
   const parsed = reportedUsageSchema.safeParse(raw);
@@ -152,21 +88,7 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
       await response.body?.cancel();
       throw new AppError(502, 'model_list_unavailable', httpFailureMessage(response.status, Boolean(apiKey), 'models'));
     }
-    if (!response.body) throw new Error('Missing model list.');
-    const reader = response.body.getReader();
-    let size = 0, body = '';
-    const decoder = new TextDecoder();
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > catalogByteLimit) throw new Error('Model list too large.');
-        body += decoder.decode(value, { stream: true });
-      }
-      body += decoder.decode();
-    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-    const { data } = listedModelsSchema.parse(JSON.parse(body));
+    const { data } = listedModelsSchema.parse(await readModelCatalog(response, catalogByteLimit));
     const windows = new Map<string, number | null | undefined>();
     const prices = new Map<string, PricingRates>();
     for (const { id, context_length: window, available, pricing } of data) {
@@ -195,41 +117,11 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
 
 export class OpenAICompatibleProvider implements Provider {
   async stream(request: RequestPreview, apiKey: string, signal: AbortSignal, onText: (text: string) => void, onReasoning?: (text: string) => void) {
-    const details: ResponseDetails = {};
-    const fail = (code: ResponseFailure, diagnostic: LocalizedMessage) => new ProviderResponseError(code, diagnostic, { ...details, failure: code });
-    const unexpected = (code: keyof typeof unexpectedDiagnostics) =>
-      new ProviderResponseError(code, message(unexpectedDiagnostics[code]), { ...details, failure: code }, true);
-    const deadline = AbortSignal.timeout(300_000);
-    const dispatchSignal = AbortSignal.any([signal, deadline]);
-    const transportFailure = () => {
-      const reason: unknown = dispatchSignal.reason;
-      return unexpected(reason instanceof DOMException && reason.name === 'TimeoutError' ? 'timeout' : 'transport_error');
-    };
-    let response: Response;
-    try {
-      response = await fetch(request.endpoint, {
-        method: 'POST', redirect: 'error', signal: dispatchSignal,
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
-        body: JSON.stringify(request.body),
-      });
-    } catch { throw transportFailure(); }
-    details.httpStatus = response.status;
-    if (!response.ok) {
-      details.providerCode = await readProviderErrorCode(response);
-      throw fail('provider_error', httpFailureMessage(response.status, Boolean(apiKey), 'generation'));
-    }
-    if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
-      details.providerCode = await readProviderErrorCode(response);
-      throw fail('invalid_stream', message("errors.the_endpoint_did_not_return_a_chat_completions"));
-    }
-    let buffer = '';
-    let finishReason: ProviderCompletion['finishReason'] | undefined;
-    details.streamDone = false;
-    let outputLength = 0;
-    let reasoningLength = 0;
-    const consume = (event: string) => {
-      const data = event.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
-      if (!data) return;
+    return streamResponse({
+      endpoint: request.endpoint, body: request.body, apiKey, signal, onText, onReasoning,
+      httpFailure: status => ({ diagnostic: httpFailureMessage(status, Boolean(apiKey), 'generation') }),
+      invalidStream: message('errors.the_endpoint_did_not_return_a_chat_completions'),
+    }, (data, { details, fail, unexpected, text, reasoning }) => {
       if (data === '[DONE]') { details.streamDone = true; return; }
       let chunk: unknown;
       try { chunk = JSON.parse(data); } catch { throw unexpected('malformed_event'); }
@@ -250,51 +142,15 @@ export class OpenAICompatibleProvider implements Provider {
       if (choice.delta?.refusal || choice.finish_reason === 'content_filter') {
         throw fail('provider_refusal', message("errors.the_model_refused_or_filtered_the_request_no"));
       }
-      if (reason != null) {
-        if (reason !== 'stop' && reason !== 'length') throw unexpected('unsupported_finish');
-        finishReason = reason;
-      }
+      if (reason != null && reason !== 'stop' && reason !== 'length') throw unexpected('unsupported_finish');
       const delta = choice.delta;
       // Some gateways repeat the same text in both the legacy and details fields.
       // Display one representation, and never expose encrypted data or signatures.
-      const reasoning = delta?.reasoning || delta?.reasoning_content || delta?.reasoning_details?.map(detail =>
+      const thought = delta?.reasoning || delta?.reasoning_content || delta?.reasoning_details?.map(detail =>
         detail.type === 'reasoning.text' ? detail.text ?? '' : detail.type === 'reasoning.summary' ? detail.summary ?? '' : '',
       ).join('');
-      if (reasoning) {
-        reasoningLength += reasoning.length;
-        if (reasoningLength > 4_000_000) throw unexpected('response_limit');
-        onReasoning?.(reasoning);
-      }
-      const content = choice.delta?.content;
-      if (content) {
-        outputLength += content.length;
-        if (outputLength > 4_000_000) throw unexpected('response_limit');
-        onText(content);
-      }
-    };
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    try {
-      while (!details.streamDone) {
-        const item = await reader.read().catch(() => { throw transportFailure(); });
-        if (item.done) break;
-        buffer += decoder.decode(item.value, { stream: true });
-        buffer = buffer.replace(/\r\n/g, '\n');
-        if (buffer.length > 1_000_000) throw unexpected('response_limit');
-        let boundary: number;
-        while ((boundary = buffer.indexOf('\n\n')) >= 0) {
-          const event = buffer.slice(0, boundary);
-          buffer = buffer.slice(boundary + 2);
-          consume(event);
-          if (details.streamDone) break;
-        }
-      }
-      if (!details.streamDone || !finishReason) throw fail('incomplete_stream', message("errors.the_model_stream_ended_without_a_completed_response"));
-      if (outputLength === 0) throw fail('empty_response', message("errors.the_model_returned_no_text_the_turn_remains"));
-      return { finishReason, usage: details.usage, details };
-    } finally {
-      await reader.cancel().catch(() => {});
-      reader.releaseLock();
-    }
+      if (thought) reasoning(thought);
+      if (delta?.content) text(delta.content);
+    });
   }
 }

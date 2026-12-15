@@ -1,3 +1,6 @@
+import { ChatGPTAuth } from './chatgpt-auth.js';
+import { ChatGPTProvider, discoverChatGPTModels } from '../provider/chatgpt.js';
+import { chatGPTEndpoint, chatGPTResponsesUrl } from '../shared/chatgpt.js';
 import { providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { builtinCatalogToken } from '../persistence/builtin-presets.js';
 import { cacheStatistics, resetCacheStatistics } from '../persistence/cache-statistics.js';
@@ -133,7 +136,28 @@ export async function createApp(options: {
     try { return await run(); }
     finally { processingCard = false; }
   }
-  const provider = options.provider ?? new OpenAICompatibleProvider();
+  let registration: ChatGPTAuth | undefined;
+  // The owner is created after startup on a fresh installation.
+  const chatGPT = () => registration ??= new ChatGPTAuth(options.database, auth.ownerIdentity());
+  async function withChatGPTToken<T>(accountId: string, signal: AbortSignal, run: (token: string) => Promise<T>) {
+    const session = chatGPT();
+    const token = await session.token(accountId, signal);
+    signal.throwIfAborted();
+    try { return await run(token); }
+    catch (error) {
+      if (error instanceof AppError && error.localized?.key === 'chatgpt.sign_in_required') session.invalidate(accountId, token);
+      throw error;
+    }
+  }
+  const compatible = new OpenAICompatibleProvider();
+  const plan = new ChatGPTProvider();
+  const provider: Provider = options.provider ?? {
+    async stream(request, apiKey, signal, onText, onReasoning) {
+      if (!request.chatgptAccountId) return compatible.stream(request, apiKey, signal, onText, onReasoning);
+      if (apiKey || request.endpoint !== chatGPTResponsesUrl) throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
+      return withChatGPTToken(request.chatgptAccountId, signal, token => plan.stream(request, token, signal, onText, onReasoning));
+    },
+  };
   const chatBehavior = new ChatBehaviorSettings(`${options.database}.chat-behavior.json`);
   const chatDefaults = new ChatDefaultsSettings(`${options.database}.chat-defaults.json`);
   function openDatabaseServices() {
@@ -344,6 +368,27 @@ export async function createApp(options: {
   function requireDesktop(request: FastifyRequest) {
     if (!isDesktopRequest(request)) throw new AppError(403, 'desktop_required', message('errors.desktop_required'));
   }
+  app.get('/api/chatgpt/accounts', async request => {
+    requireDesktop(request);
+    return { accounts: chatGPT().accounts(), ...chatGPT().status() };
+  });
+  app.post('/api/chatgpt/start', async request => {
+    requireDesktop(request);
+    const { accountId } = z.strictObject({ accountId: z.uuid().optional() }).parse(request.body);
+    return chatGPT().start(accountId);
+  });
+  app.post('/api/chatgpt/cancel', async request => {
+    requireDesktop(request);
+    const { attemptId } = z.strictObject({ attemptId: z.uuid() }).parse(request.body);
+    chatGPT().cancel(attemptId);
+    return { ok: true };
+  });
+  app.post('/api/chatgpt/sign-out', async request => {
+    requireDesktop(request);
+    const { accountId } = z.strictObject({ accountId: z.uuid() }).parse(request.body);
+    await chatGPT().signOut(accountId);
+    return { ok: true };
+  });
   app.get('/api/application/operator', async request => {
     requireDesktop(request);
     return operator.status();
@@ -512,22 +557,27 @@ export async function createApp(options: {
   const chatId = (params: unknown) => z.object({ chatId: identity.optional() }).parse(params ?? {}).chatId ?? 'main';
   const connectionKey = (input: { connectionId?: string; apiKey?: string }, url: string, resource: ProviderResource) =>
     input.apiKey ?? (input.connectionId ? store.keyForProviderRequest(input.connectionId, url, resource) : '');
-  const discoverModels = (endpoint: string, input: { connectionId?: string; apiKey?: string }) =>
-    fetchModels(endpoint, connectionKey(input, providerUrl(endpoint, 'models'), 'models'));
+  const discoverModels = async (endpoint: string, input: { connectionId?: string; apiKey?: string }, accountId?: string) => {
+    if (!accountId) return fetchModels(endpoint, connectionKey(input, providerUrl(endpoint, 'models'), 'models'));
+    if (endpoint !== chatGPTEndpoint || input.apiKey) throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
+    const signal = AbortSignal.timeout(30_000);
+    return withChatGPTToken(accountId, signal, token => discoverChatGPTModels(token, signal));
+  };
   app.post('/api/models', async request => {
     const input = modelsCommand.parse(request.body);
-    return { models: await discoverModels(input.endpoint, input) };
+    return { models: await discoverModels(input.endpoint, input, input.chatgptAccountId) };
   });
   app.post('/api/connections/diagnose', async request => {
     const input = diagnoseCommand.parse(request.body);
     if (input.action === 'check') {
-      await discoverModels(input.connection.endpoint, input);
+      await discoverModels(input.connection.endpoint, input, input.connection.chatgptAccountId);
       const localized = message('libraries.connection_check_completed');
       return { message: localized.fallback, localized };
     }
     const connection = input.connection;
     const preview = assembleRequest(connection, { title: 'Connection test', instructions: '', character: '', persona: '', targetInputTokens: connection.contextWindow - connection.maxOutputTokens }, [{ id: 'test', position: 1, complete: false, user: { id: 'test-user', revision: 0, text: 'Hi' }, assistant: { id: 'test-assistant', revision: 0, text: '' } }]);
-    const apiKey = connectionKey(input, preview.endpoint, 'chat/completions');
+    if (connection.chatgptAccountId && input.apiKey) throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
+    const apiKey = connection.chatgptAccountId ? '' : connectionKey(input, preview.endpoint, 'chat/completions');
     let response = '';
     let completion;
     try {
@@ -792,7 +842,7 @@ export async function createApp(options: {
     const { password, includeApiKey } = connectionExportSchema.parse(request.body);
     if (includeApiKey) requireDesktop(request);
     const connection = store.connection(id);
-    const bytes = await exportConnection(connection, includeApiKey ? store.connectionApiKey(id) : undefined, password);
+    const bytes = await exportConnection(connection, includeApiKey && !connection.chatgptAccountId ? store.connectionApiKey(id) : undefined, password);
     if (request.headers.accept === 'application/json') {
       const filename = `${connection.name.replace(/[^a-z0-9_-]/gi, '_')}.oreconnection`;
       return downloads.add(owner(request.cookies.session), filename, { bytes }, includeApiKey ? 'desktop' : 'session');
@@ -1375,6 +1425,7 @@ export async function createApp(options: {
   }
   app.addHook('preClose', async () => {
     cardUploadShutdown.abort();
+    registration?.close();
     regexSearch.close();
     await operator.close();
     await lan.close();

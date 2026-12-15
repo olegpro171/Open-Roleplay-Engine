@@ -7,7 +7,7 @@ import { memoryImpactTokenSchema } from '../shared/memory-cleanup.js';
 // The HTTP handlers validate these commands. MCP exposes the same contracts
 // through ore_help so clients can discover complex inputs on demand.
 const credentials = { connectionId: z.string().min(1).max(100).optional(), apiKey: saveSettingsSchema.shape.apiKey };
-export const modelsCommand = z.strictObject({ endpoint: connectionSchema.shape.endpoint, ...credentials });
+export const modelsCommand = z.strictObject({ endpoint: connectionSchema.shape.endpoint, chatgptAccountId: connectionSchema.shape.chatgptAccountId, ...credentials });
 export const diagnoseCommand = z.strictObject({ action: z.enum(['check', 'test']), connection: connectionSchema, ...credentials });
 export const selectionCommand = z.strictObject({
   revision: revisionSchema, settings: editSelectionsSchema, memoryImpactToken: memoryImpactTokenSchema.optional(),

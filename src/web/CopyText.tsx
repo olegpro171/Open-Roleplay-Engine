@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
 import { Icon } from './Icon';
 import { t, useLocale } from './localization';
-import type { Message } from '../shared/contracts';
+import type { WireMessage } from '../shared/chatgpt';
 
-export function promptText(messages: Message[]) {
+export function promptText(messages: WireMessage[]) {
   return messages.map(({ role, content }) => `[${role}]\n${content}`).join('\n\n');
 }
 

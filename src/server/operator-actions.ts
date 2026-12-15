@@ -153,7 +153,7 @@ export const operatorGroups: Record<string, Group> = {
     },
   },
   ore_provider: {
-    description: 'Contact an ORE model provider. A test may incur charges. Reuse a saved connectionId without providing its key.',
+    description: 'Contact an ORE model provider. A test may incur charges. Reuse a saved connectionId without providing its key. For a ChatGPT Connection, include the saved chatgptAccountId for plan model discovery and tests.',
     permissions: ['api'],
     actions: {
       models: post('/models', modelsCommand.omit({ apiKey: true })),

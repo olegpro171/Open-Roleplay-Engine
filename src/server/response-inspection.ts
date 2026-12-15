@@ -70,7 +70,7 @@ export class RecordedStream {
       if (error instanceof AppError && error.code === 'request_recording_failed') throw error;
       if (!signal.aborted) {
         const failure = error instanceof ProviderResponseError ? error : undefined;
-        record(false, failure, failure?.localized ?? message('diagnostics.the_model_request_failed_or_timed_out_check'));
+        record(false, failure, (error instanceof AppError ? error.localized : undefined) ?? message('diagnostics.the_model_request_failed_or_timed_out_check'));
       }
       throw error;
     } finally {

@@ -1,3 +1,4 @@
+import { requestMessages } from '../shared/chatgpt';
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { RequestPreview } from '../shared/contracts';
 import { CopyText, promptText } from './CopyText';
@@ -9,7 +10,6 @@ import { stateLabel } from './localization-labels';
 import { PromptMessage, promptMessageLabel } from './PromptPeek';
 
 const pageSize = 20;
-const roles = ['system', 'user', 'assistant'] as const;
 
 export function RequestMessages({ request, visible, scrollPanel }: {
   request: RequestPreview; visible: boolean; scrollPanel: RefObject<HTMLElement | null>;
@@ -31,7 +31,8 @@ export function RequestMessages({ request, visible, scrollPanel }: {
     keepBottom.current = false;
   }, [page, scrollPanel]);
   const needle = query.trim().toLocaleLowerCase(language);
-  const { messages } = request.body;
+  const roles = [request.chatgptAccountId ? 'developer' : 'system', 'user', 'assistant'] as const;
+  const messages = useMemo(() => requestMessages(request), [request]);
   const entries = useMemo(() => new Map(request.layout?.map(entry => [entry.messageIndex, entry])), [request.layout]);
   const matches = useMemo(() => {
     const results: { index: number; offset: number }[] = [];

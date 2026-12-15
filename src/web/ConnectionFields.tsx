@@ -7,7 +7,8 @@ import { ConnectionParameters } from './ConnectionParameters';
 import { ConnectionPricingFields } from './ConnectionPricingFields';
 import { ConnectionCacheStatistics } from './ConnectionCacheStatistics';
 import { pricingDraft, type PricingDraft } from './connection-pricing-draft';
-import { NumberInput, type useNumberDraft } from './Controls';
+import { ChatGPTAccountFields, type useChatGPTAccounts } from './ChatGPTAccounts';
+import { Dropdown, NumberInput, type useNumberDraft } from './Controls';
 import { EditorTabs } from './EditorTabs';
 import { EditorFieldError, EditorNameField, revealInvalidField } from './LibraryEditorFields';
 import { ModelField } from './ModelPicker';
@@ -18,6 +19,7 @@ export type ConnectionTab = (typeof tabs)[number][0];
 type WindowSource = DraftOf<'connections'>['contextWindowSource'];
 
 type Props = {
+  accounts?: ReturnType<typeof useChatGPTAccounts>; accountUnavailable: boolean; switchProvider: (chatgpt: boolean) => void;
   value: ConnectionRecord; change: (value: ConnectionRecord) => void; id?: string; busy: boolean;
   saved?: { revision: number; name: string; model: string };
   hasApiKey?: boolean; savedKeyEndpointChanged: boolean; apiKey: string; setApiKey: (key: string) => void;
@@ -33,12 +35,13 @@ type Props = {
   fieldError?: ConnectionFieldError; clearFieldError: (field: ConnectionField) => void;
 };
 
-export function ConnectionFields({ libraryRevision, openPricing, value, change, id, saved, busy, hasApiKey, savedKeyEndpointChanged, apiKey, setApiKey, removeKey, setRemoveKey,
+export function ConnectionFields({ accounts, accountUnavailable, switchProvider, libraryRevision, openPricing, value, change, id, saved, busy, hasApiKey, savedKeyEndpointChanged, apiKey, setApiKey, removeKey, setRemoveKey,
   windowSource, setWindowSource, baselineWindow, numberDraft, outputConflict, reportWindow,
   tab, selectTab, parameters, setParameters, prices, setPrices, fieldError, clearFieldError }: Props) {
   const fieldId = useId();
   const [draftKeyCleared, setDraftKeyCleared] = useState(false);
   useLocale();
+  const chatgpt = value.chatgptAccountId !== undefined;
   const reportedWindow = value.modelWindowReport?.tokens;
   const matchesReport = reportedWindow !== undefined && value.contextWindow === reportedWindow
     && numberDraft.values.contextWindow === undefined;
@@ -95,35 +98,46 @@ export function ConnectionFields({ libraryRevision, openPricing, value, change, 
   const conflict = outputConflict && (value.contextWindow === 1 ? t('libraries.context_window_too_small')
     : t('libraries.context_window_output_conflict', { tokens: value.contextWindow.toLocaleString(locale()) }));
   return <>
-    <EditorNameField name="name" value={value.name} error={fieldError?.field === 'name' ? formatMessage(fieldError.localized) : undefined}
-      change={name => { clearFieldError('name'); change({ ...value, name }); }} />
+    <div className={accounts && !id ? 'library-editor-identity' : undefined}>
+      <EditorNameField name="name" value={value.name} error={fieldError?.field === 'name' ? formatMessage(fieldError.localized) : undefined}
+        change={name => { clearFieldError('name'); change({ ...value, name }); }} />
+      {accounts && !id && <label>{t('chatgpt_ui.type')}
+        <Dropdown aria-label={t('chatgpt_ui.type')} value={chatgpt ? 'chatgpt' : 'api'} disabled={busy || accounts.submitting || !!accounts.attempt}
+          onChange={provider => switchProvider(provider === 'chatgpt')}
+          options={[{ value: 'api', label: t('chatgpt_ui.compatible') }, { value: 'chatgpt', label: 'ChatGPT' }]} />
+      </label>}
+    </div>
     <EditorTabs id={fieldId} label={t('libraries.connection_editor_sections')} tabs={tabs}
       active={tab} select={selectTab} className="tabs library-editor-tabs" />
     <div id={`${fieldId}-settings-panel`} role="tabpanel" aria-labelledby={`${fieldId}-settings-tab`} hidden={tab !== 'settings'}
       onInvalid={event => revealInvalidField(event, () => selectTab('settings'))}>
       <section className="settings-section">
-        <h3>{t('libraries.provider')}</h3>
+        <h3>{chatgpt ? 'ChatGPT' : t('libraries.provider')}</h3>
         <div className="connection-provider-fields">
-          <label>{t('libraries.api_base_url')}<input name="endpoint" type="url" required value={value.endpoint}
-            aria-label={t('libraries.api_base_url')} aria-invalid={endpointError ? true : undefined}
-            aria-describedby={endpointError ? endpointErrorId : undefined} onChange={event => changeEndpoint(event.target.value)} />
-            <EditorFieldError id={endpointErrorId} error={endpointError} />
-          </label>
-          <div className="connection-key-field">
-            <label>{t('libraries.api_key')}<input name="apiKey" type="password" autoComplete="new-password" disabled={removeKey}
-              required={needsReplacementKey} aria-label={t('libraries.api_key')} aria-invalid={keyError ? true : undefined}
-              aria-describedby={keyError ? keyErrorId : keyHelp ? keyHelpId : undefined}
-              placeholder={t(savedKeyEndpointChanged ? 'libraries.new_api_key' : hasApiKey ? 'libraries.saved_leave_blank_to_keep_it' : 'libraries.optional_for_endpoints_without_authentication')}
-              value={apiKey} onChange={event => { clearFieldError('apiKey'); setDraftKeyCleared(false); setApiKey(event.target.value); }} />
-              {keyHelp && !keyError && <small className="muted" id={keyHelpId}>{keyHelp}</small>}
-              <EditorFieldError id={keyErrorId} error={keyError} />
+          {chatgpt ? (accounts ? <ChatGPTAccountFields state={accounts} />
+            : <p className="small muted">{t('chatgpt_ui.desktop')}</p>) : <>
+            <label>{t('libraries.api_base_url')}<input name="endpoint" type="url" required value={value.endpoint}
+              aria-label={t('libraries.api_base_url')} aria-invalid={endpointError ? true : undefined}
+              aria-describedby={endpointError ? endpointErrorId : undefined} onChange={event => changeEndpoint(event.target.value)} />
+              <EditorFieldError id={endpointErrorId} error={endpointError} />
             </label>
-            {hasApiKey && <label className="checkbox"><input type="checkbox" checked={removeKey}
-              onChange={event => { clearFieldError('apiKey'); setRemoveKey(event.target.checked); }} />{t('libraries.remove_the_saved_api_key')}</label>}
-          </div>
-          <ModelField libraryRevision={libraryRevision} value={value.model} endpoint={value.endpoint} connectionId={id}
+            <div className="connection-key-field">
+              <label>{t('libraries.api_key')}<input name="apiKey" type="password" autoComplete="new-password" disabled={removeKey}
+                required={needsReplacementKey} aria-label={t('libraries.api_key')} aria-invalid={keyError ? true : undefined}
+                aria-describedby={keyError ? keyErrorId : keyHelp ? keyHelpId : undefined}
+                placeholder={t(savedKeyEndpointChanged ? 'libraries.new_api_key' : hasApiKey ? 'libraries.saved_leave_blank_to_keep_it' : 'libraries.optional_for_endpoints_without_authentication')}
+                value={apiKey} onChange={event => { clearFieldError('apiKey'); setDraftKeyCleared(false); setApiKey(event.target.value); }} />
+                {keyHelp && !keyError && <small className="muted" id={keyHelpId}>{keyHelp}</small>}
+                <EditorFieldError id={keyErrorId} error={keyError} />
+              </label>
+              {hasApiKey && <label className="checkbox"><input type="checkbox" checked={removeKey}
+                onChange={event => { clearFieldError('apiKey'); setRemoveKey(event.target.checked); }} />{t('libraries.remove_the_saved_api_key')}</label>}
+            </div>
+          </>}
+          <ModelField key={chatgpt ? accounts?.selected?.signedIn ? 'signed-in' : 'signed-out' : 'api'}
+            chatgptAccountId={value.chatgptAccountId} onSignInRequired={accounts?.refresh} libraryRevision={libraryRevision} value={value.model} endpoint={value.endpoint} connectionId={id}
             error={fieldError?.field === 'model' ? formatMessage(fieldError.localized) : undefined}
-            apiKey={removeKey ? '' : apiKey || undefined} disabled={busy} change={selectModel} reportWindow={reportWindow} />
+            apiKey={chatgpt ? undefined : removeKey ? '' : apiKey || undefined} disabled={busy || accountUnavailable} change={selectModel} reportWindow={reportWindow} />
         </div>
       </section>
       <section className="settings-section">
@@ -140,23 +154,25 @@ export function ConnectionFields({ libraryRevision, openPricing, value, change, 
               {t('libraries.context_window_restore', { tokens: reportedWindow.toLocaleString(locale()) })}
             </button>}
           </div>
-          <label htmlFor={`${fieldId}-reserve`}>{t('libraries.reserved_output_tokens')}</label>
-          <NumberInput id={`${fieldId}-reserve`} draftField="maxOutputTokens" required max={1_000_000} value={value.maxOutputTokens}
-            aria-invalid={outputConflict || undefined} aria-describedby={outputConflict ? `${fieldId}-output-conflict` : undefined}
-            onChange={maxOutputTokens => change({ ...value, maxOutputTokens })} />
-          <small className="connection-output-status" id={`${fieldId}-output-conflict`} role={conflict ? 'alert' : undefined}>{conflict}</small>
+          {!chatgpt && <>
+            <label htmlFor={`${fieldId}-reserve`}>{t('libraries.reserved_output_tokens')}</label>
+            <NumberInput id={`${fieldId}-reserve`} draftField="maxOutputTokens" required max={1_000_000} value={value.maxOutputTokens}
+              aria-invalid={outputConflict || undefined} aria-describedby={outputConflict ? `${fieldId}-output-conflict` : undefined}
+              onChange={maxOutputTokens => change({ ...value, maxOutputTokens })} />
+            <small className="connection-output-status" id={`${fieldId}-output-conflict`} role={conflict ? 'alert' : undefined}>{conflict}</small>
+          </>}
         </div>
       </section>
-      <ConnectionPricingFields draft={prices} change={updatePrices} fieldError={fieldError} disabled={busy}
+      {!chatgpt && <ConnectionPricingFields draft={prices} change={updatePrices} fieldError={fieldError} disabled={busy}
         initiallyOpen={openPricing} connectionName={value.name}
-        model={value.model} endpoint={value.endpoint} connectionId={id} apiKey={removeKey ? '' : apiKey || undefined} />
+        model={value.model} endpoint={value.endpoint} connectionId={id} apiKey={removeKey ? '' : apiKey || undefined} />}
       {id && saved && <ConnectionCacheStatistics key={`${id}:${saved.revision}`} id={id} {...saved} />}
     </div>
     <div id={`${fieldId}-parameters-panel`} role="tabpanel" aria-labelledby={`${fieldId}-parameters-tab`} hidden={tab !== 'parameters'}>
       {conflict && <p className="small connection-error" role="alert">{conflict}{' '}
         <button type="button" className="text-link" onClick={() => selectTab('settings')}>{t('libraries.connection_settings')}</button>
       </p>}
-      <ConnectionParameters draft={parameters} change={setParameters} disabled={busy}
+      <ConnectionParameters reasoningOnly={chatgpt} draft={parameters} change={setParameters} disabled={busy}
         fieldError={fieldError} clearFieldError={clearFieldError} />
     </div>
   </>;

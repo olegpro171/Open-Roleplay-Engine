@@ -3,7 +3,7 @@ import { RecentReads, useWorkspaceReads } from './retained-reads';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { connectionSchema, modelDiscoverySchema, type DiscoveredModel } from '../shared/contracts';
-import { api } from './api';
+import { api, ApiError } from './api';
 import { openModal } from './dialog-focus';
 import { FadingLabel } from './Controls';
 import { ModalDialog } from './ModalDialog';
@@ -11,10 +11,10 @@ import { Icon } from './Icon';
 import { EditorFieldError } from './LibraryEditorFields';
 import { errorText, LocalizedError, message, t, useLocale, type MessageText } from './localization';
 
-type ModelSource = { endpoint: string; connectionId?: string; apiKey?: string };
-export async function discoverModels({ endpoint, connectionId, apiKey }: ModelSource, signal: AbortSignal) {
+type ModelSource = { endpoint: string; onSignInRequired?: () => void; chatgptAccountId?: string; connectionId?: string; apiKey?: string };
+export async function discoverModels({ endpoint, connectionId, chatgptAccountId, apiKey }: ModelSource, signal: AbortSignal) {
   const result = modelDiscoverySchema.safeParse(await api<unknown>('/models', 'POST', {
-    endpoint, ...(connectionId ? { connectionId } : {}), ...(apiKey !== undefined ? { apiKey } : {}),
+    endpoint, chatgptAccountId, ...(connectionId ? { connectionId } : {}), ...(apiKey !== undefined ? { apiKey } : {}),
   }, signal));
   if (!result.success) throw new LocalizedError(message('libraries.could_not_fetch_models_check_the_api'));
   return result.data.models;
@@ -30,7 +30,7 @@ export function ModelField({ libraryRevision, value, change, reportWindow, disab
   const id = useId();
   const workspace = useWorkspaceReads();
   const cache = useMemo(() => new RecentReads<DiscoveredModel[]>(),
-    [workspace, source.endpoint, source.connectionId, source.apiKey, libraryRevision]);
+    [workspace, source.endpoint, source.connectionId, source.chatgptAccountId, source.apiKey, libraryRevision]);
   const [open, setOpen] = useState(false);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   return <div className="full model-field">
@@ -49,7 +49,7 @@ export function ModelField({ libraryRevision, value, change, reportWindow, disab
   </div>;
 }
 
-function ModelPicker({ cache, value, endpoint, connectionId, apiKey, cancel, select, reportWindow }: ModelSource & {
+function ModelPicker({ cache, value, onSignInRequired, endpoint, connectionId, chatgptAccountId, apiKey, cancel, select, reportWindow }: ModelSource & {
   cache: RecentReads<DiscoveredModel[]>; value: string; cancel: () => void; select: (model: DiscoveredModel) => void; reportWindow: ReportWindow;
 }) {
   useLocale();
@@ -60,9 +60,10 @@ function ModelPicker({ cache, value, endpoint, connectionId, apiKey, cancel, sel
   const [attempt, setAttempt] = useState(0);
   const [discovery, setDiscovery] = useState<Discovery>({ kind: 'loading' });
   const manual = connectionSchema.shape.model.safeParse(query);
+  const search = t(chatgptAccountId ? 'chatgpt_ui.search' : 'model_picker.search');
   const filter = query.toLowerCase();
   const matches = discovery.kind === 'ready'
-    ? discovery.models.filter(model => model.id.toLowerCase().includes(filter)) : [];
+    ? discovery.models.filter(model => model.id.toLowerCase().includes(filter) || model.displayName?.toLowerCase().includes(filter)) : [];
 
   useLayoutEffect(() => {
     const node = dialog.current;
@@ -107,18 +108,20 @@ function ModelPicker({ cache, value, endpoint, connectionId, apiKey, cancel, sel
     setDiscovery({ kind: 'loading' });
     void (async () => {
       try {
-        const models = await discoverModels({ endpoint, connectionId, apiKey }, controller.signal);
+        const models = await discoverModels({ endpoint, connectionId, chatgptAccountId, apiKey }, controller.signal);
         if (controller.signal.aborted) return;
         cache.save('models', models);
         setDiscovery({ kind: 'ready', models });
         const selected = models.find(model => model.id === value);
         if (selected) reportWindow(endpoint, selected);
       } catch (error) {
-        if (!controller.signal.aborted) setDiscovery({ kind: 'failed', error: errorText(error, message('libraries.could_not_fetch_models_check_the_api')) });
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.localized?.key === 'chatgpt.sign_in_required') onSignInRequired?.();
+        setDiscovery({ kind: 'failed', error: errorText(error, message('libraries.could_not_fetch_models_check_the_api')) });
       }
     })();
     return () => controller.abort();
-  }, [cache, endpoint, connectionId, apiKey, attempt, value, reportWindow]);
+  }, [cache, endpoint, connectionId, chatgptAccountId, apiKey, attempt, value, reportWindow, onSignInRequired]);
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>) {
     const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[data-model]') ?? []);
@@ -139,14 +142,14 @@ function ModelPicker({ cache, value, endpoint, connectionId, apiKey, cancel, sel
       // tree. Submitting a model must never submit/save that outer editor.
       event.preventDefault();
       event.stopPropagation();
-      if (manual.success) {
+      if (!chatgptAccountId && manual.success) {
         const id = manual.data;
         const model = discovery.kind === 'ready' ? discovery.models.find(model => model.id === id) : undefined;
         select(model ?? { id });
       }
     }}>
       <div className="model-picker-search">
-        <input aria-label={t('model_picker.search')} placeholder={t('model_picker.search')} autoComplete="off" autoCapitalize="none"
+        <input aria-label={search} placeholder={search} autoComplete="off" autoCapitalize="none"
           spellCheck={false} maxLength={200} value={query} onChange={event => {
             setQuery(event.target.value); setLimit(pageSize);
             if (list.current) list.current.scrollTop = 0;
@@ -163,10 +166,12 @@ function ModelPicker({ cache, value, endpoint, connectionId, apiKey, cancel, sel
         {discovery.kind === 'ready' && (matches.length ? <>
           {matches.slice(0, limit).map(model => <button key={model.id} type="button" className="quiet model-picker-option" data-model
             aria-pressed={model.id === value} onKeyDown={navigate} onClick={() => select(model)}>
-            <span>{model.id}</span>{model.id === value && <Icon name="Check" />}
+            <span>{model.displayName ?? model.id}</span>{model.id === value && <Icon name="Check" />}
           </button>)}
           {matches.length > limit && <button type="button" className="secondary" onClick={() => setLimit(current => current + pageSize)}>{t('model_picker.more')}</button>}
-        </> : <p className="small muted" role="status">{t(discovery.models.length ? 'model_picker.no_matches' : 'libraries.the_provider_returned_an_empty_model_list')}</p>)}
+        </> : <p className="small muted" role="status">{t(chatgptAccountId
+          ? discovery.models.length ? 'chatgpt_ui.no_matches' : 'chatgpt_ui.no_models'
+          : discovery.models.length ? 'model_picker.no_matches' : 'libraries.the_provider_returned_an_empty_model_list')}</p>)}
       </div>
       <div className="model-picker-footer">
         {discovery.kind === 'ready' && <button type="button" className="quiet" onClick={() => {
@@ -174,7 +179,7 @@ function ModelPicker({ cache, value, endpoint, connectionId, apiKey, cancel, sel
           setAttempt(current => current + 1);
         }}>{t('model_picker.refresh')}</button>}
         <button type="button" className="secondary" onClick={cancel}>{t('character_import.cancel')}</button>
-        <button type="submit" disabled={!manual.success}>{t('model_picker.submit')}</button>
+        {!chatgptAccountId && <button type="submit" disabled={!manual.success}>{t('model_picker.submit')}</button>}
       </div>
     </form>
   </ModalDialog>, document.body);

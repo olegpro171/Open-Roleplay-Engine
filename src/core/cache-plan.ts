@@ -33,7 +33,7 @@ function appendBoundary(request: RequestPreview) {
 function projectedOutput(evidence: CacheEvidence, connection: Connection, level: number, source: number, target: number) {
   const ratio = level === 1 ? evidence.extractionRatio : evidence.promotionRatio;
   const length = ratio === undefined ? target : Math.round(source * ratio);
-  return Math.min(connection.maxOutputTokens, Math.max(1, length));
+  return Math.min(connection.maxOutputTokens || Infinity, Math.max(1, length));
 }
 
 type Projection = { kind: PaidStep['kind']; instruction: Message };

@@ -31,7 +31,7 @@ const editorDraft = z.discriminatedUnion('kind', [
   }) }),
   z.strictObject({ ...target, kind: z.literal('lorebooks'), data: z.strictObject({ ...lorebookSchema.shape, name: text, scanDepth: number, tokenBudget: number, entries: z.array(draftEntry) }), selectedId: text }),
   z.strictObject({ ...setupTarget, kind: z.literal('connections'), data: z.strictObject({
-    ...connectionRecordSchema.shape, name: text, endpoint: text, model: text, contextWindow: number, maxOutputTokens: number,
+    ...connectionRecordSchema.shape, chatgptAccountId: z.union([z.literal(''), z.uuid()]).optional(), name: text, endpoint: text, model: text, contextWindow: number, maxOutputTokens: number,
   }), parameters: text, builtInParameters: builtInParameterDraftSchema.optional(), removeKey: z.boolean(), keyOmitted: z.boolean(),
   contextWindowSource: z.enum(['manual', 'provider']).optional(), pricingDraft: pricingDraftSchema.optional() }),
 ]);

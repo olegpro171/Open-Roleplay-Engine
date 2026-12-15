@@ -506,3 +506,27 @@ test('keeps the inspector readable across themes and available panel widths', as
     }
   }
 });
+
+test('shows the ChatGPT wire roles and parameters without contacting a model or requiring sign-in for previews', async ({ page }) => {
+  const { chatId, state, write, calls } = await setupScene(page, 'The lantern is lit.');
+  const library = await page.request.get('/api/library').then(result => result.json());
+  const saved = await write('/api/library', { revision: library.revision, kind: 'connections', data: {
+    name: 'Plan', chatgptAccountId: crypto.randomUUID(), endpoint: 'https://api.openai.com/v1', model: 'writer',
+    contextWindow: 64_000, customParameters: { reasoning_effort: 'low' },
+  } });
+  const { revision, settings } = await state();
+  await write(`/api/chats/${chatId}/selections`, { revision, settings: {
+    title: settings.title, targetInputTokens: settings.targetInputTokens, characterId: settings.characterId,
+    personaId: settings.personaId, promptId: settings.promptId, contextPresetId: settings.contextPresetId, connectionId: saved.id,
+  } }, 'PUT');
+  await page.reload();
+  await openChatTool(page, 'Request inspector');
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await expect(inspector.getByText('Developer', { exact: true }).first()).toBeVisible();
+  await inspector.getByRole('tab', { name: 'Request', exact: true }).click();
+  await expect(inspector.getByText('https://api.openai.com/v1/responses', { exact: true })).toBeVisible();
+  const body = JSON.parse(await (await revealRequestJson(page)).inputValue());
+  expect(body).toEqual({ model: 'writer', stream: true, store: false, reasoning: { effort: 'low' },
+    input: expect.arrayContaining([expect.objectContaining({ role: 'developer' }), { role: 'assistant', content: 'The lantern is lit.' }]) });
+  expect(await calls()).toEqual([]);
+});

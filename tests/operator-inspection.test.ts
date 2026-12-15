@@ -162,3 +162,23 @@ test('comparisons span chats, memory and automatic guidance attempts while prese
   });
   expect(mock.requests).toHaveLength(4);
 });
+
+test('shows plan input roles to the operator while keeping generation behind the existing API permission', async () => {
+  const { store, revision, read, client, mock } = await setup();
+  const connectionId = store.saveLibrary(store.libraryRevision(), 'connections', {
+    name: 'Writer', endpoint: 'https://api.openai.com/v1', model: 'mock-plan', chatgptAccountId: randomUUID(),
+    maxOutputTokens: 0, contextWindow: 64000, customParameters: {},
+  });
+  store.updateChat(revision(), 'main', { title: 'Story', connectionId, promptId: 'default', characterId: null,
+    personaId: null, contextPresetId: null, targetInputTokens: 20000 });
+  const preview = await read('preview', { detail: 'full', revision: revision(), text: draft });
+  expect(preview).toMatchObject({ body: { model: 'mock-plan', input: [
+    { role: 'developer' }, { role: 'user', content: draft },
+  ], stream: true, store: false } });
+  expect(preview).not.toHaveProperty('body.max_tokens');
+  expect(await client.call('ore_generate', { action: 'send', chatId: 'main', input: {
+    text: draft, revision: revision(), requestId: randomUUID(),
+  } })).toMatchObject({ isError: true, value: { code: 'permission_denied', missing: ['api'] } });
+  expect(store.readTurns('main')).toEqual([]);
+  expect(mock.requests).toHaveLength(0);
+});

@@ -75,6 +75,7 @@ const stateKeys = {
   "admitted": "labels.state.admitted",
   "excluded": "labels.state.excluded",
   "system": "labels.state.system",
+  "developer": "labels.state.developer",
   "user": "labels.state.user",
   "assistant": "labels.state.assistant",
   "active": "labels.state.active",

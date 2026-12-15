@@ -32,3 +32,4 @@ ore-development/
 /ORE-internal/
 /languages/
 *.operator/
+*.chatgpt/

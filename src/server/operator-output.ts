@@ -1,3 +1,5 @@
+import { requestWireBody } from '../shared/chatgpt.js';
+import type { ConnectionDiagnostic, RequestPreview } from '../shared/contracts.js';
 import { z } from 'zod';
 import type { Store } from '../persistence/store.js';
 import type { ContextInspection, ContextJobDetails, ContextHistory } from '../shared/context.js';
@@ -33,6 +35,20 @@ export function libraryResult(snapshot: LibrarySnapshot | UnchangedLibrary, name
 
 // Internal HTTP responses have already passed the owning handler's validation.
 // Only include the information necessary to decide which detail to fetch next.
+export function providerResult(action: string, read: <T>() => T) {
+  if (action === 'preview') {
+    const preview = read<RequestPreview>();
+    return preview.chatgptAccountId ? { ...preview, body: requestWireBody(preview) } : preview;
+  }
+  if (action === 'request' || action === 'diagnose') {
+    const result = read<InspectorSavedRequest | ConnectionDiagnostic>();
+    const request = result.request;
+    if (request?.chatgptAccountId) return { ...result, request: { ...request, body: requestWireBody(request) } };
+    return result;
+  }
+  return read<unknown>();
+}
+
 export function compactRead(action: string, read: <T>() => T) {
   if (action === 'request') {
     const { request } = read<InspectorSavedRequest>();

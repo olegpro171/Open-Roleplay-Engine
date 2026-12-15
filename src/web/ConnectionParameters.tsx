@@ -8,7 +8,8 @@ import { EditorFieldError } from './LibraryEditorFields';
 import { formatMessage, t, useLocale } from './localization';
 import type { ConnectionFieldError, ConnectionParameterDraft } from './connection-parameter-draft';
 
-export function ConnectionParameters({ draft, change, disabled, fieldError, clearFieldError }: {
+export function ConnectionParameters({ reasoningOnly, draft, change, disabled, fieldError, clearFieldError }: {
+  reasoningOnly?: boolean;
   draft: ConnectionParameterDraft;
   disabled: boolean;
   change: (draft: ConnectionParameterDraft) => void;
@@ -54,8 +55,7 @@ export function ConnectionParameters({ draft, change, disabled, fieldError, clea
     const remaining = stopSequences.filter((_, position) => position !== index);
     changeBuiltIn({ stop: remaining.length ? remaining : undefined });
   }
-  return <>
-    <div className="settings-section">
+  const reasoning = <div className="settings-section">
       <label className="library-editor-setting connection-setting">
         <span>{t('connection_parameters.reasoning_effort')}
           <small className="muted" id={reasoningHelpId}>{t('connection_parameters.reasoning_effort_help')}</small>
@@ -71,7 +71,10 @@ export function ConnectionParameters({ draft, change, disabled, fieldError, clea
             ...reasoningEffortSchema.options.map(effort => ({ value: effort, label: effort })),
           ]} />
       </label>
-    </div>
+    </div>;
+  if (reasoningOnly) return reasoning;
+  return <>
+    {reasoning}
     <section className="settings-section">
       <h3>{t('libraries.sampling')}</h3>
       {numericField('temperature', t('connection_parameters.temperature'))}

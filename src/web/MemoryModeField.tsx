@@ -16,7 +16,7 @@ export const memoryModeHelp = {
 export function cacheSetup(library: LibrarySnapshot, connectionId: string | null | undefined, presetId: string | null | undefined) {
   const story = library.connections.find(item => item.id === roleplayConnectionId(connectionId));
   const memoryId = library.contexts.find(item => item.id === presetId)?.connectionId;
-  const missing = library.connections.filter(item => !item.pricing && (item.id === story?.id || item.id === memoryId));
+  const missing = library.connections.filter(item => !item.chatgptAccountId && !item.pricing && (item.id === story?.id || item.id === memoryId));
   return { story, missing };
 }
 
@@ -67,7 +67,8 @@ export function CacheInputLimit({ value, target, onChange, disabled, autosave, s
   const capacity = setup?.story && setup.story.contextWindow - setup.story.maxOutputTokens;
   const missing = setup?.missing ?? [];
   const limitHelp = capacity === undefined ? t('memory.cache_default_limit')
-    : t(value !== undefined && value >= capacity ? 'memory.cache_limit_capped' : 'memory.cache_capacity',
+    : t(value !== undefined && value >= capacity ? 'memory.cache_limit_capped'
+      : setup?.story?.chatgptAccountId ? 'chatgpt.capacity' : 'memory.cache_capacity',
       { tokens: capacity.toLocaleString(locale()) });
   return <div className="cache-limit">
     {setup && !setup.story ? <p className="memory-mode-note small">{t('memory.cache_connection')}</p>

@@ -12,6 +12,7 @@ const authored = new Map<string, MessageKey>(Object.entries({
   "Use an HTTP(S) API base URL without credentials, query parameters, or a fragment.": "validation.use_an_http_s_api_base_url_without",
   "Reserved output must be smaller than the context window.": "validation.reserved_output_must_be_smaller_than_the_context",
   "The reported window must match the Connection endpoint and model.": "validation.model_window_report_scope",
+  "Invalid settings for this Connection type.": "chatgpt.invalid_settings",
   "Pricing must match the Connection endpoint and model.": "pricing.scope",
   "Enter increasing input thresholds.": "pricing.order",
   "Use a single line.": "validation.use_a_single_line",

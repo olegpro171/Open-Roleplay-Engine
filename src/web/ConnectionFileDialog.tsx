@@ -11,7 +11,7 @@ import { WarningDialog } from './WarningDialog';
 import { errorText, LocalizedError, message, t, useLocale, useTextState } from './localization';
 
 export type ConnectionFileAction =
-  | { kind: 'export'; id: string; name: string }
+  | { kind: 'export'; id: string; name: string; chatgpt: boolean }
   | { kind: 'import'; file: File; revision: number };
 
 export function ConnectionFileDialog({ desktop, action, cancel, complete }: {
@@ -76,7 +76,7 @@ export function ConnectionFileDialog({ desktop, action, cancel, complete }: {
         <label className="full">{t(exporting ? 'connection_files.export_password' : 'connection_files.import_password')}
           <input type="password" autoComplete={exporting ? 'new-password' : 'off'} maxLength={filePasswordMaxLength} value={password} disabled={busy} aria-describedby={description} onChange={event => setPassword(event.target.value)} />
         </label>
-        {exporting && desktop && <label className="checkbox full"><input ref={keyOption} type="checkbox" checked={includeApiKey} disabled={busy} onChange={event => {
+        {exporting && !action.chatgpt && desktop && <label className="checkbox full"><input ref={keyOption} type="checkbox" checked={includeApiKey} disabled={busy} onChange={event => {
           setIncludeApiKey(event.target.checked);
           setWarnAboutKey(event.target.checked);
         }} />{t('connection_files.include_key')}</label>}

@@ -2291,6 +2291,10 @@ button.text-link>.ui-icon{width:14px;height:14px}
 .context-preset-variables { margin:14px 0 0; overflow-wrap:anywhere; }
 .connection-provider-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin-block-start:12px; align-items:start; }
 .connection-provider-fields > .model-field { grid-column:1/-1; }
+.chatgpt-accounts { grid-column:1/-1; display:grid; gap:8px; }
+.chatgpt-accounts .actions { align-items:center; gap:4px 12px; margin:0; }
+.chatgpt-accounts :is(button, a) { min-block-size:44px; }
+.chatgpt-accounts a { display:inline-flex; align-items:center; color:var(--accent); font-size:13px; text-underline-offset:3px; }
 .connection-setting {
   --connection-control-width:min(10rem,50%);
   max-inline-size:34rem; grid-template-columns:minmax(0,1fr) var(--connection-control-width); row-gap:5px; font-size:14px;

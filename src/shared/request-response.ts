@@ -9,6 +9,7 @@ export const providerErrorCodeSchema = z.enum([
   'authentication_error', 'invalid_api_key', 'permission_denied', 'insufficient_quota', 'rate_limit_exceeded',
   'invalid_request_error', 'context_length_exceeded', 'model_not_found', 'unsupported_parameter',
   'invalid_value', 'content_policy_violation', 'overloaded_error', 'server_error', 'service_unavailable',
+  'subscription_sharing_usage_limit_exceeded',
 ]);
 
 export const responseFailureSchema = z.enum([

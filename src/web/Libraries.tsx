@@ -1,3 +1,5 @@
+import { chatGPTEndpoint, requestWireBody } from '../shared/chatgpt';
+import { useChatGPTAccounts } from './ChatGPTAccounts';
 import { providerBaseUrl } from '../shared/provider-endpoint';
 import { InlineNotice } from './InlineNotice';
 import { ZodError } from 'zod';
@@ -485,7 +487,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
     }
     if ('personality' in initial.data || 'entries' in initial.data) return null;
     const restored = recovered?.kind !== 'characters' && recovered?.kind !== 'lorebooks' ? recovered : undefined;
-    const editor = <LibraryEditor key={(initial.id ?? initial.kind) + ':' + editorVisit} initial={{ ...initial, data: initial.data }} recovered={restored}
+    const editor = <LibraryEditor desktop={desktop} key={(initial.id ?? initial.kind) + ':' + editorVisit} initial={{ ...initial, data: initial.data }} recovered={restored}
       connections={initial.kind === 'contexts' ? sortLibraryRecords(library.connections, 'connections', library.dates) : []}
       currentRevision={library.revision} appearance={appearance} busy={hold} run={run}
       close={cancelEditor} committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen, initial.kind === 'personas' ? { kind: 'personas', id: receipt.id } : undefined, view)} />;
@@ -504,7 +506,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
         ...('entries' in data ? { entries: data.entries.map(entry => ({ ...entry, id: newId() })) } : {}),
       } });
     }
-    if (section === 'connections') {
+    if (section === 'connections' && !('chatgptAccountId' in item)) {
       setWarning({ message: msg("libraries.connection_copied_add_its_api_key_in") });
     } else if (section === 'characters' && 'lorebookId' in item && item.lorebookId) {
       setWarning({ message: msg("libraries.character_copied_its_default_lorebook_is_shared") });
@@ -694,7 +696,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
             <ActionMenu label={t('libraries.actions_for', { name: characterLabel(item) })} disabled={busy} revision={library.revision}>
               <button className="secondary" role="menuitem" tabIndex={-1} aria-label={section === 'characters' ? t("libraries.duplicate", { value: characterLabel(item) }) : undefined} disabled={busy} onClick={() => void run(() => duplicate(item))}><Icon name="CopyOutline" />{t("libraries.duplicate_2")}</button>
               {section === 'connections' ? <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={busy} aria-haspopup="dialog" onClick={() => {
-                setConnectionFile({ kind: 'export', id: item.id, name: item.name });
+                setConnectionFile({ kind: 'export', id: item.id, name: item.name, chatgpt: 'chatgptAccountId' in item });
               }}><Icon name="Upload" />{t('connection_files.export_button')}</button> : <button className="secondary" role="menuitem" tabIndex={-1} aria-label={section === 'characters' ? t("libraries.export_json", { value: characterLabel(item) }) : undefined} onClick={() => void run(async () => download(await api(`/library/${section}/${item.id}/export`), `${item.name.replace(/[^a-z0-9_-]/gi, '_')}.json`))}><Icon name="Upload" />{section === 'characters' ? t("libraries.export_json_2") : t("libraries.export")}</button>}
               <button type="button" className="secondary" role="menuitem" tabIndex={-1}
                   aria-label={section === 'characters' ? t('libraries.delete', { value: characterLabel(item) }) : undefined}
@@ -742,7 +744,7 @@ function comparableLibraryFields(data: StandardDraft['data']) {
 }
 
 function connectionFromDraft(connection: ConnectionRecord, parameters: ConnectionParameterDraft, apiKey?: string): ConnectionRecord {
-  if (!connection.model.trim()) throw new ConnectionFieldError(msg('model_picker.required'), 'model');
+  if (!connection.model.trim()) throw new ConnectionFieldError(msg(connection.chatgptAccountId ? 'chatgpt_ui.model_required' : 'model_picker.required'), 'model');
   const customParameters = parseConnectionParameters(parameters);
   const fields = [
     ['name', connectionSchema.shape.name, connection.name],
@@ -757,7 +759,7 @@ function connectionFromDraft(connection: ConnectionRecord, parameters: Connectio
   return { ...connection, model: connection.model.trim(), customParameters };
 }
 
-function LibraryEditor({ initial, recovered, connections, currentRevision, appearance, busy, run, close, committed }: { initial: LibraryEditing & { data: StandardDraft['data'] }; recovered?: StandardDraft; connections: Saved<Connection>[]; currentRevision: number; appearance: ChatPreviewAppearance; busy: boolean; run: Run; close: MouseEventHandler<HTMLButtonElement>; committed: (receipt: LibrarySaveReceipt, keepOpen: boolean, view?: LibraryEditorView) => void }) {
+function LibraryEditor({ desktop, initial, recovered, connections, currentRevision, appearance, busy, run, close, committed }: { desktop: boolean; initial: LibraryEditing & { data: StandardDraft['data'] }; recovered?: StandardDraft; connections: Saved<Connection>[]; currentRevision: number; appearance: ChatPreviewAppearance; busy: boolean; run: Run; close: MouseEventHandler<HTMLButtonElement>; committed: (receipt: LibrarySaveReceipt, keepOpen: boolean, view?: LibraryEditorView) => void }) {
   useLocale();
   const formId = useId();
   const [data, setData] = useState(recovered?.data ?? initial.data);
@@ -786,7 +788,8 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
     && !outputFitsContextWindow(connection);
   const savedKeyEndpointChanged = Boolean(initial.hasApiKey && connection && 'endpoint' in initial.data
     && providerBaseUrl(connection.endpoint) !== providerBaseUrl(initial.data.endpoint));
-  const keyOmitted = !removeKey && key !== '';
+  const chatgpt = connection?.chatgptAccountId !== undefined;
+  const keyOmitted = !chatgpt && !removeKey && key !== '';
   const draft = useMemo<StandardDraft>(() => {
     const target = { id: initial.id, revision: initial.revision, numbers: numberDraft.values };
     if ('endpoint' in data) return { ...target, kind: 'connections', returnTo: initial.returnTo, data: { ...data, pricing: undefined },
@@ -827,11 +830,38 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
     if (field === 'customParameters') control.click();
     else control.focus();
   }
-  const draftApiKey = removeKey ? '' : key || undefined;
+  const draftApiKey = chatgpt ? undefined : removeKey ? '' : key || undefined;
+  // Keep each provider's unsaved controls separate while choosing a new Connection type.
+  const alternate = useRef<{ data: ConnectionRecord; parameters: ConnectionParameterDraft; prices: ReturnType<typeof pricingDraft>;
+    windowSource: ContextWindowSource; numbers: Record<string, string> }>(undefined);
+  function switchProvider(usePlan: boolean) {
+    if (!connection || initial.id || usePlan === chatgpt) return;
+    const next = alternate.current;
+    alternate.current = { data: connection, parameters, prices, numbers: numberDraft.values, windowSource };
+    const defaults = usePlan ? { ...defaultConnection, endpoint: chatGPTEndpoint, chatgptAccountId: '', maxOutputTokens: 0 } : defaultConnection;
+    setData({ ...(next?.data ?? defaults), name: connection.name });
+    setParameters(next?.parameters ?? connectionParameterDraft({}));
+    setPrices(next?.prices ?? pricingDraft());
+    setWindowSource(next?.windowSource);
+    for (const field of ['contextWindow', 'maxOutputTokens']) numberDraft.set(field, next?.numbers[field]);
+    setFieldError(undefined);
+  }
+  const accounts = useChatGPTAccounts(desktop && chatgpt, connection?.chatgptAccountId, id => {
+    if (!connection || connection.chatgptAccountId === id) return;
+    clearFieldError('model');
+    const restoreWindow = windowSource === 'provider';
+    if (restoreWindow) setWindowSource(undefined);
+    setData({ ...connection, chatgptAccountId: id, model: '', modelWindowReport: undefined,
+      contextWindow: restoreWindow ? baselineWindow : connection.contextWindow });
+  });
+  const accountBusy = chatgpt && (accounts.submitting || !!accounts.attempt);
+  const accountUnavailable = chatgpt && (!connection.chatgptAccountId || accountBusy || (desktop && !accounts.selected?.signedIn));
+  const saveDisabled = busy || stale || outputConflict || accountBusy || connection?.chatgptAccountId === ''
+    || (!initial.id && accountUnavailable);
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const keepOpen = savesInPlace(e);
-    if (busy || stale || outputConflict || (keepOpen && initial.id && !dirty)) return;
+    if (saveDisabled || (keepOpen && initial.id && !dirty)) return;
     setFieldError(undefined);
     let value = data;
     if ('endpoint' in data) {
@@ -867,10 +897,10 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
       });
     })) saved();
   }
-  return <NumberDraftContext.Provider value={numberDraft}><form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={e => void save(e)}><SaveInPlaceShortcut formId={formId} enabled={!busy && !stale && !outputConflict && (!initial.id || dirty)} /><LibraryDraftNotice recovered={recovered} storageError={storageError} /><fieldset disabled={busy} className={persona ? 'persona-editor' : 'tabbed-library-editor'}>
+  return <NumberDraftContext.Provider value={numberDraft}><form id={formId} onKeyDown={finishEditorFieldOnEnter} onSubmit={e => void save(e)}><SaveInPlaceShortcut formId={formId} enabled={!saveDisabled && (!initial.id || dirty)} /><LibraryDraftNotice recovered={recovered} storageError={storageError} /><fieldset disabled={busy} className={persona ? 'persona-editor' : 'tabbed-library-editor'}>
     <legend className="sr-only">{libraryEditorTitle(initial.kind, Boolean(initial.id))}</legend>
     {contextPreset ? <ContextPresetFields value={contextPreset} change={setData} connections={connections} /> : connection ? <>
-      <ConnectionFields libraryRevision={currentRevision} value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
+      <ConnectionFields accounts={desktop ? accounts : undefined} accountUnavailable={accountUnavailable} switchProvider={switchProvider} libraryRevision={currentRevision} value={connection} change={setData} id={initial.id} hasApiKey={initial.hasApiKey}
         openPricing={initial.returnTo === 'memory'}
         saved={!stale && initial.recordRevision !== undefined && 'endpoint' in initial.data
           ? { revision: initial.recordRevision, name: initial.data.name, model: initial.data.model } : undefined}
@@ -880,7 +910,7 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
         reportWindow={rememberModelWindow} tab={connectionTab} selectTab={setConnectionTab} parameters={parameters} setParameters={setParameters}
         fieldError={fieldError} clearFieldError={clearFieldError} />
       <ConnectionTools connection={connectionSettings(connection)} parameters={parameters} connectionId={initial.id}
-        apiKey={draftApiKey} disabled={stale || outputConflict} revealFieldError={revealFieldError} />
+        apiKey={draftApiKey} onSignInRequired={accounts.refresh} disabled={stale || outputConflict || accountUnavailable} revealFieldError={revealFieldError} />
     </> : prompt ? <PromptEditor value={prompt} change={setData} activeTab={promptTab} setActiveTab={setPromptTab} /> :
     persona && <EditorTokenEstimates>
       <div className="library-editor-identity">
@@ -899,10 +929,11 @@ function LibraryEditor({ initial, recovered, connections, currentRevision, appea
     </EditorTokenEstimates>}</fieldset>
     {stale && <ConditionWarning deferred={busy} message={msg('libraries.the_library_changed_close_this_editor_and')} />}
     {stale && !busy && dirty && <CopyLibraryDraft editor={draft} />}
-    <EditorActions formId={formId} disabled={busy || stale || outputConflict} cancelDisabled={busy} close={close} />
+    <EditorActions formId={formId} disabled={saveDisabled} cancelDisabled={busy} close={close} />
   </form></NumberDraftContext.Provider>;
 }
-function ConnectionTools({ connection, parameters, connectionId, apiKey, disabled, revealFieldError }: {
+function ConnectionTools({ connection, parameters, connectionId, apiKey, disabled, revealFieldError, onSignInRequired }: {
+  onSignInRequired: () => void;
   connection: Connection; parameters: ConnectionParameterDraft; connectionId?: string; apiKey?: string; disabled: boolean;
   revealFieldError: (form: HTMLFormElement, error: ConnectionFieldError) => void;
 }) {
@@ -925,6 +956,7 @@ function ConnectionTools({ connection, parameters, connectionId, apiKey, disable
       if (attempt.current === id) setResult(value);
     } catch (error) {
       if (attempt.current !== id) return;
+      if (error instanceof ApiError && error.localized?.key === 'chatgpt.sign_in_required') onSignInRequired();
       if (form && error instanceof ConnectionFieldError) revealFieldError(form, error);
       else if (form && error instanceof ApiError && error.code === 'saved_key_endpoint_changed') {
         revealFieldError(form, new ConnectionFieldError(error.localized ?? msg('errors.enter_an_api_key_for_the_changed_endpoint'), 'apiKey'));
@@ -936,10 +968,10 @@ function ConnectionTools({ connection, parameters, connectionId, apiKey, disable
   return <section className="settings-section connection-tools">
     <h3>{t('libraries.connection_diagnostics')}</h3>
     <div className="actions"><button type="button" className="secondary" disabled={disabled || testing} onClick={event => void diagnose('check', event.currentTarget.form)}>{t("libraries.check_connection")}</button><button type="button" className="secondary" disabled={disabled || testing} onClick={event => void diagnose('test', event.currentTarget.form)}>{t("libraries.send_test_message")}</button></div>
-    <p className="small muted connection-help">{t("libraries.enter_your_provider_s_api_key_above")}</p>
+    {connection.chatgptAccountId === undefined && <p className="small muted connection-help">{t("libraries.enter_your_provider_s_api_key_above")}</p>}
     {testing && <p className="small" role="status">{t("libraries.testing_connection")}</p>}
     {error && <InlineNotice message={error} />}
-    {result && <div className="connection-test-result" role="status"><p className="small connection-success">{formatMessage(result.localized ?? result.message)}</p>{result.request && <><p className="small">{result.usage ? t("libraries.token_usage_input_output", { value: result.usage.inputTokens.toLocaleString(locale()), value2: result.usage.outputTokens.toLocaleString(locale()) }) : t("libraries.token_usage_unavailable")}</p><details><DisclosureSummary>{t("libraries.test_request_and_response")}</DisclosureSummary><pre>{JSON.stringify({ request: result.request, response: result.response, usage: result.usage }, null, 2)}</pre></details></>}</div>}
+    {result && <div className="connection-test-result" role="status"><p className="small connection-success">{formatMessage(result.localized ?? result.message)}</p>{result.request && <><p className="small">{result.usage ? t("libraries.token_usage_input_output", { value: result.usage.inputTokens.toLocaleString(locale()), value2: result.usage.outputTokens.toLocaleString(locale()) }) : t("libraries.token_usage_unavailable")}</p><details><DisclosureSummary>{t("libraries.test_request_and_response")}</DisclosureSummary><pre>{JSON.stringify({ request: { ...result.request, body: requestWireBody(result.request) }, response: result.response, usage: result.usage }, null, 2)}</pre></details></>}</div>}
   </section>;
 }
 function PromptActionSection({ title, custom, children }: { title: string; custom: boolean; children: ReactNode }) {
