@@ -8,6 +8,7 @@ import type { Store } from '../persistence/store.js';
 import { ProviderResponseError, type Provider } from '../provider/openai.js';
 import { attemptRecorder } from '../persistence/request-history.js';
 import { RecordedStream } from './response-inspection.js';
+import { recordFailure } from './operation-failure.js';
 import { ContextCoordinator } from './context-coordinator.js';
 import { LoreRegexPool } from './lore-regex.js';
 import { resolveRequestLore } from './lore-resolution.js';
@@ -17,6 +18,8 @@ import type { ComposerDraftReference } from '../shared/composer-draft.js';
 import { defaultChatBehavior, type ChatBehavior } from '../shared/chat-behavior.js';
 
 import { GuidanceCoordinator } from './guidance.js';
+
+type PreparationHandoff = { behavior: ChatBehavior; join: () => Promise<void> };
 
 export class GenerationCoordinator {
   readonly events = new EventEmitter();
@@ -45,7 +48,16 @@ export class GenerationCoordinator {
 
   start(revision: number, requestId: string, text?: string, chatId = 'main', draft?: ComposerDraftReference, dismissSuggestionId?: string) {
     if (this.stopping) throw new AppError(503, 'server_stopping', message("errors.the_server_is_stopping_retry_after_it_restarts"));
-    const result = this.store.begin(revision, requestId, text, chatId, draft, dismissSuggestionId);
+    // Validate the handoff before committing the pending turn and consuming the
+    // draft. Exact command replays need neither a live job nor current settings.
+    const result = this.store.sqlite.transaction(() => {
+      const { id, fresh, preparation } = this.store.begin(revision, requestId, text, chatId, draft, dismissSuggestionId);
+      const handoff = preparation && {
+        behavior: this.behavior(),
+        join: this.context.prepareHandoff(preparation.id, id, preparation.sourceRevision),
+      };
+      return { id, fresh, handoff };
+    })();
     const response = this.dispatch(result, chatId);
     if (!draft) return response;
     const saved = this.store.drafts.read(chatId);
@@ -68,23 +80,28 @@ export class GenerationCoordinator {
     if (this.stopping) throw new AppError(503, 'server_stopping', message("errors.the_server_is_stopping_retry_after_it_restarts"));
     return this.dispatch(this.store.beginCompletedResponse(revision, requestId, turnId, chatId, 'continuation'), chatId);
   }
-  private dispatch(result: { id: string; fresh: boolean }, chatId: string) {
+  private dispatch(result: { id: string; fresh: boolean; handoff?: PreparationHandoff }, chatId: string) {
     if (result.fresh) {
       const operation = { controller: new AbortController(), task: Promise.resolve(), stream: new RecordedStream() };
       this.active.set(result.id, operation);
-      operation.task = this.run(result.id, operation, chatId).finally(() => this.active.delete(result.id));
+      operation.task = this.run(result.id, operation, chatId, result.handoff).finally(() => this.active.delete(result.id));
       this.changed({ kind: 'chat', chatId, detail: 'state' });
     }
     return { generationId: result.id };
   }
-  private async run(id: string, operation: { controller: AbortController; stream: RecordedStream }, chatId: string) {
+  private async run(id: string, operation: { controller: AbortController; stream: RecordedStream }, chatId: string,
+    handoff?: PreparationHandoff) {
     let updateTimer: ReturnType<typeof setTimeout> | undefined;
     const clearUpdateTimer = () => clearTimeout(updateTimer);
     operation.controller.signal.addEventListener('abort', clearUpdateTimer, { once: true });
     let drafting = false;
     let usage: import('../shared/contracts.js').TokenUsage | null = null;
     try {
-      const behavior = this.behavior();
+      const behavior = handoff?.behavior ?? this.behavior();
+      if (handoff) {
+        await handoff.join();
+        if (this.stopping || operation.controller.signal.aborted) return;
+      }
       const initial = this.store.generationSnapshot(id);
       drafting = initial.turnInstruction?.kind === 'impersonate';
       const loreResolution = await resolveRequestLore(initial, this.loreRegex, operation.controller.signal);
@@ -124,8 +141,8 @@ export class GenerationCoordinator {
         this.store.finish(id, 'succeeded', operation.stream.text, null, usage);
         this.changed({ kind: 'chat', chatId, detail: 'state' });
         if (drafting) return;
-        // This is a separate ordinary memory job. Its Stop/failure/restart
-        // outcome cannot change the response that was already committed.
+        // Even if the next Send takes ownership, this job cannot change
+        // the response that was already committed.
         await this.context.prepareAfterGeneration(chatId, id, behavior);
         this.changed({ kind: 'chat', chatId, detail: 'state' });
       }
@@ -133,7 +150,8 @@ export class GenerationCoordinator {
       if (this.stopping || operation.controller.signal.aborted) return;
       let diagnostic = error instanceof AppError ? error.localized ?? error.message : message("diagnostics.the_model_request_failed_or_timed_out_check");
       if (drafting && error instanceof AppError && error.code === 'empty_response') diagnostic = message('impersonate.empty');
-      this.store.finish(id, 'failed', operation.stream.text, diagnostic, error instanceof ProviderResponseError ? error.details.usage ?? null : usage);
+      const finalUsage = error instanceof ProviderResponseError ? error.details.usage ?? null : usage;
+      await recordFailure(operation.controller.signal, () => this.store.finish(id, 'failed', operation.stream.text, diagnostic, finalUsage));
       this.changed({ kind: 'chat', chatId, detail: 'state' });
     } finally {
       clearUpdateTimer();
@@ -147,9 +165,14 @@ export class GenerationCoordinator {
     const diagnostic = generation.suggestionSession !== null ? message('impersonate.cancelled') : generation.continuationVariantId !== null ? null : message(generation.kind === 'regeneration'
       ? "diagnostics.regeneration_cancelled_the_selected_response_was_kept" : "app.response_cancelled_generate_response_before_next_turn");
     operation.stream.flush();
-    this.store.finish(id, 'cancelled', operation.stream.text, diagnostic);
+    const preparation = this.context.cancellationForGeneration(id);
+    // A failed write must leave both owners live and cancellation retryable.
+    this.store.sqlite.transaction(() => {
+      this.store.finish(id, 'cancelled', operation.stream.text, diagnostic);
+      preparation?.finish();
+    })();
     operation.controller.abort();
-    this.context.cancelForGeneration(id);
+    preparation?.abort();
     this.changed({ kind: 'chat', chatId: generation.chatId, detail: 'state' });
   }
   async shutdown() {

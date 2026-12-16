@@ -40,6 +40,7 @@ import { LauncherUpdateNotice } from './LauncherUpdateNotice';
 import { RefreshQueue, fullRefresh, mergeRefreshRequests, scopeForChange, workspaceRefresh, type RefreshRequest, type RefreshScope, type ResumeRefresh } from './refresh-queue';
 import { useRequestPreview } from './useRequestPreview';
 import { RequestInspector, type InspectorView } from './RequestInspector';
+import { canJoinPreparation } from '../shared/context';
 import { hasPromptMarker, type LibrarySnapshot, type UnchangedLibrary } from '../shared/library';
 import { ChatSetup } from './ChatSetup';
 import { Libraries, type LibraryDestination } from './Libraries';
@@ -795,7 +796,6 @@ export function App() {
   const active = snapshot?.latestGeneration?.status === 'running' ? snapshot.latestGeneration : undefined;
   const preparation = snapshot?.preparation;
   const preparing = preparation?.status === 'running' ? preparation : undefined;
-  const regenerationPreparation = active?.kind === 'regeneration' && preparing?.generationId === active.id;
   const guidance = snapshot?.guidance;
   const learning = guidance?.status === 'running';
   const working = Boolean(active || preparing || learning);
@@ -835,7 +835,7 @@ export function App() {
   const interruption = preparation?.status === 'interrupted' && preparation.generationId === latest?.id
     ? preparation.errorMessage ?? preparation.error : null;
   const latestError = interruption ?? latest?.errorMessage ?? latest?.error;
-  const preview = useRequestPreview(branchReads.estimates, snapshot, tab === 'settings' || preparing?.mode === 'prepare' || regenerationPreparation ? '' : draft,
+  const preview = useRequestPreview(branchReads.estimates, snapshot, tab === 'settings' || preparing?.generationId ? '' : draft,
     view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && (!inspectorRequestId || inspectorView === 'compare') || peek,
     tab === 'memory' || tab === 'settings' ? undefined
       : openingPreview ? { kind: 'opening' }
@@ -915,9 +915,11 @@ export function App() {
       void refresh(workspaceRefresh);
     }
   }
-  const canStartAction = Boolean(snapshot?.connection && !connectionWarning && !busy && !working
+  const composerReady = Boolean(snapshot?.connection && !connectionWarning && !busy && !active && !learning
     && !authorNote.pending && !dataChanged && drafts.ready && !drafts.recovery && !edit);
-  const canSendTurn = canStartAction && !pending && !memoryStale;
+  const canStartAction = composerReady && !preparing;
+  const canSendTurn = composerReady && !pending && !memoryStale
+    && (!preparing || (!continuationTarget && canJoinPreparation(preparing)));
   const chosenSuggestion = hasSuggestionPanel && sendableSuggestion?.chatId === snapshot?.id
     && sendableSuggestion?.attemptId === suggestion?.id ? sendableSuggestion : null;
   const unconfirmed = drafts.unconfirmedSubmission;

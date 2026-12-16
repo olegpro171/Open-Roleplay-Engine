@@ -276,9 +276,9 @@ export class PreparationReplay {
     }
   }
 
-  updateRevisions({ sourceRevision, selectionRevision }: { sourceRevision: number; selectionRevision: number }) {
+  updateRevisions({ sourceRevision, selectionRevision }: { sourceRevision: number; selectionRevision?: number }) {
     this.base.revision = sourceRevision;
-    this.base.context = { ...this.base.context, revision: selectionRevision };
+    if (selectionRevision !== undefined) this.base.context = { ...this.base.context, revision: selectionRevision };
   }
 }
 

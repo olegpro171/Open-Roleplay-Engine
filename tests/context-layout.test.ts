@@ -1,6 +1,6 @@
 import { openStoryStore } from './support/story-fixture.js';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -13,6 +13,7 @@ import { regenerationView } from '../src/core/regeneration.js';
 import { validateContent } from '../src/persistence/backup-validation.js';
 import { Store } from '../src/persistence/store.js';
 import type { Provider } from '../src/provider/openai.js';
+import { ChatBehaviorSettings } from '../src/server/chat-behavior.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
 import { defaultContextPreset, refKey, type SummaryNode } from '../src/shared/context.js';
 import type { RequestPreview } from '../src/shared/contracts.js';
@@ -46,7 +47,10 @@ function fixture(count: number, minTail: number, targetInputTokens = 110, turns 
     onText(output);
     return { finishReason: 'stop' };
   } };
-  let coordinator = new GenerationCoordinator(store, provider);
+  const behaviorFile = join(directory, 'chat-behavior.json');
+  const behavior = new ChatBehaviorSettings(behaviorFile);
+  const createCoordinator = () => new GenerationCoordinator(store, provider, () => behavior.status().settings);
+  let coordinator = createCoordinator();
   const state = (id: string = chatId) => store.engineSnapshot(id);
   const step = async (id: string = chatId) => {
     const { jobId } = coordinator.context.start(id, state(id).revision, randomUUID(), 'step');
@@ -60,10 +64,10 @@ function fixture(count: number, minTail: number, targetInputTokens = 110, turns 
     await coordinator.shutdown();
     store.close();
     store = new Store(filename);
-    coordinator = new GenerationCoordinator(store, provider);
+    coordinator = createCoordinator();
   };
   disposals.push(async () => { await coordinator.shutdown(); store.close(); rmSync(directory, { recursive: true, force: true }); });
-  return { get store() { return store; }, get coordinator() { return coordinator; }, state, step, reopen, calls, chatId, preset, settings, contextPresetId };
+  return { get store() { return store; }, get coordinator() { return coordinator; }, state, step, reopen, calls, chatId, preset, settings, contextPresetId, behaviorFile };
 }
 
 it.each(['target', 'maximum'] as const)('uses measured source targets and the whole-turn token floor in %s mode', async memoryMode => {
@@ -277,6 +281,55 @@ async function deletionReview(f: ReturnType<typeof fixture>, jobId: string) {
   await expect.poll(() => f.coordinator.context.progress(jobId).deletionReviewToken).toBeDefined();
   return f.coordinator.context.deletionPreview(jobId);
 }
+
+it('keeps the draft and deletion review usable when Send cannot read chat behavior', async () => {
+  const f = fixture(12, 3);
+  addLegacyAlternative(f, f.chatId, 0, 6);
+  const { jobId } = f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'prepare');
+  const review = await deletionReview(f, jobId);
+  const draft = { baseRevision: 0, edit: { editorId: randomUUID(), sequence: 1 } };
+  const saved = f.store.drafts.save(f.chatId, { ...draft, text: 'Mira hands him the map.' }).draft;
+  const before = f.state(), requestId = randomUUID();
+  const send = () => f.coordinator.start(before.revision, requestId, saved.text, f.chatId, draft);
+  writeFileSync(f.behaviorFile, '{');
+  expect(send).toThrow(expect.objectContaining({ code: 'chat_behavior_unavailable' }));
+  expect(f.state()).toEqual(before);
+  expect(f.store.drafts.read(f.chatId)).toEqual(saved);
+  expect(f.coordinator.context.deletionPreview(jobId)).toEqual(review);
+
+  rmSync(f.behaviorFile);
+  const { generationId } = send();
+  const renewed = await deletionReview(f, jobId);
+  expect(renewed.token).not.toBe(review.token);
+  writeFileSync(f.behaviorFile, '{');
+  expect(send().generationId).toBe(generationId);
+  f.coordinator.cancel(generationId);
+  await expect.poll(() => f.coordinator.hasActiveWork()).toBe(false);
+  expect(f.store.contexts.job(jobId).status).toBe('cancelled');
+  expect(f.state().turns.at(-1)).toMatchObject({ complete: false, user: { text: saved.text } });
+  expect(f.calls).toEqual([]);
+});
+
+it('requires fresh approval when Send joins a post-reply deletion review', async () => {
+  const f = fixture(12, 3);
+  const old = addLegacyAlternative(f, f.chatId, 0, 6);
+  f.store.updateChat(f.state().revision, f.chatId, { ...f.settings, targetInputTokens: contextPlan(f.state()).inputTokens });
+  f.coordinator.start(f.state().revision, randomUUID(), 'Leon comes home.', f.chatId);
+  await expect.poll(() => f.state().context.jobs[0]?.automatic).toBe(true);
+  const jobId = f.state().context.jobs[0].id;
+  const previous = await deletionReview(f, jobId);
+  const { generationId } = f.coordinator.start(f.state().revision, randomUUID(), 'Mira hands him the map.', f.chatId);
+  const current = await deletionReview(f, jobId);
+  expect(current.deletedIds).toEqual([old.id]);
+  expect(current.revision).toBe(f.state().revision);
+  expect(() => f.coordinator.context.confirmDeletion(jobId, previous.token)).toThrow(expect.objectContaining({ code: 'memory_impact_changed' }));
+  expect(f.state().context.summaries.map(node => node.id)).toContain(old.id);
+  expect(f.calls).toHaveLength(1);
+  f.coordinator.context.confirmDeletion(jobId, current.token);
+  await expect.poll(() => f.store.generation(generationId)?.status).toBe('succeeded');
+  expect(f.state().context.summaries.map(node => node.id)).not.toContain(old.id);
+  expect(f.calls).toHaveLength(3);
+});
 
 it('rejects a deletion approval captured before a revision changed', async () => {
   const f = fixture(12, 3);

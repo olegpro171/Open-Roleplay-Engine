@@ -16,7 +16,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
     const { userAgent, viewport, isMobile, hasTouch } = devices['iPhone 13'];
     test.use({ userAgent, viewport, isMobile, hasTouch });
   }
-  test('prepares after replies, preserves drafts while Send is locked, and uses the response status before generation', async ({ page }) => {
+  test('prepares after replies, preserves drafts on Stop, and uses the response status before generation', async ({ page }) => {
     const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
@@ -96,6 +96,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
       await expect(composer).toBeEditable();
       await composer.fill('My next draft stays available.');
+      await expect(send).toBeEnabled();
       const saved = await state();
       expect(saved.generations[0].status).toBe('succeeded');
       expect(saved.context.jobs[0]).toMatchObject({ automatic: true, generationId: null, status: 'running' });

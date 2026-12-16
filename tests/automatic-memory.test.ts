@@ -26,6 +26,7 @@ function fixture(behavior: Partial<ChatBehavior> = {}, completedTurns = 8) {
   store.saveLibrary(store.libraryRevision(), 'prompts', compactPrompt, 'default');
   const settings: ChatBehavior = { ...defaultChatBehavior, autoRetryMemory: false, ...behavior };
   const calls: string[] = [];
+  let releaseSummary: (() => void) | undefined;
   let holdSummaryAt = Number.POSITIVE_INFINITY, failSummaries = 0, reply = 'Leon waits. ', summaryText = 'Mira kept the brass key.';
   const provider: Provider = { async stream(request, key, signal, onText) {
     const summary = request.body.model === 'summary';
@@ -34,7 +35,10 @@ function fixture(behavior: Partial<ChatBehavior> = {}, completedTurns = 8) {
     expect(request.body).not.toHaveProperty('cacheOrigin');
     expect(request.body).not.toHaveProperty('pricing');
     expect(key).toBe(summary ? 'summary-secret' : 'story-secret');
-    if (summary && calls.filter(model => model === 'summary').length >= holdSummaryAt) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    if (summary && calls.filter(model => model === 'summary').length >= holdSummaryAt) await new Promise<void>(resolve => {
+      releaseSummary = resolve;
+      signal.addEventListener('abort', () => resolve(), { once: true });
+    });
     if (summary && failSummaries-- > 0) throw new Error('private upstream error');
     onText(summary ? summaryText : reply);
     return { finishReason: 'stop' };
@@ -76,6 +80,7 @@ function fixture(behavior: Partial<ChatBehavior> = {}, completedTurns = 8) {
       }
     },
     hold(after = 1) { holdSummaryAt = after; }, fail(count: number) { failSummaries = count; }, reply(text: string) { reply = text; },
+    release() { holdSummaryAt = Number.POSITIVE_INFINITY; releaseSummary?.(); },
     summary(text: string) { summaryText = text; },
     physicalWindow(value: number) { const current = store.connection(storyId); store.saveLibrary(store.libraries().revision, 'connections', { ...current, contextWindow: value }, storyId); },
     async restart() { await coordinator.shutdown(); store.close(); store = new Store(filename); coordinator = new GenerationCoordinator(store, provider, () => settings); },
@@ -109,7 +114,7 @@ it.each([-1, 0, 99, 100])('orders requests correctly when Send exceeds the targe
   expect(JSON.stringify(request)).not.toContain('secret');
 });
 
-it('checks after a below-target request too, includes the saved response, and locks only the running independent job', async () => {
+it('checks after a below-target request too, includes the saved response, and allows stopping the independent job', async () => {
   const f = fixture();
   f.target(f.estimate('Mira opens the door.') + 10);
   f.reply('Leon describes the room. '.repeat(100));
@@ -120,7 +125,7 @@ it('checks after a below-target request too, includes the saved response, and lo
   expect(state.generations[0]).toMatchObject({ id, status: 'succeeded', error: null });
   expect(state.turns.at(-1)?.complete).toBe(true);
   expect(job).toMatchObject({ status: 'running', generationId: null, automatic: true });
-  expect(() => f.send('Next input')).toThrow('memory preparation');
+  expect(() => f.regenerate()).toThrow('memory preparation');
   f.coordinator.context.cancel(job.id);
   await f.idle();
   expect(f.state().context.jobs[0].status).toBe('cancelled');
@@ -128,6 +133,243 @@ it('checks after a below-target request too, includes the saved response, and lo
   f.settings.maximumOvershootTokens = Number.MAX_SAFE_INTEGER;
   f.send('Next input');
   await expect.poll(() => f.state().generations[0].status).toBe('succeeded');
+});
+
+it.each([false, true])('accepts Send during automatic preparation and rechecks the submitted input (long draft: %s)', async long => {
+  const f = fixture({ allowInputOvershoot: false });
+  f.target(f.estimate('Mira opens the door.'));
+  f.hold();
+  f.send();
+  await expect.poll(() => f.calls).toEqual(['story', 'summary']);
+  const { revision, context } = f.state();
+  const job = context.jobs[0];
+  const text = long ? 'A map of the cellar. '.repeat(60) : 'Mira inspects the map.';
+  const requestId = randomUUID();
+  const submit = () => f.coordinator.start(revision, requestId, text, f.chatId).generationId;
+  expect(() => f.coordinator.start(revision - 1, requestId, text, f.chatId)).toThrow(expect.objectContaining({ code: 'revision_conflict' }));
+  const id = submit();
+  expect(submit()).toBe(id);
+  expect(() => f.send('Another turn')).toThrow(expect.objectContaining({ code: 'generation_running' }));
+  expect(() => f.coordinator.context.cancel(job.id)).toThrow(expect.objectContaining({ code: 'response_owns_preparation' }));
+  expect(f.state().context.jobs[0]).toMatchObject({ id: job.id, generationId: id, status: 'running' });
+  expect(f.state().turns.at(-1)).toMatchObject({ complete: false, user: { text } });
+  expect(f.calls).toEqual(['story', 'summary']);
+  f.release();
+  await f.idle();
+  const state = f.state();
+  expect(state.generations[0]).toMatchObject({ id, status: 'succeeded' });
+  expect(state.generations[0].request?.body.messages.at(-1)).toEqual({ role: 'user', content: text });
+  expect(state.generations[0].request?.context?.archivedTurnIds).toHaveLength(long ? 4 : 2);
+  expect(f.store.contexts.job(job.id)).toMatchObject({ status: 'succeeded', generatedCount: 1 });
+  expect(f.calls).toEqual(long ? ['story', 'summary', 'summary', 'story'] : ['story', 'summary', 'story']);
+  expect(() => validateContent(f.store.sqlite)).not.toThrow();
+});
+
+it.each(['cancelled', 'interrupted', 'failed'] as const)('keeps one pending turn when inherited preparation is %s', async status => {
+  const f = fixture({ maximumOvershootTokens: Number.MAX_SAFE_INTEGER });
+  f.target(500);
+  f.hold(2);
+  const first = f.send();
+  await expect.poll(() => f.calls).toEqual(['story', 'summary', 'summary']);
+  const saved = f.state().context;
+  const requestId = randomUUID();
+  const id = f.send('Mira looks around.', requestId);
+  if (status === 'cancelled') f.coordinator.cancel(id);
+  else if (status === 'interrupted') await f.restart();
+  else { f.fail(1); f.release(); }
+  await f.idle();
+  const state = f.state();
+  expect(state.generations).toMatchObject([{ id, status, request: null }, { id: first, status: 'succeeded' }]);
+  expect(state.turns.at(-1)).toMatchObject({ complete: false, user: { text: 'Mira looks around.' } });
+  expect(state.context.jobs[0]).toMatchObject({ id: saved.jobs[0].id, generationId: id, status });
+  expect(state.context.selected).toEqual(saved.selected);
+  expect(state.context.summaries).toEqual(saved.summaries);
+  expect(f.send('Mira looks around.', requestId)).toBe(id);
+  expect(f.calls).toEqual(['story', 'summary', 'summary']);
+});
+
+function blockFailureWrites(store: Store, count = Infinity, owner: 'memory' | 'response' = 'memory') {
+  let attempts = 0;
+  store.sqlite.function('reject_failure', () => Number(++attempts <= count));
+  const target = owner === 'memory' ? "context_jobs WHEN json_extract(NEW.data, '$.status')" : 'generations WHEN NEW.status';
+  store.sqlite.exec(`CREATE TEMP TRIGGER reject_failure BEFORE UPDATE ON ${target} = 'failed' AND reject_failure()
+    BEGIN SELECT RAISE(ABORT, 'synthetic status write failure'); END`);
+  return { attempts: () => attempts, allow: () => store.sqlite.exec('DROP TRIGGER reject_failure') };
+}
+
+it.each([
+  ['joined', 'memory'], ['joined', 'response'], ['generation', 'memory'], ['manual', 'memory'],
+] as const)('releases %s preparation after a failed %s status write without repeating paid work', async (mode, owner) => {
+  const f = fixture({}, 6);
+  f.target(20_000, 'maximum');
+  f.hold(2);
+  const prepare = () => f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'prepare');
+  if (mode === 'generation') f.send();
+  else prepare();
+  await expect.poll(() => f.calls).toEqual(['summary', 'summary']);
+  const saved = f.state().context;
+  if (mode === 'joined') f.send();
+  const fault = blockFailureWrites(f.store, 1, owner);
+  f.fail(1);
+  f.release();
+  await f.idle();
+
+  const state = f.state();
+  expect(state.context.jobs[0]).toMatchObject({ id: saved.jobs[0].id, status: 'failed',
+    errorMessage: { key: 'errors.the_summary_request_failed_or_timed_out_its' } });
+  expect(fault.attempts()).toBeGreaterThan(1);
+  expect(state.context.selected).toEqual(saved.selected);
+  expect(f.store.contexts.steps(saved.jobs[0].id)).toMatchObject([{ status: 'saved' }, { status: 'failed' }]);
+  expect(f.calls).toEqual(['summary', 'summary']);
+  f.store.ensureIdle(f.chatId);
+  if (mode === 'manual') prepare();
+  else {
+    expect(state.generations).toMatchObject([{ status: 'failed', request: null }]);
+    expect(state.turns.at(-1)?.complete).toBe(false);
+    f.coordinator.start(state.revision, randomUUID(), undefined, f.chatId);
+  }
+  await f.idle();
+  expect(f.state().context.jobs[0].status).toBe('succeeded');
+  expect(f.state().turns.at(-1)?.complete).toBe(true);
+  expect(f.calls).toEqual(['summary', 'summary', 'summary', ...(mode === 'manual' ? [] : ['story'])]);
+});
+
+it.each(['recovery', 'restart', 'cancellation'] as const)('retains ownership while memory status writes fail until %s', async action => {
+  const f = fixture({}, 4);
+  f.target(20_000, 'maximum');
+  const fault = blockFailureWrites(f.store);
+  f.fail(1);
+  const { jobId } = f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'prepare');
+  await expect.poll(fault.attempts).toBeGreaterThan(1);
+  expect(f.coordinator.hasActiveWork()).toBe(true);
+  expect(f.store.contexts.job(jobId).status).toBe('running');
+  const before = f.state();
+  expect(() => f.send()).toThrow(expect.objectContaining({ code: 'inactive_context_job' }));
+  expect(f.state()).toEqual(before);
+  if (action === 'restart') await f.restart();
+  else if (action === 'cancellation') f.coordinator.context.cancel(jobId);
+  else fault.allow();
+  await f.idle();
+  const expected = { recovery: 'failed', restart: 'interrupted', cancellation: 'cancelled' };
+  expect(f.store.contexts.job(jobId).status).toBe(expected[action]);
+  f.store.ensureIdle(f.chatId);
+  expect(f.calls).toEqual(['summary']);
+});
+
+it('rolls back a failed cancellation of joined preparation so Cancel reply can be retried', async () => {
+  const f = fixture({}, 4);
+  f.target(20_000, 'maximum');
+  f.hold();
+  const { jobId } = f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'prepare');
+  await expect.poll(() => f.calls).toEqual(['summary']);
+  const id = f.send();
+  const before = f.state();
+  f.store.sqlite.exec(`CREATE TEMP TRIGGER reject_cancel BEFORE UPDATE ON context_jobs
+    WHEN json_extract(NEW.data, '$.status') = 'cancelled'
+    BEGIN SELECT RAISE(ABORT, 'synthetic cancel failure'); END`);
+  expect(() => f.coordinator.cancel(id)).toThrow('synthetic cancel failure');
+  expect(f.state()).toEqual(before);
+  f.store.sqlite.exec('DROP TRIGGER reject_cancel');
+  f.coordinator.cancel(id);
+  await f.idle();
+  expect(f.store.contexts.job(jobId).status).toBe('cancelled');
+  expect(f.store.generation(id)?.status).toBe('cancelled');
+  expect(f.state().turns.at(-1)?.complete).toBe(false);
+  expect(f.calls).toEqual(['summary']);
+});
+
+it('keeps the draft and independent job if accepting Send rolls back', async () => {
+  const f = fixture();
+  f.target(f.estimate('Mira opens the door.'));
+  f.hold();
+  f.send();
+  await expect.poll(() => f.calls).toEqual(['story', 'summary']);
+  const before = f.state();
+  const draft = { baseRevision: 0, edit: { editorId: randomUUID(), sequence: 1 } };
+  const saved = f.store.drafts.save(f.chatId, { ...draft, text: 'Mira looks around.' }).draft;
+  f.store.sqlite.exec("CREATE TEMP TRIGGER reject_clear BEFORE UPDATE ON composer_drafts BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+  expect(() => f.coordinator.start(before.revision, randomUUID(), saved.text, f.chatId, draft)).toThrow('fixture failure');
+  expect(f.state()).toEqual(before);
+  expect(f.store.drafts.read(f.chatId)).toEqual(saved);
+  f.release();
+  await f.idle();
+  expect(f.state().context.jobs[0]).toMatchObject({ status: 'succeeded', generationId: null });
+  expect(f.calls).toEqual(['story', 'summary']);
+});
+
+it.each(['target', 'maximum', 'cache'] as const)('joins manual Prepare in %s mode without repeating a summary', async mode => {
+  const f = fixture({ allowInputOvershoot: false }, 4);
+  const limit = f.estimate() - 1;
+  if (mode === 'cache') f.cache(limit);
+  else f.target(limit, mode);
+  f.hold();
+  const revision = f.state().revision;
+  const command = randomUUID();
+  const prepare = () => f.coordinator.context.start(f.chatId, revision, command, 'prepare');
+  const { jobId } = prepare();
+  await expect.poll(() => f.calls).toEqual(['summary']);
+  const step = f.store.contexts.steps(jobId)[0];
+  const text = 'Mira picks up the lantern.';
+  const requestId = randomUUID();
+  const id = f.send(text, requestId);
+  expect(f.send(text, requestId)).toBe(id);
+  expect(prepare()).toEqual({ jobId });
+  expect(f.store.contexts.job(jobId)).toMatchObject({ generationId: id, status: 'running' });
+  expect(f.store.contexts.job(jobId).automatic).toBeUndefined();
+  expect(f.state().turns.at(-1)).toMatchObject({ complete: false, user: { text } });
+  expect(f.calls).toEqual(['summary']);
+  f.release();
+  await f.idle();
+  const state = f.state();
+  expect(f.store.contexts.steps(jobId)).toMatchObject([{ id: step.id, status: 'saved', request: { body: step.request?.body } }]);
+  expect(state.generations).toMatchObject([{ id, status: 'succeeded' }]);
+  expect(state.generations[0].request?.body.messages.at(-1)).toEqual({ role: 'user', content: text });
+  expect(state.generations[0].request?.context?.archivedTurnIds).toEqual(state.turns.slice(0, 2).map(turn => turn.id));
+  expect(f.calls).toEqual(['summary', 'story']);
+  expect(() => validateContent(f.store.sqlite)).not.toThrow();
+});
+
+it('keeps manual progress on Cancel reply and blocks another Send during preparation with pending input', async () => {
+  const f = fixture();
+  f.target(20_000, 'maximum');
+  f.hold(2);
+  const prepare = () => f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'prepare');
+  const { jobId } = prepare();
+  await expect.poll(() => f.calls).toEqual(['summary', 'summary']);
+  const saved = f.state().context.selected;
+  expect(saved).toHaveLength(1);
+  const id = f.send();
+  f.coordinator.cancel(id);
+  await f.idle();
+  expect(f.store.contexts.job(jobId).status).toBe('cancelled');
+  expect(f.state().context.selected).toEqual(saved);
+  expect(f.state().turns.at(-1)?.complete).toBe(false);
+  const next = prepare();
+  await expect.poll(() => f.calls).toEqual(['summary', 'summary', 'summary']);
+  expect(() => f.send('Another turn')).toThrow(expect.objectContaining({ code: 'pending_turn' }));
+  expect(f.store.contexts.job(next.jobId).generationId).toBeNull();
+  f.release();
+  await f.idle();
+  expect(f.store.contexts.job(next.jobId).status).toBe('succeeded');
+  expect(f.state().generations).toMatchObject([{ id, status: 'cancelled' }]);
+  expect(f.calls).not.toContain('story');
+});
+
+it.each(['step', 'repair'] as const)('still rejects Send during %s', async mode => {
+  const f = fixture();
+  f.target(500);
+  if (mode === 'repair') {
+    f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), 'step');
+    await f.idle();
+    f.store.editPart(f.state().revision, f.state().turns[0].id, 'user', 'Mira lost the key.', f.chatId);
+  }
+  const priorCalls = f.calls.length;
+  f.hold();
+  const { jobId } = f.coordinator.context.start(f.chatId, f.state().revision, randomUUID(), mode);
+  await expect.poll(() => f.calls.length).toBe(priorCalls + 1);
+  expect(() => f.send()).toThrow(expect.objectContaining({ code: 'context_running' }));
+  expect(f.store.contexts.job(jobId).generationId).toBeNull();
+  expect(f.state().generations).toEqual([]);
 });
 
 it('does not turn physical overflow into preparation even with an enormous allowance', async () => {

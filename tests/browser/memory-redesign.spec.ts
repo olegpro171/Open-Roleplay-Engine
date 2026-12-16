@@ -129,15 +129,114 @@ test('shows progress in Memory and hides the sidebar estimate during manual prep
   expect(await calls()).toHaveLength(2);
 });
 
-test('hides the next request estimate until post-reply preparation and counting finish', async ({ page, browserApp }) => {
-  const { path, state, read, write } = await memoryStory(page, browserApp.url, 'Post-reply budget', 3);
+async function preparationStory(page: Page, url: string, trigger: 'manual' | 'post-reply') {
+  // Exactly one batch is eligible when preparation starts in either workflow.
+  const story = await memoryStory(page, url, 'Preparation budget', trigger === 'manual' ? 4 : 3);
+  const { path, state, write } = story;
   const initial = await state();
   const { budget } = await write<RequestEstimate>('POST', `${path}/preview`, { revision: initial.revision, detail: 'estimate', inspection: true });
   const { title, connectionId, promptId, characterId, personaId, contextPresetId } = initial.settings;
   await write('PUT', `${path}/selections`, {
     revision: initial.revision,
-    settings: { title, connectionId, promptId, characterId, personaId, contextPresetId, targetInputTokens: budget.inputTokens },
+    settings: { title, connectionId, promptId, characterId, personaId, contextPresetId,
+      targetInputTokens: trigger === 'manual' ? budget.inputTokens - 1 : budget.inputTokens },
   });
+  return { ...story, budget };
+}
+
+for (const trigger of ['manual', 'post-reply'] as const) for (const width of [1280, 390]) test(`sends a draft during ${trigger} preparation at ${width}px`, async ({ page, browserApp }, testInfo) => {
+  await page.setViewportSize({ width, height: 844 });
+  const { state, read, write } = await preparationStory(page, browserApp.url, trigger);
+  const calls = () => read<unknown[]>('/__test/requests');
+  const composer = page.getByLabel('Your next turn');
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  const preparation = page.locator('.memory-preparation-status');
+  const reply = page.locator('.part.assistant').last();
+  const caret = reply.getByLabel('Generating', { exact: true });
+  await write('POST', '/__test/mode', { mode: 'hold' });
+  if (trigger === 'manual') {
+    await openChatTool(page, 'Inspect memory');
+    await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Stop preparation', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+    await expect(preparation).toContainText('Preparing memory…');
+  } else {
+    await composer.fill('Mira keeps watch.');
+    await send.click();
+    await expect(caret).toHaveCSS('animation-iteration-count', 'infinite');
+    await expect(caret).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => (await calls()).length).toBe(1);
+    await write('POST', '/__test/finish', {});
+    await expect(preparation).toContainText('Preparing memory for the next turn…');
+  }
+  const callsBeforeSend = trigger === 'manual' ? 1 : 2;
+  await expect.poll(async () => (await calls()).length).toBe(callsBeforeSend);
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+  const job = (await state()).context.jobs[0];
+  const text = 'Mira raises the lantern.';
+  await composer.fill(text);
+  const inspect = async (stage: string) => {
+    for (const theme of themeSchema.options) {
+      const appearance = appearanceStatusSchema.parse(await read<unknown>('/api/application/appearance'));
+      await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect(preparation).toBeInViewport({ ratio: 1 });
+      await expect(composer).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${stage}-${theme}-${width}.png`) });
+    }
+  };
+  await expect(send).toBeEnabled();
+  await inspect('draft');
+  await openSidebarPromptPeek(page);
+  const peek = page.getByRole('dialog', { name: 'Prompt peek' });
+  const unsent = peek.locator('.prompt-message').filter({ hasText: 'Unsent input' });
+  await expect(unsent).toBeVisible();
+  await unsent.locator('summary').click();
+  await expect(unsent.locator('.prose')).toHaveText(text);
+  await page.keyboard.press('Escape');
+  await openChatTool(page, 'Request inspector');
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await expect(inspector.locator('.prompt-message.draft .message-excerpt')).toHaveText(text);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  if (width === 390) await send.click();
+  else await composer.press('ControlOrMeta+Enter');
+  await expect(preparation).toContainText('Preparing memory for the reply…');
+  await expect(reply).toContainText('Preparing memory…');
+  await expect(caret).toHaveCount(0);
+  await expect(composer).toHaveValue('');
+  await page.reload();
+  await expect(preparation.getByRole('button', { name: 'Cancel reply' })).toBeEnabled();
+  await expect(composer).toHaveValue('');
+  await composer.fill('My following draft.');
+  await expect(send).toBeDisabled();
+  await inspect('pending');
+  await openChatTool(page, 'Request inspector');
+  await expect(inspector.locator('.prompt-message.history .message-excerpt').last()).toHaveText(text);
+  await expect(inspector.locator('.prompt-message.draft')).toHaveCount(0);
+  await expect(inspector).not.toContainText('My following draft.');
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  const pending = await state();
+  expect(pending.context.jobs[0]).toMatchObject({ id: job.id, generationId: pending.generations[0].id, status: 'running' });
+  expect(pending.turns.at(-1)).toMatchObject({ complete: false, user: { text } });
+  expect(await calls()).toHaveLength(callsBeforeSend);
+  if (width === 390) {
+    await preparation.getByRole('button', { name: 'Cancel reply' }).click();
+    await expect(preparation).toHaveCount(0);
+    expect((await state()).generations[0].status).toBe('cancelled');
+    expect(await calls()).toHaveLength(callsBeforeSend);
+  } else {
+    await write('POST', '/__test/mode', { mode: 'normal' });
+    await write('POST', '/__test/finish', {});
+    await expect(send).toBeEnabled();
+    expect((await state()).turns.at(-1)).toMatchObject({ complete: true, user: { text } });
+    expect(await calls()).toHaveLength(callsBeforeSend + 1);
+  }
+  await expect(composer).toHaveValue('My following draft.');
+});
+
+test('hides the next request estimate until post-reply preparation and counting finish', async ({ page, browserApp }) => {
+  const { path, state, read, write, budget } = await preparationStory(page, browserApp.url, 'post-reply');
   const nextRequest = page.locator('.chat-details .sidebar-request');
   const estimate = nextRequest.locator('dd');
   const meter = nextRequest.getByRole('meter');
@@ -189,6 +288,7 @@ test('shows memory preparation in the pending response version and restores the 
   const version = turn.getByRole('textbox', { name: 'Response version', exact: true });
   const status = reply.getByRole('status');
   const cursor = reply.locator('[aria-label="Generating"]');
+  const spinner = page.locator('.memory-preparation-status .preparation-spinner');
   await expect(reply).toContainText(before.assistant.text);
   await expect(version).toHaveValue('1');
 
@@ -207,8 +307,9 @@ test('shows memory preparation in the pending response version and restores the 
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(status).toBeInViewport({ ratio: 1 });
-      await expect(cursor).toHaveCSS('animation-iteration-count', 'infinite');
-      await expect(cursor).toBeInViewport({ ratio: 1 });
+      await expect(cursor).toHaveCount(0);
+      await expect(spinner).toHaveCSS('animation-iteration-count', 'infinite');
+      await expect(spinner).toBeInViewport({ ratio: 1 });
       await expect(turn.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`regeneration-${theme}-${width}.png`) });
     }
@@ -216,6 +317,7 @@ test('shows memory preparation in the pending response version and restores the 
 
   await turn.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(status).toHaveCount(0);
+  await expect(spinner).toHaveCount(0);
   await expect(cursor).toHaveCount(0);
   await expect(reply).toContainText(before.assistant.text);
   await expect(version).toHaveValue('1');

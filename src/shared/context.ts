@@ -45,7 +45,7 @@ export type PreparationDeletionPreview = { token: string; revision: number; dele
 export type ContextJob = {
   errorMessage?: import('./localization.js').LocalizedMessage;
   retry?: SummaryRetry;
-  /** Post-response preparation has its own job after the response commits. */
+  /** Started automatically after a committed reply. */
   automatic?: true;
   id: string; chatId: string; status: ContextJobStatus; mode: 'prepare' | 'step' | 'repair' | 'refresh'; generationId: string | null;
   sourceRevision: number; config: ContextPreset & SummaryRef; stepCount: number; error: string | null; createdAt: string; updatedAt: string;
@@ -59,6 +59,9 @@ export type ContextJob = {
   outcome?: { inputTokens: number; verbatimTurns: number };
   working?: ContextWorking;
 };
+export function canJoinPreparation(job: Pick<ContextJob, 'mode' | 'status' | 'generationId'>) {
+  return job.mode === 'prepare' && job.status === 'running' && job.generationId === null;
+}
 export type ContextRefresh = {
   limitationMessage?: import('./localization.js').LocalizedMessage;
   before: Pick<ContextState, 'selected' | 'archivedTurnIds'>;

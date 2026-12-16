@@ -46,7 +46,7 @@ import { appendContinuation, trimBoundaryNewlines } from '../shared/text.js';
 import { manualResultSchema, manualVariantId, type ManualCommand } from '../shared/manual-turns.js';
 import { continuationTarget } from '../core/continuation.js';
 import { transcriptPartLimit } from '../shared/library.js';
-import { contextPresetSchema, defaultContextPreset, defaultRepairPrompt, type ContextPreset } from '../shared/context.js';
+import { canJoinPreparation, contextPresetSchema, defaultContextPreset, defaultRepairPrompt, type ContextPreset } from '../shared/context.js';
 import { legacyContextPreset, upgradedContextPrompts } from './context-prompt-upgrade.js';
 import { ContextStore } from './context-store.js';
 import { RegenerationDraftStore } from './regeneration-drafts.js';
@@ -683,9 +683,21 @@ export class Store {
     return Boolean(this.db.select({ id: schema.generations.id }).from(schema.generations).where(condition).get());
   }
   ensureIdle(chatId?: string) {
+    this.checkOperationOwner(chatId, false);
+  }
+  private checkOperationOwner(chatId: string | undefined, submitting: boolean) {
     if (this.generationRunning(chatId)) throw new AppError(409, 'generation_running', message("errors.cancel_or_wait_for_the_current_response_before"));
     if (this.guidance.running(chatId)) throw new AppError(409, 'guidance_running', message('guidance.running'));
-    if (this.contexts.running(chatId)) throw new AppError(409, 'context_running', message("errors.stop_or_wait_for_memory_preparation_before_editing"));
+    const jobId = this.contexts.runningId(chatId);
+    if (!jobId) return;
+    if (submitting && chatId) {
+      const job = this.contexts.job(jobId);
+      if (canJoinPreparation(job)) {
+        this.checkRevision(job.sourceRevision, chatId);
+        return job;
+      }
+    }
+    throw new AppError(409, 'context_running', message("errors.stop_or_wait_for_memory_preparation_before_editing"));
   }
   bumpRevision(chatId = 'main') {
     const row = this.db.select({ revision: schema.chats.revision }).from(schema.chats).where(eq(schema.chats.id, chatId)).get();
@@ -1657,7 +1669,9 @@ export class Store {
       return { ...result, suggestionDismissed: this.dismissSuggestion(chatId, dismiss) };
     })();
   }
-  begin(expected: number, requestId: string, text?: string, chatId = 'main', draft?: ComposerDraftReference, dismissSuggestionId?: string): { id: string; fresh: boolean } {
+  begin(expected: number, requestId: string, text?: string, chatId = 'main', draft?: ComposerDraftReference, dismissSuggestionId?: string): {
+    id: string; fresh: boolean; preparation?: { id: string; sourceRevision: number };
+  } {
     if (text === undefined) return this.beginResponse(expected, requestId, chatId, { kind: 'retry' });
     const input = trimBoundaryNewlines(text);
     if (!input.trim()) throw new AppError(400, 'blank_input', message("errors.write_a_turn_before_sending_it"));
@@ -1677,7 +1691,8 @@ export class Store {
         if (existing.command !== command || existing.chatId !== chatId) throw new AppError(409, 'request_id_conflict', message("errors.that_request_identity_was_already_used_for_a"));
         return { id: existing.id, fresh: false };
       }
-      this.checkRevision(expected, chatId); this.ensureIdle(chatId);
+      this.checkRevision(expected, chatId);
+      const preparation = this.checkOperationOwner(chatId, input.kind === 'submit');
       const snapshot = this.engineSnapshot(chatId);
       if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.save_a_connection_before_sending_a_turn"));
       const prompt = input.kind === 'impersonate' ? impersonationView(snapshot, input.draft).sources.prompt : snapshot.sources.prompt;
@@ -1712,7 +1727,9 @@ export class Store {
         turnId = turn.id;
       }
       const id = randomUUID(), now = new Date().toISOString();
-      this.db.insert(schema.generations).values({ id, chatId, requestId, command, turnId, suggestionSession: input.kind === 'impersonate' ? input.sessionId : null, status: 'running', sourceRevision: this.bumpRevision(chatId), request: null, partialText: '', error: null, createdAt: now, updatedAt: now }).run();
+      const sourceRevision = this.bumpRevision(chatId);
+      this.db.insert(schema.generations).values({ id, chatId, requestId, command, turnId, suggestionSession: input.kind === 'impersonate' ? input.sessionId : null, status: 'running', sourceRevision, request: null, partialText: '', error: null, createdAt: now, updatedAt: now }).run();
+      if (preparation) this.contexts.attachToSend(preparation, id, sourceRevision);
       if (input.kind === 'impersonate') {
         this.sqlite.prepare(`INSERT INTO composer_suggestion_sessions (chat_id, generation_id) VALUES (?, ?)
           ON CONFLICT(chat_id) DO UPDATE SET generation_id = excluded.generation_id`).run(chatId, id);
@@ -1722,7 +1739,7 @@ export class Store {
         if (input.draft) this.drafts.submitted(chatId, input.draft);
         if (input.dismissSuggestionId) this.dismissSuggestion(chatId, input.dismissSuggestionId);
       }
-      return { id, fresh: true };
+      return { id, fresh: true, ...(preparation ? { preparation: { id: preparation.id, sourceRevision } } : {}) };
     })();
   }
   generation(id: string) { return this.db.select().from(schema.generations).where(eq(schema.generations.id, id)).get(); }

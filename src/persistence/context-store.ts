@@ -47,9 +47,13 @@ export function readApprovedSummaryText(sqlite: Database.Database, chatId: strin
 export class ContextStore {
   constructor(private store: Store) {}
   private get sqlite() { return this.store.sqlite; }
-  running(chatId?: string): boolean {
-    return Boolean(chatId ? this.sqlite.prepare("SELECT id FROM context_jobs WHERE chat_id = ? AND json_extract(data, '$.status') = 'running'").get(chatId) : this.sqlite.prepare("SELECT id FROM context_jobs WHERE json_extract(data, '$.status') = 'running'").get());
+  runningId(chatId?: string) {
+    const row = chatId
+      ? this.sqlite.prepare<[string], { id: string }>("SELECT id FROM context_jobs WHERE chat_id = ? AND json_extract(data, '$.status') = 'running'").get(chatId)
+      : this.sqlite.prepare<[], { id: string }>("SELECT id FROM context_jobs WHERE json_extract(data, '$.status') = 'running'").get();
+    return row?.id;
   }
+  running(chatId?: string) { return this.runningId(chatId) !== undefined; }
   savedSelection(chatId: string): Omit<ContextState, 'summaries'> {
     const row = this.sqlite.prepare<[string], JsonRow & { revision: number }>('SELECT data, revision FROM context_states WHERE chat_id = ?').get(chatId);
     const { selected, archivedTurnIds } = row ? JSON.parse(row.data) as ContextState : emptyContextState();
@@ -179,6 +183,9 @@ export class ContextStore {
     throw new AppError(422, 'invalid_context', message('errors.memory_dependencies_form_a_cycle_review_the_conflicting'));
   }
   private saveJob(job: ContextJob) { this.sqlite.prepare('UPDATE context_jobs SET data = ? WHERE id = ?').run(JSON.stringify(job), job.id); }
+  attachToSend(job: ContextJob, generationId: string, sourceRevision: number) {
+    this.saveJob({ ...job, generationId, sourceRevision, updatedAt: new Date().toISOString() });
+  }
   private saveStep(step: ContextStep) { this.sqlite.prepare('UPDATE context_steps SET data = ? WHERE id = ?').run(JSON.stringify(step), step.id); }
   private isRegenerating(job: ContextJob) {
     return job.generationId !== null && this.store.generation(job.generationId)?.kind === 'regeneration';
@@ -211,9 +218,21 @@ export class ContextStore {
   private current(job: ContextJob, reviewing = false) {
     if (job.status !== 'running' && !(reviewing && job.status === 'awaiting_review')) throw new AppError(409, 'inactive_context_job', message("errors.this_memory_operation_is_no_longer_active"));
     this.store.checkRevision(job.sourceRevision, job.chatId);
-    const snapshot = job.generationId ? this.store.generationSnapshot(job.generationId) : this.store.engineSnapshot(job.chatId);
+    const owner = job.generationId ? this.store.generation(job.generationId) : null;
+    if (job.generationId && (owner?.status !== 'running' || owner.chatId !== job.chatId)) throw new AppError(409, 'inactive_generation', message("errors.the_response_owning_this_preparation_is_no_longer"));
+    // A Send that joined an existing Prepare added its turn after the job
+    // captured history. Preparation started by a generation already includes it.
+    const joined = owner?.turnId != null && owner.turnId !== job.historyTurnIds.at(-1);
+    const snapshot = owner && !joined ? this.store.generationSnapshot(owner.id) : this.store.engineSnapshot(job.chatId);
     if (!snapshot.context.preset || refKey(snapshot.context.preset) !== refKey(job.config)) throw new AppError(409, 'stale_context_result', message("errors.the_context_preset_changed_generate_a_new_candidate"));
-    if (job.generationId && this.store.generation(job.generationId)?.status !== 'running') throw new AppError(409, 'inactive_generation', message("errors.the_response_owning_this_preparation_is_no_longer"));
+    if (joined) {
+      const pending = snapshot.turns.at(-1);
+      if (!pending || pending.complete || pending.id !== owner.turnId || snapshot.turns.length !== job.historyTurnIds.length + 1) {
+        throw new AppError(409, 'stale_context_result', message("errors.this_memory_operation_is_no_longer_eligible"));
+      }
+      // Send resolves lore and rechecks the full input after the original plan finishes.
+      return { ...snapshot, turns: snapshot.turns.slice(0, -1), loreResolution: this.store.loreOperation(job.id) };
+    }
     return { ...snapshot, loreResolution: this.store.loreOperation(job.id) ?? (job.generationId ? this.store.loreOperation(job.generationId) : null) };
   }
   operationSnapshot(id: string) { return this.current(this.job(id)); }
