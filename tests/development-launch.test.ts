@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
@@ -43,6 +43,74 @@ function fixture() {
 }
 
 describe.skipIf(process.platform === 'win32')('system Node development launcher', () => {
+  it('keeps the working install on an offline cache miss and retries changed inputs safely', () => {
+    const f = fixture();
+    const first = f.run();
+    expect(first.status, first.stderr).toBe(0);
+    const modules = join(f.root, 'node_modules');
+    const receipt = join(modules, '.ore-development-install');
+    const original = readFileSync(receipt, 'utf8');
+    const sentinel = join(modules, 'working-package');
+    writeFileSync(sentinel, 'installed');
+    rmSync(join(f.home, 'launched'));
+    writeFileSync(join(f.root, 'local-edit'), 'Needs a new package');
+    const manifest = join(f.root, 'package.json'), lock = join(f.root, 'package-lock.json');
+    const previousManifest = readFileSync(manifest, 'utf8'), previousLock = readFileSync(lock, 'utf8');
+    const dependencies = { uncached: '1.0.0' };
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(previousManifest), dependencies }));
+    writeFileSync(lock, JSON.stringify({ lockfileVersion: 3, packages: {
+      '': { dependencies },
+      'node_modules/uncached': { version: '1.0.0', resolved: 'https://registry.invalid/uncached-1.0.0.tgz' },
+    } }));
+    const failed = f.run();
+    expect(failed.status).not.toBe(0);
+    expect(failed.stderr).toContain('ENOTCACHED');
+    expect(existsSync(join(f.home, 'launched'))).toBe(false);
+    expect(readFileSync(join(f.home, 'built-edit'), 'utf8')).toBe('Uncommitted working tree');
+    expect(existsSync(sentinel)).toBe(true);
+    expect(readFileSync(receipt, 'utf8')).toBe(original);
+    expect(readdirSync(join(f.home, 'cache'))).toEqual([]);
+
+    // A successful npm dry run creates no usable dependency tree.
+    const dryRun = f.run([], { npm_config_dry_run: 'true' });
+    expect(dryRun.status).not.toBe(0);
+    expect(existsSync(sentinel)).toBe(true);
+    expect(readFileSync(receipt, 'utf8')).toBe(original);
+
+    writeFileSync(manifest, previousManifest);
+    writeFileSync(lock, previousLock);
+    expect(f.run().status).toBe(0);
+    expect(existsSync(sentinel)).toBe(true);
+    writeFileSync(lock, previousLock + '\n');
+    const retry = f.run();
+    expect(retry.status, retry.stderr).toBe(0);
+    expect(existsSync(sentinel)).toBe(false);
+    expect(readFileSync(receipt, 'utf8')).not.toBe(original);
+  }, launcherSequenceTimeout);
+
+  it('recovers an interrupted dependency swap and preserves an ambiguous backup on the next refresh', () => {
+    const f = fixture();
+    expect(f.run().status).toBe(0);
+    const modules = join(f.root, 'node_modules');
+    const cache = join(f.home, 'cache');
+    const previous = join(cache, 'development-previous-node_modules');
+    writeFileSync(join(modules, 'working-package'), 'installed');
+    renameSync(modules, previous);
+    expect(f.run().status).toBe(0);
+    expect(readFileSync(join(modules, 'working-package'), 'utf8')).toBe('installed');
+    expect(existsSync(previous)).toBe(false);
+
+    mkdirSync(previous);
+    writeFileSync(join(previous, 'sentinel'), 'preserve');
+    rmSync(join(modules, '.ore-development-install'));
+    const refresh = f.run();
+    expect(refresh.status, refresh.stderr).toBe(0);
+    expect(existsSync(join(modules, 'working-package'))).toBe(false);
+    const saved = readdirSync(cache).find(name => name.startsWith('development-preserved-'));
+    expect(saved).toBeDefined();
+    expect(readFileSync(join(cache, saved!, 'node_modules/sentinel'), 'utf8')).toBe('preserve');
+  }, launcherSequenceTimeout);
+
   it('rebuilds each edit, reuses locked dependencies and never starts a failed build', () => {
     const f = fixture();
     const first = f.run(); expect(first.status, first.stderr).toBe(0);
