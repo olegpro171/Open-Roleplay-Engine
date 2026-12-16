@@ -168,9 +168,7 @@ export class ChatGPTAuth {
   private async refresh(account: Registration) {
     if (!account.credentials) throw signInRequired();
     const signal = AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(30_000)]);
-    let credentials;
-    try { credentials = await renew(account.client, account.credentials, signal); }
-    catch { throw new AppError(409, 'chatgpt_auth_failed', message('chatgpt.refresh_failed')); }
+    const credentials = await renew(account.client, account.credentials, signal);
     // A successful reauthorization wins over an older refresh result.
     if (this.get(account.id) !== account || signal.aborted) return;
     this.save({ ...account, credentials: credentials ?? undefined, needsConsent: credentials === undefined });

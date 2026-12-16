@@ -72,16 +72,19 @@ const terminalRefresh = new Set(['invalid_grant', 'invalid_refresh_token', 'toke
   'refresh_token_expired', 'refresh_token_invalidated', 'refresh_token_reused']);
 const tokenError = z.object({ error: z.union([z.string(), z.object({ code: z.string() })]) });
 
-async function exchange(form: Record<string, string>, signal: AbortSignal) {
-  const response = await fetch(issuer + '/api/accounts/oauth/token', {
+function requestTokens(form: Record<string, string>, signal: AbortSignal) {
+  return fetch(issuer + '/api/accounts/oauth/token', {
     method: 'POST', body: new URLSearchParams({ ...form, resource }), signal, redirect: 'error',
   });
+}
+
+async function readTokens(response: Response, grant: 'authorization_code' | 'refresh_token') {
   const body: unknown = await response.json();
   if (response.ok) return tokenResponse.parse(body);
   const error = tokenError.safeParse(body).data?.error;
   const code = typeof error === 'string' ? error : error?.code;
   if ((response.status === 400 || response.status === 401) && code
-    && (form.grant_type === 'refresh_token' ? terminalRefresh.has(code) : code === 'invalid_grant')) return null;
+    && (grant === 'refresh_token' ? terminalRefresh.has(code) : code === 'invalid_grant')) return null;
   throw authFailed();
 }
 
@@ -99,9 +102,10 @@ export async function completeAuthorization(params: URLSearchParams, attempt: Re
   const code = params.get('code');
   if (params.has('error') || params.getAll('code').length !== 1 || !code || params.getAll('client_id').length > 1
     || !client || client === firstRegistration || (attempt.client && attempt.client !== client)) throw authFailed();
-  const result = await exchange({
+  const response = await requestTokens({
     grant_type: 'authorization_code', client_id: client, code, code_verifier: attempt.verifier, redirect_uri: attempt.redirect,
   }, signal);
+  const result = await readTokens(response, 'authorization_code');
   if (!result) return { expiredCode: true as const, client };
   if (!result.id_token) throw authFailed();
   const identity = await verifyIdentity(result.id_token, client, attempt.nonce, signal);
@@ -109,9 +113,44 @@ export async function completeAuthorization(params: URLSearchParams, attempt: Re
   return { subject: identity.sub, client, email: identity.email, credentials: credentials(result, result.id_token) };
 }
 
+// A response can contain credentials even in an error field. Only surface
+// authored descriptions and the HTTP status, including for non-JSON errors.
+function renewalFailure(signal: AbortSignal, response: Response | undefined, error: unknown) {
+  if (signal.reason?.name === 'TimeoutError' || (error instanceof DOMException && error.name === 'TimeoutError')) {
+    return message('chatgpt.refresh_timeout');
+  }
+  if (signal.aborted) return message('chatgpt.refresh_failed');
+  if (response && !response.ok && response.status) {
+    const { status } = response;
+    if (status === 429) return message('chatgpt.refresh_rate_limit');
+    if (status === 408 || status === 504) return message('chatgpt.refresh_http_timeout', { status });
+    if (status >= 500) return message('chatgpt.refresh_service', { status });
+    return message('chatgpt.refresh_http', { status });
+  }
+  if (error instanceof SyntaxError || error instanceof z.ZodError) return message('chatgpt.refresh_invalid');
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (cause instanceof Error && 'code' in cause) {
+    switch (cause.code) {
+      case 'EAI_AGAIN':
+      case 'ENOTFOUND': return message('chatgpt.refresh_dns');
+      case 'ETIMEDOUT':
+      case 'UND_ERR_CONNECT_TIMEOUT': return message('chatgpt.refresh_timeout');
+      case 'ECONNRESET': return message('chatgpt.refresh_reset');
+      case 'ECONNREFUSED': return message('chatgpt.refresh_refused');
+    }
+  }
+  return message('chatgpt.refresh_connection');
+}
+
 export async function renew(client: string, prior: Credentials, signal: AbortSignal) {
-  const result = await exchange({ grant_type: 'refresh_token', client_id: client, refresh_token: prior.refresh }, signal);
-  return result && credentials(result, prior.identity, prior);
+  let response: Response | undefined;
+  try {
+    response = await requestTokens({ grant_type: 'refresh_token', client_id: client, refresh_token: prior.refresh }, signal);
+    const result = await readTokens(response, 'refresh_token');
+    return result && credentials(result, prior.identity, prior);
+  } catch (error) {
+    throw new AppError(409, 'chatgpt_auth_failed', renewalFailure(signal, response, error));
+  }
 }
 
 const discovery = z.object({ issuer: z.literal(issuer), revocation_endpoint: z.url() });

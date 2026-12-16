@@ -2,6 +2,7 @@ import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Locator } from '@playwright/test';
 import { z } from 'zod';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
+import { message } from '../../src/shared/localization';
 import { test } from './isolated-app';
 import { selectLibraryCategory } from './library-card-helpers';
 
@@ -47,14 +48,17 @@ for (const theme of themeSchema.options) {
     await expect(turn.getByRole('textbox', { name: 'Response version', exact: true })).toHaveValue('0');
     await expect(turn.getByRole('button', { name: 'Previous response', exact: true })).toBeDisabled();
     await expect(turn.getByRole('button', { name: 'Next response', exact: true })).toBeEnabled();
+    await post('/__test/mode', { mode: 'http-json-error' });
+    await turn.getByRole('button', { name: 'Next response', exact: true }).click();
+    await expect(diagnostic).toContainText(/insufficient quota for this request \(HTTP 429\)/);
 
     await navigateWorkspace(page, 'Settings');
     await page.getByRole('button', { name: 'Interface', exact: true }).click();
     await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
     await page.getByRole('option', { name: 'Русский', exact: true }).click();
     await navigateWorkspace(page, 'История');
-    const russianRateLimit = /Достигнут лимит провайдера.*HTTP 429.*баланс аккаунта/;
-    await expect(diagnostic).toContainText(russianRateLimit);
+    const russianQuota = /недостаточно квоты.*HTTP 429/;
+    await expect(diagnostic).toContainText(russianQuota);
     const composer = page.getByRole('textbox', { name: 'Ваш следующий ход' });
     const send = page.getByRole('button', { name: 'Отправить', exact: true });
     const regenerate = turn.getByRole('button', { name: 'Повтор', exact: true });
@@ -87,6 +91,9 @@ for (const theme of themeSchema.options) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
 
+    await post('/__test/mode', { mode: 429 });
+    await next.click();
+    await expect(diagnostic).toContainText(/Достигнут лимит провайдера.*HTTP 429.*баланс аккаунта/);
     await post('/__test/mode', { mode: 'normal' });
     await next.click();
     await expect(turn.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
@@ -130,14 +137,34 @@ for (const theme of themeSchema.options) {
     await selectLibraryCategory(page, 'Подключения', 'Разделы библиотеки');
     await page.getByRole('heading', { name: 'Mock provider', exact: true }).click();
     const sendTest = page.getByRole('button', { name: 'Отправить тестовое сообщение', exact: true });
-    const failure = page.getByRole('alert').filter({ hasText: 'Ничего не сохранено.' });
+    const failure = page.locator('.connection-tools').getByRole('alert');
     await post('/__test/mode', { mode: 'broken' });
     await sendTest.click();
-    await expect(failure).toHaveText('Поток тестового ответа прервался до завершения. Ничего не сохранено. Нажмите «Отправить тестовое сообщение», чтобы повторить попытку.');
+    await expect(failure).toHaveText('Поток ответа прервался до получения маркера завершения [DONE].');
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await failure.screenshot({ path: testInfo.outputPath(`connection-test-${width}.png`) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
+    await post('/__test/mode', { mode: 'stream-error' });
+    await sendTest.click();
+    await expect(failure).toHaveText('Провайдер сообщил о перегрузке сервиса.');
+    await expect(failure).not.toContainText('upstream-secret');
+    await page.route('**/api/models', route => route.fulfill({
+      status: 502, json: { localized: message('provider.models_missing', { status: 404 }) },
+    }));
+    const model = page.getByRole('button', { name: 'Идентификатор модели', exact: true });
+    await model.click();
+    const dialog = page.getByRole('dialog');
+    const warning = dialog.getByRole('alert');
+    await expect(warning).toContainText(/список моделей не найден.*HTTP 404/);
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(warning).toBeInViewport({ ratio: 1 });
+      await warning.screenshot({ path: testInfo.outputPath(`model-list-${width}.png`) });
+    }
+    await dialog.getByRole('textbox').fill('manual-model');
+    await dialog.getByRole('textbox').press('Enter');
+    await expect(model).toHaveText('manual-model');
   });
 }

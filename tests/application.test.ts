@@ -1,6 +1,6 @@
 import { createStoryApp } from './support/story-fixture.js';
 import { seedTranscript } from './support/transcript-fixture.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -140,7 +140,7 @@ describe('persistent chat and generation', () => {
     await expect.poll(async () => (await state()).generations[0].reasoningText).toContain('The newest thought');
     mock.finishAll(); mock.finishAll();
     const failed = await waitForIdle();
-    expect(failed.generations[0]).toMatchObject({ status: 'failed', partialText: '' });
+    expect(failed.generations[0]).toMatchObject({ status: 'failed', partialText: '', errorMessage: { key: 'provider.reasoning_only' } });
     expect(instance.store.generation(failed.generations[0].id)?.reasoningText).toBe(syntheticReasoningStart + syntheticReasoningTail);
     expect(failed.turns[0].complete).toBe(false);
     mock.setMode('reasoning');
@@ -296,12 +296,15 @@ describe('persistent chat and generation', () => {
     expect(failed.statusCode).toBe(502);
     expect(failed.json().code).toBe(mode === 'broken' ? 'incomplete_stream' : 'empty_response');
     expect(failed.json().localized).toMatchObject({
-      key: mode === 'broken' ? 'errors.connection_test_incomplete_stream' : 'errors.connection_test_empty_response',
+      key: mode === 'broken' ? 'provider.missing_done' : 'errors.connection_test_empty_response',
       fallback: failed.json().message,
     });
     expect(failed.json().localized).not.toHaveProperty('params');
-    expect(failed.json().message).toContain('Send test message');
-    expect(failed.json().message).toContain('Nothing was saved');
+    if (mode === 'broken') expect(failed.json().message).toContain('[DONE]');
+    else {
+      expect(failed.json().message).toContain('Send test message');
+      expect(failed.json().message).toContain('Nothing was saved');
+    }
     expect(failed.json().message).not.toMatch(/\bturn\b|pending|delete/i);
     expect(await state()).toEqual(before);
     expect(instance.store.libraries()).toEqual(libraryBefore);
@@ -322,8 +325,8 @@ describe('persistent chat and generation', () => {
     expect(response.statusCode).toBe(500);
     expect(response.json()).toEqual({
       code: 'request_failed',
-      message: 'The request could not be completed.',
-      localized: { key: 'errors.request_could_not_be_completed', fallback: 'The request could not be completed.' },
+      message: 'The connection to the provider failed.',
+      localized: { key: 'diagnostics.provider_transport_error', fallback: 'The connection to the provider failed.' },
     });
     expect(mock.requests).toHaveLength(1);
     expect(await state()).toEqual(before);
@@ -486,7 +489,8 @@ describe('persistent chat and generation', () => {
       expect(response.statusCode).toBe(502);
       expect(response.body).not.toContain('upstream-secret');
       expect(response.body).not.toContain('synthetic-api-secret');
-      expect(response.json().message).toContain('model identifier manually');
+      expect(response.json().localized.key).toBe(mode === 'invalid' ? 'provider.models_invalid' : 'provider.models_connection');
+      if (mode === 'invalid') expect(response.json().message).toContain('model identifier manually');
     }
     expect((await command('/api/models', { endpoint: mock.url + '?key=secret' })).statusCode).toBe(400);
     expect((await instance.app.inject({ method: 'POST', url: '/api/models', headers: { host: 'localhost', origin: 'http://localhost' }, payload: { endpoint: mock.url } })).statusCode).toBe(401);
@@ -578,9 +582,12 @@ describe('persistent chat and generation', () => {
 
   it.each([
     [403, 'list models', 'use this model', 'errors.provider_models_forbidden', 'errors.provider_generation_forbidden'],
-    [404, 'enter its model identifier manually', 'request parameters', 'errors.provider_models_http_failure', 'errors.provider_generation_http_failure'],
+    [404, 'enter the model identifier manually', 'request parameters', 'provider.models_missing', 'errors.provider_generation_http_failure'],
     [429, 'limits and balance', 'limits and balance', 'errors.provider_rate_limit', 'errors.provider_rate_limit'],
-    [503, 'Try again later', 'Try again later', 'errors.provider_service_failure', 'errors.provider_service_failure'],
+    [500, 'internal server error', 'internal server error', 'provider.internal_error', 'provider.internal_error'],
+    [502, 'invalid response', 'invalid response', 'provider.bad_gateway', 'provider.bad_gateway'],
+    [503, 'service is unavailable', 'service is unavailable', 'provider.unavailable', 'provider.unavailable'],
+    [504, 'timed out', 'timed out', 'provider.gateway_timeout', 'provider.gateway_timeout'],
   ] as const)('localizes recovery guidance for provider HTTP %s without exposing the provider response', async (status, modelsGuidance, testGuidance, modelsKey, testKey) => {
     const before = await state();
     mock.setModelMode(status);
@@ -595,14 +602,16 @@ describe('persistent chat and generation', () => {
       expect(error.code).toBe(code);
       expect(error.message).toContain(`HTTP ${status}`);
       expect(error.message).toContain(guidance);
-      expect(error.localized).toEqual({ key, fallback: error.message, ...(status === 404 || status === 503 ? { params: { status } } : {}) });
+      const params = status === 500 || status === 503 ? { http: ` (HTTP ${status})` }
+        : status === 403 || status === 429 ? undefined : { status };
+      expect(error.localized).toEqual({ key, fallback: error.message, ...(params && { params }) });
       expect(response.body).not.toContain('upstream-secret');
       expect(response.body).not.toContain('synthetic-api-secret');
     }
     expect(await state()).toEqual(before);
   });
 
-  it('preserves a localized provider rate limit on the pending turn and allows an explicit retry', async () => {
+  it('distinguishes insufficient quota on the pending turn and allows an explicit retry', async () => {
     mock.setMode('http-json-error');
     expect((await submit()).statusCode).toBe(202);
     const failed = await waitForIdle();
@@ -611,7 +620,7 @@ describe('persistent chat and generation', () => {
     expect(failed.generations[0]).toMatchObject({
       status: 'failed',
       error: expect.stringContaining('HTTP 429'),
-      errorMessage: { key: 'errors.provider_rate_limit', fallback: failed.generations[0].error },
+      errorMessage: { key: 'provider.quota', fallback: failed.generations[0].error },
     });
     expect(JSON.stringify(failed)).not.toMatch(/upstream-secret|upstream-header-secret|synthetic-api-secret/);
     const inspection = { httpStatus: 429, failure: 'provider_error', providerCode: 'insufficient_quota' };
@@ -629,6 +638,29 @@ describe('persistent chat and generation', () => {
     expect(mock.requests).toHaveLength(2);
   });
 
+  it('reports the test deadline separately from the generation deadline', async () => {
+    const before = await state();
+    const timeout = AbortSignal.timeout;
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms =>
+      ms === 30_000 ? AbortSignal.abort(new DOMException('private detail', 'TimeoutError')) : timeout(ms));
+    try {
+      const result = await command('/api/connections/diagnose', { action: 'test', connection: before.connection });
+      expect(result.json()).toMatchObject({ code: 'request_failed', localized: { key: 'provider.test_timeout', params: { seconds: 30 } } });
+      expect(result.body).not.toContain('private detail');
+      expect(mock.requests).toHaveLength(0);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('reports a recognized stream failure in a Connection test without exposing private data', async () => {
+    const before = await state();
+    mock.setMode('stream-error');
+    const result = await command('/api/connections/diagnose', { action: 'test', connection: before.connection, connectionId: 'main' });
+    expect(result.json()).toMatchObject({ localized: { key: 'provider.overloaded' } });
+    expect(result.body).not.toMatch(/upstream-secret|synthetic-api-secret|The lantern/);
+    expect(mock.requests).toHaveLength(1);
+    expect(await state()).toEqual(before);
+  });
+
   it('retains the partial stream response, provider error and usage across restart without dispatching', async () => {
     mock.setMode('stream-error');
     await submit();
@@ -636,6 +668,7 @@ describe('persistent chat and generation', () => {
     const generation = failed.generations[0];
     expect(generation).toMatchObject({
       status: 'failed', partialText: 'The lantern ', usage: { inputTokens: 321, outputTokens: 17 },
+      errorMessage: { key: 'provider.overloaded' },
       request: { response: { failure: 'provider_event_error', httpStatus: 200, streamDone: false,
         providerCode: 'overloaded_error', text: 'The lantern ', usage: { totalTokens: 338 } } },
     });
@@ -729,7 +762,7 @@ describe('persistent chat and generation', () => {
     const error = {
       status: 'failed',
       error: expect.stringContaining('HTTP 503'),
-      errorMessage: { key: 'errors.provider_service_failure', params: { status: 503 }, fallback: saved.job.error },
+      errorMessage: { key: 'provider.unavailable', params: { http: ' (HTTP 503)' }, fallback: saved.job.error },
     };
     expect(saved.job).toMatchObject(error);
     expect(saved.steps).toMatchObject([error]);

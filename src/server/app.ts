@@ -580,14 +580,20 @@ export async function createApp(options: {
     const apiKey = connection.chatgptAccountId ? '' : connectionKey(input, preview.endpoint, 'chat/completions');
     let response = '';
     let completion;
+    const testSeconds = 30;
+    const deadline = AbortSignal.timeout(testSeconds * 1000);
     try {
-      completion = await provider.stream(preview, apiKey, AbortSignal.timeout(30_000), text => { response += text; });
+      completion = await provider.stream(preview, apiKey, deadline, text => { response += text; });
     } catch (error) {
       // Diagnostics have no saved turn to retry or delete.
+      const diagnostic = error instanceof ProviderResponseError ? error.compatibleDiagnostic : undefined;
       if (error instanceof ProviderResponseError && error.unexpected) {
-        throw new AppError(500, 'request_failed', message('errors.request_could_not_be_completed'));
+        if (diagnostic && error.code === 'timeout' && deadline.aborted) {
+          throw new AppError(500, 'request_failed', message('provider.test_timeout', { seconds: testSeconds }));
+        }
+        throw new AppError(500, 'request_failed', diagnostic ?? message('errors.request_could_not_be_completed'));
       }
-      if (error instanceof AppError) {
+      if (error instanceof AppError && !diagnostic) {
         if (error.code === 'incomplete_stream') throw new AppError(502, error.code, message('errors.connection_test_incomplete_stream'));
         if (error.code === 'empty_response') throw new AppError(502, error.code, message('errors.connection_test_empty_response'));
       }

@@ -41,9 +41,14 @@ describe('provider reasoning stream', () => {
     expect(reply.join('')).toBe('The lantern flickers.');
   });
 
-  it('does not accept reasoning alone as a completed reply', async () => {
-    stream([{ reasoning: 'Only reasoning, with no reply.' }], '');
-    await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), vi.fn())).rejects.toMatchObject({ code: 'empty_response' });
+  it.each([
+    [{ reasoning: 'Only reasoning, with no reply.' }, ''],
+    [{ reasoning_content: 'Only reasoning.' }, ' \n '],
+    [{ reasoning_details: [{ type: 'reasoning.encrypted', data: 'private' }] }, ''],
+  ] as const)('reports reasoning without a usable reply for %j', async (delta, reply) => {
+    stream([delta], reply);
+    await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), vi.fn()))
+      .rejects.toMatchObject({ code: 'empty_response', localized: { key: 'provider.reasoning_only' } });
   });
 
   it('reports encrypted reasoning as activity without forwarding the data or signatures', async () => {

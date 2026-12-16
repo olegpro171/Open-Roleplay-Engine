@@ -3,6 +3,7 @@ import { AppError } from '../core/errors.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
 import type { RequestPreview, TokenUsage } from '../shared/contracts.js';
 import { providerErrorCodeSchema, type ResponseDetails, type ResponseFailure } from '../shared/request-response.js';
+import { compatibleFault, networkFailure } from './compatible-errors.js';
 
 export interface ProviderCompletion {
   finishReason: 'stop' | 'length';
@@ -20,8 +21,16 @@ const unexpectedDiagnostics = {
 } as const satisfies Partial<Record<ResponseFailure, import('../shared/localization.js').MessageKey>>;
 
 export class ProviderResponseError extends AppError {
-  constructor(code: ResponseFailure, diagnostic: LocalizedMessage, readonly details: ResponseDetails, readonly unexpected = false, status = 502) {
+  constructor(code: ResponseFailure, diagnostic: LocalizedMessage, readonly details: ResponseDetails,
+    private readonly protocol: Exchange['protocol'], readonly unexpected = false, status = 502) {
     super(status, code, diagnostic);
+  }
+
+  // Keep the caller's test, summary or suggestion wording for a plain
+  // empty reply. A more specific Chat Completions diagnosis takes priority.
+  get compatibleDiagnostic() {
+    if (this.protocol !== 'chat-completions' || this.localized?.key === 'errors.the_model_returned_no_text_the_turn_remains') return;
+    return this.localized;
   }
 }
 
@@ -51,12 +60,9 @@ export function providerFault(raw: unknown): ProviderFault | undefined {
   };
 }
 
-export function providerCode(raw: unknown) {
-  return providerFault(raw)?.code;
-}
-
 function parseFault(text: string) {
-  try { return providerFault(JSON.parse(text)); } catch { return undefined; }
+  // Distinguish a valid JSON reply with no error code from unreadable data.
+  try { return { fault: providerFault(JSON.parse(text)) }; } catch { return undefined; }
 }
 
 const errorByteLimit = 16_384;
@@ -82,7 +88,7 @@ async function readFault(reader: ReadableStreamDefaultReader<Uint8Array>, decode
   }
 }
 
-export async function readProviderFault(response: Response) {
+async function readErrorBody(response: Response) {
   if (!response.body) return undefined;
   const reader = response.body.getReader();
   try {
@@ -92,6 +98,12 @@ export async function readProviderFault(response: Response) {
     reader.releaseLock();
   }
 }
+
+export async function readProviderFault(response: Response) {
+  return (await readErrorBody(response))?.fault;
+}
+
+export class ModelCatalogTooLarge extends Error {}
 
 export async function readModelCatalog(response: Response, byteLimit: number): Promise<unknown> {
   if (!response.body) throw new Error('Missing model list.');
@@ -103,7 +115,7 @@ export async function readModelCatalog(response: Response, byteLimit: number): P
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > byteLimit) throw new Error('Model list too large.');
+      if (size > byteLimit) throw new ModelCatalogTooLarge();
       body += decoder.decode(value, { stream: true });
     }
     return JSON.parse(body + decoder.decode());
@@ -123,31 +135,40 @@ type Exchange = {
   onActivity?: ProviderActivity;
   httpFailure: (status: number, fault?: ProviderFault) => { diagnostic: LocalizedMessage; status?: number };
   invalidStream: LocalizedMessage;
-  allowMissingContentType?: boolean;
-  acceptJsonErrors?: boolean;
+  protocol: 'chat-completions' | 'responses';
 };
 
 export type ProviderStream = {
   details: ResponseDetails;
   fail: (code: ResponseFailure, diagnostic: LocalizedMessage, status?: number) => ProviderResponseError;
-  unexpected: (code: keyof typeof unexpectedDiagnostics) => ProviderResponseError;
+  unexpected: (code: keyof typeof unexpectedDiagnostics, diagnostic?: LocalizedMessage) => ProviderResponseError;
   text: (delta: string) => void;
   reasoning: (delta: string) => void;
+  encryptedReasoning: () => void;
 };
 
 /** Protocol decoders own the terminal marker, finish reason, and output selection. */
 export async function streamResponse(exchange: Exchange, consume: (data: string, stream: ProviderStream) => void): Promise<ProviderCompletion> {
   const { endpoint, body, apiKey, signal, onText, onReasoning } = exchange;
+  const compatible = exchange.protocol === 'chat-completions';
   const details: ResponseDetails = {};
   const fail = (code: ResponseFailure, diagnostic: LocalizedMessage, status?: number) =>
-    new ProviderResponseError(code, diagnostic, { ...details, failure: code }, false, status);
-  const unexpected = (code: keyof typeof unexpectedDiagnostics) =>
-    new ProviderResponseError(code, message(unexpectedDiagnostics[code]), { ...details, failure: code }, true);
-  const deadline = AbortSignal.timeout(300_000);
+    new ProviderResponseError(code, diagnostic, { ...details, failure: code }, exchange.protocol, false, status);
+  const unexpected = (code: keyof typeof unexpectedDiagnostics, diagnostic?: LocalizedMessage) =>
+    new ProviderResponseError(code, diagnostic ?? message(unexpectedDiagnostics[code]), { ...details, failure: code }, exchange.protocol, true);
+  const timeoutSeconds = 300;
+  const deadline = AbortSignal.timeout(timeoutSeconds * 1000);
   const dispatchSignal = AbortSignal.any([signal, deadline]);
-  const transportFailure = () => {
+  const transportFailure = (error?: unknown) => {
     const reason: unknown = dispatchSignal.reason;
-    return unexpected(reason instanceof DOMException && reason.name === 'TimeoutError' ? 'timeout' : 'transport_error');
+    if (reason instanceof DOMException && reason.name === 'TimeoutError') {
+      if (compatible && reason === deadline.reason) {
+        return unexpected('timeout', message('provider.timeout', { seconds: timeoutSeconds }));
+      }
+      return unexpected('timeout');
+    }
+    const diagnostic = compatible && !dispatchSignal.aborted ? networkFailure(error) : undefined;
+    return unexpected('transport_error', diagnostic);
   };
   let response: Response;
   try {
@@ -157,32 +178,38 @@ export async function streamResponse(exchange: Exchange, consume: (data: string,
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
       body: JSON.stringify(body),
     });
-  } catch { throw transportFailure(); }
+  } catch (error) { throw transportFailure(error); }
   details.httpStatus = response.status;
-  const rejectResponse = (fault?: ProviderFault) => {
+  const rejectResponse = (parsed: ReturnType<typeof parseFault>) => {
+    const fault = parsed?.fault;
     details.providerCode = fault?.code;
-    if (response.ok && !(exchange.acceptJsonErrors && fault?.code)) {
-      return fail('invalid_stream', exchange.invalidStream, exchange.acceptJsonErrors && fault ? 409 : 502);
+    if (response.ok && compatible) {
+      const diagnostic = compatibleFault(fault?.code) ?? (parsed ? message('provider.non_stream_json') : exchange.invalidStream);
+      return fail('invalid_stream', diagnostic);
     }
+    if (response.ok && !fault?.code) return fail('invalid_stream', exchange.invalidStream, fault ? 409 : 502);
     const failure = exchange.httpFailure(response.status, fault);
     return fail('provider_error', failure.diagnostic, failure.status);
   };
   const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-  const eventStream = mediaType === undefined ? exchange.allowMissingContentType : mediaType === 'text/event-stream';
+  const eventStream = mediaType === undefined ? !compatible : mediaType === 'text/event-stream';
   if (!response.ok || !response.body || !eventStream) {
-    throw rejectResponse(await readProviderFault(response));
+    throw rejectResponse(await readErrorBody(response));
   }
   details.streamDone = false;
   let buffer = '';
   let previousCR = false;
-  let detectJson = exchange.acceptJsonErrors;
+  let detectJson = !compatible;
   let outputLength = 0;
+  let hasReplyText = false;
   let reasoningLength = 0;
+  let encryptedReasoning = false;
   const stream: ProviderStream = {
     details, fail, unexpected,
     text(delta) {
       outputLength += delta.length;
       if (outputLength > 4_000_000) throw unexpected('response_limit');
+      hasReplyText ||= /\S/.test(delta);
       if (delta) onText(delta);
     },
     reasoning(delta) {
@@ -190,13 +217,17 @@ export async function streamResponse(exchange: Exchange, consume: (data: string,
       if (reasoningLength > 4_000_000) throw unexpected('response_limit');
       if (delta) onReasoning?.(delta);
     },
+    encryptedReasoning() {
+      encryptedReasoning = true;
+      exchange.onActivity?.('reasoning');
+    },
   };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   try {
     exchange.onActivity?.('processing');
     while (!details.streamDone) {
-      const item = await reader.read().catch(() => { throw transportFailure(); });
+      const item = await reader.read().catch(error => { throw transportFailure(error); });
       if (dispatchSignal.aborted) throw transportFailure();
       if (item.done) break;
       let chunk = decoder.decode(item.value, { stream: true });
@@ -230,7 +261,11 @@ export async function streamResponse(exchange: Exchange, consume: (data: string,
     }
     const { finishReason } = details;
     if (!details.streamDone || (finishReason !== 'stop' && finishReason !== 'length')) {
+      if (compatible) throw fail('incomplete_stream', message(details.streamDone ? 'provider.missing_finish' : 'provider.missing_done'));
       throw fail('incomplete_stream', message('errors.the_model_stream_ended_without_a_completed_response'));
+    }
+    if (compatible && !hasReplyText && (reasoningLength || encryptedReasoning)) {
+      throw fail('empty_response', message('provider.reasoning_only'));
     }
     if (outputLength === 0) throw fail('empty_response', message('errors.the_model_returned_no_text_the_turn_remains'));
     return { finishReason, usage: details.usage, details };

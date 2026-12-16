@@ -149,7 +149,9 @@ export class GenerationCoordinator {
     } catch (error) {
       if (this.stopping || operation.controller.signal.aborted) return;
       let diagnostic = error instanceof AppError ? error.localized ?? error.message : message("diagnostics.the_model_request_failed_or_timed_out_check");
-      if (drafting && error instanceof AppError && error.code === 'empty_response') diagnostic = message('impersonate.empty');
+      if (drafting && error instanceof AppError && error.code === 'empty_response') {
+        diagnostic = (error instanceof ProviderResponseError ? error.compatibleDiagnostic : undefined) ?? message('impersonate.empty');
+      }
       const finalUsage = error instanceof ProviderResponseError ? error.details.usage ?? null : usage;
       await recordFailure(operation.controller.signal, () => this.store.finish(id, 'failed', operation.stream.text, diagnostic, finalUsage));
       this.changed({ kind: 'chat', chatId, detail: 'state' });

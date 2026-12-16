@@ -147,6 +147,36 @@ it('shares a refresh, lets one observer cancel and persists the replacement pair
   expect(mock.revocation[0].get('token')).toBe('new-refresh');
 });
 
+const connectionError = (code: string) => async () => {
+  throw new TypeError('fetch failed', { cause: Object.assign(new Error('private refresh-token'), { code }) });
+};
+
+it.each([
+  ['connection', connectionError('private'), 'chatgpt.refresh_connection'],
+  ['DNS', connectionError('ENOTFOUND'), 'chatgpt.refresh_dns'],
+  ['refused connection', connectionError('ECONNREFUSED'), 'chatgpt.refresh_refused'],
+  ['reset connection', connectionError('ECONNRESET'), 'chatgpt.refresh_reset'],
+  ['connection timeout', connectionError('UND_ERR_CONNECT_TIMEOUT'), 'chatgpt.refresh_timeout'],
+  ['gateway timeout', async () => new Response('private', { status: 504 }), 'chatgpt.refresh_http_timeout'],
+  ['timeout', async () => { throw new DOMException('private refresh-token', 'TimeoutError'); }, 'chatgpt.refresh_timeout'],
+  ['invalid JSON', async () => new Response('private refresh-token'), 'chatgpt.refresh_invalid'],
+  ['missing tokens', async () => Response.json({ access_token: 'private' }), 'chatgpt.refresh_invalid'],
+  ['rate limit', async () => new Response('private', { status: 429 }), 'chatgpt.refresh_rate_limit'],
+  ['unknown rejection', async () => Response.json({ error: { code: 'private' } }, { status: 401 }), 'chatgpt.refresh_http'],
+  ['server error', async () => Response.json({ error: 'invalid_grant' }, { status: 502 }), 'chatgpt.refresh_service'],
+] as const)('reports a safe renewal diagnostic for %s and retains the session', async (_, refresh, key) => {
+  mock.expiresIn = 30;
+  const id = await login();
+  const before = readFileSync(credentialsFile());
+  mock.refresh = refresh;
+  const failure = await auth.token(id, signal).catch((error: unknown) => error);
+  expect(failure).toMatchObject({ code: 'chatgpt_auth_failed', status: 409, localized: { key } });
+  expect(JSON.stringify(failure)).not.toMatch(/private|refresh-token|access-token/);
+  expect(readFileSync(credentialsFile())).toEqual(before);
+  expect(auth.accounts()[0].signedIn).toBe(true);
+  expect(mock.exchanges).toHaveLength(2);
+});
+
 it('retains credentials on temporary failures and clears them after a terminal refresh rejection', async () => {
   mock.expiresIn = 30;
   const id = await login();

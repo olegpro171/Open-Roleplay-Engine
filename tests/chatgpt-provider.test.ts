@@ -115,10 +115,22 @@ describe('ChatGPT plan transport', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('distinguishes a model list timeout from a failed connection', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError(token));
+    await expect(discoverChatGPTModels(token, signal)).rejects.toMatchObject({
+      status: 502, localized: { key: 'chatgpt.catalog_unavailable' },
+    });
+    const timeout = AbortSignal.abort(new DOMException(token, 'TimeoutError'));
+    await expect(discoverChatGPTModels(token, timeout)).rejects.toMatchObject({
+      status: 502, localized: { key: 'chatgpt.catalog_timeout' },
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects a malformed signed-in catalog without reflecting its content', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ models: [{ slug: null, display_name: token, visibility: 'list' }] }));
     const failure = await discoverChatGPTModels(token, signal).catch((error: unknown) => error);
-    expect(failure).toMatchObject({ code: 'model_list_unavailable' });
+    expect(failure).toMatchObject({ code: 'model_list_unavailable', localized: { key: 'chatgpt.catalog_invalid' } });
     expect(JSON.stringify(failure)).not.toContain(token);
   });
 
@@ -218,7 +230,9 @@ describe('ChatGPT recovery', () => {
     ['subscription_sharing_usage_limit_exceeded', 429, 409, 'chatgpt.usage_limit'],
     ['context_length_exceeded', 400, 409, 'chatgpt.context_length'],
     ['rate_limit_exceeded', 429, 409, 'chatgpt.rate_limit'],
-    ['server_error', 500, 502, 'chatgpt.temporary'],
+    ['server_error', 500, 502, 'chatgpt.server_error'],
+    ['service_unavailable', 503, 502, 'chatgpt.temporary'],
+    ['overloaded_error', 503, 502, 'chatgpt.overloaded'],
     ['model_not_found', 404, 409, 'chatgpt.model_unavailable'],
   ] as const)('classifies %s consistently across envelopes', async (code, http, status, key) => {
     const error = { code, message: token };
@@ -236,6 +250,21 @@ describe('ChatGPT recovery', () => {
       expect(JSON.stringify(failure)).not.toContain(token);
     }
     expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it.each([
+    [400, 409, 'chatgpt.request_http'],
+    [408, 502, 'chatgpt.request_timeout'],
+    [503, 502, 'chatgpt.service_http'],
+    [504, 502, 'chatgpt.request_timeout'],
+  ] as const)('keeps HTTP %s when no recognized ChatGPT error code is available', async (http, status, key) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(token, { status: http }));
+    for (const run of [() => discoverChatGPTModels(token, signal), () => provider.stream(request, token, signal, vi.fn())]) {
+      const failure = await run().catch((error: unknown) => error);
+      expect(failure).toMatchObject({ status, localized: { key, params: { status: http } } });
+      expect(JSON.stringify(failure)).not.toContain(token);
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('recognizes rejected reasoning without reflecting arbitrary error fields', async () => {

@@ -31,13 +31,14 @@ export async function generateSummary(provider: Provider, request: RequestPrevie
     completion = result.completion;
   } catch (error) {
     if (signal.aborted) throw cancelled();
+    const diagnostic = error instanceof ProviderResponseError ? error.compatibleDiagnostic : undefined;
     if (error instanceof AppError && !(error instanceof ProviderResponseError && error.unexpected)) {
-      if (error.code === 'empty_response') throw new AppError(502, 'empty_summary', message("errors.the_summarizer_returned_no_usable_text"));
-      if (error.code === 'incomplete_stream') throw new AppError(502, 'incomplete_summary', message("errors.the_summary_stream_ended_before_completion_its_source"));
+      if (error.code === 'empty_response') throw new AppError(502, 'empty_summary', diagnostic ?? message("errors.the_summarizer_returned_no_usable_text"));
+      if (error.code === 'incomplete_stream') throw new AppError(502, 'incomplete_summary', diagnostic ?? message("errors.the_summary_stream_ended_before_completion_its_source"));
       throw error;
     }
     // Raw transport exceptions can contain credentials or upstream response bodies.
-    throw new AppError(502, 'summary_request_failed', message("errors.the_summary_request_failed_or_timed_out_its"));
+    throw new AppError(502, 'summary_request_failed', diagnostic ?? message("errors.the_summary_request_failed_or_timed_out_its"));
   }
   // Some injected providers do not expose an outcome. They must do so for summaries.
   if (signal.aborted) throw cancelled();

@@ -343,6 +343,31 @@ it.each(['permission', 'limit', 'context', 'temporary'])('applies Memory retry p
   validateContent(store.sqlite);
 });
 
+it('records a safe renewal failure in chat without dispatching the pending turn until explicit retry', async () => {
+  const { coordinator, store } = instance;
+  status = 401;
+  coordinator.start(store.snapshot().revision, randomUUID(), 'Wait.');
+  const pending = await idle();
+  const renew = mock.refresh;
+  mock.refresh = async () => new Response('private failure refresh-token', { status: 503 });
+  status = 200;
+  coordinator.start(pending.revision, randomUUID());
+  const failed = await idle();
+  const diagnostic = { key: 'chatgpt.refresh_service', params: { status: 503 } };
+  expect(failed.generations[0]).toMatchObject({
+    status: 'failed', errorMessage: diagnostic, request: { requestError: diagnostic },
+  });
+  expect(JSON.stringify(failed)).not.toMatch(/private failure|refresh-token/);
+  expect(failed.turns[0]).toMatchObject({ complete: false, user: { text: 'Wait.' } });
+  expect(requests).toHaveLength(1);
+  expect((await accounts()).accounts[0].signedIn).toBe(true);
+  validateContent(store.sqlite);
+  mock.refresh = renew;
+  coordinator.start(failed.revision, randomUUID());
+  expect((await idle()).turns[0].assistant.text).toBe(answer);
+  expect(requests.map(r => r.authorization)).toEqual(['Bearer access-token', 'Bearer new-access']);
+});
+
 it('renews a rejected session on explicit retry after restart without replaying the generation', async () => {
   status = 401;
   instance.coordinator.start(instance.store.snapshot().revision, randomUUID(), 'Wait.');

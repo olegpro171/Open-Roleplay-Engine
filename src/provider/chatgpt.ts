@@ -43,23 +43,27 @@ function planFailure(http: number, fault?: ProviderFault) {
       return stop(fault.reasoning ? 'chatgpt.reasoning_unsupported' : 'chatgpt.unsupported');
     case 'subscription_sharing_usage_unavailable': return temporary('chatgpt.usage_unavailable');
     case 'subscription_sharing_user_unavailable': return temporary('chatgpt.account_unavailable');
-    case 'service_unavailable':
-    case 'server_error':
-    case 'overloaded_error': return temporary('chatgpt.temporary');
+    case 'service_unavailable': return temporary('chatgpt.temporary');
+    case 'server_error': return temporary('chatgpt.server_error');
+    case 'overloaded_error': return temporary('chatgpt.overloaded');
   }
   if (http === 401) return stop('chatgpt.access_rejected');
   if (http === 403) return stop('chatgpt.permission');
   if (http === 429) return stop('chatgpt.usage_limit');
-  if (http === 408 || http >= 500) return temporary('chatgpt.temporary');
+  if (http === 408 || http === 504) return { diagnostic: message('chatgpt.request_timeout', { status: http }), status: 502 };
+  if (http >= 500) return { diagnostic: message('chatgpt.service_http', { status: http }), status: 502 };
+  if (http >= 400) return { diagnostic: message('chatgpt.request_http', { status: http }), status: 409 };
   return stop('chatgpt.unavailable');
 }
 
 export async function discoverChatGPTModels(accessToken: string, signal: AbortSignal): Promise<DiscoveredModel[]> {
   if (!accessToken) throw new AppError(409, 'model_list_unavailable', message('chatgpt.sign_in_required'));
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+  let response: Response | undefined;
   try {
     signal.throwIfAborted();
-    const response = await fetch(chatGPTEndpoint + '/models', {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]), redirect: 'error',
+    response = await fetch(chatGPTEndpoint + '/models', {
+      signal: deadline, redirect: 'error',
       headers: { Accept: 'application/json', Authorization: 'Bearer ' + accessToken },
     });
     const raw = response.ok ? await readModelCatalog(response, 8_000_000) : undefined;
@@ -86,7 +90,9 @@ export async function discoverChatGPTModels(accessToken: string, signal: AbortSi
     return [...result.values()];
   } catch (error) {
     if (error instanceof AppError) throw error;
-    throw new AppError(502, 'model_list_unavailable', message('errors.could_not_read_the_provider_s_model_list'));
+    const key = deadline.reason?.name === 'TimeoutError' ? 'chatgpt.catalog_timeout'
+      : response ? 'chatgpt.catalog_invalid' : 'chatgpt.catalog_unavailable';
+    throw new AppError(502, 'model_list_unavailable', message(key));
   }
 }
 
@@ -165,7 +171,7 @@ export class ChatGPTProvider implements Provider {
   async stream(request: RequestPreview, accessToken: string, signal: AbortSignal, onText: (text: string) => void,
     onReasoning?: (text: string) => void, onActivity?: ProviderActivity) {
     if (!accessToken) throw new AppError(409, 'provider_error', message('chatgpt.sign_in_required'));
-    if (request.endpoint !== chatGPTResponsesUrl) throw new AppError(409, 'provider_error', message('chatgpt.unavailable'));
+    if (request.endpoint !== chatGPTResponsesUrl) throw new AppError(409, 'provider_error', message('chatgpt.invalid_settings'));
     const { model, reasoning_effort } = request.body;
     if (reasoning_effort && !chatGPTReasoningEfforts(model).includes(reasoning_effort)) {
       throw new AppError(409, 'invalid_connection', message('chatgpt.reasoning_unsupported'));
@@ -176,7 +182,7 @@ export class ChatGPTProvider implements Provider {
     return streamResponse({
       endpoint: chatGPTResponsesUrl, body: chatGPTBody(request.body), apiKey: accessToken, signal, onText, onReasoning, onActivity,
       // Plan inference can omit Content-Type. Still require valid Responses events and a matching terminal answer.
-      allowMissingContentType: true, acceptJsonErrors: true, httpFailure: planFailure, invalidStream: message('chatgpt.invalid_stream'),
+      protocol: 'responses', httpFailure: planFailure, invalidStream: message('chatgpt.invalid_stream'),
     }, (data, stream) => {
       const { unexpected, text, reasoning } = stream;
       let raw: unknown;

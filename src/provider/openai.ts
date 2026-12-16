@@ -5,7 +5,8 @@ import { message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { z } from 'zod';
 import { connectionSchema, modelDiscoveryLimit, type DiscoveredModel, type RequestPreview, type TokenUsage } from '../shared/contracts.js';
-import { providerCode, readModelCatalog, streamResponse, type Provider, type ProviderActivity } from './stream.js';
+import { compatibleFault, httpFailureMessage, networkFailure } from './compatible-errors.js';
+import { ModelCatalogTooLarge, providerFault, readModelCatalog, readProviderFault, streamResponse, type Provider, type ProviderActivity } from './stream.js';
 
 export { ProviderResponseError, type Provider, type ProviderCompletion } from './stream.js';
 
@@ -43,25 +44,7 @@ function reportedUsage(raw: unknown): TokenUsage | undefined {
     ...(writes !== undefined && writes <= inputTokens - (cachedInputTokens ?? 0) ? { cacheWriteTokens: writes } : {}) };
 }
 
-function httpFailureMessage(status: number, hasApiKey: boolean, action: 'models' | 'generation'): LocalizedMessage {
-  if (status === 401) {
-    if (action === 'models') {
-      return message(hasApiKey ? 'errors.provider_models_key_rejected' : 'errors.provider_models_key_required');
-    }
-    return message(hasApiKey ? 'errors.provider_generation_key_rejected' : 'errors.provider_generation_key_required');
-  }
-  if (status === 403) {
-    return message(action === 'models' ? 'errors.provider_models_forbidden' : 'errors.provider_generation_forbidden');
-  }
-  if (status === 429) {
-    return message('errors.provider_rate_limit');
-  }
-  if (status >= 500 && status <= 599) {
-    return message('errors.provider_service_failure', { status });
-  }
-  return message(action === 'models' ? 'errors.provider_models_http_failure' : 'errors.provider_generation_http_failure', { status });
-}
-
+const modelListError = (diagnostic: LocalizedMessage) => new AppError(502, 'model_list_unavailable', diagnostic);
 const listedModelsSchema = z.object({
   data: z.array(z.object({
     id: connectionSchema.shape.model,
@@ -73,6 +56,9 @@ const listedModelsSchema = z.object({
 const nanoGptCatalogs = new Set(['/api/v1/models', '/api/subscription/v1/models', '/api/paid/v1/models']);
 
 export async function fetchModels(endpoint: string, apiKey: string): Promise<DiscoveredModel[]> {
+  const timeoutSeconds = 20;
+  const deadline = AbortSignal.timeout(timeoutSeconds * 1000);
+  let response: Response | undefined;
   try {
     const url = new URL(providerUrl(endpoint, 'models'));
     const openRouter = supportsPriceLookup(endpoint);
@@ -80,15 +66,21 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
     const catalogByteLimit = openRouter ? 8_000_000 : 2_000_000;
     const nanoGpt = (url.origin === 'https://api.nano-gpt.com' || url.origin === 'https://nano-gpt.com') && nanoGptCatalogs.has(url.pathname);
     if (nanoGpt) url.searchParams.set('detailed', 'true');
-    const response = await fetch(url.href, {
-      redirect: 'error', signal: AbortSignal.timeout(20_000),
+    response = await fetch(url.href, {
+      redirect: 'error', signal: deadline,
       headers: { Accept: 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
     });
     if (!response.ok) {
-      await response.body?.cancel();
-      throw new AppError(502, 'model_list_unavailable', httpFailureMessage(response.status, Boolean(apiKey), 'models'));
+      const fault = await readProviderFault(response);
+      throw modelListError(httpFailureMessage(response.status, Boolean(apiKey), 'models', fault?.code));
     }
-    const { data } = listedModelsSchema.parse(await readModelCatalog(response, catalogByteLimit));
+    const raw = await readModelCatalog(response, catalogByteLimit);
+    const list = listedModelsSchema.safeParse(raw);
+    if (!list.success) {
+      if (list.error.issues.some(issue => issue.code === 'too_big' && issue.origin === 'array')) throw new ModelCatalogTooLarge();
+      throw modelListError(compatibleFault(providerFault(raw)?.code) ?? message('provider.models_invalid'));
+    }
+    const { data } = list.data;
     const windows = new Map<string, number | null | undefined>();
     const prices = new Map<string, PricingRates>();
     for (const { id, context_length: window, available, pricing } of data) {
@@ -111,7 +103,12 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
     });
   } catch (error) {
     if (error instanceof AppError) throw error;
-    throw new AppError(502, 'model_list_unavailable', message("errors.could_not_read_the_provider_s_model_list"));
+    if (deadline.aborted) throw modelListError(message('provider.models_timeout', { seconds: timeoutSeconds }));
+    if (error instanceof ModelCatalogTooLarge) throw modelListError(message('provider.models_too_large'));
+    if (error instanceof SyntaxError || (response && !response.body)) throw modelListError(message('provider.models_invalid'));
+    const network = networkFailure(error);
+    if (network) throw modelListError(network);
+    throw modelListError(message(response ? 'errors.could_not_read_the_provider_s_model_list' : 'provider.models_connection'));
   }
 }
 
@@ -120,16 +117,17 @@ export class OpenAICompatibleProvider implements Provider {
     onReasoning?: (text: string) => void, onActivity?: ProviderActivity) {
     return streamResponse({
       endpoint: request.endpoint, body: request.body, apiKey, signal, onText, onReasoning, onActivity,
-      httpFailure: status => ({ diagnostic: httpFailureMessage(status, Boolean(apiKey), 'generation') }),
+      protocol: 'chat-completions',
+      httpFailure: (status, fault) => ({ diagnostic: httpFailureMessage(status, Boolean(apiKey), 'generation', fault?.code) }),
       invalidStream: message('errors.the_endpoint_did_not_return_a_chat_completions'),
-    }, (data, { details, fail, unexpected, text, reasoning }) => {
+    }, (data, { details, fail, unexpected, text, reasoning, encryptedReasoning }) => {
       if (data === '[DONE]') { details.streamDone = true; return; }
       let chunk: unknown;
       try { chunk = JSON.parse(data); } catch { throw unexpected('malformed_event'); }
       if (!chunk || typeof chunk !== 'object' || Array.isArray(chunk)) throw unexpected('malformed_event');
       if ('error' in chunk) {
-        details.providerCode = providerCode(chunk);
-        throw unexpected('provider_event_error');
+        details.providerCode = providerFault(chunk)?.code;
+        throw unexpected('provider_event_error', compatibleFault(details.providerCode));
       }
       if ('usage' in chunk && chunk.usage != null) details.usage = reportedUsage(chunk.usage) ?? details.usage;
       const rawChoices = (chunk as { choices?: unknown }).choices;
@@ -151,7 +149,7 @@ export class OpenAICompatibleProvider implements Provider {
         detail.type === 'reasoning.text' ? detail.text ?? '' : detail.type === 'reasoning.summary' ? detail.summary ?? '' : '',
       ).join('');
       if (thought) reasoning(thought);
-      else if (delta?.reasoning_details?.some(detail => detail.type === 'reasoning.encrypted')) onActivity?.('reasoning');
+      else if (delta?.reasoning_details?.some(detail => detail.type === 'reasoning.encrypted')) encryptedReasoning();
       if (delta?.content) text(delta.content);
     });
   }
