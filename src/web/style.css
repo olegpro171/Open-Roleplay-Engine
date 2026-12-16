@@ -881,6 +881,9 @@ a[href][data-pointer-pressed]{text-decoration:underline;text-decoration-thicknes
   border:2px solid var(--control-border);border-block-start-color:var(--accent);border-inline-end-color:var(--accent);
   animation:preparation-spin 1s linear infinite;
 }
+:root:is([data-theme="light"],[data-theme="porcelain"]) .preparation-spinner{
+  border-block-end-color:var(--surface-raised);border-inline-start-color:var(--surface-raised);
+}
 @keyframes preparation-spin{to{transform:rotate(1turn)}}
 @keyframes preparation-appear{from{opacity:0}}
 .timeline-layout{display:grid;grid-template-columns:36px minmax(0,1fr)}
