@@ -182,7 +182,7 @@ After an automatic update or channel switch, changes to a source launcher entry 
 
 For development use `start-dev.bat` or `./start-dev.sh` with system npm and Node 22.14+ within major 22 or Node 24. These entries install locked dependencies when the package files or runtime change and build into the checkout's `dist/` every time. They prefer cached packages and install replacements separately. If a required download fails, the existing `node_modules` stays intact and startup stops. Retry when connected or return to the matching package files and runtime to use the previous install offline.
 
-Development and source startup share the established database settings and language packs. Stop the running session before rebuilding. Watch mode is described in the development guide.
+Development and source startup share the established database settings and language packs. Stop the ORE server before rebuilding. ChatGPT Desktop can stay open. Its [connector processes](#chatgpt-desktop-setup) can reconnect after a source rebuild. Watch mode is described in the development guide.
 
 The POSIX launcher and installed start/recovery entries require system Perl 5 and its core modules for process and lock ownership. The Bash launcher targets x64 and arm64 on macOS 13.5 or newer and on Linux with glibc 2.28 or newer and kernel 4.18 or newer. The builder uses Bash, Git, curl, tar, awk, sed, ps and a SHA-256 utility (`shasum` or `sha256sum`). It also uses `getconf` to identify glibc on Linux. On a headless machine, run `ORE_OPEN_BROWSER=0 ./ORE-source-launcher.sh` and use the printed address.
 

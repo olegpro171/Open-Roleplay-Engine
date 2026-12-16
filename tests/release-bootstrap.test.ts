@@ -149,12 +149,34 @@ esac
     expect(readFileSync(join(f.home, 'data/sentinel'), 'utf8')).toBe('saved user data');
     expect(readFileSync(join(f.home, 'languages/sentinel'), 'utf8')).toBe('saved language pack');
   });
-  it('leaves a legacy running development snapshot in place', () => {
+  it('rebuilds the local tree with desktop bridges still running for multiple databases', () => {
+    const f = fixture(true);
+    controlledBuild(f);
+    writeFileSync(join(f.home, 'start.command'), '#!/bin/bash\nexit 99\n');
+    const home = realpathSync(f.home);
+    const node = `${home}/runtime/${f.runtime}/bin/node`;
+    writeFileSync(join(f.bin, 'ps'), `#!/bin/bash
+cat <<'PROCESSES'
+  ${node} ${home}/data/roleplay.sqlite.operator/ore.mjs
+${node} /other folder/Архив #2.db.operator/ore.mjs
+PROCESSES
+`, { mode: 0o755 });
+    const result = spawnSync(join(f.source, 'ORE-source-launcher.sh'), {
+      encoding: 'utf8', timeout: 15000,
+      env: { ...process.env, ORE_SKIP_UPDATE: '0', PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
+    });
+    const logs = join(f.home, 'logs');
+    const report = readdirSync(logs).find(name => name.startsWith('source-build.'));
+    expect(result.status, result.stdout + result.stderr + (report ? readFileSync(join(logs, report), 'utf8') : '')).toBe(0);
+    expect(readFileSync(join(f.home, 'started'), 'utf8')).toBe('started');
+  }, 20_000);
+  it('leaves a legacy running development snapshot in place even alongside a bridge', () => {
     const f = fixture(true);
     writeFileSync(join(f.home, 'start.command'), '#!/bin/bash\nexit 99\n');
     const home = realpathSync(f.home);
     const command = `${home}/runtime/${f.runtime}/bin/node ${home}/app/dev-example/scripts/release/portable-launch.mjs`;
-    writeFileSync(join(f.bin, 'ps'), `#!/bin/bash\nprintf '%s\\n' '${command}'\n`, { mode: 0o755 });
+    const bridge = `${home}/runtime/${f.runtime}/bin/node /data/story.sqlite.operator/ore.mjs`;
+    writeFileSync(join(f.bin, 'ps'), `#!/bin/bash\nprintf '%s\\n' '${bridge}' '${command}' '${bridge}'\n`, { mode: 0o755 });
     const result = f.run(['--local-development', f.home]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Stop the running development session before rebuilding.');

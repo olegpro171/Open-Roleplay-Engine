@@ -77,12 +77,19 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 if [ "$mode" = '--local-development' ] && [ -f "$ore_home/start.command" ]; then
-  # Before upgrading an existing installation, its old start.command does not
-  # hold the build lock. Look for its private runtime before replacing files.
+  # Older start.command entries lack the build lock. Desktop clients keep
+  # their standalone bridge alive across server restarts, so exempt only
+  # the private Node + absolute <database>.operator/ore.mjs invocation.
   processes=$(ps -ww -ax -o command=) || fail 'Could not check for an older running development session.'
-  if ORE_DEV_HOME="$ore_home" awk '{ sub(/^ +/, ""); if (index($0, ENVIRON["ORE_DEV_HOME"] "/runtime/") == 1) found=1 } END { exit !found }' <<< "$processes"; then
-    fail 'Stop the running development session before rebuilding.'
-  fi
+  ORE_DEV_HOME="$ore_home" awk '
+    BEGIN { prefix = ENVIRON["ORE_DEV_HOME"] "/runtime/" }
+    { sub(/^ +/, "") }
+    index($0, prefix) == 1 {
+      command = substr($0, length(prefix) + 1)
+      if (command ~ /^node-v[0-9.]+-(darwin|linux)-(arm64|x64)\/bin\/node \/.+\.operator\/ore\.mjs$/) next
+      exit 1
+    }
+  ' <<< "$processes" || fail 'Stop the running development session before rebuilding.'
 fi
 export TMPDIR="$stage" TMP="$stage" TEMP="$stage"
 for ore_setting in ${!npm_config_@} ${!NPM_CONFIG_@}; do unset "$ore_setting"; done
