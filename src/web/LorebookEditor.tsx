@@ -1,4 +1,3 @@
-import { InlineNotice } from './InlineNotice';
 import type { LibrarySaveReceipt } from './LibraryDraft';
 import { SaveInPlaceShortcut, savesInPlace } from './SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from './editor-field-keys';
@@ -6,8 +5,8 @@ import { flushSync } from 'react-dom';
 import { compareInsertionOrder, rankLoreEntry } from '../core/lore-entry-order';
 import { moveListItem } from './useListReorder';
 import { parseLibraryJson } from './library-import-json';
-import { LibraryImport } from './LibraryImport';
-import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from './localization';
+import { LibraryImport, LibraryImportError } from './LibraryImport';
+import { LocalizedError, formatMessage, type MessageText, errorText, t, message as msg, useLocale, locale } from './localization';
 import { validationMessage } from '../shared/localization-validation';
 import type { z } from 'zod';
 import { entryNumberFields, entryNumberKey, LoreEntryFields } from './LoreEntryFields';
@@ -55,7 +54,7 @@ export function LoreDiagnostics({ diagnostics }: { diagnostics: LoreDiagnostic[]
 export function LorebookImport({ leadingAction, revision, busy, run }: { leadingAction: ReactNode; revision: number; busy: boolean; run: Run }) {
   useLocale();
   const [review, setReview] = useState<{ preview: LoreImportPreview; value: unknown; revision: number; requestId: string; filename: string } | null>(null);
-  const [error, setError] = useTextState(''), [reading, setReading] = useState(false), [attempted, setAttempted] = useState(false);
+  const [error, setError] = useState<MessageText>(''), [reading, setReading] = useState(false), [attempted, setAttempted] = useState(false);
   const attempt = useRef(0);
   useEffect(() => () => { attempt.current++; }, []);
   return <>
@@ -70,7 +69,7 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
       } catch (failure) { if (attempt.current === current) setError(errorText(failure, msg("lorebook_editor.could_not_read_this_lorebook"))); }
       finally { if (attempt.current === current) setReading(false); }
     }} /></div>
-    {error && <InlineNotice message={error} />}
+    {error && <LibraryImportError message={error} />}
     {review && <div className="lore-import-review"><h3>{t("character_import.review", { name: review.preview.book.name })}</h3><p className="small">{t("lorebook_editor.format_entries_enabled", { filename: review.filename, format: review.preview.format, length: review.preview.book.entries.length, length2: review.preview.book.entries.filter(entry => entry.enabled).length })}</p><p className="small">{t("lorebook_editor.scan_depth_messages_lore_cap_tokens_recursion", { scanDepth: review.preview.book.scanDepth, value: review.preview.book.tokenBudget.toLocaleString(locale()), value2: review.preview.book.recursiveScanning ? t("interface.on") : t("interface.off") })}</p><LoreDiagnostics diagnostics={review.preview.diagnostics} />
       <p className="small muted">{t("lorebook_editor.import_creates_a_new_book_select_it")}</p>
       {review.revision !== revision && !attempted && <ConditionWarning message={msg("lorebook_editor.the_library_changed_select_the_file_again")} />}

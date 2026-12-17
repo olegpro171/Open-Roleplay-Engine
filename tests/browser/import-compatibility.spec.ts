@@ -49,6 +49,78 @@ test('reviews missing V3 fields before importing the PNG, a standalone book and 
   expect((await library(page)).personas).toEqual(expect.arrayContaining(['Visitor', 'Historian'].map(name => expect.objectContaining({ name, description: '' }))));
 });
 
+const invalidBook = { entries: Array.from({ length: 150 }, (_, id) => ({
+  id, keys: [false], content: false, enabled: 'true', insertion_order: '0', case_sensitive: 'false',
+  priority: '1', selective: 'true', secondary_keys: [false], constant: 'false', position: 99, use_regex: 'false',
+})) };
+
+test('keeps the Library usable while a rejected import has many errors', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await start(page);
+  const input = libraryImportInput(page, 'Import character');
+  await input.setInputFiles(json(card));
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  const saved = page.getByRole('heading', { name: 'Keeper', exact: true });
+  await expect(saved).toBeVisible();
+  const before = await library(page);
+  await input.setInputFiles(json({ ...card, data: { ...card.data, character_book: invalidBook } }));
+  const alert = page.getByRole('alert');
+  await expect(alert).toBeVisible();
+  await expect(saved).toBeInViewport({ ratio: 1 });
+  const details = alert.getByRole('button', { name: 'Review import errors' });
+  await details.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Import errors' });
+  const issues = dialog.getByRole('listitem');
+  await expect(issues).toHaveCount(11);
+  await expect(issues.filter({ hasText: 'position' })).toContainText('1–150');
+  await expect(issues.last()).not.toBeInViewport();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('End');
+  await expect(issues.last()).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: 'Dismiss' })).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(details).toBeFocused();
+  await input.setInputFiles(json(card));
+  await expect(page.getByRole('heading', { name: 'Review Keeper' })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  expect((await library(page)).revision).toBe(before.revision);
+});
+
+test('bounds a long import failure even when the response has no structured issues', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await start(page);
+  const message = Array.from({ length: 100 }, (_, i) => `entries.${i}.position: Choose a valid value.`).join('; ');
+  await page.route('**/library/characters/preview', route => route.fulfill({ status: 400, json: { message } }));
+  await libraryImportInput(page, 'Import character').setInputFiles(json(card));
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText(message);
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Tags', exact: true })).toBeInViewport({ ratio: 1 });
+  const text = alert.getByRole('paragraph');
+  await text.press('End');
+  await expect.poll(() => text.evaluate(node => node.scrollTop > 0 && node.scrollTop + node.clientHeight >= node.scrollHeight - 1)).toBe(true);
+});
+
+test('reviews field errors for standalone lorebooks and memory presets independently', async ({ page }) => {
+  await start(page);
+  const before = await library(page);
+  const details = page.getByRole('button', { name: 'Review import errors' });
+  const dialog = page.getByRole('dialog', { name: 'Import errors' });
+  await selectLibraryCategory(page, 'Lorebooks');
+  await libraryImportInput(page, 'Lorebook JSON file').setInputFiles(json(invalidBook));
+  await details.click();
+  await expect(dialog).toContainText('1–150 · position');
+  await dialog.getByRole('button', { name: 'Dismiss' }).click();
+  await selectLibraryCategory(page, 'Memory presets');
+  await expect(details).toHaveCount(0);
+  await libraryImportInput(page, 'Import memory preset').setInputFiles(json({}));
+  await details.click();
+  await expect(dialog).toContainText('minTail');
+  await expect(dialog).toContainText('batchSize');
+  await expect(dialog).not.toContainText('position');
+  expect((await library(page)).revision).toBe(before.revision);
+});
+
 test('groups repeated validation failures and shows Russian compatibility notices across themes', async ({ page }, testInfo) => {
   await start(page);
   const before = await library(page);
@@ -73,6 +145,20 @@ test('groups repeated validation failures and shows Russian compatibility notice
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 840 });
       await error.screenshot({ path: testInfo.outputPath(`${theme}-error-${width}.png`) });
+    }
+    await input.setInputFiles(json({ ...card, data: { ...card.data, character_book: invalidBook } }));
+    const details = page.getByRole('button', { name: 'Показать ошибки импорта' });
+    const errors = page.getByRole('dialog', { name: 'Ошибки импорта' });
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expect(details).toBeInViewport({ ratio: 1 });
+      await details.focus();
+      await page.screenshot({ path: testInfo.outputPath(`${theme}-summary-${width}.png`) });
+      await details.press('Enter');
+      await expect(errors).toContainText('Записи лорбука 1–150 · position');
+      await expect(errors.getByRole('button', { name: 'Закрыть' })).toBeInViewport({ ratio: 1 });
+      await errors.screenshot({ path: testInfo.outputPath(`${theme}-errors-${width}.png`) });
+      await page.keyboard.press('Escape');
     }
     await input.setInputFiles(json(card));
     await page.getByRole('button', { name: /Замечания о совместимости/ }).click();

@@ -294,6 +294,8 @@ export const russianMessages = {
   "library_import.close": "Закрыть импорт",
   "library_import.drop_here": "Перетащите файл сюда или нажмите для выбора",
   "library_import.one_file": "Выберите один файл.",
+  "library_import.review_errors": "Показать ошибки импорта",
+  "library_import.errors": "Ошибки импорта",
   "library_import.character_description": "Импорт карточки персонажа V1/V2/V3.",
   "library_import.persona_description": "Импорт резервной копии персон SillyTavern или JSON-файла с именем и описанием.",
   "library_import.lorebook_description": "Импорт лорбука V2/V3 или файла World Info из SillyTavern.",

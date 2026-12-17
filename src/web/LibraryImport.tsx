@@ -5,7 +5,19 @@ import { createPortal } from 'react-dom';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
-import { t, useLocale } from './localization';
+import { t, useLocale, type MessageText } from './localization';
+import { WarningMessages } from './WarningDialog';
+
+export function LibraryImportError({ message }: { message: MessageText }) {
+  useLocale();
+  if (typeof message === 'string' || !('issues' in message) || message.issues.length < 2) {
+    return <div className="library-import-error"><InlineNotice message={message} /></div>;
+  }
+  return <div role="alert">
+    <WarningMessages label={t('library_import.review_errors')} title={t('library_import.errors')}
+      messages={message.issues.map(issue => ({ issues: [issue] }))} />
+  </div>;
+}
 
 /** File selection only; validation and import/recovery remain with the caller. */
 export function LibraryImport({ label, dialogTitle = label, description, inputLabel = label, accept, disabled, triggerRef, renderTrigger, libraryShortcut, onChange }: {

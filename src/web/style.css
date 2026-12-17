@@ -1885,6 +1885,7 @@ button.text-link>.ui-icon{width:14px;height:14px}
   .library-desktop-heading{display:flex;align-items:center;gap:6px;min-height:44px}
 }
 .library-empty-guide{margin:16px 0 0}
+.library-import-error .inline-notice > p{max-block-size:min(6lh,20dvh);overflow:auto}
 .library-list-header :is(.library-toolbar > button,.library-browse-controls > .library-search input,.library-sort .select-trigger,.tag-filter-trigger){
   font-size:14px
 }

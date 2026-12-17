@@ -1,7 +1,6 @@
-import { InlineNotice } from './InlineNotice';
 import { ConditionWarning, WarningDialog } from './WarningDialog';
-import { LibraryImport } from './LibraryImport';
-import { LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale } from './localization';
+import { LibraryImport, LibraryImportError } from './LibraryImport';
+import { LocalizedError, formatMessage, type MessageText, errorText, t, message as msg, useLocale } from './localization';
 import { newId } from './uuid';
 import { CroppedPicture, PictureSquare } from './Pictures';
 import { characterCardLimits } from '../shared/character-card-limits';
@@ -16,7 +15,7 @@ type FileReview = CharacterImportReview & { digest: string };
 type Pending = { file: File; review: FileReview; requestId: string; policy: TagPolicy; uncertain: boolean };
 export function CharacterImport({ revision, busy, run, imported, leadingAction, hidden }: { leadingAction?: ReactNode; hidden?: boolean; revision: number; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; imported: (result: CharacterImportResult, missing: boolean) => void }) {
   useLocale();
-  const [pending, setPending] = useState<Pending | null>(null), [working, setWorking] = useState(false), [error, setError] = useTextState('');
+  const [pending, setPending] = useState<Pending | null>(null), [working, setWorking] = useState(false), [error, setError] = useState<MessageText>('');
   const attempt = useRef(0), submitting = useRef(false), analysisAbort = useRef<AbortController | null>(null);
   useEffect(() => () => { attempt.current++; analysisAbort.current?.abort(); }, []);
   async function analyze(file: File, requestId: string = newId()) {
@@ -81,11 +80,11 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
         <button type="button" disabled={busy || working || (!pending.uncertain && pending.review.revision !== revision) || Boolean(pending.review.tags.modes[pending.policy].blocked) || pending.review.picture?.status === 'error'} onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
         {!pending.uncertain && <button type="button" className="quiet" disabled={working || busy} onClick={() => { attempt.current++; analysisAbort.current?.abort(); setPending(null); setError(''); }}>{t("character_import.cancel")}</button>}
       </TagImportActions>
-    </div>}{error && !pending?.uncertain && <InlineNotice message={error} />}
+    </div>}{error && !pending?.uncertain && <LibraryImportError message={error} />}
     {error && pending?.uncertain && <WarningDialog message={msg('character_import.the_acknowledgement_is_uncertain_the_import_may')} close={() => setError('')}
       actions={() => <button type="button" className="secondary" disabled={working || busy}
         onClick={() => void commit()}>{t("character_import.retry_reviewed_character_import")}</button>}>
-      <p>{error}</p>
+      <p>{formatMessage(error)}</p>
     </WarningDialog>}
     </section>}
   </>;

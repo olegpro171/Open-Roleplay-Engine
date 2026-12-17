@@ -273,6 +273,8 @@ export const englishMessages = {
   "library_import.close": "Close import",
   "library_import.drop_here": "Drop file here or click to browse",
   "library_import.one_file": "Choose one file at a time.",
+  "library_import.review_errors": "Review import errors",
+  "library_import.errors": "Import errors",
   "library_import.character_description": "Import Character Card V1/V2/V3.",
   "library_import.persona_description": "Import a SillyTavern persona backup or a name/description JSON file.",
   "library_import.lorebook_description": "Import a V2/V3 lorebook or a SillyTavern World Info file.",

@@ -12,7 +12,7 @@ import { finishEditorFieldOnEnter } from './editor-field-keys';
 import { DisclosureSummary } from './DisclosureSummary';
 import { moveListItem, useListReorder } from './useListReorder';
 import { parseLibraryJson } from './library-import-json';
-import { LibraryImport } from './LibraryImport';
+import { LibraryImport, LibraryImportError } from './LibraryImport';
 import { ActionMenu } from './ActionMenu';
 import { LibrarySearchField } from './LibrarySearchField';
 import type { MessageText } from './localization';
@@ -632,7 +632,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
     <Fragment key={section}>
     {!editorOpen && emptyGuide && <p className="muted library-empty-guide">{t(emptyGuide)}</p>}
     <FloatingWarningActions><LoreDiagnostics diagnostics={diagnostics} /></FloatingWarningActions>
-    {!editorOpen && importFailure?.section === section && <InlineNotice message={importFailure.message} />}
+    {!editorOpen && importFailure?.section === section && <LibraryImportError message={importFailure.message} />}
     {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}
     {section === 'chats' ? <>
       <div className="library-list chat-list">
