@@ -91,6 +91,7 @@ import { ChatBehaviorSettings } from './chat-behavior.js';
 import { Languages } from './languages.js';
 import { dirname } from 'node:path';
 import { languageLimits, localeSchema, MessageError } from '../shared/localization.js';
+import { ImportValidationError } from '../core/import-validation.js';
 import { validationMessage } from '../shared/localization-validation.js';
 import { summaryFileBytes, summaryFileSchema, summaryImportCommandSchema, summaryUploadBytes } from '../shared/summary-file.js';
 import { portableDownloadFilename } from '../shared/downloads.js';
@@ -323,6 +324,7 @@ export async function createApp(options: {
     }
   });
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ImportValidationError) return reply.code(error.status).send({ code: error.code, message: error.message, issues: error.issues });
     if (error instanceof AppError) return reply.code(error.status).send({ code: error.code, message: error.message, ...(error.localized ? { localized: error.localized } : {}), ...(error instanceof BackupValidationError ? { details: error.details } : {}) });
     if (error instanceof ZodError) return reply.code(400).send({ code: 'invalid_input', message: error.issues.map((issue) => `${issue.path.join('.') || 'Input'}: ${issue.message}`).join('; '), issues: error.issues.slice(0, 100).map(issue => ({ path: issue.path.join('.'), localized: validationMessage(issue) })) });
     const status = (error as { statusCode?: number }).statusCode;
@@ -780,7 +782,7 @@ export async function createApp(options: {
     const value = readCardFile(input.base64);
     let items;
     try { items = importPersonas(value); }
-    catch (error) { if (error instanceof ZodError) throw error; throw new AppError(400, 'invalid_card', error instanceof MessageError ? error.localized : error instanceof Error ? error.message : message("errors.invalid_card")); }
+    catch (error) { if (error instanceof ZodError || error instanceof AppError) throw error; throw new AppError(400, 'invalid_card', error instanceof MessageError ? error.localized : error instanceof Error ? error.message : message("errors.invalid_card")); }
     const ids = store.importLibrary(input.revision, input.kind, items); coordinator.changed({ kind: 'library' }); return { ids };
   });
   async function reviewCharacterCard(parsed: ReturnType<typeof readCharacterCardFile>, reply: FastifyReply) {

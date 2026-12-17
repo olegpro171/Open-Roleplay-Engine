@@ -107,6 +107,44 @@ describe('authenticated lorebook API', () => {
     expect(f.calls).toEqual([]);
   });
 
+  it('groups repeated errors by source position without exposing map keys or committing partial imports', async () => {
+    const f = await fixture();
+    const before = f.store.libraries();
+    const entries = Array.from({ length: 150 }, (_, i) => ({
+      content: syntheticSecret, enabled: i === 2 ? true : 'false', keys: [], insertion_order: i,
+    }));
+    const value = { spec: 'lorebook_v3', data: { entries } };
+    const base64 = Buffer.from(JSON.stringify({ spec: 'chara_card_v3', data: { name: 'Keeper', character_book: value.data } })).toString('base64');
+    for (const response of [
+      await f.request('POST', '/api/library/characters/preview', { base64 }),
+      await f.request('POST', '/api/library/import', { base64, revision: before.revision, kind: 'characters' }),
+      await f.request('POST', '/api/library/lorebooks/preview', { value }),
+      await f.request('POST', '/api/library/lorebooks/import', { value, revision: before.revision, requestId: randomUUID() }),
+    ]) {
+      expect(response.statusCode).toBe(400);
+      expect(response.body).not.toContain(syntheticSecret);
+      expect(response.json<unknown>()).toMatchObject({ issues: [
+        { location: { params: { positions: '1–2, 4–150' } }, localized: { key: 'importErrors.boolean' } },
+      ] });
+    }
+    const item = { content: 'Secret', constant: true, enabled: false };
+    const mixed = await f.request('POST', '/api/library/lorebooks/import', {
+      value: { entries: { [syntheticSecret]: item, second: item } }, revision: before.revision, requestId: randomUUID(),
+    });
+    expect(mixed.statusCode).toBe(400);
+    expect(mixed.body).not.toContain(syntheticSecret);
+    expect(mixed.json<unknown>()).toMatchObject({ issues: [{ location: { params: { positions: '1–2' } } }] });
+    const personas = { personas: { valid: 'First', [syntheticSecret]: 'Second' }, persona_descriptions: { [syntheticSecret]: false } };
+    const invalid = await f.request('POST', '/api/library/import', {
+      kind: 'personas', revision: before.revision, base64: Buffer.from(JSON.stringify(personas)).toString('base64'),
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.body).not.toContain(syntheticSecret);
+    expect(invalid.json<unknown>()).toMatchObject({ issues: [{ location: { params: { positions: '2' } } }] });
+    expect(f.store.libraries()).toEqual(before);
+    expect(f.calls).toEqual([]);
+  });
+
   it('returns useful invalid-import errors without mutation and preserves unexpected write failures as 500', async () => {
     const f = await fixture();
     const before = f.store.libraries(), chatBefore = f.store.snapshot();

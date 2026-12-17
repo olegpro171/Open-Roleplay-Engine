@@ -391,14 +391,19 @@ describe('lorebook boundary validation', () => {
     expect(() => imported({ ...fixtures.v2, entries: [entry] })).toThrow();
   });
 
-  it('requires V3 use_regex and extensions, accepts optional typed V2 regex', () => {
-    const v3 = structuredClone(fixtures.v3);
-    const entry: Record<string, unknown> = { ...v3.data.entries[0] };
-    delete entry.use_regex;
-    expect(() => imported({ ...v3, data: { ...v3.data, entries: [entry] } })).toThrow();
-    expect(() => imported({ spec: 'lorebook_v3', data: { entries: [] } })).toThrow();
-    delete entry.extensions;
-    expect(() => imported({ ...v3, data: { ...v3.data, entries: [{ ...entry, use_regex: false }] } })).toThrow();
+  it('fills omitted V3 fields while rejecting malformed supplied values and preserving explicit regex', () => {
+    const entry = { keys: ['gate'], content: 'Gate', enabled: true, insertion_order: 0 };
+    const v3 = (extra: Record<string, unknown>) => ({ spec: 'lorebook_v3', data: { entries: [{ ...entry, ...extra }, fixtures.v3.data.entries[0]] } });
+    const result = imported(v3({}));
+    expect(result.book.entries.map(e => e.useRegex)).toEqual([false, true]);
+    expect(exportLorebook(result.book)).toMatchObject({ data: { extensions: {}, entries: [
+      { ...entry, use_regex: false, extensions: {} }, fixtures.v3.data.entries[0],
+    ] } });
+    expect(imported({ spec: 'lorebook_v3', data: { entries: [] } }).book.entries).toEqual([]);
+    for (const invalid of [{ use_regex: null }, { use_regex: 'false' }, { extensions: null }, { extensions: [] }]) {
+      expect(() => imported(v3(invalid))).toThrow();
+    }
+    expect(() => imported({ spec: 'lorebook_v3', data: { entries: [], extensions: null } })).toThrow();
     expect(first(imported({ ...fixtures.v2, entries: [{ ...fixtures.v2.entries[0], use_regex: true }] }).book).useRegex).toBe(true);
   });
 

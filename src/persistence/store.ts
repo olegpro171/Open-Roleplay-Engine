@@ -37,7 +37,7 @@ import { hasPromptMarker } from '../shared/library.js';
 import { readCharacterAlternateGreetings, characterLabel, characterSchema, libraryCharacterSchema, libraryPersonaSchema, personaSchema, defaultPrompt, defaultInstructions, editSelectionsSchema, selectionsSchema, type Character, type LibraryCharacter, type LibraryPersona, type ChatSummary, type ImportedTurn, type LibraryKind, type LibrarySnapshot, type Persona, type PromptPreset, type Saved, type UnchangedLibrary, type PromptSources } from '../shared/library.js';
 import { lorebookSchema, loreDiagnosticSchema, type Lorebook, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
 import { importCharacterLorebook, importLorebook, loreCompatibility, markLoreEdits } from '../core/lorebook-formats.js';
-import { assertCharacterSourceDepth, importCharacter } from '../core/cards.js';
+import { assertCharacterSourceDepth, cardInstructionNotices, importCharacter } from '../core/cards.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { semanticFingerprint, unchangedLoreEntries } from '../core/lorebook.js';
 import * as schema from './schema.js';
@@ -1101,13 +1101,13 @@ export class Store {
     const raw = z.record(z.string(), z.unknown()).parse(value);
     const data = raw.spec === 'chara_card_v2' || raw.spec === 'chara_card_v3' ? z.record(z.string(), z.unknown()).parse(raw.data) : raw;
     const book = data.character_book == null ? null : parseImport(() => importCharacterLorebook(data.character_book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
-    return { card, book, tags: readEmbeddedTags(raw) };
+    return { card, book, tags: readEmbeddedTags(raw), notices: cardInstructionNotices(card) };
   }
   previewCard(value: unknown): CharacterImportReview {
-    const { card, book, tags } = this.analyzeCard(value);
+    const { card, book, tags, notices } = this.analyzeCard(value);
     return { revision: this.libraryRevision(), name: card.name, description: card.description,
       book: book ? { name: book.book.name, entries: book.book.entries.length } : null,
-      diagnostics: book?.diagnostics ?? [], tags: this.tags.review(tags) };
+      diagnostics: [...notices, ...(book?.diagnostics ?? [])], tags: this.tags.review(tags) };
   }
   replayCard(requestId: string, value: unknown, policy: TagPolicy, artwork?: PictureImportIntent) {
     // Most commands are new. Avoid serializing large source metadata for legacy
@@ -1126,7 +1126,7 @@ export class Store {
     const recorded = this.replayCard(requestId, value, policy, artwork);
     if (recorded.found) return recorded.result;
     // Card/book analysis is read-only and stays outside the write transaction.
-    const { card, book: preview, tags } = this.analyzeCard(value);
+    const { card, book: preview, tags, notices } = this.analyzeCard(value);
     return this.loreCommand(expected, requestId, command, parseResult, () => {
       const bookId = preview ? this.saveLibrary(this.libraryRevision(), 'lorebooks', preview.book) : null;
       const resolved = this.tags.resolveInTransaction(tags, policy);
@@ -1136,7 +1136,7 @@ export class Store {
         this.pictures.apply(id, { mode: 'replace', crop: prepared.crop }, prepared);
       }
       return { ...(artwork ? { picture: { saved: artwork.mode === 'retain' && Boolean(artwork.digest) } } : {}), ids: [id], books: preview && bookId ? [{ id: bookId, name: preview.book.name, entries: preview.book.entries.length }] : [],
-        diagnostics: preview && bookId ? this.savedLoreDiagnostics(preview, bookId) : [], tags: resolved.report };
+        diagnostics: [...notices, ...(preview && bookId ? this.savedLoreDiagnostics(preview, bookId) : [])], tags: resolved.report };
     });
   }
   duplicateConnection(expected: number, connectionId: string) {

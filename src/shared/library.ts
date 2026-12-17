@@ -79,7 +79,7 @@ export function readCharacterAlternateGreetings(card: Pick<Character, 'alternate
   const source = card.source;
   const data = source?.spec === 'chara_card_v2' || source?.spec === 'chara_card_v3' ? source.data : source;
   const value = data && typeof data === 'object' && 'alternate_greetings' in data ? data.alternate_greetings : [];
-  return alternateGreetingsSchema.safeParse(value);
+  return alternateGreetingsSchema.safeParse(value ?? []);
 }
 export type PromptPreset = z.infer<typeof promptSchema>;
 export type PromptBlock = z.infer<typeof promptBlockSchema>;

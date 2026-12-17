@@ -1,6 +1,6 @@
 import { localizedMessageSchema, message, type LocalizedMessage } from '../shared/localization';
 import { z } from 'zod';
-const issueSchema = z.array(z.object({ path: z.string().max(2000), localized: localizedMessageSchema })).max(100);
+const issueSchema = z.array(z.object({ path: z.string().max(2000), location: localizedMessageSchema.optional(), localized: localizedMessageSchema })).max(100);
 let epoch: string | null = null;
 let changed = false;
 export function datasetChanged() { return changed; }

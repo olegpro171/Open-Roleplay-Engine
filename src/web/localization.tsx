@@ -6,7 +6,7 @@ import { ApiError } from './api';
 import { englishPack, languagePackSchema, languageStatusSchema, localizedMessageSchema, message, validateTranslations, type LanguagePack, type LanguageStatus, type LocalizedMessage, type MessageKey, type MessageParameters } from '../shared/localization';
 
 export { message };
-export type MessageText = string | LocalizedMessage | { issues: { path: string; localized: LocalizedMessage }[] };
+export type MessageText = string | LocalizedMessage | { issues: NonNullable<ApiError['issues']> };
 export class LocalizedError extends Error {
   constructor(readonly localized: LocalizedMessage) { super(localized.fallback); }
 }
@@ -39,8 +39,9 @@ export function formatMessage(value: MessageText | null | undefined): string {
   if (typeof value === 'string') return value;
   if ('issues' in value) return value.issues.map(issue => {
     const explanation = formatMessage(issue.localized);
-    return issue.path ? t('validation.field', { field: issue.path, message: explanation }) : explanation;
-  }).join('; ');
+    const field = formatMessage(issue.location ?? issue.path);
+    return field ? t('validation.field', { field, message: explanation }) : explanation;
+  }).join(value.issues.some(issue => issue.location) ? ' ' : '; ');
   let params = value.params;
   if ((value.key === 'validation.type' || value.key === 'language.invalidType') && typeof params?.expected === 'string') {
     const type = validationTypes.get(params.expected);

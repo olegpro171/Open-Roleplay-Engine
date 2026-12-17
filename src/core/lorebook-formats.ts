@@ -1,5 +1,6 @@
 import { MessageError, message, diagnosticMessage, type MessageKey } from '../shared/localization.js';
 import { z } from 'zod';
+import { parseImported } from './import-validation.js';
 import {
   LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorebookSchema, newLoreEntry,
   type Lorebook, type LoreDiagnostic, type LoreEntry, type LoreImportPreview,
@@ -20,17 +21,22 @@ const entryFields = {
   selective: z.boolean().optional(), secondary_keys: keysSchema.optional(), constant: z.boolean().optional(),
   position: z.enum(['before_char', 'after_char']).optional(), use_regex: z.boolean().optional(),
 };
-const v2EntrySchema = z.object(entryFields).passthrough();
-const v3EntrySchema = v2EntrySchema.extend({ extensions: objectSchema, use_regex: z.boolean() });
+// Passthrough metadata must never hide another format's activation or ordering fields.
+// World Info explicitly supports both regex spellings, standard books only use use_regex.
+const misplaced = z.never().optional();
+const standardEntrySchema = z.object({
+  ...entryFields, key: misplaced, keysecondary: misplaced, disable: misplaced,
+  order: misplaced, uid: misplaced, caseSensitive: misplaced, useRegex: misplaced,
+}).passthrough();
 const bookFields = {
   name: z.string().max(100).optional(), description: z.string().max(100_000).optional(),
   scan_depth: depthSchema.optional(), token_budget: z.number().int().min(0).max(1_000_000).optional(),
   recursive_scanning: z.boolean().optional(), extensions: objectSchema.default({}),
 };
-const v2BookSchema = z.object({ ...bookFields, entries: z.array(v2EntrySchema).max(LOREBOOK_ENTRY_LIMIT) }).passthrough();
-const v3BookSchema = z.object({ ...bookFields, extensions: objectSchema, entries: z.array(v3EntrySchema).max(LOREBOOK_ENTRY_LIMIT) }).passthrough();
+const standardBookSchema = z.object({ ...bookFields, entries: z.array(standardEntrySchema).max(LOREBOOK_ENTRY_LIMIT) }).passthrough();
 
 const worldEntrySchema = z.object({
+  keys: misplaced, secondary_keys: misplaced, enabled: misplaced, insertion_order: misplaced, case_sensitive: misplaced,
   content: z.string().max(100_000), key: keysSchema.optional(), keysecondary: keysSchema.optional(),
   uid: externalIdSchema.optional(), id: externalIdSchema.optional(), name: z.string().max(200).optional(),
   comment: z.string().max(100_000).optional(), constant: z.boolean().optional(),
@@ -39,16 +45,26 @@ const worldEntrySchema = z.object({
   caseSensitive: z.boolean().nullable().optional(), scanDepth: depthSchema.nullable().optional(),
   depth: depthSchema.optional(), role: z.union([z.enum(['system', 'user', 'assistant']), z.number().int().min(0).max(2)]).nullable().optional(),
   use_regex: z.boolean().optional(), useRegex: z.boolean().optional(),
-  selectiveLogic: z.number().int().min(0).max(3).optional(),
-  probability: z.number().min(0).max(100).optional(), useProbability: z.boolean().optional(),
-  group: z.string().max(100_000).optional(), groupOverride: z.boolean().optional(),
-  groupWeight: z.number().finite().optional(), useGroupScoring: z.boolean().nullable().optional(),
-  sticky: depthSchema.optional(), cooldown: depthSchema.optional(), delay: depthSchema.optional(),
-  vectorized: z.boolean().optional(), matchWholeWords: z.boolean().nullable().optional(),
-  excludeRecursion: z.boolean().optional(), preventRecursion: z.boolean().optional(),
-  delayUntilRecursion: z.union([z.boolean(), depthSchema]).optional(),
+  selectiveLogic: z.number().int().min(0).max(3).nullish(),
+  // Some exporters write null for unset, inactive metadata. Preserve it with a notice.
+  probability: z.number().min(0).max(100).nullish(), useProbability: z.boolean().nullish(),
+  group: z.string().max(100_000).nullish(), groupOverride: z.boolean().nullish(),
+  groupWeight: z.number().finite().nullish(), useGroupScoring: z.boolean().nullish(),
+  sticky: depthSchema.nullish(), cooldown: depthSchema.nullish(), delay: depthSchema.nullish(),
+  vectorized: z.boolean().nullish(), matchWholeWords: z.boolean().nullish(),
+  excludeRecursion: z.boolean().nullish(), preventRecursion: z.boolean().nullish(),
+  delayUntilRecursion: z.union([z.boolean(), depthSchema]).nullish(),
   extensions: objectSchema.optional(),
-}).passthrough();
+}).passthrough().superRefine((entry, ctx) => {
+  for (const [first, second] of [['use_regex', 'useRegex'], ['uid', 'id']] as const) {
+    if (entry[first] !== undefined && entry[second] !== undefined && entry[first] !== entry[second]) {
+      const localized = message('importErrors.conflicting_lorebook_fields_and', { first, second });
+      ctx.addIssue({ code: 'custom', message: localized.fallback, params: { localized } });
+    }
+  }
+});
+const worldBookSettings = z.object(bookFields);
+const worldEntries = z.object({ entries: z.array(worldEntrySchema) });
 
 function object(value: unknown, key: MessageKey = 'importErrors.lorebook_object'): JsonObject {
   const result = objectSchema.safeParse(value);
@@ -116,8 +132,8 @@ function simpleControls(content: string): Partial<Controls> {
   return result;
 }
 
-function standardBook(raw: JsonObject, format: 'v2' | 'v3', createId: () => string): Lorebook {
-  const data = (format === 'v3' ? v3BookSchema : v2BookSchema).parse(raw);
+function standardBook(raw: JsonObject, createId: () => string): Lorebook {
+  const data = parseImported(standardBookSchema, raw);
   return {
     name: label(data.name, 'Imported lorebook', 100), description: data.description ?? '',
     scanDepth: data.scan_depth ?? 4, tokenBudget: data.token_budget ?? 2048, recursiveScanning: data.recursive_scanning ?? false,
@@ -137,24 +153,25 @@ function rawEntries(raw: JsonObject): unknown[] {
   return raw.entries;
 }
 
-function consistentAlias(raw: JsonObject, first: string, second: string) {
-  if (present(raw, first) && present(raw, second) && raw[first] !== raw[second]) throw new MessageError(message("importErrors.conflicting_lorebook_fields_and", { first: String(first), second: String(second) }));
-  return raw[first] ?? raw[second];
+function worldEntryPairs(entries: unknown): [string | undefined, unknown][] {
+  if (Array.isArray(entries)) return entries.map(entry => [undefined, entry]);
+  if (!entries || typeof entries !== 'object') throw new MessageError(message('importErrors.lorebook_entries'));
+  // Enumerate the copied JSON directly. Parsing the map as a Zod record drops a key
+  // named "__proto__" before its entry can be validated, saved or exported.
+  return Object.entries(entries);
 }
 
 function worldBook(raw: JsonObject, createId: () => string): Lorebook {
-  const settings = v2BookSchema.omit({ entries: true }).parse(raw);
-  const entryPairs: [string | undefined, unknown][] = Array.isArray(raw.entries)
-    ? raw.entries.map(entry => [undefined, entry])
-    : Object.entries(object(raw.entries, 'importErrors.lorebook_world_entries'));
+  const entryPairs = worldEntryPairs(raw.entries);
+  const settings = parseImported(worldBookSettings, raw);
   if (entryPairs.length > LOREBOOK_ENTRY_LIMIT) throw new MessageError(message("importErrors.lorebooks_may_contain_at_most_2000_entries"));
+  const { entries } = parseImported(worldEntries, { entries: entryPairs.map(([, value]) => value) });
   return {
     name: label(settings.name, 'Imported lorebook', 100), description: settings.description ?? '',
     scanDepth: settings.scan_depth ?? 4, tokenBudget: settings.token_budget ?? 2048, recursiveScanning: settings.recursive_scanning ?? false,
     entries: entryPairs.map(([mapKey, value], index) => {
-      const source = object(value), data = worldEntrySchema.parse(value);
-      const useRegex = consistentAlias(source, 'use_regex', 'useRegex');
-      const externalId = consistentAlias(source, 'uid', 'id');
+      const source = object(value), data = entries[index];
+      const externalId = data.uid ?? data.id;
       let role: LoreEntry['role'] = null;
       if (data.role === 0 || data.role === 'system') role = 'system';
       if (data.role === 1 || data.role === 'user') role = 'user';
@@ -162,11 +179,11 @@ function worldBook(raw: JsonObject, createId: () => string): Lorebook {
       return {
         ...newLoreEntry(createId()), name: entryName(source, data.key ?? [], index), comment: data.comment ?? '',
         keys: data.key ?? [], secondaryKeys: data.keysecondary ?? [], content: data.content, enabled: !data.disable,
-        constant: data.constant ?? false, selective: data.selective ?? false, useRegex: useRegex === true,
+        constant: data.constant ?? false, selective: data.selective ?? false, useRegex: data.use_regex ?? data.useRegex ?? false,
         caseSensitive: data.caseSensitive ?? false, insertionOrder: data.order ?? 0, priority: data.priority ?? 0,
         placement: data.position === 0 ? 'before_char' : data.position === 4 ? 'history' : 'after_char',
         role, depth: data.depth ?? 0, scanDepth: data.scanDepth ?? null, ...simpleControls(data.content),
-        ...(externalId === undefined ? {} : { externalId: externalIdSchema.parse(externalId) }),
+        ...(externalId === undefined ? {} : { externalId }),
         source: { raw: source, ...(mapKey === undefined ? {} : { mapKey }) },
       };
     }),
@@ -191,22 +208,29 @@ export function importLorebook(value: unknown, createId: () => string, embeddedF
       const entry = object(value, 'importErrors.lorebook_entry_object');
       const standard = present(entry, 'keys') || present(entry, 'insertion_order') || present(entry, 'enabled');
       const legacy = present(entry, 'key') || present(entry, 'uid') || present(entry, 'disable') || present(entry, 'order');
-      if (standard && legacy) throw new MessageError(message("importErrors.ambiguous_entry_mixes_standard_and_world_info_field"));
       return standard ? 'v2' : legacy ? 'world_info' : 'unknown';
     }));
     if (styles.has('v2') && styles.has('world_info')) throw new MessageError(message("importErrors.ambiguous_lorebook_mixes_standard_and_world_info_entries"));
     if (styles.has('world_info') && styles.has('unknown')) throw new MessageError(message("importErrors.legacy_world_info_array_entries_must_identify_their"));
     format = styles.has('world_info') ? 'world_info' : 'v2';
   } else {
-    object(raw.entries, 'importErrors.lorebook_entries');
     format = 'world_info';
   }
   if (present(raw, 'data') && objectSchema.safeParse(raw.data).success && present(object(raw.data), 'entries') && !present(raw, 'spec')) {
     throw new MessageError(message("importErrors.ambiguous_lorebook_contains_both_nested_and_root_book"));
   }
-  const parsed = format === 'world_info' ? worldBook(data, createId) : standardBook(data, format, createId);
+  const parsed = format === 'world_info' ? worldBook(data, createId) : standardBook(data, createId);
   const book = lorebookSchema.parse({ ...parsed, source: { raw, format } });
-  return { format, book, diagnostics: loreCompatibility(book) };
+  // Report defaults once during import. They are not ongoing prompt diagnostics.
+  const diagnostics: LoreDiagnostic[] = [];
+  if (format === 'v3') {
+    if (!present(data, 'extensions')) diagnostics.push({ code: 'default_book_extensions', ...diagnosticMessage(message('importErrors.bookExtensions')) });
+    const missing = (field: string) => book.entries.filter(entry => entry.source && !present(entry.source.raw, field)).length;
+    const extensions = missing('extensions'), regex = missing('use_regex');
+    if (extensions) diagnostics.push({ code: 'default_entry_extensions', ...diagnosticMessage(message('importErrors.entryExtensions', { count: extensions })) });
+    if (regex) diagnostics.push({ code: 'default_literal_keys', ...diagnosticMessage(message('importErrors.literalKeys', { count: regex })) });
+  }
+  return { format, book, diagnostics: [...diagnostics, ...loreCompatibility(book)] };
 }
 
 export function importCharacterLorebook(value: unknown, characterName: string, createId: () => string, format: 'v2' | 'v3'): LoreImportPreview {

@@ -1,5 +1,7 @@
-import { message } from '../shared/localization.js';
-import { MessageError } from '../shared/localization.js';
+import { z } from 'zod';
+import { diagnosticMessage, message, MessageError } from '../shared/localization.js';
+import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions.js';
+import { parseImported } from './import-validation.js';
 import { readCharacterAlternateGreetings, characterSchema, libraryCharacterSchema, personaSchema, type Character, type LibraryCharacter, type Persona } from '../shared/library.js';
 import type { Lorebook } from '../shared/lorebook.js';
 import { exportLorebook } from './lorebook-formats.js';
@@ -13,17 +15,28 @@ export function assertCharacterSourceDepth(source: unknown) {
   }
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new MessageError(message("importErrors.expected_a_card_json_object"));
-  return value as Record<string, unknown>;
+  if (!isObject(value)) throw new MessageError(message('importErrors.expected_a_card_json_object'));
+  return value;
 }
 export function importCharacter(value: unknown): Character {
   const source = object(value);
-  if (source.spec !== undefined && !['chara_card_v2', 'chara_card_v3'].includes(source.spec as string)) throw new MessageError(message("importErrors.only_legacy_character_card_v2_and_v3_cards"));
+  if (source.spec !== undefined && source.spec !== 'chara_card_v2' && source.spec !== 'chara_card_v3') throw new MessageError(message("importErrors.only_legacy_character_card_v2_and_v3_cards"));
   const data = source.spec === 'chara_card_v2' || source.spec === 'chara_card_v3' ? object(source.data) : source;
   const fields = Object.fromEntries(['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example'].map(key => [key, data[key] ?? '']));
-  return characterSchema.parse({ ...fields, ...(data.alternate_greetings !== undefined ? { alternate_greetings: data.alternate_greetings } : {}), source });
+  if (data.alternate_greetings !== undefined) fields.alternate_greetings = data.alternate_greetings ?? [];
+  return parseImported(characterSchema, { ...fields, source });
 }
+
+export function cardInstructionNotices(card: Character) {
+  const invalid: string[] = cardInstructionFields.filter(field => !readCardInstruction(card, field).success);
+  if (!readCharacterDepthPrompt(card).success) invalid.push('extensions.depth_prompt');
+  return invalid.map(field => ({ code: 'invalid_card_instruction', field, ...diagnosticMessage(message('importErrors.invalidInstruction')) }));
+}
+
 export function exportCharacter(card: LibraryCharacter, linkedBook?: Lorebook | null): Record<string, unknown> {
   const original = card.source ?? {};
   const oldData = original.spec === 'chara_card_v2' || original.spec === 'chara_card_v3' ? object(original.data) : original;
@@ -52,16 +65,32 @@ export function exportCharacter(card: LibraryCharacter, linkedBook?: Lorebook | 
   }
   return result;
 }
+
+// Keep the external keys intact, including names shared with Object.prototype.
+const personaMap = z.custom<Record<string, unknown>>(isObject, {
+  params: { localized: message('validation.type', { expected: 'object' }) },
+});
+const personaMaps = z.object({ personas: personaMap, persona_descriptions: personaMap.default({}) });
+const personaBackup = z.object({
+  personas: z.array(z.object({
+    name: personaSchema.shape.name,
+    record: z.object({ description: personaSchema.shape.description.nullish() }).nullish(),
+  }).transform(({ name, record }) => ({ name, description: record?.description ?? '' }))),
+});
+
 export function importPersonas(value: unknown): Persona[] {
   const data = object(value);
   if (data.personas !== undefined) {
-    const names = object(data.personas), descriptions = object(data.persona_descriptions);
+    const { personas: names, persona_descriptions: descriptions } = parseImported(personaMaps, data);
     const entries = Object.entries(names);
     if (entries.length === 0 || entries.length > 1000) throw new MessageError(message("importErrors.import_between_1_and_1000_personas_at_a"));
-    return entries.map(([key, name]) => personaSchema.parse({ name, description: descriptions[key] ? object(descriptions[key]).description ?? '' : '' }));
+    const personas = entries.map(([key, name]) => ({
+      name, record: Object.hasOwn(descriptions, key) ? descriptions[key] : undefined,
+    }));
+    return parseImported(personaBackup, { personas }).personas;
   }
   const card = data.spec === 'chara_card_v2' || data.spec === 'chara_card_v3' ? object(data.data) : data;
-  return [personaSchema.parse({ name: card.name, description: card.description ?? '' })];
+  return [parseImported(personaSchema, { name: card.name, description: card.description ?? '' })];
 }
 export function exportPersona(persona: Persona) {
   return { personas: { 'roleplay-persona.png': persona.name }, persona_descriptions: { 'roleplay-persona.png': { description: persona.description, position: 0, depth: 2, role: 0 } }, default_persona: null };
