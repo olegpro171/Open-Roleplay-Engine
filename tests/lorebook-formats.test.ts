@@ -23,6 +23,26 @@ function first(book: Lorebook) {
 }
 
 describe('lorebook format import and roundtrip', () => {
+  it.each(['v2', 'v3'] as const)('uses after-character placement for legacy %s strings and retains them until edited', format => {
+    const positions = ['1', '', '0', 'before_char', 'after_char'];
+    const raw = { extensions: {}, entries: positions.map((position, i) => ({
+      keys: ['tower'], enabled: true, content: 'Tower', insertion_order: i, position, extensions: {}, use_regex: false,
+    })) };
+    const source = format === 'v3' ? { spec: 'lorebook_v3', data: raw } : raw;
+    const { book, diagnostics } = imported(source);
+    expect(book.entries.map(e => e.placement)).toEqual(['after_char', 'after_char', 'after_char', 'before_char', 'after_char']);
+    expect(diagnostics).toMatchObject([{ code: 'default_entry_position', localized: { params: { count: 3 } } }]);
+    expect(loreCompatibility(book)).toEqual([]);
+    expect(exportLorebook(book)).toEqual(source);
+    const changed = markLoreEdits(book, { ...book, entries: book.entries.map((e, i) => i === 0
+      ? { ...e, placement: 'before_char' } : { ...e, content: 'Edited' }) });
+    const output = exportLorebook(changed);
+    expect(entries(format === 'v3' ? data(output) : output).map(e => e.position)).toEqual(['before_char', '', '0', 'before_char', 'after_char']);
+    expect(imported(output).book.entries.map(e => e.placement)).toEqual(changed.entries.map(e => e.placement));
+    const converted = exportLorebook(book, format === 'v3' ? 'v2' : 'v3');
+    expect(entries(format === 'v3' ? converted : data(converted)).map(e => e.position)).toEqual(book.entries.map(e => e.placement));
+  });
+
   it.each([
     ['v2', fixtures.v2], ['v3', fixtures.v3], ['world_info', fixtures.worldInfo],
   ] as const)('preserves complete %s fixture metadata and external identities', (format, source) => {
@@ -270,6 +290,7 @@ describe('meaningful compatibility notices', () => {
     const result = imported({ entries: [standardEntry({ selectiveLogic: 2,
       extensions: { excludeRecursion: true, depth: 4, weight: 30 } })] });
     expect(result.diagnostics).toEqual([]);
+    expect(loreCompatibility({ ...result.book, entries: [{ ...first(result.book), selective: true, secondaryKeys: [] }] })).toEqual([]);
     const changed = { ...result.book, recursiveScanning: true,
       entries: [{ ...first(result.book), selective: true, secondaryKeys: ['fog'], priority: 40, placement: 'history' as const }] };
     expect(loreCompatibility(changed).map(item => item.field)).toEqual([
@@ -380,7 +401,7 @@ describe('lorebook boundary validation', () => {
   it.each([
     { keys: 'wrong' }, { secondary_keys: 'comma,separated' }, { enabled: 'true' }, { content: 123 },
     { insertion_order: '1' }, { extensions: [] }, { use_regex: 'false' }, { case_sensitive: null },
-    { selective: 1 }, { constant: null }, { position: 'history' }, { priority: 'high' },
+    { selective: 1 }, { constant: null }, { position: 'history' }, { position: '4' }, { position: 0 }, { position: null }, { priority: 'high' },
   ])('rejects malformed standard entry fields: %j', invalid => {
     expect(() => imported({ ...fixtures.v2, entries: [{ ...fixtures.v2.entries[0], ...invalid }] })).toThrow();
   });

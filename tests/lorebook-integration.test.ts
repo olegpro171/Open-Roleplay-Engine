@@ -65,6 +65,30 @@ function measure(snapshot: Pick<ChatSnapshot, 'connection' | 'settings' | 'turns
 }
 
 describe('frozen lore across request and memory representations', () => {
+  it('requires only primary keys for saved selective entries until secondary keys are supplied', async () => {
+    const f = fixture([
+      loreEntry('empty', { selective: true, secondaryKeys: [], content: 'The vault opens.' }),
+      loreEntry('missing-primary', { selective: true, keys: ['moon'], content: 'Moonlight.' }),
+      loreEntry('missing-secondary', { selective: true, secondaryKeys: ['moon'], content: 'Moon gate.' }),
+      loreEntry('filtered', { selective: true, content: '@@exclude_keys ancient-key\nFiltered.' }),
+    ], defaultPrompt, [{ user: 'ancient-key', assistant: 'A reply.', complete: true }]);
+    const snapshot = await f.withLore();
+    const contents = measure(snapshot).body.messages.map(m => m.content);
+    expect(contents).toContain('The vault opens.');
+    const character = contents.findIndex(text => text.includes('Description'));
+    expect(character).toBeGreaterThanOrEqual(0);
+    expect(contents[character + 1]).toBe('The vault opens.');
+    expect(snapshot.loreResolution?.outcomes.map(o => o.reason)).toEqual(['keyword', 'no_match', 'secondary_condition', 'exclude_keys']);
+    expect(snapshot.sources.lorebook?.entries[0]).toMatchObject({ selective: true, secondaryKeys: [] });
+    expect(f.snapshot().loreState?.entries).toEqual({});
+    const { id, revision: _revision, ...book } = f.store.libraries().lorebooks[0];
+    book.entries[0].secondaryKeys = ['moon'];
+    f.store.saveLibrary(f.store.libraryRevision(), 'lorebooks', book, id);
+    const updated = await f.withLore();
+    expect(updated.loreResolution?.outcomes[0].reason).toBe('secondary_condition');
+    expect(measure(updated).body.messages.map(m => m.content)).not.toContain('The vault opens.');
+  });
+
   it('can trace first primary triggers without changing saved lore or advancing match state', async () => {
     const f = fixture([
       loreEntry('literal', { keys: ['absent', '{{char}}'], scanDepth: 2, content: 'A hidden letter.' }),

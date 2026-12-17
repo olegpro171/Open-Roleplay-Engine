@@ -27,6 +27,9 @@ export const lorebookSchema = z.object({
   if (JSON.stringify(book).length > LOREBOOK_FILE_LIMIT * 3 + 1_000_000) ctx.addIssue({ code: 'custom', message: 'The normalized book exceeds its storage limit.' });
 });
 export type LoreEntry = z.infer<typeof loreEntrySchema>;
+export function requiresSecondaryMatch(entry: LoreEntry): boolean {
+  return entry.selective && entry.secondaryKeys.length > 0 && !entry.constant && !entry.useRegex;
+}
 export type Lorebook = z.infer<typeof lorebookSchema>;
 export type LorePlacement = typeof lorePlacements[number];
 export const loreDiagnosticSchema = z.object({ code: z.string(), message: z.string(), localized: localizedMessageSchema.optional(), entryId: z.string().optional(), field: z.string().optional() });

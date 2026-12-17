@@ -753,7 +753,7 @@ export async function createApp(options: {
       store.previewCard(parsed.value);
       prepared = await pictures.process(parsed.artwork);
     }
-    const result = store.importCard(input.revision, requestId, parsed.value, input.tagPolicy, artwork, prepared);
+    const result = store.importCard(input.revision, requestId, parsed.value, input.tagPolicy, artwork, prepared, parsed.diagnostics);
     coordinator.changed({ kind: 'library' }); return result;
   }
   async function handleCardUpload<T>(request: FastifyRequest, reply: FastifyReply, action: (card: Awaited<ReturnType<typeof readCharacterCardUpload>>) => Promise<T>) {
@@ -786,7 +786,7 @@ export async function createApp(options: {
     const ids = store.importLibrary(input.revision, input.kind, items); coordinator.changed({ kind: 'library' }); return { ids };
   });
   async function reviewCharacterCard(parsed: ReturnType<typeof readCharacterCardFile>, reply: FastifyReply) {
-    const review = store.previewCard(parsed.value);
+    const review = store.previewCard(parsed.value, parsed.diagnostics);
     if (!parsed.artwork) return { ...review, picture: { status: 'none' } };
     try { return { ...review, picture: { status: 'ready', image: await previewPicture(parsed.artwork, reply) } }; }
     catch (error) {

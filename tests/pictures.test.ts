@@ -57,6 +57,8 @@ it('keeps whole PNG artwork, JSON bytes and expanded/base64 metadata limits inde
     const compressed = pngChunk(type, Buffer.concat([Buffer.from('chara\0'), type === 'zTXt' ? Buffer.from([0]) : Buffer.from([1,0,0,0]), deflateSync(expanded)]));
     const png = Buffer.concat([image.subarray(0,-12), compressed, image.subarray(-12)]);
     expect(() => readCharacterCardFile(png.toString('base64'))).toThrow('could not be decoded');
+    const duplicate = Buffer.concat([original.subarray(0, -12), compressed, original.subarray(-12)]);
+    expect(readCharacterCardFile(duplicate.toString('base64'))).toMatchObject({ value: source, diagnostics: [{ code: 'duplicate_card_metadata' }] });
   }
   expect(() => readCharacterCardFile(Buffer.from(' '.repeat(2_000_001)).toString('base64'))).toThrow('JSON cards');
   expect(() => readCharacterCardFile(Buffer.alloc(10_000_001).toString('base64'))).toThrow('10 MB');

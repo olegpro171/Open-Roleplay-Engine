@@ -38,6 +38,53 @@ async function fixture() {
 }
 
 describe('authenticated lorebook API', () => {
+  it('reviews, saves and replays only the first of two different embedded books', async () => {
+    const f = await fixture();
+    const entries = Array.from({ length: 212 }, (_, i) => ({
+      keys: ['tower'], content: 'Tower', enabled: true, insertion_order: i, selective: true, secondary_keys: [], position: i < 150 ? '1' : '',
+    }));
+    const source = { spec: 'chara_card_v2', data: { ...characterFields, character_book: { entries } } };
+    const other = { ...source, data: { ...source.data, character_book: { entries: [{ ...entries[0], content: 'Other version' }] } } };
+    const base64 = cardPng(cardPng(await quadrantPicture(), source), other).toString('base64');
+    const before = f.store.libraries();
+    const review = await f.request('POST', '/api/library/characters/preview', { base64 });
+    expect(review.statusCode, review.body).toBe(200);
+    expect(review.json()).toMatchObject({ book: { entries: 212 }, diagnostics: [
+      { code: 'duplicate_card_metadata', localized: { params: { keyword: 'chara' } } },
+      { code: 'default_entry_position', localized: { params: { count: 212 } } },
+    ] });
+    expect(f.store.libraries()).toEqual(before);
+    const command = { kind: 'characters', revision: before.revision, requestId: randomUUID(), base64 };
+    const saved = await f.request('POST', '/api/library/import', command);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().diagnostics).toEqual(review.json().diagnostics);
+    expect((await f.request('POST', '/api/library/import', command)).json()).toEqual(saved.json());
+    const library = f.store.libraries();
+    expect(library.characters).toMatchObject([{ source }]);
+    expect(library.lorebooks).toHaveLength(1);
+    expect(library.lorebooks[0].entries).toHaveLength(212);
+    expect(library.lorebooks[0].entries.every(e => e.placement === 'after_char' && e.selective && e.secondaryKeys.length === 0)).toBe(true);
+    expect(library.characterPictures).toHaveLength(1);
+    const exported = await f.request('GET', `/api/library/characters/${library.characters[0].id}/export`);
+    expect(exported.json().data.character_book.entries).toMatchObject(entries);
+    expect(f.calls).toEqual([]);
+  });
+
+  it('prefers ccv3 and warns only about differing records under the same keyword', async () => {
+    const f = await fixture();
+    const v2 = { spec: 'chara_card_v2', data: { name: 'Older' } };
+    const v3 = { spec: 'chara_card_v3', data: { name: 'Selected' } };
+    const pair = cardPng(cardPng(await quadrantPicture(), v2), v3, 'ccv3');
+    const preview = async (bytes: Buffer) => (await f.request('POST', '/api/library/characters/preview', { base64: bytes.toString('base64') })).json();
+    expect(await preview(pair)).toMatchObject({ name: 'Selected', diagnostics: [] });
+    const identical = cardPng(pair, v3, 'ccv3');
+    expect(await preview(identical)).toMatchObject({ name: 'Selected', diagnostics: [] });
+    const conflict = cardPng(identical, { ...v3, data: { name: 'Ignored' } }, 'ccv3');
+    expect(await preview(conflict)).toMatchObject({ name: 'Selected', diagnostics: [
+      { code: 'duplicate_card_metadata', localized: { params: { keyword: 'ccv3' } } },
+    ] });
+  });
+
   it.each([
     ['chara_card_v2', 'json'], ['chara_card_v2', 'png'],
     ['chara_card_v3', 'json'], ['chara_card_v3', 'png'],

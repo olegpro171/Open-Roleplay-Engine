@@ -1,4 +1,5 @@
-import { message } from '../shared/localization.js';
+import { diagnosticMessage, message } from '../shared/localization.js';
+import type { LoreDiagnostic } from '../shared/lorebook.js';
 import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { AppError } from '../core/errors.js';
@@ -82,12 +83,14 @@ export async function readCharacterCardUpload(stream: Readable, declaredLength: 
   }
 }
 
-function readCardBytes(bytes: Buffer): { value: unknown; artwork?: Buffer } {
+function readCardBytes(bytes: Buffer): { value: unknown; artwork?: Buffer; diagnostics: LoreDiagnostic[] } {
   let artwork: Buffer | undefined;
   let json = '';
+  const diagnostics: LoreDiagnostic[] = [];
   if (bytes.subarray(0, pngSignature.length).equals(pngSignature)) {
     artwork = bytes;
-    let selected: { keyword: string; type: string; payload: Buffer } | undefined;
+    const records = new Map<string, { keyword: string; type: string; payload: Buffer }>();
+    let conflicting = false;
     let chunks = 0;
     for (let offset = 8; offset + 12 <= bytes.length;) {
       if (++chunks > 20_000) throw new AppError(400, 'card_chunk_limit', message("errors.this_png_has_too_many_chunks_export_a"));
@@ -101,12 +104,17 @@ function readCardBytes(bytes: Buffer): { value: unknown; artwork?: Buffer } {
         const keyword = zero < 0 ? '' : chunk.toString('ascii', 0, zero);
         if (['chara', 'ccv3'].includes(keyword)) {
           if (chunk.length > embeddedBytes) throw new AppError(400, 'card_metadata_too_large', message("errors.embedded_metadata_text_is_limited_to_2_mb"));
-          if (!selected || keyword === 'ccv3' && selected.keyword !== 'ccv3') selected = { keyword, type, payload: chunk.subarray(zero + 1) };
+          // Compare encoded records in place. Never inflate or parse unselected copies.
+          const first = records.get(keyword), payload = chunk.subarray(zero + 1);
+          if (!first) records.set(keyword, { keyword, type, payload });
+          else if (first.type !== type || !first.payload.equals(payload)) conflicting = true;
         }
       }
       offset += size + 12;
     }
+    const selected = records.get('ccv3') ?? records.get('chara');
     if (selected) {
+      if (conflicting) diagnostics.push({ code: 'duplicate_card_metadata', ...diagnosticMessage(message('importErrors.duplicateCardMetadata', { keyword: selected.keyword })) });
       const { type } = selected;
       let { payload } = selected;
       try {
@@ -129,7 +137,7 @@ function readCardBytes(bytes: Buffer): { value: unknown; artwork?: Buffer } {
   }
   try {
     if (!artwork) json = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    return { value: JSON.parse(json.replace(/^\uFEFF/, '')), artwork };
+    return { value: JSON.parse(json.replace(/^\uFEFF/, '')), artwork, diagnostics };
   }
   catch { throw new AppError(400, 'invalid_card', message("errors.the_file_does_not_contain_valid_card_json")); }
 }

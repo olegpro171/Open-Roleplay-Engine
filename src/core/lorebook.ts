@@ -3,6 +3,7 @@ import { diagnosticMessage } from '../shared/localization.js';
 import { message } from '../shared/localization.js';
 import type { Message, Turn } from '../shared/contracts.js';
 import type { PromptSources, Saved } from '../shared/library.js';
+import { requiresSecondaryMatch } from '../shared/lorebook.js';
 import type { Lorebook, LoreDestination, LoreDiagnostic, LoreEntry, LoreEntryState, LoreOutcome, LorePlacement, LoreResolution, LoreScanMessage, LoreState } from '../shared/lorebook.js';
 import { AppError } from './errors.js';
 import { parseLoreDirectives, type LoreDirectives } from './lorebook-directives.js';
@@ -266,7 +267,10 @@ export async function resolveLore(input: LoreInput, matchRegex: RegexMatcher, tr
             }
           }
           if (round > 0) reason = 'recursive_keyword';
-          if (!entry.entry.useRegex && entry.entry.selective && !matchesLiteral(entry.secondaryKeys, normalizedTexts, entry.entry.caseSensitive).matched) { entry.outcome.reason = 'secondary_condition'; continue; }
+          if (requiresSecondaryMatch(entry.entry) && !matchesLiteral(entry.secondaryKeys, normalizedTexts, entry.entry.caseSensitive).matched) {
+            entry.outcome.reason = 'secondary_condition';
+            continue;
+          }
         }
         let additionalMatch = true;
         for (const keys of entry.additionalKeys) {

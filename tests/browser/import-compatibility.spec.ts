@@ -130,6 +130,8 @@ test('groups repeated validation failures and shows Russian compatibility notice
   await selectLibraryCategory(page, 'Персонажи', 'Разделы библиотеки');
   const input = libraryImportInput(page, 'Импортировать персонажа');
   const invalid = { ...card, data: { ...card.data, character_book: { entries: entries.map(e => ({ ...e, use_regex: 'false' })) } } };
+  const legacy = { ...card, data: { ...card.data, character_book: { entries: entries.map(e => ({ ...e, position: e.id ? '1' : '' })) } } };
+  const versions = cardPng(cardPng(await quadrantPicture(), legacy, 'ccv3'), card, 'ccv3');
   for (const theme of themeSchema.options) {
     const url = '/api/application/appearance';
     const state = appearanceStatusSchema.parse(await page.request.get(url).then(r => r.json()));
@@ -160,10 +162,13 @@ test('groups repeated validation failures and shows Russian compatibility notice
       await errors.screenshot({ path: testInfo.outputPath(`${theme}-errors-${width}.png`) });
       await page.keyboard.press('Escape');
     }
-    await input.setInputFiles(json(card));
+    await input.setInputFiles({ name: 'versions.png', mimeType: 'image/png', buffer: versions });
     await page.getByRole('button', { name: /Замечания о совместимости/ }).click();
     const dialog = page.getByRole('dialog', { name: /Замечания о совместимости/ });
     await expect(dialog).toContainText('7 записях');
+    await expect(dialog).toContainText('первую версию с ключом «ccv3»');
+    await expect(dialog).toContainText('после данных персонажа');
+    await expect(dialog).toContainText('use_regex');
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 840 });
       await expect(dialog.getByRole('button', { name: 'Закрыть' })).toBeInViewport();

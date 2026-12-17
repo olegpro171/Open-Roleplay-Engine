@@ -2,7 +2,7 @@ import { MessageError, message, diagnosticMessage, type MessageKey } from '../sh
 import { z } from 'zod';
 import { parseImported } from './import-validation.js';
 import {
-  LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorebookSchema, newLoreEntry,
+  LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorebookSchema, newLoreEntry, requiresSecondaryMatch,
   type Lorebook, type LoreDiagnostic, type LoreEntry, type LoreImportPreview,
 } from '../shared/lorebook.js';
 
@@ -13,13 +13,17 @@ const objectSchema = z.record(z.string(), z.unknown());
 const keysSchema = z.array(z.string().max(2000)).max(64);
 const externalIdSchema = z.union([z.string().max(2000), z.number().finite()]);
 const depthSchema = z.number().int().min(0).max(1000);
+// In standard books only the literal before_char selects before-character placement.
+// In particular, "0" is not World Info's numeric 0.
+const legacyPositions = ['', '0', '1'] as const;
+const legacyPosition = (value: unknown) => legacyPositions.some(position => position === value);
 const entryFields = {
   keys: keysSchema, content: z.string().max(100_000), extensions: objectSchema.default({}),
   enabled: z.boolean(), insertion_order: z.number().finite(), case_sensitive: z.boolean().optional(),
   name: z.string().max(200).optional(), priority: z.number().finite().optional(),
   id: externalIdSchema.optional(), comment: z.string().max(100_000).optional(),
   selective: z.boolean().optional(), secondary_keys: keysSchema.optional(), constant: z.boolean().optional(),
-  position: z.enum(['before_char', 'after_char']).optional(), use_regex: z.boolean().optional(),
+  position: z.enum(['before_char', 'after_char', ...legacyPositions]).optional(), use_regex: z.boolean().optional(),
 };
 // Passthrough metadata must never hide another format's activation or ordering fields.
 // World Info explicitly supports both regex spellings, standard books only use use_regex.
@@ -142,7 +146,7 @@ function standardBook(raw: JsonObject, createId: () => string): Lorebook {
       keys: entry.keys, secondaryKeys: entry.secondary_keys ?? [], content: entry.content, enabled: entry.enabled,
       constant: entry.constant ?? false, selective: entry.selective ?? false, useRegex: entry.use_regex ?? false,
       caseSensitive: entry.case_sensitive ?? false, insertionOrder: entry.insertion_order, priority: entry.priority ?? 0,
-      placement: entry.position ?? 'after_char', ...simpleControls(entry.content),
+      placement: entry.position === 'before_char' ? 'before_char' : 'after_char', ...simpleControls(entry.content),
       ...(entry.id === undefined ? {} : { externalId: entry.id }), source: { raw: object(rawEntries(raw)[index]) },
     })),
   };
@@ -223,6 +227,10 @@ export function importLorebook(value: unknown, createId: () => string, embeddedF
   const book = lorebookSchema.parse({ ...parsed, source: { raw, format } });
   // Report defaults once during import. They are not ongoing prompt diagnostics.
   const diagnostics: LoreDiagnostic[] = [];
+  if (format !== 'world_info') {
+    const count = book.entries.filter(entry => legacyPosition(entry.source?.raw.position)).length;
+    if (count) diagnostics.push({ code: 'default_entry_position', ...diagnosticMessage(message('importErrors.entryPosition', { count })) });
+  }
   if (format === 'v3') {
     if (!present(data, 'extensions')) diagnostics.push({ code: 'default_book_extensions', ...diagnosticMessage(message('importErrors.bookExtensions')) });
     const missing = (field: string) => book.entries.filter(entry => entry.source && !present(entry.source.raw, field)).length;
@@ -261,7 +269,7 @@ function harmlessEntryMetadata(field: string, raw: JsonObject, entry: LoreEntry,
       return value === false || value === true && (raw.probability === undefined || raw.probability === 100);
     case 'selectiveLogic':
       return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 3
-        && (value === 0 || !entry.selective || entry.constant);
+        && (value === 0 || !requiresSecondaryMatch(entry));
     case 'depth':
       return depthSchema.safeParse(value).success && entry.placement !== 'history';
     case 'excludeRecursion':
@@ -443,6 +451,8 @@ function standardEntry(entry: LoreEntry, index: number, format: 'v2' | 'v3', imp
   for (const [external, field, value, fallback] of fields) optional(raw, output, external, field, value, fallback, edited, fresh);
   if (format === 'v3' || entry.useRegex || present(raw, 'use_regex') || edited.includes('useRegex')) output.use_regex = entry.useRegex;
   if (entry.externalId !== undefined) output.id = entry.externalId;
+  // Keep the original spelling on round-trip, including when a decorator controls placement.
+  if (format === importedFormat && legacyPosition(raw.position) && !edited.includes('placement') && entry.placement !== 'before_char') return output;
   if (entry.placement === 'before_char' || entry.placement === 'after_char') optional(raw, output, 'position', 'placement', entry.placement, 'after_char', edited, fresh);
   else if (present(output, 'position') && output.position !== 'before_char' && output.position !== 'after_char') delete output.position;
   return output;

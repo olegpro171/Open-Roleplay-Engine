@@ -35,7 +35,7 @@ import { isOpeningTurn, requireOpeningMessages } from '../core/opening.js';
 import { assertRefusalSelection } from '../core/summary-refusals.js';
 import { hasPromptMarker } from '../shared/library.js';
 import { readCharacterAlternateGreetings, characterLabel, characterSchema, libraryCharacterSchema, libraryPersonaSchema, personaSchema, defaultPrompt, defaultInstructions, editSelectionsSchema, selectionsSchema, type Character, type LibraryCharacter, type LibraryPersona, type ChatSummary, type ImportedTurn, type LibraryKind, type LibrarySnapshot, type Persona, type PromptPreset, type Saved, type UnchangedLibrary, type PromptSources } from '../shared/library.js';
-import { lorebookSchema, loreDiagnosticSchema, type Lorebook, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
+import { lorebookSchema, loreDiagnosticSchema, type Lorebook, type LoreDiagnostic, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
 import { importCharacterLorebook, importLorebook, loreCompatibility, markLoreEdits } from '../core/lorebook-formats.js';
 import { assertCharacterSourceDepth, cardInstructionNotices, importCharacter } from '../core/cards.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
@@ -1103,11 +1103,11 @@ export class Store {
     const book = data.character_book == null ? null : parseImport(() => importCharacterLorebook(data.character_book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
     return { card, book, tags: readEmbeddedTags(raw), notices: cardInstructionNotices(card) };
   }
-  previewCard(value: unknown): CharacterImportReview {
+  previewCard(value: unknown, fileNotices: LoreDiagnostic[] = []): CharacterImportReview {
     const { card, book, tags, notices } = this.analyzeCard(value);
     return { revision: this.libraryRevision(), name: card.name, description: card.description,
       book: book ? { name: book.book.name, entries: book.book.entries.length } : null,
-      diagnostics: [...notices, ...(book?.diagnostics ?? [])], tags: this.tags.review(tags) };
+      diagnostics: [...fileNotices, ...notices, ...(book?.diagnostics ?? [])], tags: this.tags.review(tags) };
   }
   replayCard(requestId: string, value: unknown, policy: TagPolicy, artwork?: PictureImportIntent) {
     // Most commands are new. Avoid serializing large source metadata for legacy
@@ -1117,7 +1117,7 @@ export class Store {
     const legacy = [{ kind: 'character', value, tagPolicy: policy }, ...(policy === 'none' ? [{ kind: 'character', value }] : [])];
     return this.recordedLibraryCommand(requestId, this.libraryCommandFingerprint(command), value => characterImportResultSchema.parse(value), legacy.map(value => this.libraryCommandFingerprint(value)));
   }
-  importCard(expected: number, requestId: string, value: unknown, policyInput: TagPolicy = 'none', artwork?: PictureImportIntent, prepared?: PreparedPicture) {
+  importCard(expected: number, requestId: string, value: unknown, policyInput: TagPolicy = 'none', artwork?: PictureImportIntent, prepared?: PreparedPicture, fileNotices: LoreDiagnostic[] = []) {
     const policy = tagPolicySchema.parse(policyInput);
     // Replay precedes analysis and revision checks, so historical success remains
     // available after deletion, catalog growth or stricter parser limits.
@@ -1136,7 +1136,7 @@ export class Store {
         this.pictures.apply(id, { mode: 'replace', crop: prepared.crop }, prepared);
       }
       return { ...(artwork ? { picture: { saved: artwork.mode === 'retain' && Boolean(artwork.digest) } } : {}), ids: [id], books: preview && bookId ? [{ id: bookId, name: preview.book.name, entries: preview.book.entries.length }] : [],
-        diagnostics: [...notices, ...(preview && bookId ? this.savedLoreDiagnostics(preview, bookId) : [])], tags: resolved.report };
+        diagnostics: [...fileNotices, ...notices, ...(preview && bookId ? this.savedLoreDiagnostics(preview, bookId) : [])], tags: resolved.report };
     });
   }
   duplicateConnection(expected: number, connectionId: string) {
