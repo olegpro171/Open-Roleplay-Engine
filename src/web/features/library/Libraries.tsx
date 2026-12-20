@@ -1,3 +1,4 @@
+import { lazy, Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEventHandler } from 'react';
 import { LibraryHeader, LibraryCreateButton, libraryIcons, libraryScroller } from './LibraryHeader';
 import { type LibraryEditing, type LibraryEditorView, type LibraryRecord, type Run, type LibraryCategory, newEditor, savedEditor } from './library-editing';
 import type { LibraryDestination, SetupParticipant } from './library-navigation';
@@ -26,7 +27,6 @@ import { WarningActions, WarningDialog } from '../../ui/dialogs/WarningDialog';
 import { CharacterAvatar, PictureSquare } from '../../ui/files/Pictures';
 import { PresetUpdateDot } from '../../ui/PresetUpdateDot';
 import { LibraryCard } from './LibraryCard';
-import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEventHandler } from 'react';
 import { characterLabel, type ChatSummary, type LibraryKind, type LibrarySnapshot, type Saved } from '../../../shared/library';
 import { TranscriptImport } from '../chat-setup/TranscriptImport';
 import { CharacterImport } from './characters/CharacterImport';
@@ -41,6 +41,8 @@ import { Dropdown, FadingLabel } from '../../ui/controls/Controls';
 import type { LoreDiagnostic } from '../../../shared/lorebook';
 import { LorebookEditor, LorebookImport, LoreDiagnostics } from './lorebooks/LorebookEditor';
 import type { LibraryDraft, SetupReturn } from './library-draft';
+
+const ConnectionEditor = lazy(() => import('./connections/ConnectionEditor').then(module => ({ default: module.ConnectionEditor })));
 
 function libraryCardDescription(section: LibraryKind, item: LibraryRecord): string {
   if ('model' in item) return item.model;
@@ -337,14 +339,20 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
         busy={hold} run={run} close={cancelEditor} committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen, undefined, { kind: 'lorebooks', view })} />;
     }
     if ('personality' in initial.data || 'entries' in initial.data) return null;
-    const restored = recovered?.kind !== 'characters' && recovered?.kind !== 'lorebooks' ? recovered : undefined;
-    const editor = <LibraryEditor desktop={desktop} key={(initial.id ?? initial.kind) + ':' + editorVisit} initial={{ ...initial, data: initial.data }} recovered={restored}
+    const key = (initial.id ?? initial.kind) + ':' + editorVisit;
+    const shared = { currentRevision: library.revision, busy: hold, run, close: cancelEditor };
+    if ('endpoint' in initial.data) {
+      return <Suspense fallback={<p role="status">{t('application_settings.loading_record')}</p>}>
+        <ConnectionEditor {...shared} desktop={desktop} key={key} initial={{ ...initial, data: initial.data }}
+          recovered={recovered?.kind === 'connections' ? recovered : undefined}
+          committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen, undefined, view)} />
+      </Suspense>;
+    }
+    const restored = recovered?.kind === 'contexts' || recovered?.kind === 'prompts' || recovered?.kind === 'personas' ? recovered : undefined;
+    return <LibraryEditor {...shared} key={key} initial={{ ...initial, data: initial.data }} recovered={restored} appearance={appearance}
       connections={initial.kind === 'contexts' ? sortLibraryRecords(library.connections, 'connections', library.dates) : []}
-      currentRevision={library.revision} appearance={appearance} busy={hold} run={run}
-      close={cancelEditor} committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen, initial.kind === 'personas' ? { kind: 'personas', id: receipt.id } : undefined, view)} />;
-    return initial.kind === 'connections'
-      ? <Suspense fallback={<p role="status">{t('application_settings.loading_record')}</p>}>{editor}</Suspense>
-      : editor;
+      committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen,
+        initial.kind === 'personas' ? { kind: 'personas', id: receipt.id } : undefined, view)} />;
   }
   async function duplicate(item: Saved<LibraryRecord>) {
     if (section === 'chats') return;
