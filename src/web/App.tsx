@@ -1543,13 +1543,17 @@ export function App() {
                 {match?.part === 'assistant' && part === 'assistant' && generating && !continuing &&
                   <ChatMarkdown textScale={appearance.settings.chatTextScale} text={turn.assistant.text} match={match} speechColor={characterSpeechColor} />}
                 {part === 'assistant' && continuing
-                  ? <><ChatMarkdown textScale={appearance.settings.chatTextScale} text={streamedAddition ? appendContinuation(turn.assistant.text, streamedAddition) : turn.assistant.text} match={match?.part === part ? match : undefined} speechColor={characterSpeechColor} />
-                    {streamedAddition ? progress : <div className="continuation-progress">
+                  ? <><ChatMarkdown textScale={appearance.settings.chatTextScale} text={streamedAddition ? appendContinuation(turn.assistant.text, streamedAddition) : turn.assistant.text} match={match?.part === part ? match : undefined} speechColor={characterSpeechColor}>
+                      {streamedAddition && progress}
+                    </ChatMarkdown>
+                    {!streamedAddition && <div className="continuation-progress">
                       {showLiveReasoning && <ReasoningPreview text={reasoning.text} />}
                       {progress}
                     </div>}</>
                   : part === 'assistant' && (!turn.complete || generating)
-                    ? <>{visibleResponse ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor} /> : !pendingFailure && pendingStatus && <span className="muted" role="status">{pendingStatus}</span>}{progress}</>
+                    ? visibleResponse
+                      ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor}>{progress}</ChatMarkdown>
+                      : <>{!pendingFailure && pendingStatus && <span className="muted" role="status">{pendingStatus}</span>}{progress}</>
                     : turn[part].text ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={turn[part].text} match={match?.part === part ? match : undefined} speechColor={part === 'user' ? personaSpeechColor : characterSpeechColor} /> : <span className="muted blank">{t("app.blank")}</span>}
               </div>
               {part === 'assistant' && pendingFailure && !generating && <InlineNotice role="status" title={t('notice.reply')} message={latestError} />}
