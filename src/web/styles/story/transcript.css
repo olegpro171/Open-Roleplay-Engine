@@ -1,0 +1,69 @@
+/* The frame reserves room for the composer in flow. The scroller reaches past
+   that frame to the window edges, with matching padding for the turn content. */
+.transcript-frame {
+  --history-page-control-height: 64px;
+  --composer-stack-height: 0px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.transcript {
+  position: absolute;
+  inset: 0;
+  inset-inline-end: calc(-1 * var(--story-side-gutter));
+  inset-block-end: calc(-1 * var(--composer-stack-height));
+  padding-block-start: 20px;
+  padding-inline: var(--transcript-side-padding) calc(var(--transcript-side-padding) + var(--story-side-gutter));
+  scroll-padding-block-end: var(--composer-stack-height);
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+
+/* Keep the last turn down when its saved reply is replaced by a short
+   regeneration preview. Overflowing transcripts keep their normal scroll range. */
+.transcript[data-align-regeneration] { align-content: safe end; }
+.transcript::after {
+  content: "";
+  display: block;
+  flex: none;
+  block-size: calc(var(--transcript-end-padding) + var(--composer-stack-height));
+}
+.transcript-frame::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  /* End inside the transcript's side padding to clear overlay scrollbars. */
+  inset-inline: 0 var(--story-scrollbar-clearance);
+  inset-block-end: calc(-1 * var(--composer-stack-height));
+  block-size: calc(min(var(--transcript-end-padding), 100%) + var(--composer-stack-height));
+  background: linear-gradient(transparent, var(--page) min(100%, calc(var(--transcript-end-padding) + var(--composer-fade-overlap))));
+  pointer-events: none;
+}
+.transcript:has(.empty-transcript) { display: flex; flex-direction: column; }
+.empty-transcript {
+  min-width: 0;
+  margin: auto;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.empty-transcript>p { margin: 0; }
+.empty-transcript>.text-link { min-height: 44px; }
+.empty-transcript p .text-link { position: relative; font-size: inherit; line-height: inherit; vertical-align: baseline; }
+.history-page-control {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: var(--history-page-control-height);
+  padding: 8px 0;
+}
+.latest-turn {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 24px;
+  bottom: 14px;
+  font-size: 12px;
+  box-shadow: 0 4px 16px var(--shadow);
+}

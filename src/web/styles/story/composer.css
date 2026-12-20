@@ -1,0 +1,261 @@
+.conversation,.chat-column-preview { --transcript-side-padding: 42px; }
+.conversation {
+  --story-side-gutter: max(0px, calc((100vw - var(--workspace-max-width)) / 2));
+  --story-scrollbar-clearance: max(0px, calc(20px - var(--story-side-gutter)));
+  --transcript-end-padding: 20px;
+  --composer-start-inset: 30px;
+  --composer-end-inset: 30px;
+  --composer-control-height: 44px;
+  --composer-button-inset: 4px;
+  --composer-field-border: 1px;
+  --composer-fade-overlap: 0px;
+}
+.conversation:has(> .composer-notices:empty + .composer) { --composer-fade-overlap: 48px; }
+.composer {
+  --field-radius: calc(var(--composer-control-height) / 2 + var(--composer-button-inset) + var(--composer-field-border));
+  --available-height: var(--composer-viewport-height,100dvh);
+  /* Keep the header and a readable strip of history above even a landscape keyboard. */
+  --draft-height-limit: min(calc(.60 * var(--available-height)), calc(var(--available-height) - 11rem));
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+  flex-shrink: 0;
+  padding-block: 8px 22px;
+  padding-inline: var(--composer-start-inset) var(--composer-end-inset);
+}
+.composer-surface {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: end;
+  gap: 8px;
+  container-type: inline-size;
+}
+.composer-actions,.composer-field { pointer-events: auto; }
+.composer-actions { position: relative; display: flex; }
+.composer-actions > .action-menu {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: calc(100% + 6px);
+  min-width: 0;
+  max-width: 100cqi;
+}
+.composer-actions > .action-menu > button { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+
+/* Keep message text behind the dimmed action out of its label. */
+.composer-actions > .action-menu:has(> button:only-child:disabled) { border-radius: 8px; background: var(--surface); }
+.composer-action-shortcut { margin-inline-start: auto; white-space: nowrap; font: inherit; }
+.composer-field {
+  --composer-edit-header-height: 44px;
+  min-height: calc(2 * var(--field-radius));
+  display: grid;
+  grid-template-columns: minmax(0,1fr) var(--composer-control-height);
+  align-items: center;
+  gap: 4px;
+  padding: var(--composer-button-inset);
+  border: var(--composer-field-border) solid var(--control-border);
+  border-radius: var(--field-radius);
+  background: var(--input-bg);
+}
+.composer-edit-header { grid-column: 1/-1; display: flex; align-items: flex-start; gap: 8px; margin-inline-start: 12px; }
+.composer-edit-preview {
+  min-width: 0;
+  flex: 1;
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 10px;
+  display: grid;
+  row-gap: 4px;
+  margin-block-start: 4px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.composer-edit-heading,.composer-edit-guidance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-inline-size: 0;
+}
+.composer-edit-heading strong { color: var(--header-highlight); }
+.composer-edit-guidance { gap: 0 6px; color: var(--muted); overflow-wrap: anywhere; }
+.composer-edit-guidance > .text-link {
+  position: relative;
+  max-inline-size: 100%;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: start;
+}
+
+@media (any-pointer:coarse) {
+  /* Extend the touch target without adding space between the lines. */
+  .empty-transcript p .text-link:enabled::before,
+  .composer-edit-guidance > .text-link::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: calc(50% - 22px);
+    block-size: 44px;
+  }
+}
+
+.composer-edit-preview > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.composer-edit-header > button.quiet {
+  width: var(--composer-control-height);
+  height: var(--composer-control-height);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.composer-field:has(.composer-edit-header) :is(textarea,.composer-scrollport) {
+  min-height: calc(1lh + 8px);
+  max-height: min(calc(14lh + 8px), calc(var(--draft-height-limit) - var(--composer-edit-header-height) - 8px));
+}
+.composer :is(.send-turn,.action-menu-trigger) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--composer-control-height);
+  height: var(--composer-control-height);
+  padding: 0;
+  border-radius: 50%;
+}
+.composer .action-menu-trigger {
+  width: calc(2 * var(--field-radius));
+  height: calc(2 * var(--field-radius));
+  border-color: var(--control-border);
+  background: var(--input-bg);
+}
+.composer .send-turn { align-self: end; }
+.composer-text { position: relative; min-width: 0; }
+.composer textarea,.composer-speech {
+  padding: 4px 8px 4px 12px;
+  font-size: calc(16px * var(--chat-text-scale,1));
+  line-height: calc(22px * var(--chat-text-scale,1));
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.composer-speech {
+  /* The textarea receives input. WebKit skips range painting on unselectable text. */
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Preserve the empty last line and the native caret's character widths. */
+.composer-speech-text::after { content: "\200b"; }
+.composer-speech-text { color: var(--direct-speech-color); -webkit-text-stroke: .035em currentColor; }
+.composer-speech-text::highlight(composer-narration) { color: var(--text); -webkit-text-stroke: 0 transparent; }
+.composer-speech-text[data-speech-source] { position: relative; color: inherit; -webkit-text-stroke: 0; }
+.composer-speech-text[data-speech-source]::before {
+  content: attr(data-speech-source) "\200b";
+  position: absolute;
+  inset: 0;
+  color: var(--direct-speech-color);
+  -webkit-text-stroke: .035em currentColor;
+  clip-path: var(--speech-clip,inset(100%));
+}
+.composer-text-timeline:has(> .composer-speech) { timeline-scope: --composer-scroll; }
+
+/* The temporary sizing textarea follows the live field in the DOM. */
+.composer-text-timeline:has(> .composer-speech) > textarea:first-child { scroll-timeline: --composer-scroll y; }
+.composer-text-timeline > .composer-speech { --composer-speech-scroll-end: 0px; overflow: clip; }
+.composer-text-timeline .composer-speech-text {
+  transform: translateY(var(--composer-speech-scroll-position,0px));
+  animation: composer-speech-scroll linear both;
+  animation-timeline: --composer-scroll;
+}
+
+@keyframes composer-speech-scroll {
+  from { transform: translateY(0); }
+  to { transform: translateY(var(--composer-speech-scroll-end)); }
+}
+
+@media (forced-colors:none) {
+  .composer-text:has(> .composer-speech) textarea { color: transparent; caret-color: var(--text); }
+  /* iOS derives its autocorrection underline from the caret hue. */
+  .composer-ios .composer-text textarea { caret-color: var(--accent); }
+  .composer-text:has(> .composer-speech) textarea::selection { color: var(--text); background: var(--text-selection); }
+}
+
+@media (forced-colors:active) {
+  .composer-speech { display: none; }
+}
+
+.composer textarea {
+  position: relative;
+  z-index: 1;
+  display: block;
+  min-width: 0;
+  min-height: calc(1lh + 8px);
+  max-height: min(calc(14lh + 8px), var(--draft-height-limit));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.composer-scrollport {
+  min-width: 0;
+  min-height: calc(1lh + 8px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  font-size: calc(16px * var(--chat-text-scale,1));
+  line-height: calc(22px * var(--chat-text-scale,1));
+  max-height: min(calc(14lh + 8px), var(--draft-height-limit));
+}
+.composer-scrollport #turn-input { max-height: none; overflow: hidden; field-sizing: content; }
+.suggestion-panel {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  container-type: inline-size;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 10px 14px;
+}
+.suggestion-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+
+/* The previous suggestion remains sendable after a failed attempt. Keep its
+   scroll position and at least one line independent of the new diagnostic. */
+.composer-notices:has(.suggestion-feedback) { max-block-size: 75%; }
+.suggestion-panel:has(.suggestion-feedback) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  grid-template-rows: auto auto 1fr auto;
+}
+.suggestion-feedback { margin-block-start: 6px; overflow-y: auto; max-block-size: 8rem; min-block-size: 2rem; }
+.suggestion-feedback > .inline-notice {
+  margin: 0;
+  padding: 6px 10px;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--surface-low);
+}
+.suggestion-feedback + .suggestion-content:has(.chat-markdown) { min-block-size: 1.8rem; }
+:is(.suggestion-feedback, .suggestion-content, .regeneration-saved):focus-visible {
+  outline: 2px solid var(--header-highlight);
+  outline-offset: 2px;
+}
+.suggestion-content {
+  margin-block: 8px;
+  max-height: 22dvh;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior-y: contain;
+}
+.suggestion-content p { margin: 0 0 6px; }
+.suggestion-prose { overflow-wrap: anywhere; }
+.suggestion-panel .suggestion-controls { flex: none; margin-top: 0; }
+.composer-notices .suggestion-controls button { margin-inline-start: 0; }
+.suggestion-controls .turn-action-cancel[aria-hidden=true] { visibility: hidden; }
+.composer .send-turn>.ui-icon { width: 22px; height: 22px; transform: translateX(-0.25px); }

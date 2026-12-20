@@ -1,0 +1,70 @@
+.library-deletion-dialog[data-layout=expanded] { width: min(630px,calc(100% - 24px)); height: 42rem; }
+.library-deletion-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+.library-deletion-dialog[data-layout=waiting] { padding: 0; border: 0; background: transparent; box-shadow: none; }
+.library-deletion-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px;
+}
+.library-deletion-wait>p {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+.library-deletion-dialog>h2 { flex-shrink: 0; overflow-wrap: anywhere; }
+.library-deletion-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: -4px;
+}
+.library-deletion-body p { margin-bottom: 12px; }
+.library-deletion-dialog[data-layout=compact] .library-deletion-description:last-child { margin-bottom: 24px; }
+.library-deletion-dependencies .library-search { width: 100%; margin: 0 0 8px; }
+.library-deletion-dependencies .library-search>input { padding-inline-start: 34px; }
+.library-deletion-dependencies .library-search>.ui-icon { inset-inline-start: 10px; }
+.library-deletion-list section+section { margin-top: 12px; }
+.library-deletion-list h3 { font-size: 14px; margin: 0 0 4px; }
+.library-deletion-body ul { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }
+.library-deletion-body li { padding: 5px 0; font-size: 14px; }
+.library-deletion-body li+li { border-top: 1px solid var(--line); }
+.library-deletion-list small { display: block; margin-top: 3px; }
+.library-deletion-list button,.library-deletion-blocker button { margin-top: 6px; }
+.library-deletion-body fieldset { min-width: 0; margin: 0 0 12px; }
+.library-deletion-body fieldset p { margin: 0; }
+.library-deletion-lorebook { padding: 8px 12px; }
+.library-deletion-lorebook .checkbox { min-height: 44px; overflow-wrap: anywhere; }
+.library-deletion-choice { padding: 0; border: 0; }
+.library-deletion-choice legend { padding: 0; margin-bottom: 6px; }
+.library-deletion-options { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.library-deletion-options .radio-option { flex: 1 1 13rem; flex-wrap: nowrap; overflow-wrap: anywhere; }
+.library-deletion-clear-help { display: grid; gap: 6px; }
+.library-deletion-replacement { display: grid; gap: 5px; margin-bottom: 8px; font-size: 14px; }
+.library-deletion-blocker,.library-deletion-bookmark {
+  padding: 8px 12px;
+  margin: 6px 0;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+}
+.library-deletion-blocker p:last-child,.library-deletion-bookmark p:last-child { margin-bottom: 0; }
+.library-deletion-body p.library-deletion-feedback { color: var(--danger-text); margin-top: 6px; }
+.library-deletion-dialog .library-deletion-footer { flex-shrink: 0; margin: 0; padding-top: 12px; }
+.library-deletion-footer>button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width:480px) {
+  .library-deletion-dialog { padding: 16px; }
+  .library-deletion-dialog>h2 { margin-bottom: 8px; }
+  .library-deletion-dialog .library-deletion-footer>button { flex: 1 1 auto; padding-inline: 12px; }
+  .library-deletion-dialog[data-layout=expanded] .library-deletion-footer>button+button { flex-basis: 55%; }
+}
+
+@media (max-height:480px) {
+  .library-deletion-dialog[data-layout=expanded] { padding-block: 12px; }
+}

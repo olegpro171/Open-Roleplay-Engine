@@ -1,0 +1,219 @@
+:root {
+  font-family: Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color: var(--text);
+  background: var(--page);
+  font-synthesis: none;
+  line-height: 1.55;
+}
+:root { scrollbar-color: var(--scrollbar) transparent; }
+
+/* Focus rings are opt-in. CodeMirror draws its default ring on the editor wrapper. */
+:where(:focus), .cm-editor.cm-focused:focus-within { outline: none; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+button,input,textarea,select { font: inherit; }
+button {
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 10px 18px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+  transition: background .15s;
+}
+
+@media (hover:hover) {
+  button:hover { filter: brightness(1.07); }
+}
+
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.quiet { background: none; color: var(--muted); padding: 5px 8px; font-size: 13px; font-weight: 450; }
+button.secondary { background: var(--surface-raised); border-color: var(--control-border); color: var(--text); }
+input,textarea,select {
+  width: 100%;
+  border: 1px solid var(--control-border);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--text);
+  padding: 10px 12px;
+}
+textarea { min-height: 110px; resize: vertical; line-height: 1.6; }
+label { display: flex; flex-direction: column; gap: 7px; font-size: 14px; font-weight: 550; }
+label small,small.muted { font-weight: 400; font-size: 12px; color: var(--muted); }
+h1,h2,p { margin-top: 0; }
+h1 { font-size: 30px; line-height: 1.25; letter-spacing: -.7px; font-weight: 550; }
+h2 { font-size: 18px; font-weight: 550; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.eyebrow { font-size: 10px; font-weight: 650; letter-spacing: 2px; color: var(--accent); margin-bottom: 15px; }
+.app { height: 100dvh; display: flex; flex-direction: column; }
+.topbar {
+  padding: 18px 30px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: var(--chrome);
+}
+.brand { display: flex; align-items: center; gap: 13px; margin-right: auto; }
+.brand-mark { flex: none; }
+.brand-name { font-family: Georgia,serif; font-size: 18px; }
+.story-layout,.library-layout {
+  --workspace-full-width: 1320px;
+  --workspace-max-width: var(--workspace-full-width);
+  --workspace-sidebar-width: 270px;
+  --sidebar-padding: 28px;
+  display: grid;
+  grid-template-columns: var(--workspace-sidebar-width) minmax(0,1fr);
+  flex: 1;
+  min-height: 0;
+  max-width: var(--workspace-max-width);
+  width: 100%;
+  margin: auto;
+}
+.story-meta { padding: 34px var(--sidebar-padding); border-right: 1px solid var(--line); }
+.story-meta h1 { font-size: 27px; overflow-wrap: anywhere; }
+.story-meta>p { color: var(--muted); font-size: 13px; }
+.story-meta .eyebrow { color: var(--accent); }
+dl { padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 28px 0 20px; }
+dl div { display: flex; justify-content: space-between; gap: 12px; margin: 10px 0; font-size: 12px; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+.conversation { display: flex; flex-direction: column; min-height: 0; }
+.turn { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.turn-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-faint);
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  margin-bottom: 9px;
+}
+.part { padding: 0 0 22px; }
+.part.assistant { padding: 0 0 0 18px; border-left: 2px solid var(--accent-line); }
+.part-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+.part-heading strong { font-size: 12px; font-weight: 600; letter-spacing: .4px; color: var(--accent); }
+.part.user .part-heading strong { color: var(--text-secondary); }
+.prose { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.85; }
+.blank { font-style: italic; font-size: 13px; }
+.composer label { font-size: 12px; margin-bottom: 8px; color: var(--text-secondary); }
+.composer-bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.composer-bottom>span { color: var(--muted); font-size: 11px; }
+.document-panel { overflow: auto; padding: 40px max(25px,calc((100% - 860px)/2)) 70px; flex: 1; }
+.document-panel>p.muted { font-size: 14px; }
+.document-panel form { margin-top: 32px; }
+fieldset {
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 0 0 25px;
+  background: var(--surface);
+}
+legend { font-size: 15px; padding: 0 8px; color: var(--header-highlight); }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.form-grid .full { grid-column: 1/-1; }
+.checkbox { flex-direction: row; align-items: center; font-weight: 400; }
+.checkbox input { width: auto; }
+.code-input,pre { font-family: ui-monospace,SFMono-Regular,Consolas,monospace; font-size: 12px; }
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-low);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 20px;
+  line-height: 1.7;
+}
+.budget {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-tint);
+  border-radius: 8px;
+  padding: 18px;
+  font-size: 13px;
+  margin: 20px 0 28px;
+}
+.budget small { color: var(--muted); font-size: 11px; }
+details { margin: 24px 0; }
+.actions { display: flex; gap: 8px; margin-top: 9px; }
+.login {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 25px;
+  background: radial-gradient(ellipse at top,var(--login-glow),var(--page) 65%);
+}
+.login-card {
+  width: min(100%,440px);
+  padding: 35px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.login-card .brand-mark { display: block; width: 96px; height: 96px; margin: 0 auto 25px; }
+.login-card h1 { font-family: Georgia,serif; font-weight: 400; font-size: 34px; }
+.login-card>p { color: var(--muted); font-size: 14px; }
+.login-card form { display: grid; gap: 12px; margin: 28px 0; }
+.login-card [role=alert] { color: var(--danger-text); font-size: 13px; }
+
+@media (max-width:800px) {
+  .story-layout { grid-template-columns: 1fr; }
+  .story-meta { display: none; }
+  .topbar { padding: 12px 18px; gap: 10px; }
+  .composer-bottom>span { max-width: 50%; font-size: 10px; }
+  .composer-bottom button { font-size: 13px; padding: 9px 14px; }
+  .document-panel { padding: 28px 18px 50px; }
+  .document-panel h1 { font-size: 26px; }
+  .form-grid { grid-template-columns: 1fr; gap: 18px; }
+  fieldset { padding: 16px; }
+  input,select,textarea { font-size: 16px; }
+  .login-card { padding: 27px; }
+  .turn-heading { font-size: 9px; }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  * { scroll-behavior: auto!important; animation: none!important; transition: none!important; }
+}
+
+/* Only inner workspaces scroll; static chrome must not move the document. */
+html,body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.login { height: 100dvh; overflow: auto; overscroll-behavior: contain; align-items: safe center; }
+
+/* Reserve space on the vertical scroll owner. Overlay scrollbars need no
+   space. Avoid a universal rule: overflow:hidden also reserves a gutter. */
+:where(
+  .login, .document-panel, .story-meta, .chat-details, .transcript,
+  .library-workspace .library-layout, .library-workspace .library-tabs,
+  .composer-scrollport, .composer-notices, .composer-edit-preview, .suggestion-content,
+  textarea, .cm-scroller, .cm-mergeView,
+  .model-picker-list, .tag-options,
+  .tag-catalog, .marker-picker-list, .lore-entry-list, .branch-manager-results,
+  .prompt-peek, .crop-dialog, .confirmation-dialog, .catalog-dialog, .repair-dialog,
+  .warning-dialog-body, .import-review-body, .library-deletion-body,
+  .reasoning-stream, .repair-body, .regeneration-saved, .operator-activity,
+  .backup-change-list, .backup-tree, .backup-record pre, .summary-deletion ul,
+  .color-picker-body, .color-picker-comparison, .color-picker-controls, .warning-recovery
+) {
+  scrollbar-gutter: stable;
+}
+
+/* Compact menus use the default auto gutter so short lists have even insets. */
+.tag-filter-panel .tag-options { scrollbar-gutter: auto; }
+
+/* These wrappers delegate scrolling to a child. */
+:where(.composer-scrollport textarea, .request-picker, .library-deletion-dialog) { scrollbar-gutter: auto; }
+
+@media (min-width:801px) {
+  .application-settings .library-sidebar { scrollbar-gutter: stable; }
+  /* Let the gutter use the trailing padding without widening the controls
+     on platforms with overlay scrollbars. */
+  .story-meta, .application-settings .library-sidebar { padding-inline-end: 8px; }
+  .library-workspace .library-tabs { margin-inline-end: calc(8px - var(--sidebar-padding)); }
+  .story-meta > *, .application-settings .library-sidebar > *, .library-workspace .library-tabs > button {
+    max-inline-size: calc(var(--workspace-sidebar-width) - 2 * var(--sidebar-padding) - 1px);
+  }
+}

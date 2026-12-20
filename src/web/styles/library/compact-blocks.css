@@ -1,0 +1,42 @@
+/* The library sidebar can leave an editor narrower than the viewport breakpoint. */
+
+@container library (max-width:660px) {
+  .prompt-block { padding-block: 6px; }
+  .block-heading {
+    grid-template-columns: var(--drag-handle-width,20px) 44px minmax(0,1fr);
+    grid-template-areas: "drag enabled summary" "fields fields fields";
+    column-gap: 4px;
+  }
+  .block-heading button.block-summary {
+    grid-area: summary;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 12px 6px 8px;
+    color: var(--text);
+    text-align: start;
+  }
+  .block-summary>.ui-icon { flex: none; }
+  .block-summary-text { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+  .block-summary-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .block-summary-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 550; }
+  .block-heading .block-toggle,.block-fields[data-expanded=false] { display: none; }
+  .block-fields {
+    grid-area: fields;
+    display: grid;
+    grid-template-areas: "name" "settings" "content";
+    gap: 12px;
+    min-width: 0;
+    padding: 8px 8px 12px;
+  }
+  .block-name-label { display: block; }
+  .block-name-entry { grid-template-columns: minmax(0,1fr); }
+  .block-role:has(>.muted) { display: none; }
+  .block-settings .block-actions { margin-inline-start: auto; }
+  .block-settings .select-trigger { padding-inline: 6px; }
+  .block-settings .select-trigger { gap: 4px; }
+  .block-settings .select-trigger>.ui-icon { width: 16px; height: 16px; }
+  .block-content { margin: 0; padding-top: 12px; }
+}

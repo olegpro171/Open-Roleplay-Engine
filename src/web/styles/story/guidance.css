@@ -1,0 +1,59 @@
+.guidance-section { min-width: 0; }
+.guidance-section > h3 { margin-block: 0; }
+.guidance-learning.checkbox { min-block-size: 44px; inline-size: fit-content; max-inline-size: 100%; }
+.guidance-section textarea { min-height: 110px; }
+.guidance-section summary { padding-block: 8px; }
+.guidance-section h3 { scroll-margin-block-start: 80px; }
+.guidance-versions { display: grid; gap: 6px; justify-items: start; }
+.guidance-versions time { color: var(--text-secondary); }
+
+.regeneration-saved {
+  flex-basis: 100%;
+  max-block-size: 6lh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--line);
+}
+.regeneration-feedback { scroll-margin-block-end: 10px; }
+.regeneration-feedback .inline-notice { gap: 8px; }
+.regeneration-field { display: grid; align-items: center; }
+.regeneration-field > * { grid-area: 1/1; min-width: 0; }
+.regeneration-field > [role=status] { justify-self: center; }
+.regeneration-field button { display: block; margin: 4px 0 0 auto; }
+.regeneration-dialog textarea { display: block; }
+.manual-turn-dialog { max-width: 720px; }
+.manual-turn-dialog label { margin-block-end: 16px; }
+.manual-turn-dialog .actions { justify-content: flex-end; }
+.regeneration-dialog textarea::placeholder { color: var(--muted); opacity: 1; }
+.regeneration-swipes { margin-block: 8px 12px; overflow-wrap: anywhere; }
+.regeneration-swipes > .checkbox { min-block-size: 44px; inline-size: fit-content; max-inline-size: 100%; }
+.regeneration-dialog .actions { justify-content: flex-end; margin-block-start: 18px; }
+
+@media (max-height:720px) {
+  .regeneration-dialog { max-height: calc(100dvh - 20px); }
+  .regeneration-dialog .peek-heading { padding-block: 10px; margin-bottom: 8px; }
+  .regeneration-dialog .peek-heading h2 { margin: 0; font-size: 20px; }
+  .regeneration-feedback .inline-notice { padding: 10px 12px; }
+  .regeneration-saved { max-block-size: 4lh; }
+  /* Keep the local draft, the saved version and both choices together. */
+  .regeneration-field:has(+ .regeneration-feedback) > div {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: baseline;
+  }
+  .regeneration-field:has(+ .regeneration-feedback) textarea {
+    grid-area: 1/1/2/-1;
+    min-block-size: 3rem;
+    max-block-size: min(22dvh,50dvh - 7rem);
+  }
+}
+
+@media (max-height:540px) {
+  .regeneration-saved { max-block-size: 2lh; }
+}
+
+@media (max-width:480px) {
+  .regeneration-feedback .notice-action button { flex-grow: 1; text-align: center; padding-inline: 12px; }
+}

@@ -1,0 +1,106 @@
+/* Shared destructive-action confirmation, including dialogs opened over tag management. */
+.confirmation-dialog {
+  width: min(460px,calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 28px;
+  border: 1px solid var(--danger-line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 80px var(--shadow);
+}
+.confirmation-dialog::backdrop { background: var(--overlay-bg); }
+.confirmation-dialog h2.dialog-notice-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  line-height: 1.35;
+}
+.dialog-notice-title > svg.ui-icon { color: var(--danger-text); }
+.warning-dialog .dialog-notice-title > svg,.confirmation-dialog[data-tone=warning] .dialog-notice-title > svg {
+  color: var(--warning-icon);
+}
+.warning-dialog { border-color: var(--warning-border); overscroll-behavior: contain; }
+.warning-dialog[open] { display: flex; flex-direction: column; }
+.warning-dialog>h2,.warning-dialog>.actions { flex-shrink: 0; }
+.confirmation-dialog[data-tone=warning] { border-color: var(--warning-border); }
+.confirmation-dialog[data-tone=warning] h2 { overflow-wrap: anywhere; }
+.confirmation-dialog button.warning {
+  background: var(--warning-surface);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
+.warning-dialog .actions { flex-wrap: wrap; }
+.warning-dialog>.actions { margin-block: 20px 0; }
+.warning-dialog-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.warning-dialog-body>.picture-square { width: 88px; }
+.warning-dialog-body>p:last-child,.warning-dialog-body>.warning-messages:last-child { margin-block-end: 0; }
+.warning-dialog li,.warning-dialog button { overflow-wrap: anywhere; }
+.warning-dialog button { white-space: normal; }
+.warning-details { margin-block: 12px; }
+.warning-details>button.secondary { white-space: normal; overflow-wrap: anywhere; text-align: start; min-height: 44px; }
+.warning-details>button>.ui-icon { color: var(--warning-icon); }
+.warning-recovery:empty { display: none; }
+.warning-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 10px;
+  max-block-size: clamp(57px,25%,10rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px max(12px,env(safe-area-inset-right)) 6px max(12px,env(safe-area-inset-left));
+  background: var(--surface);
+  border-block-end: 1px solid var(--line);
+}
+
+/* At the shortest keyboard heights only the navigation and input fit.
+   The recovery actions stay mounted and return when the keyboard closes. */
+.app:has(> .warning-recovery:not(:empty)):has(.composer[data-keyboard-visible]) { container: keyboard-viewport / size; }
+
+@container keyboard-viewport (max-height:15rem) {
+  .warning-recovery { display: none; }
+}
+
+.warning-recovery .warning-details { min-width: 0; margin: 0; }
+.warning-recovery button {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 14px;
+  font-size: 14px;
+  line-height: 1.35;
+  font-weight: 550;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:is(.warning-recovery,.warning-dialog,.repair-footer,.library-deletion-dialog) button:focus-visible,
+.library-deletion-dialog :is(input[type=search],.radio-option input,.checkbox input):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.warning-messages { padding-inline-start: 22px; margin-block: 0 20px; }
+.warning-messages>li+li { margin-block-start: 12px; }
+.warning-messages>li>p { margin-block: 0 8px; }
+.confirmation-dialog h2 { font-size: 21px; margin-bottom: 12px; }
+.confirmation-dialog p {
+  color: var(--text-secondary);
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-bottom: 24px;
+}
+.memory-cleanup-branches { padding-inline-start: 20px; overflow-wrap: anywhere; }
+.memory-cleanup-branches>li+li { margin-top: 16px; }
+.memory-cleanup-branches ul { padding-inline-start: 20px; }
+.confirmation-dialog .memory-cleanup-branches p { margin: 4px 0 8px; }
+.confirmation-dialog .actions { justify-content: flex-end; gap: 10px; }
+.confirmation-dialog button { min-height: 44px; }
+button.danger { background: var(--danger-button); color: var(--on-danger-button); border-color: var(--danger); }
+
+@media (max-width:480px) {
+  .confirmation-dialog { padding: 22px; }
+  .confirmation-dialog .actions > button { flex: 1; }
+  .warning-dialog > .actions > button { flex: 1 1 auto; }
+}

@@ -1,0 +1,199 @@
+.language-selection { display: flex; align-items: flex-end; gap: 8px; max-inline-size: 24rem; }
+.language-selection>label { flex: 1; min-width: 0; }
+.language-selection>.action-menu-trigger { height: 44px; min-width: 44px; justify-content: center; }
+.field-help { display: block; margin-block-start: 10px; }
+textarea:has(+ .field-help) { display: block; }
+
+/* Stacked labels already supply 7px between the control and its help. */
+label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-start: 3px; }
+.settings-panel { min-block-size: 0; scroll-padding-top: 24px; }
+.settings-content { max-inline-size: 48rem; }
+.settings-group + .settings-group, .settings-group + .settings-about {
+  margin-block-start: 32px;
+  padding-block-start: 24px;
+  border-block-start: 1px solid var(--line);
+}
+.settings-group > h2 { font-size: 24px; margin-block: 0 20px; }
+.settings-group > .settings-section + .settings-section,
+.settings-group > .settings-section + .settings-row {
+  margin-block-start: 20px;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--line);
+}
+.settings-group > .settings-section > h3 { margin-block: 0 12px; }
+.settings-danger > h3 { color: var(--danger-text-strong); }
+.preset-restore { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.preset-restore > p { margin: 0; flex: 1 1 17rem; }
+.settings-about > h2 { margin: 0 0 10px; font-size: 16px; }
+.settings-panel p, .settings-panel li { overflow-wrap: anywhere; }
+.settings-section p, .settings-section .lan-address > small { max-inline-size: 68ch; }
+.settings-section + .settings-section {
+  margin-block-start: 28px;
+  padding-block-start: 24px;
+  border-block-start: 1px solid var(--line);
+}
+.settings-section > h2 { margin-block-end: 16px; }
+.settings-section .settings-row {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.settings-section :is(.settings-row + .settings-row, .settings-rows + .settings-row) {
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+.settings-row > p:last-child { margin-block-end: 0; }
+.settings-row > :is(h3,h4) { margin: 0 0 8px; }
+.settings-row > .checkbox { min-block-size: 44px; inline-size: fit-content; max-inline-size: 100%; }
+.settings-row > .checkbox + .field-help { margin-block-start: 0; }
+.settings-field { max-inline-size: 24rem; }
+.settings-number-error { color: var(--danger-text); }
+.settings-number { max-inline-size: 12rem; }
+.settings-panel .actions > button { min-height: 44px; }
+.speech-color-defaults {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 16px 24px;
+}
+.speech-color-default { display: grid; align-content: start; gap: 8px; min-inline-size: 0; overflow-wrap: anywhere; }
+.speech-color-default-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.speech-color-default-controls > button.quiet { min-block-size: 44px; text-align: start; }
+.speech-color-default-controls > small { padding-inline: 9px; }
+
+@container library (max-width: 305px) {
+  .speech-color-default-controls { column-gap: 2px; }
+  .speech-color-default-controls > .color-picker-trigger { gap: 7px; padding-inline: 8px; }
+  .speech-color-default-controls > button.quiet { padding-inline: 5px; }
+  .speech-color-default-controls > small { padding-inline: 6px; }
+}
+
+.chat-behavior-options .radio-option {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+}
+.chat-behavior-options .radio-option > span { min-width: 0; }
+.chat-behavior-options .radio-option input { margin-block-start: 1px; }
+.chat-behavior-options .radio-option small { display: block; line-height: 1.5; }
+.lan-settings { container-type: inline-size; }
+:is(.lan-settings, .operator-settings) :is(summary, button, a, input, textarea):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.lan-header {
+  margin-block-end: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+}
+.lan-header h3, .lan-connect h4, .lan-detail-body h4 { margin: 0; }
+.lan-header p { margin: 4px 0 0; }
+.lan-intro { flex: 1 0 100%; }
+.lan-header .lan-intro p { margin: 0; }
+.lan-header .lan-intro p + p { margin-block-start: 6px; }
+.lan-connect { margin-block: 12px 16px; }
+.lan-settings details { margin: 0; padding-block: 4px; }
+.lan-settings > details, .lan-options > details { border-block-start: 1px solid var(--line); }
+.lan-settings .lan-detail-body { padding: 4px 14px 10px; }
+.lan-detail-body > :first-child { margin-block-start: 0; }
+.lan-detail-body > :last-child { margin-block-end: 0; }
+.lan-network-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 21rem) minmax(6rem, 8rem);
+  gap: 12px;
+  margin-block-start: 8px;
+}
+.lan-network-fields > p { grid-column: 1/-1; }
+.lan-address-pair { display: flex; align-items: center; gap: 16px 20px; margin-block-start: 10px; }
+.lan-address-pair > div { flex: 1; min-inline-size: 0; }
+.lan-address-pair p { margin: 0 0 10px; }
+.lan-address-pair small { display: block; margin-block-start: 8px; color: var(--muted); }
+.lan-address { min-inline-size: 0; }
+.lan-address + .lan-address { margin-block-start: 12px; }
+.lan-certificate-link { display: inline-block; padding-block: 10px; color: var(--text); }
+.lan-qr { display: block; inline-size: 180px; max-inline-size: 100%; height: auto; }
+.lan-settings .actions { flex-wrap: wrap; }
+.lan-detail-body > .lan-firewall { margin-block-start: 12px; }
+.lan-fingerprint, .lan-firewall code { overflow-wrap: anywhere; }
+.operator-settings a { display: inline-block; padding-block: 10px; color: var(--link); text-underline-offset: 3px; }
+.operator-settings details { margin: 0; padding-block: 4px; border-block-start: 1px solid var(--line); }
+.operator-settings summary small { margin-inline-start: auto; text-align: end; }
+.operator-settings summary + :is(p, button, fieldset.settings-row) { margin-block-start: 8px; }
+.operator-settings .actions {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  max-inline-size: 25rem;
+  margin-block: 0 8px;
+}
+.operator-settings .actions button { padding-inline: 6px; font-size: 14px; }
+.operator-settings .checkbox { padding-block: 7px; }
+.operator-settings .actions button.secondary[aria-pressed=true] {
+  background: var(--accent-selected);
+  border-color: var(--accent-border);
+  color: var(--header-highlight);
+}
+.operator-settings .field-help { margin-inline-start: 26px; margin-block-end: 6px; }
+.operator-settings :is(.checkbox, button, a) { overflow-wrap: anywhere; }
+.operator-field {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 13rem;
+  align-items: end;
+  gap: 4px 8px;
+  margin-block: 8px;
+}
+.operator-field :is(label, .copy-text) { min-inline-size: 0; }
+.operator-field .copy-text:has(textarea) { grid-column: 1/-1; }
+
+@container library (max-width:32rem) {
+  .operator-field { grid-template-columns: minmax(0,1fr); }
+}
+
+@container library (max-width:22rem) {
+  .operator-settings .actions { grid-template-columns: minmax(0,1fr); }
+}
+
+.operator-field .turn-action { white-space: normal; max-inline-size: 100%; height: auto; min-height: 44px; }
+.operator-activity { max-block-size: 20rem; overflow: auto; margin-block: 8px; padding: 0; }
+.operator-activity li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding-block: 8px;
+  border-block-start: 1px solid var(--line);
+}
+.operator-activity span { margin-inline-start: auto; }
+
+@container (max-width:32rem) {
+  .lan-address-pair { align-items: start; flex-direction: column; }
+  .lan-address-pair > div { inline-size: 100%; }
+  .lan-network-fields { grid-template-columns: minmax(0,1fr); }
+}
+
+.settings-panel h3, .settings-panel h4, .settings-panel h5 { font-size: 16px; font-weight: 550; }
+
+@media (max-width:800px) {
+  .application-settings { display: grid; grid-template: auto minmax(0,1fr) / minmax(0,1fr); overflow: hidden; }
+  .application-settings .library-sidebar { padding-block: 8px; overflow: hidden; }
+  .application-settings .library-sidebar .eyebrow { margin-block-end: 2px; }
+  .application-settings .library-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    padding: 4px;
+    margin-inline: -4px;
+  }
+  .application-settings .library-tabs > button { flex: none; white-space: nowrap; }
+  .application-settings .settings-panel { overflow: auto; scroll-padding-top: 16px; }
+}
+
+@media (width < 600px) {
+  .application-settings .library-sidebar #application-settings-heading { display: none; }
+}

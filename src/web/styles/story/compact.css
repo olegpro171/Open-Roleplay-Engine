@@ -1,0 +1,75 @@
+@media (max-width:800px) {
+  .conversation,.chat-column-preview { --transcript-side-padding: 20px; }
+  .conversation { --composer-start-inset: 16px; --composer-end-inset: 16px; --transcript-end-padding: 17px; }
+  .transcript { padding-block-start: 14px; }
+  .conversation:has(> .composer-ios) {
+    --composer-start-inset: max(26px,env(safe-area-inset-left));
+    --composer-end-inset: max(26px,env(safe-area-inset-right));
+  }
+  .composer { padding-block-end: max(14px,env(safe-area-inset-bottom)); }
+  .composer-ios { padding-block-end: max(28px,env(safe-area-inset-bottom)); }
+  .latest-turn {
+    inset-inline-end: calc(var(--composer-end-inset) + var(--composer-field-border) + var(--composer-button-inset));
+    width: var(--composer-control-height);
+    height: var(--composer-control-height);
+    padding: 0;
+    border-radius: 50%;
+    justify-content: center;
+  }
+  .latest-turn>span { display: none; }
+  .latest-turn>.ui-icon { width: 22px; height: 22px; transform: translateY(1px); }
+}
+
+.conversation:has(> .composer-ios[data-keyboard-visible]) {
+  --composer-start-inset: max(16px,env(safe-area-inset-left));
+  --composer-end-inset: max(16px,env(safe-area-inset-right));
+}
+.composer-ios[data-keyboard-visible] { padding-block-end: 8px; }
+.conversation:has(> .composer[data-keyboard-visible]),
+.conversation:has(.suggestion-feedback),
+.warning-recovery:not(:empty) ~ .story-layout > .conversation {
+  container: composer-space / size;
+}
+
+/* A recovery row can wrap. Size long drafts against the remaining conversation. */
+.warning-recovery:not(:empty) ~ .story-layout .composer { --available-height: 100cqh; }
+
+/* Leave room for a wrapped diagnostic and both rows of suggestion controls. */
+.composer-notices:has(.suggestion-feedback) + .composer { --draft-height-limit: min(32cqh, 100cqh - 22rem); }
+
+@container composer-space (max-height:25rem) {
+  .composer-notices:has(.suggestion-feedback) + .composer { padding-block: 6px max(6px,env(safe-area-inset-bottom)); }
+  .suggestion-panel:has(.suggestion-feedback) { padding-block: 6px; }
+  .suggestion-feedback + .suggestion-content { margin-block: 4px; }
+}
+
+/* Share one row between the editor and both 44px actions. The original
+   message and guidance can use the full width of the row above. */
+
+@container composer-space (max-height:11rem) {
+  .composer:has(.composer-edit-header) { padding-block: 2px; }
+  .composer-field:has(.composer-edit-header) {
+    position: relative;
+    grid-template-columns: minmax(0,1fr) repeat(2,var(--composer-control-height));
+  }
+  .composer-edit-header { margin: 0 8px; }
+  .composer-edit-preview {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    margin-block-start: 0;
+    max-height: calc(100cqh - var(--composer-control-height) - 18px);
+    overflow: auto;
+  }
+  .composer-edit-preview > span { flex: 1 1 8ch; min-width: 0; }
+  .composer-edit-header > button {
+    position: absolute;
+    bottom: var(--composer-button-inset);
+    inset-inline-end: calc(var(--composer-button-inset) + var(--composer-control-height) + 4px);
+  }
+  .composer-field:has(.composer-edit-header) > .send-turn { grid-column: 3; }
+  .composer-field:has(.composer-edit-header) :is(.composer-scrollport,.composer-text > textarea) {
+    max-height: var(--composer-control-height);
+  }
+}

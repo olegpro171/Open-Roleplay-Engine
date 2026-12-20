@@ -1,0 +1,99 @@
+.chat-panel { container: chat-panel / inline-size; }
+.chat-panel fieldset { min-width: 0; }
+
+@container chat-panel (max-width:600px) {
+  .form-grid { grid-template-columns: minmax(0,1fr); }
+}
+
+.chat-settings-panel > h1 { margin-block-end: 6px; }
+.chat-settings-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.chat-settings-meta > p { margin: 0; overflow-wrap: anywhere; }
+.chat-settings-meta > [role="status"] { font-weight: 550; }
+.chat-settings-panel form { max-inline-size: 56rem; margin-block-start: 22px; }
+.chat-settings-group {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 5fr);
+  align-items: start;
+  gap: 12px 20px;
+  border-block-start: 1px solid var(--line);
+  padding-block: 16px;
+}
+.chat-settings-group h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.chat-settings-group .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
+.chat-settings-group label { min-inline-size: 0; }
+.chat-settings-group :is(input, .select-trigger) { min-block-size: 44px; }
+.chat-settings-field { display: grid; align-content: start; gap: 6px; min-inline-size: 0; overflow-wrap: anywhere; }
+.chat-settings-field > button { justify-self: start; min-block-size: 44px; text-align: start; }
+.chat-settings-field .warning-details { margin: 0; }
+.chat-settings-field .warning-details > button.quiet {
+  gap: 5px;
+  padding: 0 3px;
+  max-inline-size: 100%;
+  text-align: start;
+  vertical-align: top;
+}
+.chat-settings-field .warning-details .ui-icon { width: 16px; height: 16px; }
+
+@media (any-pointer:coarse) {
+  .chat-settings-field .warning-details > button.quiet { min-block-size: 44px; }
+}
+
+.chat-settings-diagnostics { font-size: 13px; }
+.chat-settings-diagnostics p { margin: 0; }
+.chat-settings-diagnostics button { margin-block-start: 6px; min-block-size: 44px; }
+.memory-settings-fields { display: grid; gap: 14px; min-inline-size: 0; max-inline-size: 38rem; }
+fieldset.memory-mode-field { min-inline-size: 0; margin: 0; padding: 0; border: 0; background: none; }
+.memory-mode-field > legend { margin-block-end: 7px; padding: 0; color: var(--text); font-size: 14px; font-weight: 550; }
+.memory-mode-choices { display: grid; gap: 6px; }
+.memory-mode-choices .radio-option { flex-wrap: nowrap; align-items: flex-start; }
+.memory-mode-choices .radio-option > input { min-block-size: 0; margin-block-start: 1px; }
+.memory-mode-choices .radio-option > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.memory-mode-choices .radio-option small { display: block; margin-block-start: 3px; line-height: 1.4; }
+.memory-mode-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.memory-mode-field > .memory-mode-note { margin: 10px 0 0; }
+.memory-number-field, .cache-limit > label:not(.checkbox), .memory-default-target > label {
+  display: grid;
+  grid-template-columns: fit-content(calc(66% - 10px)) min(10ch,34%);
+  align-items: center;
+  column-gap: 10px;
+  inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.memory-number-field input, .cache-limit > label:not(.checkbox) input, .memory-default-target input {
+  min-block-size: 44px;
+  padding-inline: 4px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.cache-limit { min-inline-size: 0; }
+.memory-default-target > label, .settings-row .cache-limit > label:not(.checkbox) {
+  grid-template-columns: min(11rem,calc(66% - 10px)) min(10ch,34%);
+}
+.cache-limit > p.muted { margin: 4px 0 0; }
+.cache-limit > .memory-mode-note { margin-block-end: 6px; }
+.cache-limit > .checkbox {
+  min-block-size: 44px;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.cache-limit > .checkbox input { min-block-size: 0; }
+:is(.cache-limit, .memory-default-target) .settings-number-error { grid-column: 1/-1; }
+
+@media (max-width:800px) {
+  .chat-settings-panel { scroll-padding-block-start: 72px; }
+}
+
+@container chat-panel (max-width:680px) {
+  .chat-settings-group { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container chat-panel (max-width:475px) {
+  .chat-settings-group .form-grid { grid-template-columns: minmax(0, 1fr); }
+}

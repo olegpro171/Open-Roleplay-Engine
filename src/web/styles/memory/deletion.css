@@ -1,0 +1,15 @@
+.summary-span.deleting {
+  background: repeating-linear-gradient(135deg,var(--danger-surface-strong),var(--danger-surface-strong) 6px,var(--danger-surface) 6px,var(--danger-surface) 12px);
+  color: var(--danger-text-strong);
+  border: 2px solid var(--danger-text-strong);
+  box-shadow: none;
+}
+.turn-tick.restoring { background: var(--info); color: var(--on-info); border-color: var(--info-text); }
+.summary-deletion {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.summary-deletion ul { max-height: 180px; overflow: auto; padding-left: 22px; }

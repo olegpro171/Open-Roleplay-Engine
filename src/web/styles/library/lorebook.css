@@ -1,0 +1,87 @@
+.lore-workspace { display: grid; gap: 20px; align-items: start; }
+.lore-navigator, .lore-organizer, .lore-entry-editor { min-inline-size: 0; }
+.lore-entry-editor { border-block-start: 1px solid var(--line); padding-block-start: 18px; container-type: inline-size; }
+.lore-list-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-block-end: 8px;
+}
+.lore-list-heading strong { font-size: 16px; }
+.lore-list-heading > button { min-width: 44px; min-height: 44px; max-width: 100%; gap: 6px; font-size: 14px; }
+.lore-navigator .library-search, .lore-organizer .library-search { margin-block-end: 4px; }
+.lore-pagination.tag-pagination { margin: 4px 0; justify-content: center; }
+.lore-pagination.tag-pagination button { min-height: 36px; min-width: 36px; }
+.lore-navigator .lore-entry-list {
+  max-block-size: min(34dvh,20rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+}
+.lore-entry-row { position: relative; min-inline-size: 0; padding-block: 3px; }
+.lore-row-label { display: block; min-inline-size: 0; text-align: start; overflow-wrap: anywhere; line-height: 1.35; }
+.lore-row-label strong, .lore-row-label small { display: block; }
+.lore-row-label small { margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.lore-entry-select { width: 100%; min-height: 44px; padding: 8px 10px; }
+.lore-entry-select[aria-pressed=true] { color: var(--text); background: var(--accent-tint); border-color: var(--accent); }
+.lore-organizer .lore-entry-row {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: 8px;
+  border-block-end: 1px solid var(--line);
+  padding: 6px 0;
+}
+.lore-order-actions { display: flex; align-items: center; gap: 2px; }
+.lore-order-actions button { min-height: 44px; padding: 6px 8px; }
+.lore-order-actions .quiet { min-width: 36px; }
+.lore-entry-row.drop-before::before { top: -2px; }
+.lore-entry-row.drop-after::after { bottom: -2px; }
+.lore-entry-editor .form-grid { gap: 14px; }
+.lore-entry-writing { padding-block-end: 16px; }
+.lore-content { min-height: 160px; font-weight: 400; line-height: 1.55; }
+.lore-section-fields { padding: 4px 2px 14px; }
+.lore-section-fields textarea { font-weight: 400; }
+.lore-section-fields .library-editor-setting { grid-template-columns: fit-content(24ch) min(9ch,35%); }
+.lorebook-editor .library-editor-setting > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.lorebook-editor .library-editor-setting > [role=alert] {
+  grid-column: 1/-1;
+  overflow-wrap: anywhere;
+  contain: inline-size;
+}
+.lore-entry-actions { flex-wrap: wrap; border-block-start: 1px solid var(--line); padding-block-start: 14px; }
+.lore-book-settings { display: grid; gap: 10px; max-inline-size: 46rem; }
+.lore-book-limits {
+  display: grid;
+  grid-template-columns: fit-content(24ch) min(9ch,35%);
+  justify-content: start;
+  gap: 4px 14px;
+}
+.lore-book-limits > .library-editor-setting { grid-column: 1/-1; grid-template-columns: subgrid; max-inline-size: none; }
+.lore-book-limits > small { grid-column: 1/-1; contain: inline-size; }
+.lore-move-dialog { border-color: var(--control-border); }
+.lore-move-dialog h2 { overflow-wrap: anywhere; }
+.lore-move-dialog input { width: 10ch; }
+.lore-move-dialog p { margin-block-start: 8px; }
+.lore-move-dialog .actions { margin-block-start: 18px; }
+
+@container (min-width:740px) {
+  .lore-workspace:has(.lore-entry-editor) { grid-template-columns: minmax(230px,.8fr) minmax(0,1.7fr); gap: 24px; }
+  .lore-entry-editor {
+    padding-block-start: 0;
+    border-block-start: 0;
+    padding-inline-start: 22px;
+    border-inline-start: 1px solid var(--line);
+  }
+  .lore-navigator .lore-entry-list { max-block-size: 66dvh; }
+}
+
+@container (max-width:440px) {
+  .lore-entry-editor .form-grid { grid-template-columns: minmax(0,1fr); }
+  .lore-organizer .lore-entry-row { grid-template-columns: auto minmax(0,1fr); column-gap: 6px; }
+  .lore-organizer .drag-handle { grid-row: 1 / span 2; align-self: stretch; }
+  .lore-order-actions { grid-column: 2; justify-self: end; }
+  .lore-order-actions .quiet { min-width: 44px; }
+}

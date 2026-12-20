@@ -1,0 +1,45 @@
+.story-meta h1,.story-home h1 { font-family: Georgia,serif; }
+.story-home { min-height: 0; overflow-wrap: anywhere; container: library / inline-size; }
+.story-home-heading { display: flex; align-items: center; gap: 8px; margin-block-end: 20px; }
+.story-home-heading h1 { flex: none; max-inline-size: 50%; margin: 0; margin-inline-end: auto; }
+.story-home-heading>.text-link { min-width: 44px; padding-inline: 5px; text-decoration-line: none; }
+.story-home-panels,.story-home-defaults { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.story-home-panels { margin: 24px 0; }
+.story-home-defaults { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.story-home-panel { padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.story-home-panel.blocks-chat { border-color: var(--danger-border); }
+.story-home-summary { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+.story-home-summary-content { display: contents; }
+.story-home-picker { display: grid; gap: 4px; min-width: 0; }
+.story-home-summary-content>*,.story-home-summary>.actions { margin: 0; }
+.story-home-participants { min-width: 0; }
+.story-home-panel-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0,360px);
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 44px;
+  margin-bottom: 12px;
+}
+.story-home-panel-heading h2 { margin: 0; }
+.story-home-panel-heading small { display: block; }
+.story-home-panel-heading .select-trigger { display: flex; block-size: 44px; padding-block: 6px; }
+.story-home-placeholder-title {
+  height: 10px;
+  width: min(96px,100%);
+  margin-block: 4px;
+  border-radius: 5px;
+  background: var(--control-border);
+}
+.story-home-placeholder-description { margin: 0; line-height: 1.45; }
+.story-home-panel>.actions { flex-wrap: wrap; }
+.story-home-panel>.actions>button:last-child { margin-inline-start: auto; text-align: end; }
+.story-home-panel button.quiet { gap: 4px; min-width: 44px; padding-inline: 4px; }
+.story-home-heading>.text-link>.ui-icon,.story-home-panel .quiet>.ui-icon { width: 16px; height: 16px; }
+.story-home-heading>button,.story-home-panel button:not(.library-card-open),.story-home-chat-actions button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+.story-home:not(.story-home-compact) .story-home-chat-actions { justify-content: flex-end; }
