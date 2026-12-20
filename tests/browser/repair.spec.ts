@@ -51,9 +51,21 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
   await expect.poll(requests).toHaveLength(beforeRepair + 1);
   await expect(dialog.getByTestId('repair-phase')).toHaveText('Connecting…');
+  const expectCenteredProgress = async () => {
+    const offset = await dialog.locator('.repair-body').evaluate(body => {
+      const bounds = body.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(body.querySelector('[role="status"]')!);
+      const label = text.getBoundingClientRect();
+      return Math.max(Math.abs(label.left + label.width / 2 - bounds.left - bounds.width / 2),
+        Math.abs(label.top + label.height / 2 - bounds.top - bounds.height / 2));
+    });
+    expect(offset).toBeLessThan(12);
+  };
   const connectingBounds = await dialog.boundingBox();
   await request.post('/__test/finish');
   await expect(dialog.getByTestId('repair-phase')).toHaveText('Processing…');
+  await expectCenteredProgress();
   expect(await dialog.boundingBox()).toEqual(connectingBounds);
   await dialog.screenshot({ path: testInfo.outputPath('repair-processing.png') });
   await request.post('/__test/finish');
@@ -145,7 +157,28 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
     await page.setViewportSize(initialSize);
   }
   await page.unroute(jobDetails);
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route(jobDetails, async route => { await delayed; await route.continue(); }, { times: 1 });
   await retryRead.click();
+  await expect(dialog.getByText('Opening repair review…')).toBeVisible();
+  const reviewBounds = async (loading: boolean) => {
+    const bounds = [];
+    for (const [width, height] of [[1280, 844], [390, 844], [320, 568], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      if (loading) await expectCenteredProgress();
+      const buttons = await dialog.locator('.repair-footer button').all();
+      expect(buttons).toHaveLength(3);
+      const actions = await Promise.all(buttons.map(button => button.boundingBox()));
+      expect(new Set(actions.map(button => button?.y)).size).toBe(1);
+      bounds.push(await dialog.boundingBox(), ...actions);
+    }
+    return bounds;
+  };
+  const loadingBounds = await reviewBounds(true).finally(release);
+  await expect(proposal()).toHaveAttribute('contenteditable', 'true');
+  expect(await reviewBounds(false)).toEqual(loadingBounds);
+  await page.setViewportSize(initialSize);
   await proposal().press('ControlOrMeta+End');
   await expect(proposal()).toContainText(savedCandidate.text.split('\n').at(-1)!);
   await expect(proposal()).toHaveAttribute('contenteditable', 'true');

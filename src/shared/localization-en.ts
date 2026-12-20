@@ -1251,7 +1251,7 @@ export const englishMessages = {
   "library_delete.replace": "Replace with another item",
   "library_delete.replacement_label": "Replacement",
   "library_delete.select_replacement": "Select a replacement",
-  "library_delete.replacement_explanation": "The selected replacement will be used in all linked items listed above.",
+  "library_delete.replacement_explanation": "The selected replacement will be used in all linked items.",
   "library_delete.clear_chat_connections": "Linked chats will have no Connection selected.",
   "library_delete.clear_preset_connections": "Linked Memory presets will use each chat’s Connection.",
   "library_delete.clear_characters": "Linked chats will have no Character selected.",

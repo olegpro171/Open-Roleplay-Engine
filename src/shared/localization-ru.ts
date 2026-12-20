@@ -1282,7 +1282,7 @@ export const russianMessages = {
   "library_delete.replace": "Заменить другим элементом",
   "library_delete.replacement_label": "Замена",
   "library_delete.select_replacement": "Выберите замену",
-  "library_delete.replacement_explanation": "Выбранная замена будет использоваться во всех связанных записях выше.",
+  "library_delete.replacement_explanation": "Выбранная замена будет использоваться во всех связанных записях.",
   "library_delete.clear_chat_connections": "В связанных чатах подключение не будет выбрано.",
   "library_delete.clear_preset_connections": "Связанные пресеты памяти будут использовать подключение соответствующего чата.",
   "library_delete.clear_characters": "В связанных чатах персонаж не будет выбран.",

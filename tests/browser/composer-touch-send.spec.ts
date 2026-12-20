@@ -417,6 +417,26 @@ test('WebKit turn editing keeps long edits and both tap targets above the keyboa
   } finally { await browser.close(); }
 });
 
+test('a persistent application warning leaves Send above a short landscape keyboard', async ({ page, browserApp }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await setup(page, browserApp.url, 'dark');
+  await page.route('**/api/application/appearance', route => route.fulfill({ status: 503, json: { message: 'Unavailable' } }));
+  await page.reload();
+  const review = page.getByRole('button', { name: 'Application warnings' });
+  await expect(review).toBeVisible();
+  const draft = page.getByLabel('Your next turn');
+  await draft.fill('I step onto the deck.');
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-keyboard-loss', { detail: innerHeight - 160 })));
+  await expect(page.locator('.composer')).toHaveAttribute('data-keyboard-visible', 'true');
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  expect(await send.evaluate(button => button.getBoundingClientRect().bottom)).toBeLessThanOrEqual(160);
+  await send.tap({ trial: true });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-keyboard-loss', { detail: 0 })));
+  await review.tap();
+  await expect(page.getByRole('dialog', { name: 'Warning' })).toBeVisible();
+  await expect(draft).toHaveValue('I step onto the deck.');
+});
+
 test('WebKit keeps a visible draft line and tappable edit controls above a short landscape keyboard', async ({ browserApp }) => {
   const browser = await webkit.launch();
   try {

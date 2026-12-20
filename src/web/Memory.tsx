@@ -35,7 +35,7 @@ import { RefusalReview } from './RefusalReview';
 import { SummaryFiles } from './SummaryFiles';
 import { defaultChatBehavior, type ChatBehaviorStatus } from '../shared/chat-behavior';
 import type { SettingsAutosave } from './settings-autosave';
-import { FloatingWarningActions, WarningDetails } from './WarningDialog';
+import { WarningActions, WarningDetails } from './WarningDialog';
 import type { OutcomeReceipts } from './ComposerNotices';
 import { SettingsSaveStatus, useSettingsState } from './useSettingsAutosave';
 const RepairReview = lazy(() => import('./RepairReview').then(module => ({ default: module.RepairReview })));
@@ -263,8 +263,8 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
           {plan.overflowEstimate && <BudgetBreakdown request={plan.overflowEstimate} />}
           {(plan.blockedMessage?.key === 'pins.required_budget' || Boolean(plan.overflowEstimate?.allocations.pinned)) && <button type="button" className="secondary" onClick={openPins}>{t('pins.title')}</button>}
         </div> : status && <p role="status" data-testid="memory-status">{status}</p>}
-        {!hasConnection && <FloatingWarningActions><WarningDetails message={t('errors.select_a_roleplay_connection_to_measure_the_complete')}
-          actions={close => <button type="button" className="secondary" onClick={() => { close(); openSettings(); }}>{t('app.chat_settings')}</button>} /></FloatingWarningActions>}
+        {!hasConnection && <WarningActions><WarningDetails message={t('errors.select_a_roleplay_connection_to_measure_the_complete')}
+          actions={close => <button type="button" className="secondary" onClick={() => { close(); openSettings(); }}>{t('app.chat_settings')}</button>} /></WarningActions>}
         {calculation.error && <ReadFailure message={calculation.error} retry={calculation.retry} />}
         {failedPreparation && stoppedMessage && <InlineNotice key={latestJob.id} role="status"
           title={t('app.memory_preparation_stopped')} message={stoppedMessage}

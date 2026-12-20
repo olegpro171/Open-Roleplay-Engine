@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { openModal } from './dialog-focus';
 import { Icon } from './Icon';
@@ -36,8 +36,19 @@ export function WarningDialog({ title, message, children, actions, close, return
   </ModalDialog>, document.body);
 }
 
-export function FloatingWarningActions({ children }: { children: ReactNode }) {
-  const target = document.getElementById('warning-recovery');
+const WarningTarget = createContext<HTMLDivElement | null>(null);
+
+/** Reserve space in the workspace for recovery actions, including those owned by nested editors. */
+export function WarningRecovery({ children }: { children: ReactNode }) {
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  return <WarningTarget.Provider value={target}>
+    <div className="warning-recovery" ref={setTarget} />
+    {children}
+  </WarningTarget.Provider>;
+}
+
+export function WarningActions({ children }: { children: ReactNode }) {
+  const target = useContext(WarningTarget);
   return target ? createPortal(children, target) : null;
 }
 
@@ -50,9 +61,9 @@ export function ConditionWarning({ recovery, deferred, reopenLabel, ...content }
   const [dismissed, setDismissed] = useState(false);
   if (deferred) return null;
   const action = recovery && <button type="button" className="secondary" onClick={recovery.run}>{recovery.label}</button>;
-  if (dismissed) return <FloatingWarningActions>{reopenLabel
+  if (dismissed) return <WarningActions>{reopenLabel
     ? <button type="button" className="secondary" aria-haspopup="dialog" onClick={() => setDismissed(false)}>{reopenLabel}</button>
-    : action}</FloatingWarningActions>;
+    : action}</WarningActions>;
   return <WarningDialog {...content} actions={recovery ? () => action : content.actions} close={() => setDismissed(true)} />;
 }
 

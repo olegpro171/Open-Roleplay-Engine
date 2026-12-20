@@ -57,7 +57,6 @@ function displayNames(items: NamedItem[]) {
 
 function DependencyList({ dependencies, kind }: { dependencies: LibraryDeletionReview['dependencies']; kind: LibraryDeletionTarget['kind'] }) {
   const [search, setSearch] = useState('');
-  const list = useRef<HTMLDivElement>(null);
   const groups = [
     { kind: 'chats', items: dependencies.chats.map(chat => ({
       id: chat.id, name: chat.name,
@@ -78,13 +77,9 @@ function DependencyList({ dependencies, kind }: { dependencies: LibraryDeletionR
       .filter(item => searchValue([item.name, ...item.reasons].join(' ')).includes(query))
       .sort((a, b) => order.compare(a.name, b.name) || a.id.localeCompare(b.id)),
   }));
-  const label = t('library_delete.search');
   return <div className="library-deletion-dependencies">
-    <LibrarySearchField label={label} value={search} change={value => {
-      setSearch(value);
-      if (list.current) list.current.scrollTop = 0;
-    }} />
-    <div className="library-deletion-list" ref={list} tabIndex={-1} role="region" aria-label={t('library_delete.linked_items')}>
+    <LibrarySearchField label={t('library_delete.search')} value={search} change={setSearch} />
+    <div className="library-deletion-list" role="region" aria-label={t('library_delete.linked_items')}>
       {!shown.some(group => group.items.length) && <p role="status">{t('library_delete.no_matches')}</p>}
       {shown.filter(group => group.items.length).map(({ kind, count, items }) =>
         <DependencyGroup key={`${kind}:${query}`} heading={t(`library_delete.${kind}`, { count })} items={items} />)}
@@ -150,7 +145,7 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
   const dialog = useRef<HTMLDialogElement>(null), cancelButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const title = useId(), description = useId(), choiceGroup = useId();
+  const title = useId(), description = useId(), choiceGroup = useId(), consequence = useId();
   const [staged, setStaged] = useState(() => {
     const retry = readDeletionRetry();
     return retry?.target.id === id && retry.target.kind === kind ? retry.command : null;
@@ -328,37 +323,36 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
         {phase === 'loading' && slowReview && <p role="status">{t('library_delete.loading')}</p>}
         {nameForReview && <p id={description} className="library-deletion-description">{linked ? t('library_delete.linked', { name: nameForReview })
           : review ? t('libraries.delete_from_the_library', { value: nameForReview }) : nameForReview}</p>}
-        {linked && review && <>
-          {(!preset || review.dependencies.chats.length > 0) && <DependencyList key={review.version} dependencies={review.dependencies} kind={kind} />}
-          <fieldset disabled={locked}>
-            <legend>{t('library_delete.before_deleting')}</legend>
-            {!preset && <label className="radio-option">
-              <input type="radio" name={choiceGroup} checked={mode === 'clear'} onChange={() => { setFeedback(''); setMode('clear'); }} />
+        {linked && review && <fieldset className="library-deletion-choice" disabled={locked}>
+          <legend>{t('library_delete.before_deleting')}</legend>
+          {!preset && <div className="library-deletion-options">
+            <label className="radio-option">
+              <input type="radio" name={choiceGroup} checked={mode === 'clear'} aria-describedby={mode === 'clear' ? consequence : undefined}
+                onChange={() => { setFeedback(''); setMode('clear'); }} />
               {t('library_delete.clear')}
+            </label>
+            {(review.replacements.length > 0 || mode === 'replace') && <label className="radio-option">
+              <input type="radio" name={choiceGroup} checked={mode === 'replace'} aria-describedby={mode === 'replace' ? consequence : undefined}
+                onChange={() => { setFeedback(''); setMode('replace'); }} />
+              {t('library_delete.replace')}
             </label>}
-            {!preset && mode === 'clear' && <div className="library-deletion-clear-help">
-              {clearConsequences(kind, review.dependencies).map(key => <p key={key} className="small">{t(key)}</p>)}
-            </div>}
-            {(review.replacements.length > 0 || mode === 'replace') && <>
-              {!preset && <label className="radio-option">
-                <input type="radio" name={choiceGroup} checked={mode === 'replace'} onChange={() => { setFeedback(''); setMode('replace'); }} />
-                {t('library_delete.replace')}
-              </label>}
-              {mode === 'replace' && <>
-                <div className="library-deletion-replacement">
-                  <span>{t('library_delete.replacement_label')}</span>
-                  <Dropdown value={review.replacements.some(item => item.id === replacement) ? replacement : ''}
-                    aria-label={t('library_delete.replacement_label')} disabled={locked}
-                    options={[
-                      { value: '', label: t('library_delete.select_replacement'), disabled: true },
-                      ...displayNames(sortLibraryRecords(review.replacements, kind, dates)).map(item => ({ value: item.id, label: item.name })),
-                    ]} onChange={value => { setFeedback(''); setReplacement(value); }} />
-                </div>
-                <p className="small">{t(preset && !review.replacements.length ? 'library_delete.no_preset_replacement' : 'library_delete.replacement_explanation')}</p>
-              </>}
-            </>}
-          </fieldset>
-        </>}
+          </div>}
+          {!preset && mode === 'clear' && <div id={consequence} className="library-deletion-clear-help">
+            {clearConsequences(kind, review.dependencies).map(key => <p key={key} className="small">{t(key)}</p>)}
+          </div>}
+          {mode === 'replace' && <>
+            <div className="library-deletion-replacement">
+              <span>{t('library_delete.replacement_label')}</span>
+              <Dropdown value={review.replacements.some(item => item.id === replacement) ? replacement : ''}
+                aria-label={t('library_delete.replacement_label')} disabled={locked}
+                options={[
+                  { value: '', label: t('library_delete.select_replacement'), disabled: true },
+                  ...displayNames(sortLibraryRecords(review.replacements, kind, dates)).map(item => ({ value: item.id, label: item.name })),
+                ]} onChange={value => { setFeedback(''); setReplacement(value); }} />
+            </div>
+            <p id={consequence} className="small">{t(preset && !review.replacements.length ? 'library_delete.no_preset_replacement' : 'library_delete.replacement_explanation')}</p>
+          </>}
+        </fieldset>}
         {linkedLorebook && <fieldset className="library-deletion-lorebook" disabled={locked}>
           <label className="checkbox">
             <input type="checkbox" checked={deleteLorebookId === linkedLorebook.id} disabled={linkedLorebook.inUse}
@@ -375,6 +369,8 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
           <p>{t('library_delete.fallback', { name: review.bookmark.fallback ? review.bookmark.fallback.name : t('character_editor.none') })}</p></>}
         </div>}
         <BlockerList blockers={blockers} />
+        {linked && review && (!preset || review.dependencies.chats.length > 0) &&
+          <DependencyList key={review.version} dependencies={review.dependencies} kind={kind} />}
       </div>
       <div className="actions library-deletion-footer">
         {!staged && <button type="button" className="secondary" ref={cancelButton} disabled={locked}

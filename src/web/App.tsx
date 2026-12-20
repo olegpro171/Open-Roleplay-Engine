@@ -55,7 +55,7 @@ import type { SummarySearchTarget } from './SummaryInspection';
 import { PreparationStatus, TranscriptNotices } from './PreparationStatus';
 import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot, type StorySuggestion, type TranscriptTurn } from '../shared/transcript';
 import { BudgetBreakdown, InputMeter, PromptPeek } from './PromptPeek';
-import { ConditionWarning, FloatingWarningActions, WarningDetails, WarningDialog, WarningMessages } from './WarningDialog';
+import { ConditionWarning, WarningActions, WarningDetails, WarningDialog, WarningMessages, WarningRecovery } from './WarningDialog';
 import { useTranscriptScroll } from './useTranscriptScroll';
 import { TranscriptScrollBoundary } from './TranscriptScrollBoundary';
 import { useChatDraft } from './useChatDraft';
@@ -1353,10 +1353,10 @@ export function App() {
   </header>;
   if (!session || !library) return <div className="app" style={appStyle}>
     {header}
+    <WarningRecovery>{datasetChangeNotice}{failureDialog}{connectionDialog}</WarningRecovery>
     {storySkeleton || <main className="document-panel">
       {loading && <p role="status" className="sr-only">{t('app.opening_ore')}</p>}
     </main>}
-    {datasetChangeNotice}{failureDialog}{connectionDialog}
   </div>;
   const selectedCharacter = library.characters.find(character => character.id === snapshot?.settings.characterId);
   const selectedCharacterPicture = library.characterPictures.find(picture => picture.characterId === snapshot?.settings.characterId);
@@ -1456,12 +1456,13 @@ export function App() {
 
   return <WorkspaceReadsContext.Provider value={workspaceReads}><BranchReadsContext.Provider value={branchReads}><ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app" style={appStyle} data-story-sidebar-hidden={!storySidebarVisible || undefined}>
     {header}
-    <FloatingWarningActions>
+    <WarningRecovery>
+    <WarningActions>
       <WarningMessages label={t('warning.application')} messages={[
         ...(appearanceError ? [msg("app.using_the_last_loaded_chat_appearance_or", { appearanceError })] : []),
         ...(chatBehaviorError ? [msg('chat_behavior.shortcuts_unavailable', { error: chatBehaviorError })] : []),
       ]} actions={() => <button type="button" className="secondary" onClick={() => void refresh()}>{t('app.retry_loading')}</button>} />
-    </FloatingWarningActions>
+    </WarningActions>
     {datasetChangeNotice}
     {failureDialog}
     {tab === 'data' && <ApplicationSettings desktop={session.desktop} serverConnection={serverConnection} serverUnavailable={Boolean(connectionWarning)} signOut={signOut} signingOutDisabled={busy}
@@ -1747,6 +1748,7 @@ export function App() {
       saving={authorNote.saving} error={authorNote.error} storageError={authorNote.storageError} close={() => setAuthorNoteOpen(false)} />}
 
     {connectionDialog}
+    </WarningRecovery>
   </div></ChatDetailsTarget.Provider></BranchReadsContext.Provider></WorkspaceReadsContext.Provider>;
 }
 

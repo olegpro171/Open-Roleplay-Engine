@@ -31,7 +31,7 @@ import { PersonaIcon } from './PersonaIcon';
 import type { ChatDefaultsStatus, ChatDefaultKind } from '../shared/chat-defaults';
 import { useConfirmation } from './Confirmation';
 import { LibraryDeletionDialog, readDeletionRetry, type LibraryDeletionTarget } from './LibraryDeletionDialog';
-import { ConditionWarning, FloatingWarningActions, WarningDialog } from './WarningDialog';
+import { ConditionWarning, WarningActions, WarningDialog } from './WarningDialog';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from './MemoryCleanupReview';
 import { CharacterAvatar, PictureSquare } from './Pictures';
 import { PresetUpdateDot } from './PresetUpdateDot';
@@ -631,7 +631,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
     </LibraryHeader>
     <Fragment key={section}>
     {!editorOpen && emptyGuide && <p className="muted library-empty-guide">{t(emptyGuide)}</p>}
-    <FloatingWarningActions><LoreDiagnostics diagnostics={diagnostics} /></FloatingWarningActions>
+    <WarningActions><LoreDiagnostics diagnostics={diagnostics} /></WarningActions>
     {!editorOpen && importFailure?.section === section && <LibraryImportError message={importFailure.message} />}
     {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}
     {section === 'chats' ? <>

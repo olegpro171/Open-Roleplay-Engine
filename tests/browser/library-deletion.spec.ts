@@ -217,6 +217,40 @@ test('keeps a Character’s Lorebook by default and supports deleting both', asy
   expect(saved.lorebooks.map(book => book.id)).not.toContain(deleteBook);
 });
 
+test('shows both deletion choices and the clear consequence before scrolling on small screens', async ({ page, browserApp }) => {
+  const f = await fixture(page, browserApp.url);
+  const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
+  const profile = { endpoint, model: 'mock', contextWindow: 8192, maxOutputTokens: 256, customParameters: {} };
+  const connectionId = await f.save('connections', { ...profile, name: 'Opening connection' });
+  await f.save('connections', { ...profile, name: 'Alternative' });
+  for (let index = 1; index <= 6; index++) await f.create({ title: `Story ${index}`, connectionId });
+  await page.addInitScript(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.goto('/');
+  await navigateWorkspace(page, 'Библиотека');
+  await selectLibraryCategory(page, 'Подключения', 'Разделы библиотеки');
+  const dialog = page.getByRole('dialog', { name: 'Удалить запись библиотеки?' });
+  for (const [width, height] of [[320, 568], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.getByRole('button', { name: 'Действия: Opening connection', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Удалить', exact: true }).click();
+    const confirm = dialog.getByRole('button', { name: 'Отвязать и удалить' });
+    await expect(confirm).toBeEnabled();
+    const clear = dialog.getByRole('radio', { name: 'Сбросить выбор' });
+    await expect(clear).toBeChecked();
+    await expect(dialog.getByText('Сбросить выбор')).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByText('В связанных чатах подключение не будет выбрано.')).toBeInViewport({ ratio: 1 });
+    await expect(clear).toHaveAccessibleDescription('В связанных чатах подключение не будет выбрано.');
+    await expect(dialog.getByText('Заменить другим элементом')).toBeInViewport({ ratio: 1 });
+    await expect(confirm).toBeInViewport({ ratio: 1 });
+    const footer = await confirm.boundingBox();
+    const lastChat = dialog.getByText('Story 6', { exact: true });
+    await lastChat.scrollIntoViewIfNeeded();
+    await expect(lastChat).toBeInViewport({ ratio: 1 });
+    expect(await confirm.boundingBox()).toEqual(footer);
+    await dialog.getByRole('button', { name: 'Отмена', exact: true }).click();
+  }
+});
+
 test('reviews all 300 saved Connection users with bounded search, visible actions and bilingual theme coverage', async ({ page, browserApp, browserName }, testInfo) => {
   test.setTimeout(75_000);
   const f = await fixture(page, browserApp.url);
@@ -237,6 +271,7 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   const trigger = card.getByRole('button', { name: /^Actions for / });
   const dialog = page.getByRole('dialog', { name: 'Delete library item?' });
   const query = dialog.getByRole('searchbox', { name: 'Search linked items' });
+  const clear = dialog.getByRole('radio', { name: 'Clear selections' });
   const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
   const open = async () => {
     await (await openLibraryActions(page, card)).getByRole('menuitem', { name: 'Delete', exact: true }).click();
@@ -250,6 +285,8 @@ test('reviews all 300 saved Connection users with bounded search, visible action
       await page.setViewportSize({ width, height: width === 390 ? 730 : 900 });
       await open();
       await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
+      await page.keyboard.press(tab);
+      await expect(clear).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(query).toBeFocused();
       await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport();
@@ -282,11 +319,13 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   await query.press(tab);
   await expect(clearSearch).toBeFocused();
   await page.keyboard.press(tab);
-  await expect(dialog.getByRole('radio', { name: 'Clear selections' })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await page.keyboard.press(`Shift+${tab}`);
   await expect(clearSearch).toBeFocused();
   await clearSearch.press('Enter');
   await expect(query).toBeFocused();
+  await page.keyboard.press(`Shift+${tab}`);
+  await expect(clear).toBeFocused();
   await expect(query).toHaveValue('');
   await expect(dialog.getByRole('listitem')).toHaveCount(31);
   await dialog.getByRole('radio', { name: 'Replace with another item' }).check();

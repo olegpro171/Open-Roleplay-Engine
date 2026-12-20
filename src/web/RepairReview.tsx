@@ -108,6 +108,19 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
       {(error || job.error) && <InlineNotice message={error || job.errorMessage || job.error} />}
       {obsolete && !running && <p role="status">{t("repair_review.the_chat_or_settings_changed_regenerate_this")}</p>}
     </div>
-    <div className="repair-footer"><div className="actions"><button disabled={locked || !current || obsolete || !candidate || Boolean(candidate.turns.length && !text.trim())} onClick={() => void act('approve')}>{remaining === 1 ? t("repair_review.approve_finish") : t("repair_review.approve_next")}</button><button className="secondary" disabled={locked || !current} onClick={() => void act('regenerate')}>{t("repair_review.regenerate")}</button><button className="secondary" disabled={busy} title={t("reasoning.close")} onClick={() => close()}><Icon name="Close" /><span className="sr-only">{t("reasoning.close")}</span></button></div><small className="muted">{t("repair_review.close_discards_this_candidate_and_your_unapproved")}</small></div>
+    <div className="repair-footer">
+      <div className="actions">
+        <button className="repair-approve" disabled={locked || !current || obsolete || !candidate || Boolean(candidate.turns.length && !text.trim())}
+          onClick={() => void act('approve')}>
+          <span aria-hidden={remaining === 1}>{t('repair_review.approve_next')}</span>
+          <span aria-hidden={remaining !== 1}>{t('repair_review.approve_finish')}</span>
+        </button>
+        <button className="secondary" disabled={locked || !current} onClick={() => void act('regenerate')}>{t('repair_review.regenerate')}</button>
+        <button className="secondary" disabled={busy} title={t('reasoning.close')} onClick={() => close()}>
+          <Icon name="Close" /><span className="sr-only">{t('reasoning.close')}</span>
+        </button>
+      </div>
+      <small className="muted">{t('repair_review.close_discards_this_candidate_and_your_unapproved')}</small>
+    </div>
   </ModalDialog>;
 }
