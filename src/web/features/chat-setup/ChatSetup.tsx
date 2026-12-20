@@ -1,3 +1,4 @@
+import { NumberDraftContext, NumberInput, useNumberDraft } from '../../ui/controls/NumberInput';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import type { LibraryTarget } from '../../workspace/library/library-navigation';
 import { sameDraftValue } from '../../ui/editors/same-draft-value';
@@ -13,7 +14,7 @@ import type { PromptDiagnostic } from '../../../shared/prompt-diagnostics';
 import { api } from '../../platform/api';
 import { characterDropdownOptions, personaDropdownOptions } from '../../workspace/ChatParticipants';
 import { ChatWorkspace } from '../../workspace/ChatWorkspace';
-import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { useWarnOnEditorLeave, type useEditorLeaveGuard } from '../../ui/editors/EditorLeaveGuard';
 import { Icon } from '../../ui/Icon';
 import { sortLibraryRecords } from '../../workspace/library/library-sorting';

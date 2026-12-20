@@ -1,5 +1,5 @@
+import { FadingLabel } from '../../ui/controls/FadingLabel';
 import { useState, useId, useLayoutEffect, useRef } from 'react';
-import { FadingLabel } from '../../ui/controls/Controls';
 import { ReadFailure } from '../../ui/InlineNotice';
 import { createPortal } from 'react-dom';
 import type { InspectorAttempt } from '../../../shared/request-history';

@@ -1,3 +1,4 @@
+import { downloadJsonText } from '../../platform/downloads';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { currentPack, errorText, formatMessage, loadLanguages, locale, message, publishLanguages, selectLanguage, t, useLanguages, useLocale, useTextState } from '../../localization/localization';
 import { useEffect, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { api } from '../../platform/api';
 import { ActionMenu } from '../../ui/controls/ActionMenu';
 import { Icon } from '../../ui/Icon';
 import { LibraryImport } from '../../ui/files/LibraryImport';
-import { Dropdown } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { useConfirmation } from '../../ui/dialogs/Confirmation';
 import { ConditionWarning, WarningDetails, WarningDialog } from '../../ui/dialogs/WarningDialog';
 
@@ -66,9 +67,7 @@ export function LanguageSettings({ serverUnavailable }: { serverUnavailable: boo
     return () => { active = false; clearInterval(timer); };
   }, [setRefreshError, serverUnavailable]);
   function download(pack: LanguagePack, filename: string) {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(pack, null, 2) + '\n'], { type: 'application/json' }));
-    const link = document.createElement('a'); link.href = url; link.download = filename; link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    downloadJsonText(JSON.stringify(pack, null, 2) + '\n', filename, 60_000);
   }
   async function inspect(file: File) {
     await run(async () => {

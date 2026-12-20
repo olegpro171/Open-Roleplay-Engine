@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { activeAutomaticGuidance, type AuthorNote as Note, type AuthorNoteStatus } from '../../../shared/author-note';
 import { openModal } from '../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
-import { Dropdown } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { EditorTokenEstimates, EditorTokenLabel } from '../../ui/editors/EditorTokenEstimate';
 import { Icon } from '../../ui/Icon';
 import { errorText, formatMessage, message, t, useLocale } from '../../localization/localization';

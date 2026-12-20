@@ -1,3 +1,4 @@
+import { NumberInput } from '../../../ui/controls/NumberInput';
 import { RangeSlider, RangeTicks } from '../../../ui/controls/RangeSlider';
 import { DisclosureSummary } from '../../../ui/DisclosureSummary';
 import { useId, useRef, useState } from 'react';
@@ -7,7 +8,7 @@ import { defaultSummaryPercent } from '../../../../shared/default-context-preset
 import type { ContextPreset } from '../../../../shared/context';
 import type { Connection } from '../../../../shared/contracts';
 import type { Saved } from '../../../../shared/library';
-import { Dropdown, NumberInput } from '../../../ui/controls/Controls';
+import { Dropdown } from '../../../ui/controls/Dropdown';
 import { EditorTabs } from '../../../ui/editors/EditorTabs';
 import { EditorTokenEstimates, LiveEditorTokenCount } from '../../../ui/editors/EditorTokenEstimate';
 import { t, useLocale } from '../../../localization/localization';

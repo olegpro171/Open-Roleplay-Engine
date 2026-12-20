@@ -1,3 +1,4 @@
+import { FadingLabel } from '../../../ui/controls/FadingLabel';
 import { ReadFailure } from '../../../ui/InlineNotice';
 import { RecentReads, useWorkspaceReads } from '../../../workspace/sync/retained-reads';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
@@ -5,7 +6,6 @@ import { createPortal } from 'react-dom';
 import { connectionSchema, modelDiscoverySchema, type DiscoveredModel } from '../../../../shared/contracts';
 import { api, ApiError } from '../../../platform/api';
 import { openModal } from '../../../ui/dialogs/dialog-focus';
-import { FadingLabel } from '../../../ui/controls/Controls';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
 import { Icon } from '../../../ui/Icon';
 import { EditorFieldError } from '../../../ui/editors/LibraryEditorFields';

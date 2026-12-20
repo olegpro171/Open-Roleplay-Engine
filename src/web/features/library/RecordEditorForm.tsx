@@ -1,3 +1,4 @@
+import { NumberDraftContext, type useNumberDraft } from '../../ui/controls/NumberInput';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { type ReactNode, useId, type FormEvent, type MouseEventHandler } from 'react';
 import type { LibraryEditing, LibraryEditorView } from './library-editing';
@@ -10,7 +11,6 @@ import { ConditionWarning } from '../../ui/dialogs/WarningDialog';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from '../../workspace/context/MemoryCleanupReview';
 import { EditorActions } from '../../ui/editors/EditorActions';
 import { api } from '../../platform/api';
-import { NumberDraftContext, type useNumberDraft } from '../../ui/controls/Controls';
 import type { DraftOf, LibraryEditorDraft } from './library-draft';
 
 type RecordDraft = Exclude<LibraryEditorDraft, { kind: 'characters' | 'lorebooks' }>;

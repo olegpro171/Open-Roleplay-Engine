@@ -1,6 +1,6 @@
+import { FadingLabel } from '../../ui/controls/FadingLabel';
 import { actionShortcut } from '../../platform/input/action-shortcuts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { FadingLabel } from '../../ui/controls/Controls';
 import { characterLabel } from '../../../shared/library';
 import { locale, t, useLocale } from '../../localization/localization';
 

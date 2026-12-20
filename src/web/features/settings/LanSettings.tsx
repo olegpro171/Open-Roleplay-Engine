@@ -1,9 +1,10 @@
+import { NumberInput } from '../../ui/controls/NumberInput';
 import { useEffect, useState } from 'react';
 import { lanSettingsSchema, lanStatusSchema, type LanSettings as Settings, type LanStatus } from '../../../shared/lan';
 import { api } from '../../platform/api';
 import { useConfirmation } from '../../ui/dialogs/Confirmation';
 import { CopyText } from '../../ui/CopyText';
-import { Dropdown, NumberInput } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { InlineNotice, ReadFailure } from '../../ui/InlineNotice';
 import { errorText, formatMessage, t, useLocale } from '../../localization/localization';

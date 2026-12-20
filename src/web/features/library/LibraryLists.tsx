@@ -1,3 +1,4 @@
+import { downloadJsonText } from '../../platform/downloads';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { cardShortcutProps, LibraryCard } from '../../workspace/library/LibraryCard';
 import type { LibraryBrowse } from './useLibraryBrowse';
@@ -52,9 +53,9 @@ function libraryCardDetails(item: LibraryRecord, promptTextTokens: number | unde
 }
 
 function download(value: unknown, name: string) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
-  const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadJsonText(JSON.stringify(value, null, 2), name, 1000);
 }
+
 function matchesSearch(value: string, query: string): boolean {
   return value.normalize('NFC').toLowerCase().includes(query);
 }

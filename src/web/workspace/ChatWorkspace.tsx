@@ -1,8 +1,8 @@
+import { FadingLabel } from '../ui/controls/FadingLabel';
 import { t, useLocale } from '../localization/localization';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../ui/Icon';
-import { FadingLabel } from '../ui/controls/Controls';
 import { popupInput, restorePopupFocusAfterEscape, type PopupInput } from '../platform/input/popup-input';
 import { actionModifierHeld } from '../platform/input/action-shortcuts';
 import { shortcutPopupOpen } from '../platform/input/composer-shortcuts';

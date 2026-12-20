@@ -1,3 +1,4 @@
+import { NumberInput, type useNumberDraft } from '../../../ui/controls/NumberInput';
 import { chatGPTReasoningEfforts, reasoningReport } from '../../../../shared/chatgpt';
 import { providerBaseUrl } from '../../../../shared/provider-endpoint';
 import { useId, useState } from 'react';
@@ -9,7 +10,7 @@ import { ConnectionPricingFields } from './ConnectionPricingFields';
 import { ConnectionCacheStatistics } from './ConnectionCacheStatistics';
 import { pricingDraft, type PricingDraft } from './connection-pricing-draft';
 import { ChatGPTAccountFields, type useChatGPTAccounts } from './ChatGPTAccounts';
-import { Dropdown, NumberInput, type useNumberDraft } from '../../../ui/controls/Controls';
+import { Dropdown } from '../../../ui/controls/Dropdown';
 import { EditorTabs } from '../../../ui/editors/EditorTabs';
 import { EditorFieldError, EditorNameField, revealInvalidField } from '../../../ui/editors/LibraryEditorFields';
 import { ModelField } from './ModelPicker';

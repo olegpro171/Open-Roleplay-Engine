@@ -1,3 +1,4 @@
+import { NumberDraftContext, NumberInput, useNumberDraft } from '../../../ui/controls/NumberInput';
 import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
 import type { SetupReturn } from '../../../workspace/library/library-navigation';
 import type { LibrarySaveReceipt } from '../LibraryDraft';
@@ -24,7 +25,7 @@ import type { DraftOf } from '../library-draft';
 import { readCharacterAlternateGreetings, characterLabel, maxAlternateGreetings, type LibraryCharacter, type LibrarySnapshot } from '../../../../shared/library';
 import type { TagPolicy, TagReview } from '../../../../shared/tags';
 import { ApiError, api } from '../../../platform/api';
-import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from '../../../ui/controls/Controls';
+import { Dropdown } from '../../../ui/controls/Dropdown';
 import { TagChooser, TagImportActions, TagImportOptions } from './Tags';
 import { TagManager, type TagCommit } from './TagManager';
 import { sortLibraryRecords } from '../../../workspace/library/library-sorting';

@@ -1,3 +1,4 @@
+import { FadingLabel } from '../ui/controls/FadingLabel';
 import { storyHasPicture } from '../workspace/sync/workspace-load';
 import type { Navigation } from './useWorkspaceNavigation';
 import type { Appearance } from '../../shared/appearance';
@@ -9,7 +10,6 @@ import { t, useLocale } from '../localization/localization';
 import { Icon } from '../ui/Icon';
 import { LauncherUpdateNotice } from './LauncherUpdateNotice';
 import type { LibrarySnapshot } from '../../shared/library';
-import { FadingLabel } from '../ui/controls/Controls';
 import { ChatDetailsTarget } from '../workspace/ChatWorkspace';
 import { StorySkeleton, WorkspaceNavigationSkeleton } from '../features/story/StorySkeleton';
 import { readStorySidebarLayout } from '../features/story/StorySidebarIdentity';

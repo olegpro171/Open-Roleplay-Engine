@@ -1,10 +1,11 @@
+import { NumberDraftContext, NumberInput } from '../../../ui/controls/NumberInput';
 import { DisclosureSummary } from '../../../ui/DisclosureSummary';
 import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { parseLoreDirectives } from '../../../../core/lorebook-directives';
 import { lorePlacements, type LoreEntry } from '../../../../shared/lorebook';
 import { validationMessage } from '../../../../shared/localization-validation';
-import { Dropdown, NumberDraftContext, NumberInput } from '../../../ui/controls/Controls';
+import { Dropdown } from '../../../ui/controls/Dropdown';
 import { EditorTextarea } from '../../../ui/editors/EditorTextarea';
 import { EditorTokenEstimates, EditorTokenLabel } from '../../../ui/editors/EditorTokenEstimate';
 import { placementLabel, stateLabel } from '../../../localization/localization-labels';

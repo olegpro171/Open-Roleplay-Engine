@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { branchSearchPageSize, branchSearchQueryLimit, type BranchSearchHit, type BranchSearchPage } from '../../../shared/branch-search';
 import { api, ApiError, datasetChanged } from '../../platform/api';
 import { BranchSearchMap, searchTurnRange } from './BranchSearchMap';
-import { Dropdown } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { dismissModalFromAction, openModal } from '../../ui/dialogs/dialog-focus';
 import { Icon } from '../../ui/Icon';

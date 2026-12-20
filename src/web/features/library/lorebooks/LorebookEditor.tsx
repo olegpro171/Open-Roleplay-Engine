@@ -1,3 +1,4 @@
+import { NumberDraftContext, NumberInput, useNumberDraft } from '../../../ui/controls/NumberInput';
 import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
 import { LoreDiagnostics } from '../../../workspace/context/LoreDiagnostics';
 import { lorePageSize as pageSize } from '../../../workspace/context/LorePagination';
@@ -27,7 +28,6 @@ import { LoreEntryList } from './LoreEntryList';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEventHandler, type ReactNode } from 'react';
 import { LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorebookSchema, newLoreEntry, type Lorebook, type LoreEntry, type LoreImportPreview } from '../../../../shared/lorebook';
 import { api, ApiError } from '../../../platform/api';
-import { NumberDraftContext, NumberInput, useNumberDraft } from '../../../ui/controls/Controls';
 import { loreCompatibility } from '../../../../core/lorebook-formats';
 
 const tabs = [

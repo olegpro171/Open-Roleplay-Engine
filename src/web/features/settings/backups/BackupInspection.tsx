@@ -5,7 +5,7 @@ import { backupLimits, backupTables, type BackupTable, type BackupReview, type B
 import type { MessageKey } from '../../../../shared/localization';
 import { BackupFileSummary, type BackupFileInfo } from './BackupFileSummary';
 import { errorText, formatMessage, locale, t, useLocale, useTextState } from '../../../localization/localization';
-import { Dropdown } from '../../../ui/controls/Controls';
+import { Dropdown } from '../../../ui/controls/Dropdown';
 import { Icon } from '../../../ui/Icon';
 import { api } from '../../../platform/api';
 

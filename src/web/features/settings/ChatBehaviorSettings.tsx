@@ -1,9 +1,9 @@
+import { NumberInput } from '../../ui/controls/NumberInput';
 import { type ChatBehaviorStatus, type EnterKeyBehavior } from '../../../shared/chat-behavior';
 import { SettingsSaveStatus, useSettingsState } from '../../workspace/sync/useSettingsAutosave';
 import { t, useLocale } from '../../localization/localization';
 import { isMacKeyboard } from '../../platform/input/composer-shortcuts';
 import type { SettingsAutosave } from '../../workspace/sync/settings-autosave';
-import { NumberInput } from '../../ui/controls/Controls';
 
 export function ChatBehaviorSettings({ autosave }: { autosave: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus> }) {
   useLocale();

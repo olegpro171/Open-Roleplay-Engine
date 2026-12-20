@@ -1,3 +1,4 @@
+import { NumberDraftContext, NumberInput, useNumberDraft } from '../../ui/controls/NumberInput';
 import { type ChatBehaviorStatus, defaultChatBehavior } from '../../../shared/chat-behavior';
 import type { SettingsAutosave } from '../../workspace/sync/settings-autosave';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
@@ -11,7 +12,7 @@ import { useId, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../../../shared/contracts';
 import type { LibrarySnapshot } from '../../../shared/library';
 import { api } from '../../platform/api';
-import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { Icon } from '../../ui/Icon';
 import { SettingsSaveStatus, useSettingsState } from '../../workspace/sync/useSettingsAutosave';
 

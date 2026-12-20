@@ -1,5 +1,5 @@
 import { characterLabel, personaLabel, type LibrarySnapshot } from '../../shared/library';
-import { Dropdown } from '../ui/controls/Controls';
+import { Dropdown } from '../ui/controls/Dropdown';
 import { readLibrarySort, sortLibraryItems } from './library/library-sorting';
 import { t, useLocale } from '../localization/localization';
 import { CharacterAvatar } from '../ui/files/Pictures';

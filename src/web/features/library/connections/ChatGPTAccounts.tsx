@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import type { ChatGPTAccounts, ChatGPTStart } from '../../../../shared/chatgpt';
 import { api } from '../../../platform/api';
-import { Dropdown } from '../../../ui/controls/Controls';
+import { Dropdown } from '../../../ui/controls/Dropdown';
 import { InlineNotice, ReadFailure } from '../../../ui/InlineNotice';
 import { errorText, message, t, useLocale, useTextState } from '../../../localization/localization';
 

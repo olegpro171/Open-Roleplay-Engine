@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { resolveChatDefaults, type ChatDefaultsStatus } from '../../../shared/chat-defaults';
 import type { LibrarySnapshot } from '../../../shared/library';
 import { characterDropdownOptions, personaDropdownOptions, type ChatParticipantsValue } from '../../workspace/ChatParticipants';
-import { Dropdown } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { Icon } from '../../ui/Icon';
 import { PictureSquare } from '../../ui/files/Pictures';
 import { TranscriptImport } from '../../workspace/TranscriptImport';

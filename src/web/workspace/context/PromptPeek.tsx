@@ -1,8 +1,8 @@
+import { FadingLabel } from '../../ui/controls/FadingLabel';
 import { LoreDiagnostics } from './LoreDiagnostics';
 import { requestMessages, requestParameters, type WireMessage } from '../../../shared/chatgpt';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { CopyText, promptText } from '../../ui/CopyText';
-import { FadingLabel } from '../../ui/controls/Controls';
 import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { CacheForecastPanel } from './CacheForecastPanel';
 import { requestInputLimit, type InputLimitKind, type MemoryMode } from '../../../shared/memory-mode';

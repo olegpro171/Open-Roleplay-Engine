@@ -1,8 +1,8 @@
+import { NumberDraftContext, NumberInput } from '../../ui/controls/NumberInput';
 import { useContext, useId } from 'react';
 import { roleplayConnectionId } from '../../../shared/chat-defaults';
 import type { LibrarySnapshot } from '../../../shared/library';
 import type { MemoryMode } from '../../../shared/memory-mode';
-import { NumberDraftContext, NumberInput } from '../../ui/controls/Controls';
 import { locale, t, useLocale } from '../../localization/localization';
 
 export const memoryModeLabels = {

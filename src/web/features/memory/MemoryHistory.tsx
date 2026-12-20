@@ -3,7 +3,7 @@ import type { MemorySnapshot } from '../../../shared/contracts';
 import { refKey, type ContextHistory, type ContextRefresh, type SummaryNode } from '../../../shared/context';
 import { inspectorKey } from '../../../shared/request-history';
 import { api } from '../../platform/api';
-import { Dropdown } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { ReadFailure } from '../../ui/InlineNotice';
 import { formatMessage, locale, t, useLocale } from '../../localization/localization';
 import { stateLabel } from '../../localization/localization-labels';

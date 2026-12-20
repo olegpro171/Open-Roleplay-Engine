@@ -1,3 +1,4 @@
+import { fileBase64 } from '../../../platform/files';
 import { Icon } from '../../../ui/Icon';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -54,13 +55,11 @@ export function ConnectionFileDialog({ desktop, action, cancel, complete }: {
         startDownload(prepared);
       } else {
         if (action.file.size > connectionFileMaxBytes) throw new LocalizedError(message('connection_files.too_large'));
-        const bytes = new Uint8Array(await action.file.arrayBuffer());
+        const base64 = await fileBase64(action.file);
         if (!mounted.current) return;
-        let binary = '';
-        for (const byte of bytes) binary += String.fromCharCode(byte);
         // Keep this captured revision on retries: an uncertain first save must
         // never create another copy after an acknowledgement is lost.
-        await api('/library/connections/import', 'POST', { revision: action.revision, password, base64: btoa(binary) });
+        await api('/library/connections/import', 'POST', { revision: action.revision, password, base64 });
       }
       if (mounted.current) complete(action.kind);
     } catch (failure) {

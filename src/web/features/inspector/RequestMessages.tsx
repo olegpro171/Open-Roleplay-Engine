@@ -2,7 +2,7 @@ import { requestMessages } from '../../../shared/chatgpt';
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { RequestPreview } from '../../../shared/contracts';
 import { CopyText, promptText } from '../../ui/CopyText';
-import { Dropdown } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { PageSelector } from '../../ui/controls/PageSelector';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
 import { locale, t, useLocale } from '../../localization/localization';

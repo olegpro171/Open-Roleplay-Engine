@@ -1,3 +1,4 @@
+import { fileBase64 } from '../../platform/files';
 import { InlineNotice } from '../InlineNotice';
 import { RangeSlider } from '../controls/RangeSlider';
 import { openModal } from '../dialogs/dialog-focus';
@@ -24,11 +25,6 @@ export function pictureMutation(draft: PictureDraft, baseline: CharacterPicture 
   // After reconciliation a cached original can restore the draft over a replacement.
   if (draft.origin === 'local') return { mode: 'replace', base64: draft.base64, crop: draft.crop };
   return { mode: 'keep', key: draft.key, crop: draft.crop };
-}
-export async function fileBase64(file: File) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let binary = ''; for (let index = 0; index < bytes.length; index += 8192) binary += String.fromCharCode(...bytes.subarray(index, index + 8192));
-  return btoa(binary);
 }
 export function PictureSquare({ url, label = t("pictures.no_picture") }: { url?: string; label?: string }) {
   useLocale();
@@ -97,10 +93,10 @@ export function PictureEditor({ value, change, original, disabled, processing }:
       if (!original || original.key !== value.key) throw new LocalizedError(msg("pictures.the_saved_source_changed_choose_its_original"));
       const response = await fetch(original.originalUrl, { credentials: 'same-origin', signal: controller.signal });
       if (!response.ok) throw new LocalizedError(msg("pictures.could_not_load_the_saved_original_refresh"));
-      const base64 = await fileBase64(new File([await response.blob()], 'original'));
+      const base64 = await fileBase64(await response.blob());
       const previewResponse = await fetch(value.preview, { credentials: 'same-origin', signal: controller.signal });
       if (!previewResponse.ok) throw new LocalizedError(msg("pictures.could_not_load_the_working_preview_try"));
-      const preview = `data:image/png;base64,${await fileBase64(new File([await previewResponse.blob()], 'preview'))}`;
+      const preview = `data:image/png;base64,${await fileBase64(await previewResponse.blob())}`;
       if (current === attempt.current) {
         change({ origin: 'local', base64, savedKey: value.key, width: value.width, height: value.height, preview, crop: value.crop });
         // The user may have switched editor tabs while the original was loading.

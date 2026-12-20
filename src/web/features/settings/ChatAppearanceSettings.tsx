@@ -5,7 +5,7 @@ import { chatColumnWidth, chatTextScales, chatTextScaleSchema, defaultAppearance
 import type { MessageKey } from '../../../shared/localization';
 import { SettingsSaveStatus, useSettingsState } from '../../workspace/sync/useSettingsAutosave';
 import { ChatTextPreview, type ChatPreviewAppearance } from '../../ui/text/ChatTextPreview';
-import { Dropdown } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { themeSpeechColor, useTheme } from '../../styles/theme';
 import { ColorPicker } from '../../ui/controls/ColorPicker';
 import type { SettingsAutosave } from '../../workspace/sync/settings-autosave';

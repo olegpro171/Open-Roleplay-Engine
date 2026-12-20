@@ -1,3 +1,4 @@
+import { FadingLabel } from '../../../ui/controls/FadingLabel';
 import { moveListItem, useListReorder } from '../../../ui/editors/useListReorder';
 import { t, message as msg, useLocale } from '../../../localization/localization';
 import { characterFieldLabel, markerLabel as localizedMarkerLabel, shortMarkerLabel, stateLabel } from '../../../localization/localization-labels';
@@ -11,7 +12,7 @@ import { EditorTokenCount, useEditorTokenEstimate } from '../../../ui/editors/Ed
 import { MarkerOptionDescription } from './PromptMarkerTools';
 import { markerOccupied, otherActivePlacements, type MarkerSource } from './prompt-marker-coverage';
 import { EditorTextarea } from '../../../ui/editors/EditorTextarea';
-import { Dropdown, FadingLabel } from '../../../ui/controls/Controls';
+import { Dropdown } from '../../../ui/controls/Dropdown';
 
 export function PromptBlocks({ value, change, sources, revealId, finishReveal }: {
   value: PromptPreset; change: (value: PromptPreset) => void; sources: MarkerSource[]; revealId?: string; finishReveal: () => void;

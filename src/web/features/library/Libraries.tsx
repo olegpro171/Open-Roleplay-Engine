@@ -1,3 +1,4 @@
+import { FadingLabel } from '../../ui/controls/FadingLabel';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { LoreDiagnostics } from '../../workspace/context/LoreDiagnostics';
 import type { LibraryCategory, LibraryDestination, SetupParticipant, SetupReturn } from '../../workspace/library/library-navigation';
@@ -26,7 +27,7 @@ import { ConnectionFileDialog, type ConnectionFileAction } from './connections/C
 import { EditorActionsTarget } from '../../ui/editors/EditorActions';
 import type { LeaveEditor } from '../../ui/editors/EditorLeaveGuard';
 import { TagFilterMenu } from './characters/Tags';
-import { Dropdown, FadingLabel } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import type { LoreDiagnostic } from '../../../shared/lorebook';
 import type { LibraryDraft } from './library-draft';
 

@@ -1,3 +1,4 @@
+import { fileBase64 } from '../../platform/files';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import type { LibraryCategory } from '../../workspace/library/library-navigation';
 import type { LibraryNotice } from './library-editing';
@@ -74,8 +75,7 @@ export function LibraryCreateActions({
         const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
         await importFile(async () => {
           if (file.size > 2_000_000) throw new LocalizedError(msg("libraries.card_imports_are_limited_to_2_mb"));
-          const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
-          return btoa(binary);
+          return fileBase64(file);
         }, async base64 => {
           const result = await api<{ diagnostics?: LoreDiagnostic[] }>('/library/import', 'POST', { revision: library.revision, requestId: newId(), kind: section, base64 });
           setDiagnostics(result.diagnostics ?? []);

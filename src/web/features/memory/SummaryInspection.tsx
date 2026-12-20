@@ -9,7 +9,7 @@ import type { MemorySnapshot } from '../../../shared/contracts';
 import { refKey, type SummaryNode, type SummaryRef, type SummaryTokenCount } from '../../../shared/context';
 import { representedSummaryKeys } from '../../../core/context-corrections';
 import { staleSummarySources } from '../../../core/context';
-import { Dropdown } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { api, datasetChanged } from '../../platform/api';
 import { EditorTokenEstimates, EditorTokenLabel } from '../../ui/editors/EditorTokenEstimate';
 import type { BranchSearchHit } from '../../../shared/branch-search';

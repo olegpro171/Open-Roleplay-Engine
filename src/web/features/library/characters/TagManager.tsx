@@ -4,7 +4,7 @@ import type { LibrarySnapshot } from '../../../../shared/library';
 import { canonicalTagName, normalizeTagName, tagLimits, type Tag } from '../../../../shared/tags';
 import { api, ApiError, datasetChanged, NetworkError } from '../../../platform/api';
 import { ConfirmationDialog } from '../../../ui/dialogs/Confirmation';
-import { Dropdown } from '../../../ui/controls/Controls';
+import { Dropdown } from '../../../ui/controls/Dropdown';
 import { openModal } from '../../../ui/dialogs/dialog-focus';
 import { Icon } from '../../../ui/Icon';
 import { LibrarySearchField } from '../../../ui/controls/LibrarySearchField';

@@ -1,7 +1,7 @@
 import { DisclosureSummary } from '../../../ui/DisclosureSummary';
 import { useId } from 'react';
 import { numericConnectionParameters, reasoningEffortSchema, stopSequenceLimit, stopSequenceMaxLength, type NumericConnectionParameter } from '../../../../shared/connection-parameters';
-import { Dropdown } from '../../../ui/controls/Controls';
+import { Dropdown } from '../../../ui/controls/Dropdown';
 import { ConnectionJsonEditor } from './ConnectionJsonEditor';
 import { EditorTextarea } from '../../../ui/editors/EditorTextarea';
 import { EditorFieldError } from '../../../ui/editors/LibraryEditorFields';

@@ -8,7 +8,7 @@ import {
   type LibraryDeletionChoice, type LibraryDeletionCommand, type LibraryDeletionReview,
 } from '../../../shared/library-deletion';
 import { api, ApiError, datasetEpoch } from '../../platform/api';
-import { Dropdown } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { dismissModalFromAction, openModal } from '../../ui/dialogs/dialog-focus';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
 import type { LibrarySnapshot } from '../../../shared/library';

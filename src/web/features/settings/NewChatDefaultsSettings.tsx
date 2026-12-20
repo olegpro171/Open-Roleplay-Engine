@@ -1,6 +1,7 @@
+import { NumberInput } from '../../ui/controls/NumberInput';
 import { chatDefaultPolicySchema, defaultChatPolicy, type ChatDefaultsStatus } from '../../../shared/chat-defaults';
 import { memoryModeSchema } from '../../../shared/memory-mode';
-import { Dropdown, NumberInput } from '../../ui/controls/Controls';
+import { Dropdown } from '../../ui/controls/Dropdown';
 import { CacheInputLimit, memoryModeHelp, memoryModeLabels } from '../../workspace/context/MemoryModeField';
 import { t, useLocale } from '../../localization/localization';
 import type { SettingsAutosave } from '../../workspace/sync/settings-autosave';
