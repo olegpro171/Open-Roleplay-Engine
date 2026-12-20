@@ -1,0 +1,55 @@
+import type { WorkspaceSnapshots } from './useWorkspaceSnapshots';
+import { type MessageText, formatMessage, errorText, message as msg } from '../../localization/localization';
+import { useCallback, useState } from 'react';
+import { datasetChanged } from '../../platform/api';
+import { type RefreshQueue, workspaceRefresh } from './refresh-queue';
+
+type AppFailure =
+  | { kind: 'loading'; message: MessageText; timedOut?: string[] }
+  | { kind: 'action'; message: MessageText; guidanceDismissal?: string };
+
+export function useWorkspaceCommands(refreshQueue: RefreshQueue, { libraryCache, snapshotRef }: WorkspaceSnapshots) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<AppFailure | null>(null);
+  const error = formatMessage(failure?.message);
+  const reportLoadFailure = useCallback((message: MessageText, timedOut?: string[]) => {
+    // A failed background read must not replace the action the user needs to resolve.
+    setFailure(current => {
+      if (current?.kind === 'action') return current;
+      return { kind: 'loading', message, timedOut: timedOut && [...new Set([...(current?.timedOut ?? []), ...timedOut])] };
+    });
+  }, []);
+
+  function reconcileTimeouts(requiredReads: Map<string, boolean>, storyPath: string | null) {
+    setFailure(current => {
+      if (current?.kind !== 'loading' || !current.timedOut) return current;
+      const remaining = current.timedOut.filter(path => !requiredReads.get(path) && (!path.startsWith('/chats/') || path === storyPath));
+      if (remaining.length === 0) return null;
+      return remaining.length === current.timedOut.length ? current : { ...current, timedOut: remaining };
+    });
+  }
+
+  async function command<T>(action: () => Promise<T>, observed?: (result: T) => boolean): Promise<boolean> {
+    setBusy(true); setFailure(null);
+    try {
+      const result = await action();
+      await refreshQueue.requestBatch(workspaceRefresh, observed && (() => observed(result)));
+      return true;
+    } catch (error) {
+      setFailure({ kind: 'action', message: errorText(error, msg("app.the_request_failed")) });
+      await refreshQueue.requestBatch(workspaceRefresh);
+      return false;
+    } finally { setBusy(false); }
+  }
+  function branchCommand(id: string, action: () => Promise<{ revision: number }>) {
+    return command(action, ({ revision }) => {
+      const story = snapshotRef.current;
+      const branch = libraryCache.current?.chats.find(branch => branch.id === id);
+      return !datasetChanged() && story?.id === id && story.revision >= revision && Boolean(branch && branch.revision >= revision);
+    });
+  }
+
+  return { command, branchCommand, busy, setBusy, failure, error, setFailure, reportLoadFailure, reconcileTimeouts };
+}
+
+export type WorkspaceCommands = ReturnType<typeof useWorkspaceCommands>;

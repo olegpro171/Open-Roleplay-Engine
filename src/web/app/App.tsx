@@ -1,10 +1,10 @@
+import { useWorkspaceSync } from './useWorkspaceSync';
 import { useBranchSelection } from '../workspace/useBranchSelection';
 import { useWorkspaceNavigation } from './useWorkspaceNavigation';
-import { AppShell, LoadingStory, storyHasPicture } from './AppShell';
+import { AppShell, LoadingStory } from './AppShell';
 import { useApplicationPreferences } from '../features/settings/useApplicationPreferences';
 import { useWorkspaceSnapshots } from '../workspace/sync/useWorkspaceSnapshots';
 import { useSession } from '../workspace/sync/useSession';
-import { useServerNotifications } from '../workspace/sync/useServerNotifications';
 import { Login } from './Login';
 import { InlineNotice } from '../ui/InlineNotice';
 import { BranchReads, BranchReadsContext, SuggestionReads, WorkspaceReads, WorkspaceReadsContext } from '../workspace/sync/retained-reads';
@@ -23,12 +23,10 @@ import type { BranchSearchHit } from '../../shared/branch-search';
 import { ChatBranches } from '../features/story/ChatBranches';
 import { chatGroupId } from '../workspace/chat-selection';
 import { stateLabel } from '../localization/localization-labels';
-import { type MessageText, LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from '../localization/localization';
-import { chatBehaviorStatusSchema } from '../../shared/chat-behavior';
+import { LocalizedError, formatMessage, errorText, t, message as msg, useLocale, locale } from '../localization/localization';
 import { actionShortcut, shortcutFocusScope } from '../platform/input/action-shortcuts';
 import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet, shortcutPopupOpen, workspaceShortcut } from '../platform/input/composer-shortcuts';
-import { appearanceStatusSchema } from '../../shared/appearance';
-import { roleplayConnectionId, chatDefaultsStatusSchema } from '../../shared/chat-defaults';
+import { roleplayConnectionId } from '../../shared/chat-defaults';
 import { newId } from '../platform/uuid';
 import { Icon } from '../ui/Icon';
 import { ApplicationSettings } from '../features/settings/ApplicationSettings';
@@ -36,11 +34,11 @@ import { useMemoryCleanup } from '../workspace/context/MemoryCleanupReview';
 import { useCallback, useEffect, useEffectEvent, useMemo, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MemorySnapshot } from '../../shared/contracts';
 import { api, ApiError, datasetChanged } from '../platform/api';
-import { RefreshQueue, fullRefresh, workspaceRefresh, type RefreshRequest, type RefreshScope, type ResumeRefresh } from '../workspace/sync/refresh-queue';
+import { fullRefresh, workspaceRefresh } from '../workspace/sync/refresh-queue';
 import { useRequestPreview } from '../workspace/context/useRequestPreview';
 import { RequestInspector } from '../features/inspector/RequestInspector';
 import { canJoinPreparation } from '../../shared/context';
-import { hasPromptMarker, type LibrarySnapshot, type UnchangedLibrary } from '../../shared/library';
+import { hasPromptMarker } from '../../shared/library';
 import { ChatSetup } from '../features/chat-setup/ChatSetup';
 import { Libraries } from '../features/library/Libraries';
 import { NewChatPage } from '../features/chat-setup/NewChatPage';
@@ -55,10 +53,8 @@ import { BudgetBreakdown, InputMeter, PromptPeek } from '../workspace/context/Pr
 import { ConditionWarning, WarningActions, WarningDetails, WarningDialog, WarningMessages, WarningRecovery } from '../ui/dialogs/WarningDialog';
 import { useTranscriptScroll } from '../features/story/transcript/useTranscriptScroll';
 import { TranscriptScrollBoundary } from '../features/story/transcript/TranscriptScrollBoundary';
-import { useChatDraft } from '../features/story/composer/useChatDraft';
 import { ComposerNoticePanel, useComposerNotices, type ComposerNotice } from '../features/story/composer/ComposerNotices';
 import { composerDraftSchema } from '../../shared/composer-draft';
-import { useRegenerationDraft } from '../features/story/generation/useRegenerationDraft';
 import { regenerateResponse, usePreviousSwipesPreference } from '../features/story/generation/regenerate-response';
 import { continueResponse } from '../features/story/generation/continue-response';
 import { TurnControls } from '../features/story/transcript/TurnControls';
@@ -82,9 +78,6 @@ import { AuthorNoteDialog, useAuthorNoteSaveNotice } from '../features/story/Aut
 type TurnHit = Extract<BranchSearchHit, { kind: 'turn' }>;
 type TranscriptJump = { chatId: string; turnId: string; revision: number; search?: { hit: TurnHit; edit: boolean } };
 type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number; partRevision: number; skipGuidance: boolean };
-type AppFailure =
-  | { kind: 'loading'; message: MessageText; timedOut?: string[] }
-  | { kind: 'action'; message: MessageText; guidanceDismissal?: string };
 const serverUnavailable = msg("app.cannot_reach_the_server_check_that_it");
 // iPadOS can advertise a Mac when requesting desktop sites.
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
@@ -97,9 +90,9 @@ function keepComposerKeyboard(event: MouseEvent) {
 export function App() {
   useLocale();
   const snapshots = useWorkspaceSnapshots();
-  const { library, libraryCache, liveStory, snapshotRef, reads, loadingPage, loadingStoryPicture, setLoadingStoryPicture, toolRefresh } = snapshots;
+  const { library, liveStory, snapshotRef, reads, loadingPage, loadingStoryPicture, setLoadingStoryPicture, toolRefresh } = snapshots;
   const access = useSession(snapshots.invalidateSession);
-  const { session, dataChanged, connectionWarning, refreshSession, reportServerError } = access;
+  const { session, dataChanged, connectionWarning, refreshSession } = access;
   const [dataCommandRecovery, setDataCommandRecovery] = useState(false);
   const selection = useBranchSelection();
   const { chatId, selectedChat, branchSelections } = selection;
@@ -113,28 +106,24 @@ export function App() {
   const { appearance, appearanceError, chatBehavior, chatBehaviorError, chatDefaults,
     appearanceEditor, behaviorEditor, chatDefaultsEditor, lanEditor, operatorEditor } = preferences;
   const sendInFlight = useRef(false);
-  const pendingDraftSend = useRef<string | null>(null);
   const [storyBeforeCommand, setStoryBeforeCommand] = useState<StorySnapshot | null>(null);
   const workspaceReads = useMemo(() => new WorkspaceReads(), [session?.authenticated, dataChanged]);
   const branchReads = useMemo(() => new BranchReads(), [chatId, workspaceReads]);
   const swipePreference = usePreviousSwipesPreference();
   const [storySidebarVisible, setStorySidebarVisible] = useBrowserBooleanPreference('ore-story-sidebar-visible', true);
   const pageLoading = Boolean(loadingPage);
-  const forceLatest = useRef(false);
-  const [pageError, setPageError] = useTextState('');
-  const [failure, setFailure] = useState<AppFailure | null>(null);
-  const error = formatMessage(failure?.message);
-  const reportLoadFailure = useCallback((message: MessageText, timedOut?: string[]) => {
-    // A failed background read must not replace the action the user needs to resolve.
-    setFailure(current => {
-      if (current?.kind === 'action') return current;
-      return { kind: 'loading', message, timedOut: timedOut && [...new Set([...(current?.timedOut ?? []), ...timedOut])] };
-    });
-  }, []);
   // Keep the edit or submitted draft paired with its original transcript until confirmation.
   const snapshot = view === 'story' && liveStory?.id === chatId && storyBeforeCommand?.id === chatId
     ? storyBeforeCommand : liveStory;
-  const regeneration = useRegenerationDraft(snapshot?.id === chatId && session?.authenticated && !dataChanged ? chatId : null, snapshot?.latestTurn?.complete ? snapshot.latestTurn.id : null);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const editRef = useRef(edit);
+  editRef.current = edit;
+  const scroll = useTranscriptScroll(view === 'story' ? snapshot?.id ?? null : null, snapshot);
+  const { transcript, awayFromLatest, scrollToLatest, preservePosition, jumpToTurn, captureScroll, restoreScroll } = scroll;
+  const sync = useWorkspaceSync({ snapshots, access, navigation, selection, preferences, snapshot, scroll, editRef, clearEdit: () => setEdit(null) });
+  const { refresh, refreshQueue, usesComposerDraft, drafts, regeneration, serverConnection, connected, launcherUpdate,
+    pageError, setPageError, showConfirmedStory, publishStory, pendingDraftSend, forceLatest } = sync;
+  const { command, branchCommand, busy, setBusy, failure, error, setFailure } = sync.commands;
   const memoryKey = snapshot && snapshot.id === chatId && tab === 'memory' && session?.authenticated && !dataChanged
     ? JSON.stringify([snapshot.revision, snapshot.memory.revision, toolRefresh]) : null;
   const memoryRead = useRetainedRead(branchReads.memory, memoryKey, async signal => ({
@@ -150,21 +139,6 @@ export function App() {
   const keyboardViewport = useComposerKeyboard(isPhoneOrTablet(navigator) && view === 'story');
   useTouchScrollGuard(isIOS && session?.authenticated === true && view === 'story');
   const reviewMemoryCleanup = useMemoryCleanup(command, `${chatId}:${tab}:${session?.authenticated}`);
-  const refreshReader = useRef<(request: RefreshRequest) => Promise<void>>(async () => {});
-  const [refreshQueue] = useState(() => new RefreshQueue(request => refreshReader.current(request)));
-  const refresh = useCallback((scope: RefreshScope = fullRefresh, resume?: ResumeRefresh) => refreshQueue.request(scope, resume), [refreshQueue]);
-  const usesComposerDraft = view === 'story' || view === 'request' || view === 'memory';
-  const draftChatId = usesComposerDraft && snapshot?.id === chatId ? chatId : null;
-  const observedDraftChat = useRef(draftChatId);
-  observedDraftChat.current = draftChatId;
-  const refreshWithStory = useCallback((id: string, sent: boolean) => {
-    const story = snapshotRef.current;
-    if (observedDraftChat.current !== id || story?.id !== id || (!story.suggestion && !sent)) return false;
-    void refresh({ story: true });
-    return true;
-  }, [refresh]);
-  const drafts = useChatDraft(chatId, draftChatId,
-    session?.authenticated === true && !dataChanged, refreshWithStory);
   const [sendableSuggestion, setSendableSuggestion] = useState<SendableSuggestion | null>(null);
   const [applyingSuggestion, setApplyingSuggestion] = useState<{ chatId: string; attempt: StorySuggestion; draft: string; localEditId: string } | null>(null);
   const [appliedSuggestionId, setAppliedSuggestionId] = useState<string>();
@@ -172,9 +146,7 @@ export function App() {
   // Draft and Story notifications can arrive in either order before the PUT returns.
   // Keep the previous display through acknowledgement, unless the player types a newer edit.
   const draft = savingSuggestion && savingSuggestion.localEditId === drafts.localEditId ? savingSuggestion.draft : drafts.text;
-  const [busy, setBusy] = useState(false);
   const [awaitingSend, setAwaitingSend] = useState<{ chatId: string; showNotice: boolean } | null>(null);
-  const [edit, setEdit] = useState<Edit | null>(null);
   const composerForm = useRef<HTMLFormElement>(null);
   const suggestionFocus = useRef<{
     field: HTMLTextAreaElement; localEditId: string; revision: number; recordReplacement: () => void;
@@ -242,8 +214,6 @@ export function App() {
     if (!editSaveInFlight.current) setEdit(null);
   }, []);
   const transcriptFrame = useRef<HTMLDivElement>(null);
-  const { transcript, awayFromLatest, scrollToLatest, preservePosition, followingLatest, jumpToTurn, captureScroll, restoreScroll } =
-    useTranscriptScroll(view === 'story' ? snapshot?.id ?? null : null, snapshot);
   const scrollAfterSend = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (scrollAfterSend.current && view === 'story' && snapshot?.id === scrollAfterSend.current) scrollToLatest();
@@ -294,168 +264,6 @@ export function App() {
     }
     toolComposerPosition.current = null;
   }, [view, chatId, snapshot?.id]);
-  useEffect(() => {
-    if (drafts.syncError) void refreshSession();
-  }, [drafts.syncError, refreshSession]);
-  const editRef = useRef(edit);
-  editRef.current = edit;
-  function publishStory(state: StorySnapshot | null) {
-    if (state?.composerDraft) drafts.acceptStoryDraft(state.id, state.composerDraft);
-    snapshots.acceptStory(state);
-  }
-  function showConfirmedStory(state: StorySnapshot, latest: boolean) {
-    if (selectedChat.current !== state.id || visibleView.current !== 'story' || datasetChanged()) return;
-    const current = snapshotRef.current;
-    // Keep newer stream output if a notification already reached the displayed window.
-    if (current?.id === state.id && (current.revision > state.revision
-      || (current.revision === state.revision && !(latest && current.page.hasNewer)))) return;
-    preservePosition(!latest && Boolean(current?.page.hasNewer));
-    const deferred = reads.retire();
-    publishStory(state);
-    if (deferred) void refresh(deferred.scope, deferred.resume);
-  }
-  refreshReader.current = async request => {
-    const { scope: requested, resume } = request;
-    const id = reads.beginRefresh(request);
-    if (!id) return;
-    const requestedChat = selectedChat.current;
-    const signal = AbortSignal.timeout(15_000);
-    // Track blocking reads by endpoint so cached data and unrelated successes cannot clear a timeout.
-    const requiredReads = new Map<string, boolean>();
-    try {
-      const read = <T,>(path: string) => api<T>(path, 'GET', undefined, signal);
-      const readRequired = async <T,>(path: string, query = '') => {
-        requiredReads.set(path, false);
-        const value = await read<T>(path + query);
-        requiredReads.set(path, true);
-        return value;
-      };
-      const cached = libraryCache.current;
-      const scope = cached ? requested : fullRefresh;
-      // Creation and import can select a branch before a queued refresh sees it in the library.
-      const readLibrary = scope.library || (requestedChat && !cached?.chats.some(branch => branch.id === requestedChat));
-      const libraryQuery = new URLSearchParams({ includeLorebookUses: 'false' });
-      if (cached?.builtinPresetCatalog) {
-        libraryQuery.set('knownRevision', String(cached.revision));
-        libraryQuery.set('knownBuiltinCatalog', cached.builtinPresetCatalog);
-      }
-      const [update, appearanceResult, defaults, behaviorResult] = await Promise.all([
-        readLibrary ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?${libraryQuery}`) : null,
-        scope.appearance ? read<unknown>('/application/appearance')
-          .then(value => ({ value: appearanceStatusSchema.parse(value), error: null }))
-          .catch(error => ({ value: null, error: errorText(error, msg("app.chat_appearance_could_not_be_loaded")) })) : null,
-        scope['chat-defaults'] ? readRequired<unknown>('/application/chat-defaults').then(value => chatDefaultsStatusSchema.parse(value)) : null,
-        scope['chat-behavior'] ? read<unknown>('/application/chat-behavior')
-          .then(value => ({ value: chatBehaviorStatusSchema.parse(value), error: null }))
-          .catch(error => ({ value: null, error: errorText(error, msg('chat_behavior.read_failed')) })) : null,
-      ]);
-      // Keep existing editors/transcript available to copy after a dataset replacement.
-      if (!reads.isCurrent(id) || requestedChat !== selectedChat.current || datasetChanged()) return;
-      let items: LibrarySnapshot;
-      if (!update) {
-        if (!cached) throw new LocalizedError(msg('app.library_refresh_has_no_matching_saved_version'));
-        items = cached;
-      } else if ('unchanged' in update) {
-        if (!cached || cached.revision !== update.revision) throw new LocalizedError(msg("app.library_refresh_has_no_matching_saved_version"));
-        items = { ...cached, chats: update.chats };
-      } else items = update;
-      const selected = items.chats.find(branch => branch.id === requestedChat)?.id ?? null;
-      // The loading layout can use confirmed appearance and branch metadata before the transcript arrives.
-      if (appearanceResult?.value) preferences.acceptAppearance(appearanceResult.value);
-      if (requestedChat && snapshotRef.current?.id !== selected) {
-        setLoadingStoryPicture({ requestedChat, hasPicture: storyHasPicture(items, selected) });
-      }
-      // Reconcile streamed replies at the destination of a pending Send, even from an older page.
-      const current = forceLatest.current || (selected && pendingDraftSend.current === selected) ? null : snapshotRef.current;
-      const keepWindow = current?.id === selected && (current.page.hasNewer || !followingLatest() || Boolean(editRef.current));
-      const parameters = new URLSearchParams({ limit: String(current?.id === selected ? Math.max(transcriptInitialSize, current.page.turns.length) : transcriptInitialSize) });
-      if (selected) parameters.set('knownDraftRevision', String(drafts.knownRevision(selected)));
-      if (editRef.current && selected === requestedChat) parameters.set('editingTurnId', editRef.current.turnId);
-      const first = current?.page.turns[0];
-      if (keepWindow && first) parameters.set('anchor', first.id);
-      const storyPath = selected ? `/chats/${selected}/story` : null;
-      let state: StorySnapshot | null;
-      let windowReset = false;
-      const readStory = scope.story || current?.id !== selected;
-      try { state = !readStory ? current : storyPath ? await readRequired<StorySnapshot>(storyPath, `?${parameters}`) : null; }
-      catch (error) {
-        if (!reads.isCurrent(id)) return;
-        if (!(error instanceof ApiError) || error.status !== 409 || !storyPath) throw error;
-        parameters.delete('anchor');
-        parameters.delete('limit');
-        state = await readRequired<StorySnapshot>(storyPath, `?${parameters}`);
-        windowReset = true;
-      }
-      if (reads.isCurrent(id) && requestedChat === selectedChat.current && !datasetChanged()) {
-        forceLatest.current = false;
-        if (readStory) preservePosition(Boolean(current?.page.hasNewer));
-        if (windowReset) {
-          scrollToLatest();
-          setPageError(msg("app.the_displayed_history_was_removed_or_replaced"));
-        }
-        if (readStory) {
-          const selectionChanged = snapshotRef.current?.id !== state?.id;
-          publishStory(state);
-          setLoadingStoryPicture(null);
-          if (state && selectionChanged) selection.rememberBranch(state);
-        }
-        if (update) snapshots.acceptLibrary(items);
-        if (scope.tools) snapshots.refreshTools();
-        if (defaults) preferences.acceptDefaults(defaults);
-        if (appearanceResult) preferences.setAppearanceError(appearanceResult.error);
-        if (behaviorResult?.value) preferences.acceptBehavior(behaviorResult.value);
-        if (behaviorResult) preferences.setChatBehaviorError(behaviorResult.error);
-        if (!selected) {
-          if (requestedChat) {
-            selection.forgetMissing(requestedChat);
-            setEdit(null);
-          }
-          navigation.withoutChat();
-        }
-        setFailure(current => {
-          if (current?.kind !== 'loading' || !current.timedOut) return current;
-          const remaining = current.timedOut.filter(path => !requiredReads.get(path) && (!path.startsWith('/chats/') || path === storyPath));
-          if (remaining.length === 0) return null;
-          return remaining.length === current.timedOut.length ? current : { ...current, timedOut: remaining };
-        });
-      }
-    } catch (error) {
-      if (!reads.isCurrent(id) || datasetChanged()) return;
-      if (error instanceof ApiError && error.status === 401) void refreshSession();
-      // The selected branch may have been deleted between the library and story reads.
-      else if (error instanceof ApiError && error.code === 'chat_not_found') void refresh(workspaceRefresh);
-      else if (error instanceof ApiError) reportLoadFailure(errorText(error));
-      else if (signal.aborted) {
-        if (await refreshSession() && reads.isCurrent(id) && requestedChat === selectedChat.current && !datasetChanged()) {
-          if (refreshQueue.retryAfterResume(request)) return;
-          const timedOut = [...requiredReads].flatMap(([path, loaded]) => loaded ? [] : [path]);
-          reportLoadFailure(msg('app.refresh_timed_out'), timedOut);
-        }
-      } else reportServerError();
-    } finally {
-      // Page movement and chat switches invalidate reads already in flight.
-      // Retain their scopes: without periodic polling, dropping a settings
-      // notification here could leave its new value unseen indefinitely.
-      if (!datasetChanged() && (!reads.isCurrent(id) || requestedChat !== selectedChat.current)) void refresh(requested, resume);
-    }
-  };
-  const { online, serverConnection, connected, launcherUpdate } = useServerNotifications({
-    access, refresh, selectedChat, visibleView, observedDraftChat,
-    refreshDraft: drafts.refresh, notifyDraft: drafts.notify,
-    refreshGuidance: revision => regeneration?.refresh(revision),
-  });
-  useEffect(() => {
-    if (session?.authenticated && libraryCache.current) void refresh({ story: true });
-  }, [chatId, session?.authenticated, refresh]);
-  useEffect(() => {
-    // State notifications keep the saved window current while it is hidden.
-    // Catch up on return when the observer is unavailable or live output was hidden.
-    const current = snapshotRef.current;
-    if (view === 'story' && session?.authenticated && current && (!online || current.latestGeneration?.status === 'running')) {
-      void refresh({ story: true });
-    }
-  }, [view, session?.authenticated, refresh]);
-
   useEffect(() => {
     return () => { reads.page?.controller.abort(); };
   }, [chatId, view, session?.authenticated, reads]);
@@ -648,25 +456,6 @@ export function App() {
     return generation ? [[turn.id, generation] as const] : [];
   }));
 
-  async function command<T>(action: () => Promise<T>, observed?: (result: T) => boolean): Promise<boolean> {
-    setBusy(true); setFailure(null);
-    try {
-      const result = await action();
-      await refreshQueue.requestBatch(workspaceRefresh, observed && (() => observed(result)));
-      return true;
-    }
-    catch (error) {
-      setFailure({ kind: 'action', message: errorText(error, msg("app.the_request_failed")) });
-      await refreshQueue.requestBatch(workspaceRefresh); return false;
-    } finally { setBusy(false); }
-  }
-  function branchCommand(id: string, action: () => Promise<{ revision: number }>) {
-    return command(action, ({ revision }) => {
-      const story = snapshotRef.current;
-      const branch = libraryCache.current?.chats.find(branch => branch.id === id);
-      return !datasetChanged() && story?.id === id && story.revision >= revision && Boolean(branch && branch.revision >= revision);
-    });
-  }
   async function editSuggestion(text: string) {
     const { savedRevision: base, localEditId } = drafts;
     if (!snapshot || !suggestion || base === null || !localEditId || busy) return;
@@ -1054,7 +843,7 @@ export function App() {
   const storyLoading = loading && view === 'story' && (!library || !snapshot);
   const shell = {
     navigation, library, busy, storyLoading, storyReady: Boolean(snapshot), storySidebarVisible, setStorySidebarVisible,
-    connectionDismissed: connectionWarning === 'dismissed', launcherUpdate: online ? launcherUpdate : null,
+    connectionDismissed: connectionWarning === 'dismissed', launcherUpdate,
     columnWidth: appearance.settings.chatColumnWidth, keyboardViewport,
   };
   const storySkeleton = storyLoading && <LoadingStory chatId={chatId} library={library} loadingStoryPicture={loadingStoryPicture}

@@ -1,3 +1,4 @@
+import { storyHasPicture } from '../workspace/sync/workspace-load';
 import type { Navigation } from './useWorkspaceNavigation';
 import type { Appearance } from '../../shared/appearance';
 import type { LauncherUpdate } from '../../shared/launcher-update';
@@ -13,11 +14,6 @@ import { ChatDetailsTarget } from '../workspace/ChatWorkspace';
 import { StorySkeleton, WorkspaceNavigationSkeleton } from '../features/story/StorySkeleton';
 import { readStorySidebarLayout } from '../features/story/StorySidebarIdentity';
 import type { useComposerKeyboard } from '../features/story/composer/useComposerKeyboard';
-
-export function storyHasPicture(library: LibrarySnapshot | null, chatId: string | null) {
-  const characterId = library?.chats.find(chat => chat.id === chatId)?.characterId;
-  return Boolean(characterId && library?.characterPictures.some(picture => picture.characterId === characterId));
-}
 
 export function LoadingStory({ chatId, library, loadingStoryPicture, appearance, storySidebarVisible, ios }: {
   chatId: string | null; library: LibrarySnapshot | null;
