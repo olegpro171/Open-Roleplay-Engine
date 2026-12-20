@@ -106,13 +106,23 @@ button[data-shortcut-hint]::after {
   }
 }
 
-html[data-shortcut-hints="composer"] [data-text-editing-key]::after,
-body:has(dialog[open], [role="listbox"]) [data-shortcut-hint]::after,
-body:has([role="menu"]) [data-shortcut-hint]:not([role="menuitem"])::after,
-body:has(.chat-details.expanded) .turn-controls [data-shortcut-hint]::after {
-  visibility: hidden;
+/* Keep :has() on the element it styles. Matching descendants of body:has()
+   made edits in the composer recalculate styles throughout a long transcript.
+   An open menu can show its own shortcuts while hiding the page's hints. */
+body:has(dialog[open], [role="listbox"]) { --overlay-hints: hidden; }
+body:has([role="menu"]) { --outside-menu-hints: hidden; }
+body:has(.chat-details.expanded) { --turn-hints: hidden; }
+body:has(.tag-filter-panel, .character-import-review, .lore-import-review) { --library-hints: hidden; }
+
+.turn-controls { --section-hints: var(--turn-hints); }
+.library-workspace { --section-hints: var(--library-hints); }
+.workspace-shortcut-hint, [data-shortcut-hint]:not([role="menuitem"])::after {
+  visibility: var(--overlay-hints, var(--outside-menu-hints, var(--section-hints, inherit)));
 }
-body:has(dialog[open], [role="menu"], [role="listbox"]) .workspace-shortcut-hint { visibility: hidden; }
+[role="menuitem"][data-shortcut-hint]::after {
+  visibility: var(--overlay-hints, var(--section-hints, inherit));
+}
+html[data-shortcut-hints="composer"] [data-text-editing-key]::after { visibility: hidden; }
 
 /* Use the desktop gutter and keep compact cards aligned with the toolbar. */
 html:is([data-shortcut-hints], [data-shift-hints]) button[data-card-hint]:enabled::before {
@@ -138,9 +148,8 @@ html:is([data-shortcut-hints], [data-shift-hints]) button[data-card-hint]:enable
   }
 }
 
-body:has(dialog[open], [role="listbox"], [role="menu"], .tag-filter-panel, .character-import-review, .lore-import-review) [data-card-hint]::before,
-body:has(.tag-filter-panel, .character-import-review, .lore-import-review) .library-workspace [data-shortcut-hint]::after {
-  visibility: hidden;
+[data-card-hint]::before {
+  visibility: var(--overlay-hints, var(--outside-menu-hints, var(--library-hints, inherit)));
 }
 .preset-update-dot {
   display: inline-block;
