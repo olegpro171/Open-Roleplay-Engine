@@ -1,8 +1,10 @@
+import { useBranchSelection } from '../workspace/useBranchSelection';
+import { useWorkspaceNavigation } from './useWorkspaceNavigation';
+import { AppShell, LoadingStory, storyHasPicture } from './AppShell';
 import { useApplicationPreferences } from '../features/settings/useApplicationPreferences';
 import { useWorkspaceSnapshots } from '../workspace/sync/useWorkspaceSnapshots';
 import { useSession } from '../workspace/sync/useSession';
 import { useServerNotifications } from '../workspace/sync/useServerNotifications';
-import { BrandMark } from './BrandMark';
 import { Login } from './Login';
 import { InlineNotice } from '../ui/InlineNotice';
 import { BranchReads, BranchReadsContext, SuggestionReads, WorkspaceReads, WorkspaceReadsContext } from '../workspace/sync/retained-reads';
@@ -11,7 +13,6 @@ import { popupInput } from '../platform/input/popup-input';
 import { DisclosureSummary } from '../ui/DisclosureSummary';
 import { activeMemoryMode, requestInputLimit } from '../../shared/memory-mode';
 import { compactChatDetailsOpen, storyShortcutProps, useStoryCommands } from '../platform/input/story-shortcuts';
-import { WorkspaceNavigation, type WorkspaceDestination } from './WorkspaceNavigation';
 import { useBrowserBooleanPreference } from '../platform/useBrowserBooleanPreference';
 import { ActionMenu } from '../ui/controls/ActionMenu';
 import { impersonate, SuggestionPanel, type SendableSuggestion } from '../features/story/composer/Impersonation';
@@ -20,7 +21,7 @@ import { PinnedTurns, saveTurnPin } from '../features/story/PinnedTurns';
 import { BranchSearch } from '../features/search/BranchSearch';
 import type { BranchSearchHit } from '../../shared/branch-search';
 import { ChatBranches } from '../features/story/ChatBranches';
-import { chatGroupId, readBranchSelections, storeBranchSelection } from '../workspace/chat-selection';
+import { chatGroupId } from '../workspace/chat-selection';
 import { stateLabel } from '../localization/localization-labels';
 import { type MessageText, LocalizedError, formatMessage, useTextState, errorText, t, message as msg, useLocale, locale } from '../localization/localization';
 import { chatBehaviorStatusSchema } from '../../shared/chat-behavior';
@@ -32,22 +33,19 @@ import { newId } from '../platform/uuid';
 import { Icon } from '../ui/Icon';
 import { ApplicationSettings } from '../features/settings/ApplicationSettings';
 import { useMemoryCleanup } from '../workspace/context/MemoryCleanupReview';
-import { useCallback, useEffect, useEffectEvent, useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MemorySnapshot } from '../../shared/contracts';
 import { api, ApiError, datasetChanged } from '../platform/api';
-import { LauncherUpdateNotice } from './LauncherUpdateNotice';
 import { RefreshQueue, fullRefresh, mergeRefreshRequests, workspaceRefresh, type RefreshRequest, type RefreshScope, type ResumeRefresh } from '../workspace/sync/refresh-queue';
 import { useRequestPreview } from '../workspace/context/useRequestPreview';
-import { RequestInspector, type InspectorView } from '../features/inspector/RequestInspector';
+import { RequestInspector } from '../features/inspector/RequestInspector';
 import { canJoinPreparation } from '../../shared/context';
 import { hasPromptMarker, type LibrarySnapshot, type UnchangedLibrary } from '../../shared/library';
 import { ChatSetup } from '../features/chat-setup/ChatSetup';
-import { Libraries, type LibraryDestination } from '../features/library/Libraries';
-import { emptyNewChatSelections, NewChatPage, type NewChatSelections } from '../features/chat-setup/NewChatPage';
+import { Libraries } from '../features/library/Libraries';
+import { NewChatPage } from '../features/chat-setup/NewChatPage';
 import { useConfirmation } from '../ui/dialogs/Confirmation';
-import { LibraryDraftContext, useLibraryLeaveGuard } from '../features/library/LibraryDraft';
-import { useEditorLeaveGuard } from '../ui/editors/EditorLeaveGuard';
-import { FadingLabel } from '../ui/controls/Controls';
+import { LibraryDraftContext } from '../features/library/LibraryDraft';
 import { appendContinuation, trimBoundaryNewlines } from '../../shared/text';
 import { Memory } from '../features/memory/Memory';
 import type { SummarySearchTarget } from '../features/memory/SummaryInspection';
@@ -71,10 +69,9 @@ import { ChatMessage } from '../ui/text/ChatMessage';
 import { ChatMarkdown } from '../ui/text/ChatMarkdown';
 import { ChatTextarea, focusComposerAtEnd, focusSearchRange, readComposerPosition, restoreComposerPosition } from '../ui/text/ChatTextarea';
 import { beginTextReplacement } from '../platform/input/text-undo';
-import { ChatDetailsTarget, ChatWorkspace, useEscapeAction } from '../workspace/ChatWorkspace';
+import { ChatWorkspace, useEscapeAction } from '../workspace/ChatWorkspace';
 import { ChatCharacterPortrait } from '../ui/files/Pictures';
-import { StorySkeleton, WorkspaceNavigationSkeleton } from '../features/story/StorySkeleton';
-import { readStorySidebarLayout, StorySidebarIdentity } from '../features/story/StorySidebarIdentity';
+import { StorySidebarIdentity } from '../features/story/StorySidebarIdentity';
 import { useComposerKeyboard } from '../features/story/composer/useComposerKeyboard';
 import { useTouchScrollGuard } from '../platform/input/useTouchScrollGuard';
 import { stagedCommand } from '../workspace/sync/staged-command';
@@ -98,21 +95,6 @@ function keepComposerKeyboard(event: MouseEvent) {
   if (isPhoneOrTablet(navigator) && event.button === 0 && event.target instanceof Element
     && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
 }
-function lastChat() {
-  try { return localStorage.getItem('roleplay-chat') || null; }
-  catch { return null; }
-}
-function rememberChat(id: string | null) {
-  try {
-    // An explicit close must survive reloads, even with saved chats available.
-    localStorage.setItem('roleplay-chat', id ?? '');
-  } catch { /* Selection is optional; the composer separately reports draft storage failures. */ }
-}
-function storyHasPicture(library: LibrarySnapshot | null, chatId: string | null) {
-  const characterId = library?.chats.find(chat => chat.id === chatId)?.characterId;
-  return Boolean(characterId && library?.characterPictures.some(picture => picture.characterId === characterId));
-}
-
 export function App() {
   useLocale();
   const snapshots = useWorkspaceSnapshots();
@@ -120,10 +102,14 @@ export function App() {
   const access = useSession(snapshots.invalidateSession);
   const { session, dataChanged, connectionWarning, refreshSession, reportServerError } = access;
   const [dataCommandRecovery, setDataCommandRecovery] = useState(false);
-  const libraryLeave = useLibraryLeaveGuard(session?.authenticated === true);
-  const [chatId, setChatId] = useState<string | null>(lastChat);
+  const selection = useBranchSelection();
+  const { chatId, selectedChat, branchSelections } = selection;
   const confirmCloseChat = useConfirmation(chatId);
-  const [branchSelections, setBranchSelections] = useState(readBranchSelections);
+  const navigation = useWorkspaceNavigation(selection, liveStory?.id, session?.authenticated === true);
+  const { libraryLeave, memoryLeave, chatSettingsLeave, tab, view, visibleView, setTab,
+    peek, setPeek, inspectorRequestId, inspectorView, setInspectorView, openLibrary,
+    openNewChat, chooseHomeSelection, returnToChat } = navigation;
+  const leaveMemory = memoryLeave.leave;
   const preferences = useApplicationPreferences();
   const { appearance, appearanceError, chatBehavior, chatBehaviorError, chatDefaults,
     appearanceEditor, behaviorEditor, chatDefaultsEditor, lanEditor, operatorEditor } = preferences;
@@ -154,14 +140,6 @@ export function App() {
       return { kind: 'loading', message, timedOut: timedOut && [...new Set([...(current?.timedOut ?? []), ...timedOut])] };
     });
   }, []);
-  const [tab, setTab] = useState<'story' | 'settings' | 'request' | 'library' | 'memory' | 'data'>(() => libraryLeave.drafts.recovered() ? 'library' : 'story');
-  // Setup can take over the workspace tab while a saved chat stays selected.
-  const [newChatRequested, setNewChatRequested] = useState(() => {
-    const editor = libraryLeave.drafts.recovered()?.editor;
-    return editor !== undefined && 'returnTo' in editor && editor.returnTo === 'story';
-  });
-  const workspaceView = chatId === null || newChatRequested ? 'new-chat' : 'story';
-  const view = tab === 'story' ? workspaceView : tab;
   // Keep the edit or submitted draft paired with its original transcript until confirmation.
   const snapshot = view === 'story' && liveStory?.id === chatId && storyBeforeCommand?.id === chatId
     ? storyBeforeCommand : liveStory;
@@ -178,16 +156,8 @@ export function App() {
   const toolSnapshot = displayed?.snapshot;
   useLayoutEffect(() => { displayedMemory.current = tab === 'memory' ? displayed : undefined; }, [tab, displayed]);
   const toolError = formatMessage(memoryRead.error);
-  const memoryLeave = useEditorLeaveGuard(tab === 'memory' ? chatId : null);
-  const leaveMemory = (action: () => void) => memoryLeave.leave(action);
-  const chatSettingsLeave = useEditorLeaveGuard(session?.authenticated && tab === 'settings' ? snapshot?.id ?? null : null);
-  const leaveEditor = tab === 'settings' ? chatSettingsLeave.leave : tab === 'memory' ? memoryLeave.leave : libraryLeave.leave;
-  const visibleView = useRef(view);
-  visibleView.current = view;
   const keyboardViewport = useComposerKeyboard(isPhoneOrTablet(navigator) && view === 'story');
   useTouchScrollGuard(isIOS && session?.authenticated === true && view === 'story');
-  const [libraryTarget, setLibraryTarget] = useState<LibraryDestination | null>(null);
-  const [homeSelections, setHomeSelections] = useState(emptyNewChatSelections);
   const reviewMemoryCleanup = useMemoryCleanup(command, `${chatId}:${tab}:${session?.authenticated}`);
   const refreshReader = useRef<(request: RefreshRequest) => Promise<void>>(async () => {});
   const [refreshQueue] = useState(() => new RefreshQueue(request => refreshReader.current(request)));
@@ -245,7 +215,6 @@ export function App() {
     keyboardOpener: HTMLElement | null;
   } | null>(null);
   const editSaveInFlight = useRef(false);
-  const [peek, setPeek] = useState(false);
   const [pinnedChat, setPinnedChat] = useState<string | null>(null);
   const [searchChat, setSearchChat] = useState<string | null>(null);
   const [summaryTarget, setSummaryTarget] = useState<SummarySearchTarget | null>(null);
@@ -268,10 +237,6 @@ export function App() {
     if (summaryTarget && view === 'memory' && memoryRead.value) setSummaryTarget(null);
   }, [summaryTarget, view, memoryRead.value]);
   const [contextExpanded, setContextExpanded] = useState(false);
-  const [chatDetailsTarget, setChatDetailsTarget] = useState<HTMLDivElement | null>(null);
-  const [inspectorRequestId, setInspectorRequestId] = useState('');
-  const [inspectorView, setInspectorView] = useState<InspectorView | null>(null);
-  useEffect(() => { if (tab !== 'request') setInspectorView(null); }, [tab]);
   const toolComposerPosition = useRef<{ chatId: string; position: ReturnType<typeof readComposerPosition> } | null>(null);
   function openStoryTool(tool: 'settings' | 'memory' | 'request') {
     const field = composerForm.current?.elements.namedItem('turn-input');
@@ -279,11 +244,6 @@ export function App() {
       ? { chatId, position: readComposerPosition(field) } : null;
     setTab(tool);
   }
-  const returnToChat = useCallback(() => {
-    setTab('story');
-    setPeek(false);
-    setInspectorRequestId('');
-  }, []);
   const chatToolsLoading = tab === 'settings' && chatId !== null && !snapshot
     || tab === 'memory' && snapshot && (toolSnapshot?.id !== snapshot.id || (summaryTarget && !memoryRead.value));
   useEscapeAction(session?.authenticated && library && chatToolsLoading ? returnToChat : undefined);
@@ -459,13 +419,7 @@ export function App() {
           const selectionChanged = snapshotRef.current?.id !== state?.id;
           publishStory(state);
           setLoadingStoryPicture(null);
-          if (state && selectionChanged) {
-            const groupId = state.groupId ?? state.id;
-            if (branchSelections.get(groupId) !== state.id) {
-              setBranchSelections(previous => new Map(previous).set(groupId, state.id));
-            }
-            storeBranchSelection(groupId, state.id);
-          }
+          if (state && selectionChanged) selection.rememberBranch(state);
         }
         if (update) snapshots.acceptLibrary(items);
         if (scope.tools) snapshots.refreshTools();
@@ -473,11 +427,13 @@ export function App() {
         if (appearanceResult) preferences.setAppearanceError(appearanceResult.error);
         if (behaviorResult?.value) preferences.acceptBehavior(behaviorResult.value);
         if (behaviorResult) preferences.setChatBehaviorError(behaviorResult.error);
-        if (selected !== requestedChat) {
-          setChatId(selected); setEdit(null); setPeek(false); setInspectorRequestId('');
-          if (lastChat() === requestedChat) rememberChat(null);
+        if (!selected) {
+          if (requestedChat) {
+            selection.forgetMissing(requestedChat);
+            setEdit(null);
+          }
+          navigation.withoutChat();
         }
-        if (!selected) setTab(current => current === 'library' || current === 'data' ? current : 'story');
         setFailure(current => {
           if (current?.kind !== 'loading' || !current.timedOut) return current;
           const remaining = current.timedOut.filter(path => !requiredReads.get(path) && (!path.startsWith('/chats/') || path === storyPath));
@@ -507,8 +463,6 @@ export function App() {
   };
   const latestRefresh = useRef(refresh);
   latestRefresh.current = refresh;
-  const selectedChat = useRef(chatId);
-  selectedChat.current = chatId;
   const { online, serverConnection, connected, launcherUpdate } = useServerNotifications({
     access, refresh, selectedChat, visibleView, observedDraftChat,
     refreshDraft: drafts.refresh, notifyDraft: drafts.notify,
@@ -526,7 +480,6 @@ export function App() {
     }
   }, [view, session?.authenticated, refresh]);
 
-  useEffect(() => { setPeek(false); setInspectorRequestId(''); }, [snapshot?.id]);
   useEffect(() => {
     return () => { pageRequest.current?.controller.abort(); };
   }, [chatId, view, session?.authenticated]);
@@ -1099,38 +1052,28 @@ export function App() {
     pageRequest.current?.controller.abort();
     trackPageRequest(null);
     setPageError('');
-    selectedChat.current = id;
+    selection.select(id);
     const deferred = takeDeferredRefresh();
     if (deferred) void refresh(deferred.scope, deferred.resume);
-    rememberChat(id);
-    setChatId(id);
     setLoadingStoryPicture(null);
-    setNewChatRequested(false);
-    setTab(destination);
+    navigation.showChat(destination);
     setStoryBeforeCommand(null);
     setEdit(null);
-    setPeek(false);
     setBranchDialog(null);
     setPinnedChat(null);
     setSearchChat(null);
     setSummaryTarget(null);
     setLocatedTurn(null);
     setJumpTarget(null);
-    setInspectorRequestId('');
     if (snapshotRef.current?.id !== id) snapshots.acceptStory(null);
   }
   function openChat(id: string, destination: 'story' | 'settings' = 'story') {
     if (id === selectedChat.current) {
-      setNewChatRequested(false);
       setBranchDialog(null);
-      setTab(destination);
+      navigation.showChat(destination);
       return;
     }
     selectChat(id, destination);
-  }
-  function openNewChat() {
-    setNewChatRequested(true);
-    setTab('story');
   }
   function closeChat(returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined) {
     if (busy) return;
@@ -1143,73 +1086,21 @@ export function App() {
       onConfirm: () => selectChat(null, 'story'),
     });
   }
-  function openLibrary(destination: LibraryDestination) {
-    setLibraryTarget(destination);
-    setTab('library');
-  }
-  function chooseHomeSelection(key: keyof NewChatSelections, id: string | null) {
-    setHomeSelections(current => ({ ...current, [key]: id }));
-  }
-  const currentWorkspace = tab === 'library' || tab === 'data' ? tab : 'story';
-  const workspaceLabels = {
-    story: t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story'),
-    library: t('app.libraries'), data: t('app.settings'),
-  };
-  function navigateWorkspace(destination: WorkspaceDestination, returnFocus?: HTMLButtonElement) {
-    if (destination === 'library' && tab === 'library') return;
-    leaveEditor(() => {
-      if (destination === 'library') setLibraryTarget(null);
-      if (destination === 'story' && (tab === 'settings' || tab === 'memory' || tab === 'request')) returnToChat();
-      else setTab(destination);
-    }, { returnFocus });
-  }
   const loading = !failure && !connectionWarning && !dataChanged;
   const storyLoading = loading && view === 'story' && (!library || !snapshot);
-  const sidebarLayout = storyLoading ? readStorySidebarLayout(chatId) : undefined;
-  const hasPicture = loadingStoryPicture?.requestedChat === chatId ? loadingStoryPicture.hasPicture
-    : storyLoading && library ? storyHasPicture(library, chatId) : undefined;
-  const showCharacterPicture = hasPicture === undefined ? sidebarLayout?.hasPicture ?? false
-    : appearance.settings.displayCharacterPicture && hasPicture;
-  const storySkeleton = storyLoading && <StorySkeleton sidebarVisible={storySidebarVisible} ios={isIOS}
-    titleLines={sidebarLayout?.titleLines} connectionLines={sidebarLayout?.connectionLines} showCharacterPicture={showCharacterPicture}
-    showSpeakerNames={appearance.settings.showSpeakerNames}
-    contextHasSubtitle={sidebarLayout?.contextHasSubtitle} loadingLabel={t('app.loading_your_story')} />;
-  const appStyle = {
-    '--chat-column-width': `${appearance.settings.chatColumnWidth}px`,
-    ...(keyboardViewport && {
-      position: 'absolute', insetInline: 0, top: keyboardViewport.pageTop, height: keyboardViewport.height,
-      '--composer-viewport-height': `${keyboardViewport.height}px`,
-    }),
-  } as CSSProperties;
-  const sidebarToggleLabel = storySidebarVisible ? t('chat_workspace.hide_sidebar') : t('chat_workspace.show_sidebar');
-  const header = <header className="topbar">
-    <div className="brand"><BrandMark /><span className="brand-name">{t('app.ore')}</span></div>
-    {library ? <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
-      presetUpdates={Object.values(library.builtinPresets ?? {}).some(preset => preset.updateAvailable)}
-      busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
-      : <WorkspaceNavigationSkeleton />}
-    {view === 'story' && library && snapshot ? <div className="story-sidebar-control">
-      <button type="button" className="quiet" title={sidebarToggleLabel} aria-label={sidebarToggleLabel}
-        aria-controls="story-sidebar" aria-expanded={storySidebarVisible} onClick={() => setStorySidebarVisible(!storySidebarVisible)}>
-        <Icon name={storySidebarVisible ? 'SidebarHide' : 'SidebarShow'} />
-      </button>
-    </div> : storyLoading && <div className="story-sidebar-control" aria-hidden="true"><span className="story-skeleton-line" /></div>}
-    <div className="chat-details-slot" ref={setChatDetailsTarget}>
-      {storyLoading && <span className="story-skeleton-line story-skeleton-chat-title" aria-hidden="true" />}
-    </div>
-    <FadingLabel className="workspace-title" label={workspaceLabels[currentWorkspace]} />
-    {connectionWarning === 'dismissed' && <div className="server-outage" role="status">
-      <Icon name="ErrorOutline" />{t('app.server_unreachable')}
-    </div>}
-    <LauncherUpdateNotice update={online ? launcherUpdate : null} />
-  </header>;
-  if (!session || !library) return <div className="app" style={appStyle}>
-    {header}
+  const shell = {
+    navigation, library, busy, storyLoading, storyReady: Boolean(snapshot), storySidebarVisible, setStorySidebarVisible,
+    connectionDismissed: connectionWarning === 'dismissed', launcherUpdate: online ? launcherUpdate : null,
+    columnWidth: appearance.settings.chatColumnWidth, keyboardViewport,
+  };
+  const storySkeleton = storyLoading && <LoadingStory chatId={chatId} library={library} loadingStoryPicture={loadingStoryPicture}
+    appearance={appearance.settings} storySidebarVisible={storySidebarVisible} ios={isIOS} />;
+  if (!session || !library) return <AppShell {...shell}>
     <WarningRecovery>{datasetChangeNotice}{failureDialog}{connectionDialog}</WarningRecovery>
     {storySkeleton || <main className="document-panel">
       {loading && <p role="status" className="sr-only">{t('app.opening_ore')}</p>}
     </main>}
-  </div>;
+  </AppShell>;
   const selectedCharacter = library.characters.find(character => character.id === snapshot?.settings.characterId);
   const selectedCharacterPicture = library.characterPictures.find(picture => picture.characterId === snapshot?.settings.characterId);
   const selectedPersona = library.personas.find(persona => persona.id === snapshot?.settings.personaId);
@@ -1297,17 +1188,15 @@ export function App() {
   function signOut() {
     void command(async () => {
       await api('/logout', 'POST', {});
-      libraryLeave.drafts.clear();
-      setLibraryTarget(null);
-      setNewChatRequested(false);
-      setTab(current => current === 'library' || current === 'settings' ? 'story' : current);
+      navigation.signedOut();
       snapshots.acceptStory(null);
       await refreshSession(true);
     });
   }
 
-  return <WorkspaceReadsContext.Provider value={workspaceReads}><BranchReadsContext.Provider value={branchReads}><ChatDetailsTarget.Provider value={chatDetailsTarget}><div className="app" style={appStyle} data-story-sidebar-hidden={!storySidebarVisible || undefined}>
-    {header}
+  return <WorkspaceReadsContext.Provider value={workspaceReads}>
+    <BranchReadsContext.Provider value={branchReads}>
+    <AppShell {...shell}>
     <WarningRecovery>
     <WarningActions>
       <WarningMessages label={t('warning.application')} messages={[
@@ -1320,16 +1209,16 @@ export function App() {
     {tab === 'data' && <ApplicationSettings desktop={session.desktop} serverConnection={serverConnection} serverUnavailable={Boolean(connectionWarning)} signOut={signOut} signingOutDisabled={busy}
       presetRevision={library.revision} presetCatalog={library.builtinPresetCatalog} runCommand={command}
       onDataCommandRecoveryChange={setDataCommandRecovery}
-      chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} operator={operatorEditor} openLibraries={() => { setLibraryTarget(null); setTab('library'); }} />}
+      chatBehavior={behaviorEditor} chatDefaults={chatDefaultsEditor} appearance={appearanceEditor} lan={lanEditor} operator={operatorEditor} openLibraries={() => openLibrary(null)} />}
     {snapshot && ['settings', 'memory', 'request'].includes(tab) && toolError && <ConditionWarning key={snapshot.id} message={toolError}
       recovery={{ label: t('app.retry_loading'), run: memoryRead.retry }} />}
     {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
     {storySkeleton}
     {view === 'new-chat' && <NewChatPage library={library} defaults={chatDefaults} busy={busy || dataChanged} pendingTurnEdit={Boolean(edit)}
       run={command} openLibrary={openLibrary} openChat={(id, destination) => {
-        setHomeSelections(emptyNewChatSelections);
+        navigation.resetHomeSelections();
         openChat(id, destination);
-      }} selections={homeSelections} chooseSelection={chooseHomeSelection} />}
+      }} selections={navigation.homeSelections} chooseSelection={chooseHomeSelection} />}
     {view === 'story' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} storySidebarVisible={storySidebarVisible} dismissDetails={jumpTarget?.chatId === snapshot.id} actions={<>
         <button {...storyShortcutProps('close')} className="quiet chat-navigation-action" disabled={busy} onClick={event => closeChat(event.currentTarget)}><Icon name="Close" />{t('story_home.close_chat')}</button>
         <button {...storyShortcutProps('settings')} className="quiet chat-navigation-action" aria-label={t("app.chat_settings")} onClick={chatActions.settings}><Icon name="Settings" />{t("app.chat_settings_2", { value: snapshot.promptDiagnostics?.length ? ` (${snapshot.promptDiagnostics.length})` : '' })}</button>
@@ -1548,14 +1437,8 @@ export function App() {
     </ChatWorkspace>}
     {tab === 'library' && <LibraryDraftContext.Provider value={libraryLeave.drafts}>
       <Libraries desktop={session.desktop} library={library} defaults={chatDefaults} appearance={appearance.settings} currentBranchId={snapshot?.id ?? null} branchSelections={branchSelections}
-        busy={busy} run={command} openChat={openChat} openNewChat={openNewChat} initialTarget={libraryTarget} recoveredDraft={libraryLeave.drafts.recovered()}
-        leaveEditor={libraryLeave.leave} clearDraft={libraryLeave.drafts.clear} setupFinished={(destination, participant) => {
-          if (participant) chooseHomeSelection(participant.kind === 'characters' ? 'characterId' : 'personaId', participant.id);
-          setLibraryTarget(null);
-          // Existing editor drafts use 'story' as the persisted return to new-chat setup.
-          if (destination === 'story' || !selectedChat.current) openNewChat();
-          else setTab(destination);
-        }} />
+        busy={busy} run={command} openChat={openChat} openNewChat={openNewChat} initialTarget={navigation.libraryTarget} recoveredDraft={libraryLeave.drafts.recovered()}
+        leaveEditor={libraryLeave.leave} clearDraft={libraryLeave.drafts.clear} setupFinished={navigation.setupFinished} />
     </LibraryDraftContext.Provider>}
     {tab === 'settings' && snapshot && <ChatSetup key={snapshot.id} snapshot={snapshot} library={library}
       busy={busy} working={working} run={command} sidebar={sidebar} returnToChat={returnToChat} leaveGuard={chatSettingsLeave}
@@ -1565,16 +1448,12 @@ export function App() {
         key={snapshot.id} sidebar={sidebar} returnToChat={() => leaveMemory(returnToChat)} initialSearch={summaryTarget} reopenSearch={() => leaveMemory(() => { returnToChat(); setSearchChat(snapshot.id); })}
         snapshot={displayed.snapshot} library={library} behavior={behaviorEditor} outcomes={composerNotices.outcomes} hasConnection={Boolean(snapshot.connection)} leaveGuard={memoryLeave}
         refreshId={displayed.refreshId} busy={busy || !memoryRead.value} run={command} preparation={preparing}
-        openSettings={() => leaveMemory(() => setTab('settings'))} openPins={() => leaveMemory(openPins)} inspectRequest={id => leaveMemory(() => {
-          setInspectorRequestId(id); setInspectorView(null); setTab('request');
-        })} editPreset={id => leaveMemory(() => openLibrary({ kind: 'contexts', id }))}
+        openSettings={() => leaveMemory(() => setTab('settings'))} openPins={() => leaveMemory(openPins)}
+        inspectRequest={id => leaveMemory(() => navigation.inspect(id))} editPreset={id => leaveMemory(() => openLibrary({ kind: 'contexts', id }))}
         editPricing={id => leaveMemory(() => openLibrary({ kind: 'connections', id, action: 'pricing', returnTo: 'memory' }))} />}
     {tab === 'request' && snapshot && <ChatWorkspace chatTitle={snapshot.settings.title} sidebar={sidebar} returnToChat={returnToChat} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t("app.return_to_chat")} title={t("app.return_to_chat")}><Icon name="Close" /><span>{t("app.return_to_chat")}</span></button>}>
       <RequestInspector key={snapshot.id} chatId={snapshot.id} historyChange={`${toolRefresh}:${latest?.id}:${latest?.status}:${latest?.requestAvailable}`}
-        selectedId={inspectorRequestId} select={id => {
-          setInspectorRequestId(id);
-          if (inspectorView === 'compare' && !id.startsWith('generation:') || inspectorView === 'response' && !id) setInspectorView(null);
-        }}
+        selectedId={inspectorRequestId} select={navigation.selectRequest}
         view={inspectorView} setView={setInspectorView} live={snapshot.connection && inspectionCurrent ? preview.request : null}
         liveError={liveError} hasConnection={Boolean(snapshot.connection)} retryLive={retryLive} openSettings={() => setTab('settings')}
         liveWarnings={memoryStale ? [msg('app.memory_is_out_of_date_this_inspection')] : []}
@@ -1605,7 +1484,9 @@ export function App() {
 
     {connectionDialog}
     </WarningRecovery>
-  </div></ChatDetailsTarget.Provider></BranchReadsContext.Provider></WorkspaceReadsContext.Provider>;
+    </AppShell>
+    </BranchReadsContext.Provider>
+  </WorkspaceReadsContext.Provider>;
 }
 
 const openingActionSlot = '{{action}}';

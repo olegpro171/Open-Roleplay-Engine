@@ -203,7 +203,7 @@ function LibraryCreateButton({ label, disabled, onClick }: {
 
 export type LibraryTarget = { kind: 'prompts' | 'characters' | 'lorebooks' | 'contexts'; id: string };
 export type SetupLibrary = 'connections' | 'characters' | 'personas';
-type SetupParticipant = { kind: 'characters' | 'personas'; id: string };
+export type SetupParticipant = { kind: 'characters' | 'personas'; id: string };
 export type LibraryDestination = LibraryTarget
   | { kind: LibraryKind | 'chats'; action: 'browse' }
   | { kind: SetupLibrary; action: 'create'; returnTo: SetupReturn }
