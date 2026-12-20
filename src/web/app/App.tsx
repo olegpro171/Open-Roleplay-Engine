@@ -1,3 +1,5 @@
+import { useStoryLocations } from './useStoryLocations';
+import type { TurnHit } from '../features/story/transcript/useTranscriptPaging';
 import { useWorkspaceSync } from './useWorkspaceSync';
 import { useBranchSelection } from '../workspace/useBranchSelection';
 import { useWorkspaceNavigation } from './useWorkspaceNavigation';
@@ -19,11 +21,10 @@ import { impersonate, SuggestionPanel, type SendableSuggestion } from '../featur
 import { TurnUsage } from '../features/story/transcript/TurnUsage';
 import { PinnedTurns, saveTurnPin } from '../features/story/PinnedTurns';
 import { BranchSearch } from '../features/search/BranchSearch';
-import type { BranchSearchHit } from '../../shared/branch-search';
 import { ChatBranches } from '../features/story/ChatBranches';
 import { chatGroupId } from '../workspace/chat-selection';
 import { stateLabel } from '../localization/localization-labels';
-import { LocalizedError, formatMessage, errorText, t, message as msg, useLocale, locale } from '../localization/localization';
+import { formatMessage, errorText, t, message as msg, useLocale, locale } from '../localization/localization';
 import { actionShortcut, shortcutFocusScope } from '../platform/input/action-shortcuts';
 import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet, shortcutPopupOpen, workspaceShortcut } from '../platform/input/composer-shortcuts';
 import { roleplayConnectionId } from '../../shared/chat-defaults';
@@ -46,9 +47,8 @@ import { useConfirmation } from '../ui/dialogs/Confirmation';
 import { LibraryDraftContext } from '../features/library/LibraryDraft';
 import { appendContinuation, trimBoundaryNewlines } from '../../shared/text';
 import { Memory } from '../features/memory/Memory';
-import type { SummarySearchTarget } from '../features/memory/SummaryInspection';
 import { PreparationStatus, TranscriptNotices } from '../features/story/generation/PreparationStatus';
-import { transcriptInitialSize, transcriptBatchSize, transcriptWindowLimit, type StorySnapshot, type StorySuggestion, type TranscriptTurn } from '../../shared/transcript';
+import { transcriptInitialSize, type StorySnapshot, type StorySuggestion, type TranscriptTurn } from '../../shared/transcript';
 import { BudgetBreakdown, InputMeter, PromptPeek } from '../workspace/context/PromptPeek';
 import { ConditionWarning, WarningActions, WarningDetails, WarningDialog, WarningMessages, WarningRecovery } from '../ui/dialogs/WarningDialog';
 import { useTranscriptScroll } from '../features/story/transcript/useTranscriptScroll';
@@ -75,8 +75,6 @@ import { turnEditCommandSchema } from '../../shared/guidance';
 import { useAuthorNote } from '../features/story/useAuthorNote';
 import { AuthorNoteDialog, useAuthorNoteSaveNotice } from '../features/story/AuthorNote';
 
-type TurnHit = Extract<BranchSearchHit, { kind: 'turn' }>;
-type TranscriptJump = { chatId: string; turnId: string; revision: number; search?: { hit: TurnHit; edit: boolean } };
 type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number; partRevision: number; skipGuidance: boolean };
 const serverUnavailable = msg("app.cannot_reach_the_server_check_that_it");
 // iPadOS can advertise a Mac when requesting desktop sites.
@@ -98,7 +96,7 @@ export function App() {
   const { chatId, selectedChat, branchSelections } = selection;
   const confirmCloseChat = useConfirmation(chatId);
   const navigation = useWorkspaceNavigation(selection, liveStory?.id, session?.authenticated === true);
-  const { libraryLeave, memoryLeave, chatSettingsLeave, tab, view, visibleView, setTab,
+  const { libraryLeave, memoryLeave, chatSettingsLeave, tab, view, setTab,
     peek, setPeek, inspectorRequestId, inspectorView, setInspectorView, openLibrary,
     openNewChat, chooseHomeSelection, returnToChat } = navigation;
   const leaveMemory = memoryLeave.leave;
@@ -119,10 +117,10 @@ export function App() {
   const editRef = useRef(edit);
   editRef.current = edit;
   const scroll = useTranscriptScroll(view === 'story' ? snapshot?.id ?? null : null, snapshot);
-  const { transcript, awayFromLatest, scrollToLatest, preservePosition, jumpToTurn, captureScroll, restoreScroll } = scroll;
+  const { transcript, awayFromLatest, scrollToLatest, captureScroll, restoreScroll } = scroll;
   const sync = useWorkspaceSync({ snapshots, access, navigation, selection, preferences, snapshot, scroll, editRef, clearEdit: () => setEdit(null) });
   const { refresh, refreshQueue, usesComposerDraft, drafts, regeneration, serverConnection, connected, launcherUpdate,
-    pageError, setPageError, showConfirmedStory, publishStory, pendingDraftSend, forceLatest } = sync;
+    pageError, setPageError, showConfirmedStory, pendingDraftSend, forceLatest } = sync;
   const { command, branchCommand, busy, setBusy, failure, error, setFailure } = sync.commands;
   const memoryKey = snapshot && snapshot.id === chatId && tab === 'memory' && session?.authenticated && !dataChanged
     ? JSON.stringify([snapshot.revision, snapshot.memory.revision, toolRefresh]) : null;
@@ -178,27 +176,12 @@ export function App() {
     keyboardOpener: HTMLElement | null;
   } | null>(null);
   const editSaveInFlight = useRef(false);
-  const [pinnedChat, setPinnedChat] = useState<string | null>(null);
-  const [searchChat, setSearchChat] = useState<string | null>(null);
-  const [summaryTarget, setSummaryTarget] = useState<SummarySearchTarget | null>(null);
-  const [locatedTurn, setLocatedTurn] = useState<TurnHit | null>(null);
   const editMatch = useRef<TurnHit | null>(null);
-  const [jumpTarget, setJumpTarget] = useState<TranscriptJump | null>(null);
   const [branchDialog, setBranchDialog] = useState<{ through?: { id: string; ordinal: number } } | null>(null);
   const [manualTarget, setManualTarget] = useState<ManualTarget | null>(null);
   const [viewGuideVersion, setViewGuideVersion] = useState<number | null>(null);
   const [authorNoteOpen, setAuthorNoteOpen] = useState(false);
   useEffect(() => { setAuthorNoteOpen(false); setBranchDialog(null); setManualTarget(null); }, [chatId, tab]);
-  useEffect(() => {
-    if (view !== 'memory') setSummaryTarget(null);
-    if (view !== 'story' || dataChanged || !session?.authenticated) {
-      setSearchChat(null);
-      setLocatedTurn(null);
-    }
-  }, [view, dataChanged, session?.authenticated]);
-  useLayoutEffect(() => {
-    if (summaryTarget && view === 'memory' && memoryRead.value) setSummaryTarget(null);
-  }, [summaryTarget, view, memoryRead.value]);
   const [contextExpanded, setContextExpanded] = useState(false);
   const toolComposerPosition = useRef<{ chatId: string; position: ReturnType<typeof readComposerPosition> } | null>(null);
   function openStoryTool(tool: 'settings' | 'memory' | 'request') {
@@ -207,9 +190,6 @@ export function App() {
       ? { chatId, position: readComposerPosition(field) } : null;
     setTab(tool);
   }
-  const chatToolsLoading = tab === 'settings' && chatId !== null && !snapshot
-    || tab === 'memory' && snapshot && (toolSnapshot?.id !== snapshot.id || (summaryTarget && !memoryRead.value));
-  useEscapeAction(session?.authenticated && library && chatToolsLoading ? returnToChat : undefined);
   const cancelEdit = useCallback(() => {
     if (!editSaveInFlight.current) setEdit(null);
   }, []);
@@ -264,120 +244,15 @@ export function App() {
     }
     toolComposerPosition.current = null;
   }, [view, chatId, snapshot?.id]);
-  useEffect(() => {
-    return () => { reads.page?.controller.abort(); };
-  }, [chatId, view, session?.authenticated, reads]);
-  useEffect(() => { if (dataChanged) reads.page?.controller.abort(); }, [dataChanged, reads]);
+  const locations = useStoryLocations({
+    access, navigation, selection, snapshots, sync, snapshot, scroll, editing: Boolean(edit), editRef,
+    memoryReady: Boolean(memoryRead.value), openStoryTool, beginTurnEdit,
+  });
+  const { moveTranscript, jumpTarget, locatedTurn, summaryTarget, openPins, openSearchResult, closeSearch } = locations;
 
-  useLayoutEffect(() => {
-    if (!jumpTarget) return;
-    if (snapshot?.id === jumpTarget.chatId && view === 'story') jumpToTurn(jumpTarget.turnId, jumpTarget.search && !jumpTarget.search.edit);
-    setJumpTarget(null);
-  }, [jumpTarget, snapshot?.id, view, jumpToTurn]);
-
-  async function moveTranscript(direction: 'older' | 'newer' | 'latest' | TranscriptJump, automatic = false) {
-    const jump = typeof direction === 'object' ? direction : null;
-    const jumpFailure = jump?.search ? 'search.open_failed' : 'pins.jump_failed';
-    const current = snapshotRef.current;
-    const toLatest = direction === 'latest';
-    const editTurnId = editRef.current?.turnId;
-    const keepsCurrentEdit = toLatest || jump?.search?.edit === false;
-    if (toLatest && current && !current.page.hasNewer) {
-      reads.page?.controller.abort();
-      scrollToLatest();
-      return;
-    }
-    if (!current || datasetChanged() || (jump && current.id !== jump.chatId)
-      || (reads.page && (!toLatest || reads.page.kind === 'latest')) || (editTurnId && !keepsCurrentEdit)) {
-      if (jump) throw new LocalizedError(msg(jumpFailure));
-      return;
-    }
-    // The floating action menu takes focus outside the transcript while open.
-    const focusedTurn = () => document.activeElement?.closest<HTMLElement>('[data-turn-id]') ??
-      transcript.current?.querySelector('[data-turn-id] [aria-haspopup="menu"][aria-expanded="true"]')?.closest<HTMLElement>('[data-turn-id]');
-    if (automatic && (focusedTurn() || document.querySelector('dialog[open]'))) return;
-    if (direction === 'older' && !current.page.hasOlder || direction === 'newer' && !current.page.hasNewer) return;
-    const parameters = new URLSearchParams();
-    if (editTurnId) parameters.set('editingTurnId', editTurnId);
-    parameters.set('knownDraftRevision', String(drafts.knownRevision(current.id)));
-    if (jump) {
-      parameters.set('anchor', jump.turnId);
-      parameters.set('revision', String(jump.revision));
-    } else if (direction !== 'latest') {
-      const first = current.page.turns[0];
-      if (!first) return;
-      parameters.set('anchor', first.id);
-      parameters.set('shift', String(direction === 'older' ? -transcriptBatchSize : transcriptBatchSize));
-      parameters.set('limit', String(Math.min(transcriptWindowLimit, current.page.turns.length + transcriptBatchSize)));
-      parameters.set('revision', String(current.revision));
-    }
-    const page = reads.beginPage(toLatest ? 'latest' : jump?.search ? 'search' : 'history');
-    const { controller } = page;
-    let conflict = false;
-    setPageError('');
-    try {
-      let state = await api<StorySnapshot>(`/chats/${current.id}/story?${parameters}`, 'GET', undefined, controller.signal);
-      // Notifications received during a page load may invalidate its captured revision.
-      // Recheck that same revision before presenting a delayed page; stream-only
-      // notifications remain compatible and reconcile the latest partial output.
-      if (reads.refreshPending && direction !== 'latest') {
-        state = await api<StorySnapshot>(`/chats/${current.id}/story?${parameters}`, 'GET', undefined, controller.signal);
-      }
-      const activeEdit = editRef.current;
-      if (!reads.isCurrent(page) || datasetChanged() || selectedChat.current !== current.id || visibleView.current !== 'story'
-        || (activeEdit && (!keepsCurrentEdit || activeEdit.turnId !== editTurnId))) {
-        if (jump) throw new LocalizedError(msg(jumpFailure));
-        return;
-      }
-      const focusedTurnId = focusedTurn()?.dataset.turnId;
-      if (jump) {
-        const turn = state.page.turns.find(turn => turn.id === jump.turnId);
-        if (!turn) throw new LocalizedError(msg(jumpFailure));
-        if (jump.search) {
-          const { hit, edit: editing } = jump.search;
-          const part = turn[hit.part];
-          if (state.revision !== jump.revision || part.revision !== hit.partRevision || part.text.slice(hit.start, hit.end) !== hit.match
-            || (hit.part === 'assistant' && (turn.assistant.variantId ?? null) !== hit.selectedVariantId)
-            || (editing && (state.preparing || state.memory.awaitingReview || state.guidance?.status === 'running' || state.latestGeneration?.status === 'running'))) {
-            throw new LocalizedError(msg(jumpFailure));
-          }
-          if (editing) beginTurnEdit(state, turn, hit.part, hit);
-          setLocatedTurn(editing ? null : hit);
-          setSearchChat(null);
-        } else setLocatedTurn(null);
-        setPinnedChat(null);
-        setJumpTarget(jump);
-      } else if (document.querySelector('dialog[open]') || (!toLatest && focusedTurnId && !state.page.turns.some(turn => turn.id === focusedTurnId))) return;
-      preservePosition(direction !== 'latest');
-      if (direction === 'latest') scrollToLatest();
-      publishStory(state);
-    } catch (error) {
-      if (reads.isCurrent(page)) {
-        conflict = error instanceof ApiError && error.status === 409;
-        if (error instanceof ApiError && error.status === 401) void refreshSession();
-        if (!jump) setPageError(errorText(error, msg("app.cannot_load_this_part_of_the_story")));
-      }
-      if (jump) throw new LocalizedError(msg(jumpFailure));
-    } finally {
-      const deferred = reads.finishPage(page, conflict);
-      if (deferred) void refresh(deferred.scope, deferred.resume);
-    }
-  }
-  const moveRef = useRef(moveTranscript);
-  moveRef.current = moveTranscript;
-  useEffect(() => {
-    const root = transcript.current;
-    if (!root || view !== 'story' || !snapshot || edit || pageError) return;
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) if (entry.isIntersecting) {
-        const direction = entry.target.getAttribute('data-history-direction');
-        if (direction === 'older' || direction === 'newer') void moveRef.current(direction, true);
-      }
-    }, { root, rootMargin: '160px 0px' });
-    for (const sentinel of root.querySelectorAll('[data-history-direction]')) observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [view, snapshot?.id, snapshot?.page, edit, pageError]);
-
+  const chatToolsLoading = tab === 'settings' && chatId !== null && !snapshot
+    || tab === 'memory' && snapshot && (toolSnapshot?.id !== snapshot.id || (summaryTarget && !memoryRead.value));
+  useEscapeAction(session?.authenticated && library && chatToolsLoading ? returnToChat : undefined);
   const active = snapshot?.latestGeneration?.status === 'running' ? snapshot.latestGeneration : undefined;
   const preparation = snapshot?.preparation;
   const preparing = preparation?.status === 'running' ? preparation : undefined;
@@ -542,7 +417,7 @@ export function App() {
     close: busy ? undefined : () => closeChat(),
     settings: () => openStoryTool('settings'),
     memory: () => openStoryTool('memory'),
-    search: snapshot && snapshot.id === chatId && !busy && !dataChanged ? () => setSearchChat(snapshot.id) : undefined,
+    search: snapshot && snapshot.id === chatId && !busy && !dataChanged ? locations.openSearch : undefined,
     branches: () => setBranchDialog({}),
     pins: openPins,
     guidance: () => { setViewGuideVersion(null); setAuthorNoteOpen(true); },
@@ -664,7 +539,7 @@ export function App() {
       };
     }
     editMatch.current = match ?? null;
-    setLocatedTurn(null);
+    locations.clearMatch();
     setEdit({ turnId: turn.id, part, original: text, text, revision: story.revision, partRevision: turn[part].revision, skipGuidance: false });
     // Mobile WebKit opens the native keyboard when focus is part of the tap.
     field?.focus({ preventScroll: true });
@@ -813,11 +688,7 @@ export function App() {
     setStoryBeforeCommand(null);
     setEdit(null);
     setBranchDialog(null);
-    setPinnedChat(null);
-    setSearchChat(null);
-    setSummaryTarget(null);
-    setLocatedTurn(null);
-    setJumpTarget(null);
+    locations.clear();
     if (snapshotRef.current?.id !== id) snapshots.acceptStory(null);
   }
   function openChat(id: string, destination: 'story' | 'settings' = 'story') {
@@ -864,27 +735,6 @@ export function App() {
   const personaSpeaker = appearance.settings.showSpeakerNames
     ? selectedPersona?.name ?? snapshot?.sources.persona?.name ?? t("app.you") : null;
 
-  function openPins() {
-    if (!snapshot) return;
-    setTab('story');
-    setPinnedChat(snapshot.id);
-  }
-  async function openSearchResult(hit: BranchSearchHit, action: 'jump' | 'edit', revision: number) {
-    if (!snapshot || snapshot.id !== selectedChat.current || datasetChanged() || (action === 'edit' && editRef.current) || revision !== snapshot.revision) {
-      throw new LocalizedError(msg('search.open_failed'));
-    }
-    if (hit.kind === 'turn') {
-      await moveTranscript({ chatId: snapshot.id, turnId: hit.id, revision, search: { hit, edit: action === 'edit' } });
-    } else {
-      setSummaryTarget({ hit, branchRevision: revision, edit: action === 'edit' });
-      setSearchChat(null);
-      openStoryTool('memory');
-    }
-  }
-  function closeSearch() {
-    if (reads.page?.kind === 'search') reads.page.controller.abort();
-    setSearchChat(null);
-  }
   const activeBranch = library.chats.find(branch => branch.id === snapshot?.id);
   const chatBranches = activeBranch ? library.chats.filter(branch => chatGroupId(branch) === chatGroupId(activeBranch)) : [];
   const displayPortrait = appearance.settings.displayCharacterPicture;
@@ -1198,7 +1048,7 @@ export function App() {
       addConnection={() => openLibrary({ kind: 'connections', action: 'create', returnTo: 'settings' })}
       openLibraryItem={openLibrary} />}
     {tab === 'memory' && snapshot && displayed?.snapshot.id === snapshot.id && (!summaryTarget || memoryRead.value) && <Memory
-        key={snapshot.id} sidebar={sidebar} returnToChat={() => leaveMemory(returnToChat)} initialSearch={summaryTarget} reopenSearch={() => leaveMemory(() => { returnToChat(); setSearchChat(snapshot.id); })}
+        key={snapshot.id} sidebar={sidebar} returnToChat={() => leaveMemory(returnToChat)} initialSearch={summaryTarget} reopenSearch={() => leaveMemory(() => { returnToChat(); locations.openSearch(); })}
         snapshot={displayed.snapshot} library={library} behavior={behaviorEditor} outcomes={composerNotices.outcomes} hasConnection={Boolean(snapshot.connection)} leaveGuard={memoryLeave}
         refreshId={displayed.refreshId} busy={busy || !memoryRead.value} run={command} preparation={preparing}
         openSettings={() => leaveMemory(() => setTab('settings'))} openPins={() => leaveMemory(openPins)}
@@ -1220,13 +1070,13 @@ export function App() {
     {branchDialog && activeBranch?.id === chatId && tab === 'story' && <ChatBranches key={activeBranch.id} current={{ ...activeBranch, revision: snapshot?.revision ?? activeBranch.revision }}
       branches={chatBranches} fork={branchDialog.through} locked={authorNote.pending} close={() => setBranchDialog(null)}
       open={id => openChat(id)} refresh={refresh} />}
-    {snapshot && searchChat === snapshot.id && view === 'story' && !dataChanged && <BranchSearch key={snapshot.id} branch={snapshot.id}
+    {snapshot && locations.searching && view === 'story' && !dataChanged && <BranchSearch key={snapshot.id} branch={snapshot.id}
       revision={snapshot.revision} locked={working || busy || Boolean(edit) || snapshot.memory.awaitingReview} close={closeSearch}
       refresh={() => refresh({ story: true })} openResult={openSearchResult} />}
-    {snapshot && pinnedChat === snapshot.id && tab === 'story' && <PinnedTurns key={snapshot.id} branch={snapshot.id}
+    {snapshot && locations.showingPins && tab === 'story' && <PinnedTurns key={snapshot.id} branch={snapshot.id}
       revision={snapshot.revision} estimate={currentRequest} estimateCurrent={inspectionCurrent}
       estimateError={liveError} retryEstimate={retryLive} locked={working || busy || dataChanged || snapshot.memory.awaitingReview}
-      close={() => setPinnedChat(null)} refresh={refresh}
+      close={locations.closePins} refresh={refresh}
       jump={(turnId, revision) => moveTranscript({ chatId: snapshot.id, turnId, revision })} />}
     {peek && <PromptPeek stale={memoryStale} request={inspectionCurrent ? preview.request : null} error={previewError} retry={retryLive} close={() => setPeek(false)} />}
     {authorNoteOpen && tab === 'story' && snapshot && authorNote.draft && <AuthorNoteDialog key={snapshot.id} note={authorNote.draft} editor={authorNote.editor}

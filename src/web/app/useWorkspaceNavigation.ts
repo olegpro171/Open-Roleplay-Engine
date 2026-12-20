@@ -1,26 +1,24 @@
 import type { useBranchSelection } from '../workspace/useBranchSelection';
 import type { SetupParticipant, LibraryDestination } from '../features/library/Libraries';
 import type { SetupReturn } from '../features/library/library-draft';
-import type { WorkspaceDestination } from './WorkspaceNavigation';
+import type { WorkspaceTab, WorkspaceDestination, WorkspaceView } from '../workspace/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InspectorView } from '../features/inspector/RequestInspector';
 import { emptyNewChatSelections, type NewChatSelections } from '../features/chat-setup/NewChatPage';
 import { useLibraryLeaveGuard } from '../features/library/LibraryDraft';
 import { useEditorLeaveGuard } from '../ui/editors/EditorLeaveGuard';
 
-type Tab = WorkspaceDestination | 'settings' | 'request' | 'memory';
-
 export function useWorkspaceNavigation({ chatId, selectedChat }: ReturnType<typeof useBranchSelection>, storyId: string | undefined, authenticated: boolean) {
   const libraryLeave = useLibraryLeaveGuard(authenticated);
-  const [tab, setTab] = useState<Tab>(() => libraryLeave.drafts.recovered() ? 'library' : 'story');
+  const [tab, setTab] = useState<WorkspaceTab>(() => libraryLeave.drafts.recovered() ? 'library' : 'story');
   // Setup can take over the workspace tab while a saved chat stays selected.
   const [newChatRequested, setNewChatRequested] = useState(() => {
     const editor = libraryLeave.drafts.recovered()?.editor;
     return editor !== undefined && 'returnTo' in editor && editor.returnTo === 'story';
   });
-  const workspaceView = chatId === null || newChatRequested ? 'new-chat' : 'story';
-  const view = tab === 'story' ? workspaceView : tab;
-  const visibleView = useRef(view);
+  const workspaceView: 'story' | 'new-chat' = chatId === null || newChatRequested ? 'new-chat' : 'story';
+  const view: WorkspaceView = tab === 'story' ? workspaceView : tab;
+  const visibleView = useRef<WorkspaceView>(view);
   visibleView.current = view;
   const memoryLeave = useEditorLeaveGuard(tab === 'memory' ? chatId : null);
   const chatSettingsLeave = useEditorLeaveGuard(authenticated && tab === 'settings' ? storyId ?? null : null);

@@ -1,3 +1,4 @@
+import type { WorkspaceView } from '../navigation';
 import { type RefObject, useCallback, useEffect, useEffectEvent, useState } from 'react';
 import type { SessionAccess } from './useSession';
 import { changeSchema } from '../../../shared/changes';
@@ -9,7 +10,7 @@ type Options = {
   access: SessionAccess;
   refresh: (scope?: RefreshScope, resume?: ResumeRefresh) => Promise<void>;
   selectedChat: RefObject<string | null>;
-  visibleView: RefObject<string>;
+  visibleView: RefObject<WorkspaceView>;
   observedDraftChat: RefObject<string | null>;
   refreshDraft: (id: string) => Promise<void>;
   notifyDraft: (id: string, revision: number, observed: boolean) => void;

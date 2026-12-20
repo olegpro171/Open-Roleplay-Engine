@@ -1,3 +1,4 @@
+import { destinations, type WorkspaceDestination } from '../workspace/navigation';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { useShortcutHints } from '../platform/input/action-shortcuts';
 import { ActionMenu } from '../ui/controls/ActionMenu';
@@ -5,9 +6,6 @@ import { PresetUpdateDot } from '../ui/PresetUpdateDot';
 import { Icon } from '../ui/Icon';
 import { t } from '../localization/localization';
 import { isPhoneOrTablet, workspaceShortcut } from '../platform/input/composer-shortcuts';
-
-const destinations = ['story', 'library', 'data'] as const;
-export type WorkspaceDestination = (typeof destinations)[number];
 
 export function WorkspaceNavigation({ current, labels, presetUpdates, busyLeavingEditor, navigate }: {
   current: WorkspaceDestination;
