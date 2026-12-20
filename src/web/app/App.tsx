@@ -36,7 +36,7 @@ import { useMemoryCleanup } from '../workspace/context/MemoryCleanupReview';
 import { useCallback, useEffect, useEffectEvent, useMemo, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MemorySnapshot } from '../../shared/contracts';
 import { api, ApiError, datasetChanged } from '../platform/api';
-import { RefreshQueue, fullRefresh, mergeRefreshRequests, workspaceRefresh, type RefreshRequest, type RefreshScope, type ResumeRefresh } from '../workspace/sync/refresh-queue';
+import { RefreshQueue, fullRefresh, workspaceRefresh, type RefreshRequest, type RefreshScope, type ResumeRefresh } from '../workspace/sync/refresh-queue';
 import { useRequestPreview } from '../workspace/context/useRequestPreview';
 import { RequestInspector } from '../features/inspector/RequestInspector';
 import { canJoinPreparation } from '../../shared/context';
@@ -81,7 +81,6 @@ import { AuthorNoteDialog, useAuthorNoteSaveNotice } from '../features/story/Aut
 
 type TurnHit = Extract<BranchSearchHit, { kind: 'turn' }>;
 type TranscriptJump = { chatId: string; turnId: string; revision: number; search?: { hit: TurnHit; edit: boolean } };
-type PageRequest = { controller: AbortController; latest: boolean; search: boolean };
 type Edit = { turnId: string; part: 'user' | 'assistant'; original: string; text: string; revision: number; partRevision: number; skipGuidance: boolean };
 type AppFailure =
   | { kind: 'loading'; message: MessageText; timedOut?: string[] }
@@ -98,7 +97,7 @@ function keepComposerKeyboard(event: MouseEvent) {
 export function App() {
   useLocale();
   const snapshots = useWorkspaceSnapshots();
-  const { library, libraryCache, liveStory, snapshotRef, loadId, loadingStoryPicture, setLoadingStoryPicture, toolRefresh } = snapshots;
+  const { library, libraryCache, liveStory, snapshotRef, reads, loadingPage, loadingStoryPicture, setLoadingStoryPicture, toolRefresh } = snapshots;
   const access = useSession(snapshots.invalidateSession);
   const { session, dataChanged, connectionWarning, refreshSession, reportServerError } = access;
   const [dataCommandRecovery, setDataCommandRecovery] = useState(false);
@@ -120,15 +119,7 @@ export function App() {
   const branchReads = useMemo(() => new BranchReads(), [chatId, workspaceReads]);
   const swipePreference = usePreviousSwipesPreference();
   const [storySidebarVisible, setStorySidebarVisible] = useBrowserBooleanPreference('ore-story-sidebar-visible', true);
-  const [loadingPage, setLoadingPage] = useState<PageRequest | null>(null);
-  const pageRequest = useRef<PageRequest | null>(null);
   const pageLoading = Boolean(loadingPage);
-  function trackPageRequest(request: PageRequest | null) {
-    pageRequest.current = request;
-    setLoadingPage(request);
-  }
-  const refreshPending = useRef(false);
-  const deferredRefresh = useRef<RefreshRequest | null>(null);
   const forceLatest = useRef(false);
   const [pageError, setPageError] = useTextState('');
   const [failure, setFailure] = useState<AppFailure | null>(null);
@@ -319,28 +310,15 @@ export function App() {
     if (current?.id === state.id && (current.revision > state.revision
       || (current.revision === state.revision && !(latest && current.page.hasNewer)))) return;
     preservePosition(!latest && Boolean(current?.page.hasNewer));
-    loadId.current++;
-    pageRequest.current?.controller.abort();
-    trackPageRequest(null);
+    const deferred = reads.retire();
     publishStory(state);
-    const deferred = takeDeferredRefresh();
     if (deferred) void refresh(deferred.scope, deferred.resume);
-  }
-  function takeDeferredRefresh() {
-    const deferred = deferredRefresh.current;
-    deferredRefresh.current = null;
-    refreshPending.current = false;
-    return deferred;
   }
   refreshReader.current = async request => {
     const { scope: requested, resume } = request;
-    if (pageRequest.current) {
-      refreshPending.current = true;
-      deferredRefresh.current = mergeRefreshRequests(deferredRefresh.current, request);
-      return;
-    }
+    const id = reads.beginRefresh(request);
+    if (!id) return;
     const requestedChat = selectedChat.current;
-    const id = ++loadId.current;
     const signal = AbortSignal.timeout(15_000);
     // Track blocking reads by endpoint so cached data and unrelated successes cannot clear a timeout.
     const requiredReads = new Map<string, boolean>();
@@ -372,7 +350,7 @@ export function App() {
           .catch(error => ({ value: null, error: errorText(error, msg('chat_behavior.read_failed')) })) : null,
       ]);
       // Keep existing editors/transcript available to copy after a dataset replacement.
-      if (id !== loadId.current || requestedChat !== selectedChat.current || datasetChanged()) return;
+      if (!reads.isCurrent(id) || requestedChat !== selectedChat.current || datasetChanged()) return;
       let items: LibrarySnapshot;
       if (!update) {
         if (!cached) throw new LocalizedError(msg('app.library_refresh_has_no_matching_saved_version'));
@@ -401,14 +379,14 @@ export function App() {
       const readStory = scope.story || current?.id !== selected;
       try { state = !readStory ? current : storyPath ? await readRequired<StorySnapshot>(storyPath, `?${parameters}`) : null; }
       catch (error) {
-        if (id !== loadId.current) return;
+        if (!reads.isCurrent(id)) return;
         if (!(error instanceof ApiError) || error.status !== 409 || !storyPath) throw error;
         parameters.delete('anchor');
         parameters.delete('limit');
         state = await readRequired<StorySnapshot>(storyPath, `?${parameters}`);
         windowReset = true;
       }
-      if (id === loadId.current && requestedChat === selectedChat.current && !datasetChanged()) {
+      if (reads.isCurrent(id) && requestedChat === selectedChat.current && !datasetChanged()) {
         forceLatest.current = false;
         if (readStory) preservePosition(Boolean(current?.page.hasNewer));
         if (windowReset) {
@@ -442,13 +420,13 @@ export function App() {
         });
       }
     } catch (error) {
-      if (id !== loadId.current || datasetChanged()) return;
+      if (!reads.isCurrent(id) || datasetChanged()) return;
       if (error instanceof ApiError && error.status === 401) void refreshSession();
       // The selected branch may have been deleted between the library and story reads.
       else if (error instanceof ApiError && error.code === 'chat_not_found') void refresh(workspaceRefresh);
       else if (error instanceof ApiError) reportLoadFailure(errorText(error));
       else if (signal.aborted) {
-        if (await refreshSession() && id === loadId.current && requestedChat === selectedChat.current && !datasetChanged()) {
+        if (await refreshSession() && reads.isCurrent(id) && requestedChat === selectedChat.current && !datasetChanged()) {
           if (refreshQueue.retryAfterResume(request)) return;
           const timedOut = [...requiredReads].flatMap(([path, loaded]) => loaded ? [] : [path]);
           reportLoadFailure(msg('app.refresh_timed_out'), timedOut);
@@ -458,11 +436,9 @@ export function App() {
       // Page movement and chat switches invalidate reads already in flight.
       // Retain their scopes: without periodic polling, dropping a settings
       // notification here could leave its new value unseen indefinitely.
-      if (!datasetChanged() && (id !== loadId.current || requestedChat !== selectedChat.current)) void refresh(requested, resume);
+      if (!datasetChanged() && (!reads.isCurrent(id) || requestedChat !== selectedChat.current)) void refresh(requested, resume);
     }
   };
-  const latestRefresh = useRef(refresh);
-  latestRefresh.current = refresh;
   const { online, serverConnection, connected, launcherUpdate } = useServerNotifications({
     access, refresh, selectedChat, visibleView, observedDraftChat,
     refreshDraft: drafts.refresh, notifyDraft: drafts.notify,
@@ -481,9 +457,9 @@ export function App() {
   }, [view, session?.authenticated, refresh]);
 
   useEffect(() => {
-    return () => { pageRequest.current?.controller.abort(); };
-  }, [chatId, view, session?.authenticated]);
-  useEffect(() => { if (dataChanged) pageRequest.current?.controller.abort(); }, [dataChanged]);
+    return () => { reads.page?.controller.abort(); };
+  }, [chatId, view, session?.authenticated, reads]);
+  useEffect(() => { if (dataChanged) reads.page?.controller.abort(); }, [dataChanged, reads]);
 
   useLayoutEffect(() => {
     if (!jumpTarget) return;
@@ -499,12 +475,12 @@ export function App() {
     const editTurnId = editRef.current?.turnId;
     const keepsCurrentEdit = toLatest || jump?.search?.edit === false;
     if (toLatest && current && !current.page.hasNewer) {
-      pageRequest.current?.controller.abort();
+      reads.page?.controller.abort();
       scrollToLatest();
       return;
     }
     if (!current || datasetChanged() || (jump && current.id !== jump.chatId)
-      || (pageRequest.current && (!toLatest || pageRequest.current.latest)) || (editTurnId && !keepsCurrentEdit)) {
+      || (reads.page && (!toLatest || reads.page.kind === 'latest')) || (editTurnId && !keepsCurrentEdit)) {
       if (jump) throw new LocalizedError(msg(jumpFailure));
       return;
     }
@@ -527,21 +503,20 @@ export function App() {
       parameters.set('limit', String(Math.min(transcriptWindowLimit, current.page.turns.length + transcriptBatchSize)));
       parameters.set('revision', String(current.revision));
     }
-    const id = ++loadId.current;
-    const controller = new AbortController();
-    pageRequest.current?.controller.abort();
-    trackPageRequest({ controller, latest: toLatest, search: Boolean(jump?.search) });
+    const page = reads.beginPage(toLatest ? 'latest' : jump?.search ? 'search' : 'history');
+    const { controller } = page;
+    let conflict = false;
     setPageError('');
     try {
       let state = await api<StorySnapshot>(`/chats/${current.id}/story?${parameters}`, 'GET', undefined, controller.signal);
       // Notifications received during a page load may invalidate its captured revision.
       // Recheck that same revision before presenting a delayed page; stream-only
       // notifications remain compatible and reconcile the latest partial output.
-      if (refreshPending.current && direction !== 'latest') {
+      if (reads.refreshPending && direction !== 'latest') {
         state = await api<StorySnapshot>(`/chats/${current.id}/story?${parameters}`, 'GET', undefined, controller.signal);
       }
       const activeEdit = editRef.current;
-      if (id !== loadId.current || controller.signal.aborted || datasetChanged() || selectedChat.current !== current.id || visibleView.current !== 'story'
+      if (!reads.isCurrent(page) || datasetChanged() || selectedChat.current !== current.id || visibleView.current !== 'story'
         || (activeEdit && (!keepsCurrentEdit || activeEdit.turnId !== editTurnId))) {
         if (jump) throw new LocalizedError(msg(jumpFailure));
         return;
@@ -569,20 +544,15 @@ export function App() {
       if (direction === 'latest') scrollToLatest();
       publishStory(state);
     } catch (error) {
-      if (id === loadId.current && !controller.signal.aborted) {
-        if (error instanceof ApiError && error.status === 409) refreshPending.current = true;
+      if (reads.isCurrent(page)) {
+        conflict = error instanceof ApiError && error.status === 409;
         if (error instanceof ApiError && error.status === 401) void refreshSession();
         if (!jump) setPageError(errorText(error, msg("app.cannot_load_this_part_of_the_story")));
       }
       if (jump) throw new LocalizedError(msg(jumpFailure));
     } finally {
-      if (pageRequest.current?.controller === controller) {
-        trackPageRequest(null);
-        if (refreshPending.current) {
-          const deferred = takeDeferredRefresh();
-          void latestRefresh.current(deferred?.scope, deferred?.resume);
-        }
-      }
+      const deferred = reads.finishPage(page, conflict);
+      if (deferred) void refresh(deferred.scope, deferred.resume);
     }
   }
   const moveRef = useRef(moveTranscript);
@@ -610,13 +580,10 @@ export function App() {
     const current = snapshotRef.current;
     if (current?.id !== id || status.revision < current.revision) return;
     // Retire pagination before applying the acknowledged settings revision.
-    loadId.current++;
-    pageRequest.current?.controller.abort();
-    trackPageRequest(null);
-    const deferred = takeDeferredRefresh();
+    const deferred = reads.retire();
     const next = { ...current, revision: status.revision, settings: { ...current.settings, authorNote: status.settings } };
     snapshots.acceptStory(next);
-    void latestRefresh.current(fullRefresh, deferred?.resume);
+    void refresh(fullRefresh, deferred?.resume);
   });
   const summariesEnabled = hasPromptMarker(snapshot?.sources.prompt, 'summary');
   const memoryNeedsReview = Boolean(snapshot?.memory.stale || snapshot?.memory.refusalBlocked);
@@ -879,7 +846,7 @@ export function App() {
       }
       // An uncertain send may be retried with its saved identity even when a read is stalled.
       if (accepted && !sent) await refreshQueue.requestBatch(workspaceRefresh);
-      else void latestRefresh.current(workspaceRefresh);
+      else void refresh(workspaceRefresh);
       sendInFlight.current = false;
       setBusy(false);
     }
@@ -1048,12 +1015,9 @@ export function App() {
     : <WarningDialog message={error} close={() => setFailure(null)} />);
   if (session && !session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
   function selectChat(id: string | null, destination: 'story' | 'settings') {
-    loadId.current++;
-    pageRequest.current?.controller.abort();
-    trackPageRequest(null);
+    const deferred = reads.retire();
     setPageError('');
     selection.select(id);
-    const deferred = takeDeferredRefresh();
     if (deferred) void refresh(deferred.scope, deferred.resume);
     setLoadingStoryPicture(null);
     navigation.showChat(destination);
@@ -1129,7 +1093,7 @@ export function App() {
     }
   }
   function closeSearch() {
-    if (pageRequest.current?.search) pageRequest.current.controller.abort();
+    if (reads.page?.kind === 'search') reads.page.controller.abort();
     setSearchChat(null);
   }
   const activeBranch = library.chats.find(branch => branch.id === snapshot?.id);
@@ -1342,7 +1306,7 @@ export function App() {
                 actions={() => <button type="button" className="secondary" onClick={() => openStoryTool('memory')}>{t('app.inspect_memory')}</button>} />}
           </TranscriptNotices>}
           {(awayFromLatest || snapshot.page.hasNewer) && <button className="latest-turn secondary"
-            aria-label={t("app.latest_turn")} disabled={snapshot.page.hasNewer && (loadingPage?.latest || dataChanged)}
+            aria-label={t("app.latest_turn")} disabled={snapshot.page.hasNewer && (loadingPage?.kind === 'latest' || dataChanged)}
             onMouseDown={keepComposerKeyboard} onClick={() => void moveTranscript('latest')}>
             <span>{t("app.latest_turn")}</span><Icon name="ArrowShortBottom" />
           </button>}

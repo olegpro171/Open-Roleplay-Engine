@@ -1,3 +1,4 @@
+import { StoryReadCoordinator, type PageRequest } from './story-read-coordinator';
 import { useCallback, useRef, useState } from 'react';
 import type { LibrarySnapshot } from '../../../shared/library';
 import type { StorySnapshot } from '../../../shared/transcript';
@@ -5,7 +6,8 @@ import type { StorySnapshot } from '../../../shared/transcript';
 // Commands and event callbacks must see an accepted snapshot immediately, even
 // before the corresponding React update is committed.
 export function useWorkspaceSnapshots() {
-  const loadId = useRef(0);
+  const [loadingPage, setLoadingPage] = useState<PageRequest | null>(null);
+  const [reads] = useState(() => new StoryReadCoordinator(setLoadingPage));
   const [toolRefresh, setToolRefresh] = useState(0);
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
   const libraryCache = useRef<LibrarySnapshot | null>(null);
@@ -23,16 +25,18 @@ export function useWorkspaceSnapshots() {
   }
   const invalidateSession = useCallback(() => {
     // Validate a resumed editor against a fresh Library after sign-in.
+    reads.retire();
     if (libraryCache.current) {
-      loadId.current++;
       libraryCache.current = null;
       setLibrary(null);
     }
     setLoadingStoryPicture(null);
-  }, []);
+  }, [reads]);
 
   return {
-    library, libraryCache, liveStory, snapshotRef, acceptLibrary, acceptStory, invalidateSession, loadId,
+    library, libraryCache, liveStory, snapshotRef, acceptLibrary, acceptStory, invalidateSession, reads, loadingPage,
     loadingStoryPicture, setLoadingStoryPicture, toolRefresh, refreshTools: () => setToolRefresh(value => value + 1),
   };
 }
+
+export type WorkspaceSnapshots = ReturnType<typeof useWorkspaceSnapshots>;
