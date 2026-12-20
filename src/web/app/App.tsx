@@ -192,7 +192,7 @@ export function App() {
             scroll={scroll} loadingPage={loadingPage} keyboardViewport={keyboardViewport} closeChat={closeChat} closePeek={() => setPeek(false)} />}
           {tab === 'library' && <LibraryDraftContext.Provider value={libraryLeave.drafts}>
             <Libraries desktop={session.desktop} library={library} defaults={chatDefaults} appearance={appearance.settings} currentBranchId={snapshot?.id ?? null} branchSelections={branchSelections}
-              busy={busy} run={command} openChat={openChat} openNewChat={openNewChat} initialTarget={navigation.libraryTarget} recoveredDraft={libraryLeave.drafts.recovered()}
+              busy={busy} run={command} reconcileChange={sync.commands.reconcileChange} openChat={openChat} openNewChat={openNewChat} initialTarget={navigation.libraryTarget} recoveredDraft={libraryLeave.drafts.recovered()}
               leaveEditor={libraryLeave.leave} clearDraft={libraryLeave.drafts.clear} setupFinished={navigation.setupFinished} />
           </LibraryDraftContext.Provider>}
           {snapshot && (tab === 'memory' || tab === 'request' || tab === 'settings') && <ChatTools snapshot={snapshot} library={library} navigation={navigation} sidebar={sidebar}

@@ -1,3 +1,4 @@
+import type { MessageText } from '../../localization/localization';
 import type { PromptEditorTab } from './presets/PromptEditor';
 import { defaultConnection } from './connections/connection-form';
 import { newLibraryLabel } from '../../localization/localization-labels';
@@ -12,6 +13,7 @@ import { newLorebook, type Lorebook } from '../../../shared/lorebook';
 import type { LorebookView } from './lorebooks/LorebookEditor';
 import type { SetupReturn } from './library-draft';
 
+export type LibraryNotice = { message: MessageText; returnFocus?: HTMLElement | null };
 export type Run = (action: () => Promise<unknown>) => Promise<boolean>;
 export type LibraryRecord = LibraryCharacter | LibraryPersona | PromptPreset | ConnectionRecord | ContextPreset | Lorebook;
 export type LibraryCategory = LibraryKind | 'chats';

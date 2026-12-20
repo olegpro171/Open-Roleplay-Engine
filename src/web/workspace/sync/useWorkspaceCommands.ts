@@ -29,11 +29,17 @@ export function useWorkspaceCommands(refreshQueue: RefreshQueue, { libraryCache,
     });
   }
 
-  const command = useCallback(async <T>(action: () => Promise<T>, observed?: (result: T) => boolean): Promise<boolean> => {
+  const command = useCallback(async <T>(action?: () => Promise<T>, observed?: (result: T) => boolean): Promise<boolean> => {
     setBusy(true); setFailure(null);
     try {
-      const result = await action();
-      await refreshQueue.requestBatch(workspaceRefresh, observed && (() => observed(result)));
+      // Some dialogs handle validation and commit locally. They still need a
+      // fresh workspace batch before another action can use the library.
+      let confirmed: (() => boolean) | undefined;
+      if (action) {
+        const result = await action();
+        if (observed) confirmed = () => observed(result);
+      }
+      await refreshQueue.requestBatch(workspaceRefresh, confirmed);
       return true;
     } catch (error) {
       setFailure({ kind: 'action', message: errorText(error, msg("app.the_request_failed")) });
@@ -50,7 +56,10 @@ export function useWorkspaceCommands(refreshQueue: RefreshQueue, { libraryCache,
     });
   }, [command, snapshotRef, libraryCache]);
 
-  return { command, branchCommand, busy, setBusy, failure, error, setFailure, reportLoadFailure, reconcileTimeouts };
+  return {
+    command, branchCommand, reconcileChange: () => command(),
+    busy, setBusy, failure, error, setFailure, reportLoadFailure, reconcileTimeouts,
+  };
 }
 
 export type WorkspaceCommands = ReturnType<typeof useWorkspaceCommands>;
