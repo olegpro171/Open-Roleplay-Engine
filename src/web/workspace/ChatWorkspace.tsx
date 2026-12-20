@@ -30,12 +30,12 @@ export function useEscapeAction(action: (() => void) | undefined, withActionModi
 type ChatWorkspaceProps = {
   chatTitle: string;
   sidebar: ReactNode;
-  actions: ReactNode;
   dismissDetails?: boolean;
   children: ReactNode;
 } & (
-  | { storySidebarVisible: boolean; returnToChat?: never }
-  | { storySidebarVisible?: never; returnToChat: (() => void) | undefined }
+  | { storySidebarVisible: boolean; returnToChat?: never; actions: ReactNode }
+  | { storySidebarVisible?: never; returnToChat: (() => void) | undefined; actions: ReactNode }
+  | { storySidebarVisible?: never; returnToChat: () => void; actions?: never }
 );
 
 export function ChatWorkspace({ chatTitle, sidebar, actions, storySidebarVisible, dismissDetails = false, returnToChat, children }: ChatWorkspaceProps) {
@@ -83,7 +83,11 @@ export function ChatWorkspace({ chatTitle, sidebar, actions, storySidebarVisible
     };
   }, [expanded, dismissDetails]);
   const navigation = storySidebarVisible !== undefined;
-  const pageActions = <div className={`chat-page-actions${navigation ? '' : ' editor-actions floating-controls'}`}>{actions}</div>;
+  const returnAction = returnToChat && <button type="button" className="secondary" onClick={returnToChat}
+    aria-label={t('app.return_to_chat')} title={t('app.return_to_chat')}>
+    <Icon name="Close" /><span>{t('app.return_to_chat')}</span>
+  </button>;
+  const pageActions = <div className={`chat-page-actions${navigation ? '' : ' editor-actions floating-controls'}`}>{actions ?? returnAction}</div>;
   return <main className="story-layout" data-sidebar-hidden={storySidebarVisible === false || undefined}>
     {target && createPortal(<button ref={toggle} type="button" className="quiet chat-details-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={() => {
       if (!expanded) openedWith.current = popupInput();

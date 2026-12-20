@@ -9,7 +9,7 @@ import { openModal } from '../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 import { Icon } from '../../ui/Icon';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
-import { errorText, locale, message, t, useLocale, type MessageText } from '../../localization/localization';
+import { errorText, message, t, useLocale, type MessageText } from '../../localization/localization';
 import { BudgetBreakdown, RequestInputGauge } from '../../workspace/context/PromptPeek';
 import { TurnActionButton } from './transcript/TurnActionButton';
 

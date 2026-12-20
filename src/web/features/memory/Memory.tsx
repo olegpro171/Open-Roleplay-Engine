@@ -222,9 +222,7 @@ export function Memory({ sidebar, returnToChat, initialSearch, reopenSearch, lea
       {searchOrigin === 'results' && <button type="button" className="quiet text-link memory-search-return" onClick={reopenSearch}>
         <Icon name="ArrowShortBack" />{t('search.back_to_results')}
       </button>}
-    </>} actions={<button type="button" className="secondary" onClick={returnToChat} aria-label={t('app.return_to_chat')} title={t('app.return_to_chat')}>
-      <Icon name="Close" /><span>{t('app.return_to_chat')}</span>
-    </button>}>
+    </>}>
     <section className="document-panel memory-panel chat-panel" aria-label={t("memory.memory")}>
       <h1 ref={memoryHeading} tabIndex={-1}>{t('app.inspect_memory')}</h1>
       <EditorTabs id="memory-view" className="tabs library-editor-tabs memory-tabs" label={t('app.inspect_memory')}
