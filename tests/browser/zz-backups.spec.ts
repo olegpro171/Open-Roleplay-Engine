@@ -541,3 +541,38 @@ test('an interrupted import can retry the same staged file after leaving Setting
   expect((await retried).ok()).toBe(true);
   await expect(page.getByRole('button', { name: 'Retry data command' })).toHaveCount(0);
 });
+
+test('leaving Settings dismisses a pending wipe review even when its preview arrives later', async ({ page }) => {
+  await login(page);
+  await navigateWorkspace(page, 'Settings');
+  const preview = '**/api/data/wipe-preview';
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(preview, async route => {
+    await gate;
+    await route.continue();
+  });
+  const started = page.waitForRequest(preview);
+  let writes = 0;
+  page.on('request', request => { if (request.url().endsWith('/api/data/wipe')) writes++; });
+  try {
+    await page.getByRole('button', { name: 'Wipe application data', exact: true }).click();
+    await started;
+    await navigateWorkspace(page, 'Libraries');
+    await expect(page.getByRole('button', { name: 'Wipe application data', exact: true })).toHaveCount(0);
+    const received = page.waitForResponse(preview);
+    release();
+    const response = await received;
+    expect(response.ok()).toBe(true);
+    await response.finished();
+    // Let the late JSON response and its scheduled render reach the screen.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('button', { name: 'Wipe application data', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Wipe application data?' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(writes).toBe(0);
+  } finally { release(); }
+});

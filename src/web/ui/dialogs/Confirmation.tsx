@@ -3,14 +3,14 @@ import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { formatMessage, LocalizedError, t, message as msg, useLocale } from '../../localization/localization';
 import type { LocalizedMessage } from '../../../shared/localization';
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 type ConfirmationText = string | LocalizedMessage;
 export type ConfirmationCopy = { title: ConfirmationText; message: ConfirmationText; actionLabel: ConfirmationText; confirmOnEnter?: true };
 type Confirmation = ConfirmationCopy & { tone?: 'warning'; cancelLabel?: ConfirmationText; details?: ReactNode; returnFocus?: HTMLElement; onConfirm: () => void };
-type Request = Confirmation & { owner: string };
-type ConfirmationControl = { open: (request: Request) => void; dismiss: (owner: string) => void };
+type Request = Confirmation & { owner: symbol };
+type ConfirmationControl = { open: (request: Request) => void; dismiss: (owner: symbol) => void };
 const ConfirmationContext = createContext<ConfirmationControl | null>(null);
 
 export function ConfirmationProvider({ children }: { children: ReactNode }) {
@@ -22,7 +22,7 @@ export function ConfirmationProvider({ children }: { children: ReactNode }) {
     active.current = next;
     setRequest(next);
   }, []);
-  const dismiss = useCallback((owner: string) => {
+  const dismiss = useCallback((owner: symbol) => {
     if (active.current?.owner !== owner) return;
     active.current = null;
     setRequest(null);
@@ -38,10 +38,21 @@ export function ConfirmationProvider({ children }: { children: ReactNode }) {
 
 export function useConfirmation(scope?: string | null) {
   const control = useContext(ConfirmationContext);
-  const owner = useId();
+  const owner = useMemo(() => Symbol(scope ?? 'confirmation'), [scope]);
+  const current = useRef<symbol | null>(null);
   if (!control) throw new LocalizedError(msg("confirmation.confirmationprovider_is_missing"));
-  useEffect(() => () => control.dismiss(owner), [control, owner, scope]);
-  return (request: Confirmation) => control.open({ ...request, owner });
+  // A preview can finish after its screen closes, even after a new visit to
+  // the same branch. Only the visit that requested it can open a dialog.
+  useLayoutEffect(() => {
+    current.current = owner;
+    return () => {
+      current.current = null;
+      control.dismiss(owner);
+    };
+  }, [control, owner]);
+  return (request: Confirmation) => {
+    if (current.current === owner) control.open({ ...request, owner });
+  };
 }
 
 export function ConfirmationDialog({ request, cancel, confirm }: { request: Omit<Confirmation, 'onConfirm'>; cancel: () => void; confirm: () => void }) {
