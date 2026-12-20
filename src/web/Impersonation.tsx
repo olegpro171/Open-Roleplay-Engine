@@ -16,11 +16,11 @@ import { TurnUsage } from './TurnUsage';
 import { ScrollFollow } from './scroll-follow';
 import { stagedCommand } from './staged-command';
 
-export function impersonate(chatId: string, revision: number, draft: string, sessionId = newId(), observedRequestId?: string) {
+export function impersonate(chatId: string, revision: number, draft: string, suggestion?: StorySuggestion) {
   return stagedCommand('impersonate', chatId, impersonateSchema,
-    () => ({ requestId: newId(), sessionId, revision, draft }), command =>
+    () => ({ requestId: newId(), sessionId: suggestion?.sessionId ?? newId(), revision, draft }), command =>
       api(`/chats/${encodeURIComponent(chatId)}/impersonate`, 'POST', command, AbortSignal.timeout(8000)),
-    command => command.requestId !== observedRequestId);
+    command => command.requestId !== suggestion?.requestId);
 }
 
 export type SendableSuggestion = { chatId: string; attemptId: string; text: string };

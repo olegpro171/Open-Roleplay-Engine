@@ -144,6 +144,50 @@ test('Impersonate shortcut acts on the Story draft without submitting it or repe
   await expect(input).toHaveValue('Let Mira go first.');
 });
 
+test('Impersonate appends variants to the open panel until dismissal', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const input = page.getByLabel('Your next turn');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const version = panel.getByLabel('Suggestion version', { exact: true });
+  const previous = panel.getByRole('button', { name: 'Previous suggestion' });
+  const first = panel.getByText('The lantern flickers. 🕯', { exact: true });
+  await input.press('Meta+i');
+  await expect(first).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+
+  await f.setMode('placeholder');
+  await input.fill('Ask about the ferry.');
+  await input.press('Meta+i');
+  await expect(panel.getByText('placeholder', { exact: true })).toBeVisible();
+  await expect(version).toHaveValue('2');
+  expect((await f.calls())[1].body.messages.at(-1)?.content).toContain('Ask about the ferry.');
+
+  await previous.click();
+  await expect(first).toBeVisible();
+  await f.setMode('normal');
+  await page.keyboard.press('Control+i');
+  await expect(version).toHaveValue('3');
+  await expect(previous).toBeEnabled();
+  await page.reload();
+  await previous.click();
+  await expect(panel.getByText('placeholder', { exact: true })).toBeVisible();
+  await previous.click();
+  await expect(first).toBeVisible();
+
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  await expect(version).toHaveValue('4');
+  await panel.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(panel).toBeHidden();
+  await input.press('Control+i');
+  await expect(first).toBeVisible();
+  await expect(version).toBeEnabled();
+  await expect(version).toHaveValue('1');
+  await expect(previous).toBeDisabled();
+  expect(await f.calls()).toHaveLength(5);
+  expect((await f.state()).turns).toHaveLength(1);
+});
+
 test('Impersonate shortcut works off the composer only on the active Story page', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
   const input = page.getByLabel('Your next turn');

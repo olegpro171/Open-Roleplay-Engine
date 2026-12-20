@@ -957,7 +957,7 @@ export function App() {
 
   function requestImpersonation() {
     if (!snapshot || !canImpersonate || sendInFlight.current || authorNote.editor.getSnapshot().pending) return;
-    void command(() => impersonate(snapshot.id, snapshot.revision, draft, undefined, suggestion?.requestId));
+    void command(() => impersonate(snapshot.id, snapshot.revision, draft, suggestion));
   }
 
   const handleImpersonateShortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
@@ -1623,7 +1623,7 @@ export function App() {
             replace={editSuggestion} preparing={preparing?.generationId === suggestion.id} actionsBlocked={busy || dataChanged}
             dismiss={() => void command(() => api(`/chats/${snapshot.id}/suggestions/${suggestion.id}/dismiss`, 'POST', {}, AbortSignal.timeout(8000)))}
             stop={cancelGenerationAvailable && active?.id === suggestion.id ? cancelGeneration : undefined}
-            retry={() => void command(() => impersonate(snapshot.id, snapshot.revision, draft, suggestion.sessionId, suggestion.requestId))} />}
+            retry={requestImpersonation} />}
           {learning && <div className="guidance-progress" role="status">
             <p>{t('guidance.running')}</p>
             <button type="button" className="secondary" disabled={busy || dataChanged} onClick={() => void command(() =>
