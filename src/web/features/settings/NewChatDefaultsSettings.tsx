@@ -1,0 +1,47 @@
+import { chatDefaultPolicySchema, defaultChatPolicy, type ChatDefaultsStatus } from '../../../shared/chat-defaults';
+import { memoryModeSchema } from '../../../shared/memory-mode';
+import { Dropdown, NumberInput } from '../../ui/controls/Controls';
+import { CacheInputLimit, memoryModeHelp, memoryModeLabels } from '../../workspace/context/MemoryModeField';
+import { t, useLocale } from '../../localization/localization';
+import type { SettingsAutosave } from '../../workspace/sync/settings-autosave';
+import { SettingsSaveStatus, useSettingsState } from '../../workspace/sync/useSettingsAutosave';
+
+export function NewChatDefaultsSettings({ autosave }: {
+  autosave: SettingsAutosave<ChatDefaultsStatus['settings'], ChatDefaultsStatus>;
+}) {
+  useLocale();
+  const { draft, saving, error } = useSettingsState(autosave);
+  const mode = draft?.memoryMode ?? defaultChatPolicy.memoryMode;
+
+  return <section className="settings-section" aria-labelledby="chat-defaults-heading">
+    <h3 id="chat-defaults-heading">{t('chat_defaults.heading')}</h3>
+    <p className="field-help small muted">{t('chat_defaults.help')}</p>
+    <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />
+    <div className="settings-rows">
+      <div className="settings-row memory-default-target">
+        <NumberInput autosaveLabel={t('libraries.target_input_tokens')} aria-describedby={mode !== 'target' ? 'chat-defaults-target-help' : undefined} value={draft?.targetInputTokens ?? defaultChatPolicy.targetInputTokens}
+          disabled={!draft} required onChange={targetInputTokens => {
+            if (chatDefaultPolicySchema.shape.targetInputTokens.safeParse(targetInputTokens).success) autosave.update({ targetInputTokens });
+          }} />
+        {mode !== 'target' && <p id="chat-defaults-target-help" className="field-help small muted">{t('chat_defaults.mode_help')}</p>}
+      </div>
+      <div className="settings-row">
+        <div className="settings-field">
+          <span>{t('memory.mode')}</span>
+          <Dropdown aria-label={t('memory.mode')} aria-describedby="chat-defaults-mode-help"
+            value={mode} disabled={!draft}
+            options={memoryModeSchema.options.map(value => ({ value, label: t(memoryModeLabels[value]), description: t(`chat_defaults.${value}_option`) }))}
+            onChange={value => {
+              const parsed = memoryModeSchema.safeParse(value);
+              if (parsed.success) autosave.update({ memoryMode: parsed.data });
+            }} />
+        </div>
+        <p id="chat-defaults-mode-help" className="field-help small muted">{t(mode === 'cache' ? 'chat_defaults.cache_help' : memoryModeHelp[mode])}</p>
+      </div>
+      {draft?.memoryMode === 'cache' && <div className="settings-row">
+        <CacheInputLimit autosave value={draft.cacheInputLimit} target={draft.targetInputTokens}
+          onChange={cacheInputLimit => autosave.update({ cacheInputLimit })} />
+      </div>}
+    </div>
+  </section>;
+}

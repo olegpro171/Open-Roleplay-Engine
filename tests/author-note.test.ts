@@ -17,8 +17,8 @@ import { emptyContextState, defaultContextPreset } from '../src/shared/context.j
 import type { PromptBlock, PromptSources } from '../src/shared/library.js';
 import type { RequestPreview, Turn } from '../src/shared/contracts.js';
 import { newLorebook, newLoreEntry } from '../src/shared/lorebook.js';
-import { SettingsAutosave } from '../src/web/settings-autosave.js';
-import { authorNoteRequest } from '../src/web/useAuthorNote.js';
+import { SettingsAutosave } from '../src/web/workspace/sync/settings-autosave.js';
+import { authorNoteRequest } from '../src/web/features/story/useAuthorNote.js';
 
 const connection = { name: 'Synthetic', endpoint: 'http://localhost/v1', model: 'synthetic', contextWindow: 10000, maxOutputTokens: 100, customParameters: {} };
 const settings = { title: 'Story', instructions: '', character: '', persona: '', targetInputTokens: 5000 };

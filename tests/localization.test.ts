@@ -248,7 +248,7 @@ it('preserves committed packs and cleans up temporary files after write and rena
 });
 
 it('renders Russian plurals, English fallback and historical descriptors without treating parameters as runtime options', async () => {
-  const { i18n, t, formatMessage } = await import('../src/web/localization.js');
+  const { i18n, t, formatMessage } = await import('../src/web/localization/localization.js');
   i18n.addResourceBundle('ru', 'translation', {
     'counts.turns_one': '{{count}} ход', 'counts.turns_few': '{{count}} хода', 'counts.turns_many': '{{count}} ходов', 'counts.turns_other': '{{count}} хода',
     'language.heading': 'Язык', 'language.confirmBody': 'Замена {{language}}',
@@ -266,7 +266,7 @@ it('renders Russian plurals, English fallback and historical descriptors without
 });
 
 it('activates only compatible messages while retaining the raw current pack for export', async () => {
-  const { currentPack, selectLanguage, t, formatMessage } = await import('../src/web/localization.js');
+  const { currentPack, selectLanguage, t, formatMessage } = await import('../src/web/localization/localization.js');
   const source = { ...russian, messages: {
     ...russian.messages, 'language.template': '{{unexpected}}',
     'counts.turns_one': '{{count}} ход', 'counts.turns_other': '{{count}} ходов',

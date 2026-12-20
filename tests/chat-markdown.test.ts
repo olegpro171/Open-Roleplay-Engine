@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ChatMarkdown } from '../src/web/ChatMarkdown';
+import { ChatMarkdown } from '../src/web/ui/text/ChatMarkdown';
 import { russianDialogueRegressions } from './support/russian-dialogue-fixtures';
 
 function render(text: string, speech?: Parameters<typeof ChatMarkdown>[0]['speech']) {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readLibrarySort, sortLibraryItems, sortOptions } from '../src/web/library-sorting';
+import { readLibrarySort, sortLibraryItems, sortOptions } from '../src/web/features/library/library-sorting';
 import type { LibraryDates } from '../src/shared/library';
 
 const entries = [

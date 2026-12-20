@@ -1,0 +1,73 @@
+import { storyShortcutProps, useStoryCommands } from '../../../platform/input/story-shortcuts';
+import { RegenerationDialog, type RegenerationDialogOptions } from '../generation/RegenerationDialog';
+import { useState, type RefObject } from 'react';
+import { t, useLocale } from '../../../localization/localization';
+import type { TranscriptTurn } from '../../../../shared/transcript';
+import { ActionMenu } from '../../../ui/controls/ActionMenu';
+import { Icon } from '../../../ui/Icon';
+import { ReasoningDialog, type ReasoningProps } from './Reasoning';
+import { ResponseVariants } from './ResponseVariants';
+import { TurnActionButton } from './TurnActionButton';
+
+export function TurnControls({ latest, turn, revision, transcriptFrame, locked, editing, inputVisible, action, regenerateShortcut, continuing, reasoning, select, edit, remove, fork, pin, write }: {
+  latest: boolean;
+  turn: TranscriptTurn;
+  revision: number;
+  transcriptFrame: RefObject<HTMLDivElement | null>;
+  locked: boolean;
+  editing: boolean;
+  inputVisible: boolean;
+  action: { kind: 'regenerate' | 'cancel'; disabled: boolean; run: () => void;
+    options?: RegenerationDialogOptions } | null;
+  regenerateShortcut?: 'regenerate';
+  continuing: boolean;
+  reasoning: ReasoningProps | null;
+  select: (id: string) => Promise<boolean>;
+  edit: (part: 'user' | 'assistant') => void;
+  remove: () => void;
+  write?: () => void;
+  pin?: { disabled: boolean; toggle: () => void };
+  fork?: { disabled: boolean; open: () => void };
+}) {
+  useLocale();
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  if (optionsOpen && !action?.options) setOptionsOpen(false);
+  const [inspectedGeneration, setInspectedGeneration] = useState<string | null>(null);
+  // A later switch back to the old response must not reopen its inspector.
+  if (inspectedGeneration !== null && inspectedGeneration !== reasoning?.generationId) {
+    setInspectedGeneration(null);
+  }
+  const regenerate = action?.kind === 'regenerate' && !action.disabled ? action.run : undefined;
+  const guided = action?.options && regenerate ? () => setOptionsOpen(true) : undefined;
+  const input = inputVisible && !locked && !editing ? () => edit('user') : undefined;
+  const response = turn.complete && !locked && !editing ? () => edit('assistant') : undefined;
+  useStoryCommands(latest, { regenerate: regenerateShortcut && regenerate, guided, input, response, remove: locked ? undefined : remove }, 'turn');
+  return <div className="turn-controls" role="group" aria-label={t("turn_controls.turn_controls")}>
+    <ResponseVariants turn={turn} locked={locked || editing} select={select}
+      generatingVersion={action?.kind === 'cancel' && !continuing}
+      regenerate={regenerate} regenerateShortcut={regenerateShortcut} />
+    <div className="turn-actions">
+      {action && <TurnActionButton {...storyShortcutProps(action.kind === 'cancel' ? 'cancel' : action.options ? 'guided' : regenerateShortcut)} action={action.kind} disabled={action.disabled} aria-haspopup={action.options ? 'dialog' : undefined}
+        label={t(action.options ? 'regenerate.options' : action.kind === 'cancel' ? 'character_import.cancel' : 'turn_controls.regenerate')}
+        onClick={action.options ? guided : action.run} />}
+      {inputVisible && <TurnActionButton {...storyShortcutProps(latest ? 'input' : undefined)} action="input" label={t("turn_controls.edit_input")} disabled={!input} onClick={input} />}
+      <TurnActionButton {...storyShortcutProps(latest ? 'response' : undefined)} action="response" label={t("turn_controls.edit_response")} disabled={!response} onClick={response} />
+      {pin && <TurnActionButton action={turn.pinned ? 'unpin' : 'pin'} label={t(turn.pinned ? 'pins.unpin' : 'pins.pin')}
+        disabled={locked || editing || pin.disabled} onClick={pin.toggle} />}
+      <ActionMenu label={t('turn_controls.more_actions')} disabled={locked && !reasoning} revision={revision} focusMode="panel"
+        bottomBoundaryRef={transcriptFrame}>
+        {reasoning && <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
+          onClick={() => setInspectedGeneration(reasoning.generationId)}><Icon name="LightBulb" />{t('reasoning.show_reasoning')}</button>}
+        {fork && <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
+          disabled={locked || editing || fork.disabled} onClick={fork.open}><Icon name="GitBranch" />{t('branches.fork')}</button>}
+        <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
+          disabled={!write} onClick={write}><Icon name="Plus" />{t(turn.complete ? 'manual.variant' : 'manual.pending')}</button>
+        <button {...storyShortcutProps(latest ? 'remove' : undefined)} type="button" className="secondary turn-action-delete" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
+          disabled={locked} onClick={remove}><Icon name="TrashOutline" />{t('app.delete_turn_2')}</button>
+      </ActionMenu>
+    </div>
+    {optionsOpen && action?.options && <RegenerationDialog {...action.options} disabled={action.disabled} close={() => setOptionsOpen(false)} />}
+    {reasoning && inspectedGeneration === reasoning.generationId &&
+      <ReasoningDialog {...reasoning} close={() => setInspectedGeneration(null)} />}
+  </div>;
+}

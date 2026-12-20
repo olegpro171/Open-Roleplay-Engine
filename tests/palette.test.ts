@@ -83,7 +83,7 @@ function paletteChanges(definitions: [string, string][], approved = approvedRole
 }
 
 function paletteSource(theme: Theme): string {
-  const source = withoutComments(read('src/web/palette.css'));
+  const source = withoutComments(read('src/web/styles/palette.css'));
   const rule = /(:root(?:\[data-theme="[\w-]+"\])?)\s*\{([^}]+)\}/g;
   const blocks = [...source.matchAll(rule)];
   expect(source.replace(rule, '').trim(), 'Keep all palette definitions in the checked theme rules').toBe('');
@@ -140,16 +140,16 @@ describe('interface palette approval boundary', () => {
   it('requires web components and styles to reuse palette roles', () => {
     const failures: string[] = [];
     for (const file of sourceFiles(web)) {
-      if (file === join(web, 'palette.css')) continue;
+      if (file === join(web, 'styles/palette.css')) continue;
       let source = withoutComments(readFileSync(file, 'utf8'));
-      if (file === join(web, 'ColorPicker.tsx')) source = withoutPickerData(source);
+      if (file === join(web, 'ui/controls/ColorPicker.tsx')) source = withoutPickerData(source);
       // SVG mask black controls alpha only; it never supplies a visible UI color.
       const visibleSource = source.replace("stroke='black'", '');
       const literals = unapprovedLiterals(visibleSource, file.endsWith('.css') ? 'css' : 'ts', 'component');
       if (literals.length) failures.push(`${relative(root, file)}: ${literals.join(', ')}`);
       if (/--palette-[\w-]+['"]?\s*:/.test(source)) failures.push(`${relative(root, file)}: base palette redefinition`);
     }
-    expect(failures, 'Reuse src/web/palette.css roles; see docs/PALETTE.md before adding colors.').toEqual([]);
+    expect(failures, 'Reuse src/web/styles/palette.css roles; see docs/PALETTE.md before adding colors.').toEqual([]);
   });
 
   it('detects literal additions in CSS, editor styles and gradients without rejecting role references', () => {

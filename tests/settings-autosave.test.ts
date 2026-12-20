@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../src/web/api';
-import { SettingsAutosave } from '../src/web/settings-autosave';
+import { ApiError } from '../src/web/platform/api';
+import { SettingsAutosave } from '../src/web/workspace/sync/settings-autosave';
 
 type Settings = { color: string; scale: number };
 type Status = { revision: number; settings: Settings };

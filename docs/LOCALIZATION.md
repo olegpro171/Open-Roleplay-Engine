@@ -65,8 +65,8 @@ Retain stored diagnostic descriptors through import, backup and exact-command re
 - `src/shared/localization-ru.ts`: complete maintained Russian catalog. Its type requires every English key and every Russian plural form; catalog tests also check exact key coverage and placeholder compatibility.
 - `src/shared/localization-validation.ts`: presentation descriptors for Zod issues and explicitly authored validation messages.
 - `src/server/languages.ts`: bounded discovery, last-valid recovery, revision checks and private atomic file replacement.
-- `src/web/localization.tsx`: i18next/react-i18next instance, browser preference, stale-response protection and render-time message formatting.
-- `src/web/LanguageSettings.tsx`: selection, template download, import and automatic refresh.
+- `src/web/localization/localization.tsx`: i18next/react-i18next instance, browser preference, stale-response protection and render-time message formatting.
+- `src/web/features/settings/LanguageSettings.tsx`: selection, template download, import and automatic refresh.
 
 Use `t(key, params)` for render-time labels and subscribe with `useLocale()` in components, including memoized components. Use complete sentences with named placeholders rather than assembling translated words or changing their grammatical case in code. Use `message(key, params)` for saved/transient diagnostic identities, and `formatMessage` when rendering. `useTextState` retains a descriptor through language changes instead of freezing the previously translated string. API errors preserve descriptors through `errorText`.
 

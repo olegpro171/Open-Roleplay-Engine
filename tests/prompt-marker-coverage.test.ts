@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type PromptBlock } from '../src/shared/library';
-import { markerOccupied, promptMarkerSources, type Marker } from '../src/web/prompt-marker-coverage';
+import { markerOccupied, promptMarkerSources, type Marker } from '../src/web/features/library/presets/prompt-marker-coverage';
 
 function marker(id: string, marker: Marker, enabled = true): Extract<PromptBlock, { kind: 'marker' }> {
   return { kind: 'marker', id, marker, name: id, enabled, role: 'system' };

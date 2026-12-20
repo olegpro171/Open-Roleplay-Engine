@@ -2,7 +2,7 @@
 
 ## Approval and lock
 
-The user visually approved Dark, Light and Midnight Black on 2026-10-26. The approval includes base colors and derived shades, including the Light status/meter/legend refinements and theme speech defaults. Current approved values live in `src/web/palette.css` and `tests/fixtures/approved-dark-palette.json` / `theme-palettes.json`; those files are the exact baseline, not values to reconstruct from a historical narrative. Twenty is the original Dark base count, not a quota for other themes.
+The user visually approved Dark, Light and Midnight Black on 2026-10-26. The approval includes base colors and derived shades, including the Light status/meter/legend refinements and theme speech defaults. Current approved values live in `src/web/styles/palette.css` and `tests/fixtures/approved-dark-palette.json` / `theme-palettes.json`; those files are the exact baseline, not values to reconstruct from a historical narrative. Twenty is the original Dark base count, not a quota for other themes.
 
 - Reuse semantic roles and centralize all definitions/derivations in the palette. No raw component literals or local mixes.
 - Obtain explicit user agreement for new colors/shades, changed base/derived values, aliases that change color, mix ratios or expanded exceptions. Existing authorization in the current task counts.
@@ -16,7 +16,7 @@ Porcelain is Midnight Black’s light counterpart. Its burgundy accent and warm-
 
 ## Ownership
 
-Define colors and derivations in the shared stylesheet. Component CSS and editors consume semantic roles. Use distinct roles for distinct meanings even when their current colors coincide. Aliasing an approved value for a new meaning is permitted. A new mix requires approval because it introduces a shade. The stylesheet and fixtures own the exact values. [Palette](../src/web/palette.css), [Dark baseline](../tests/fixtures/approved-dark-palette.json), [Theme baselines](../tests/fixtures/theme-palettes.json)
+Define colors and derivations in the shared stylesheet. Component CSS and editors consume semantic roles. Use distinct roles for distinct meanings even when their current colors coincide. Aliasing an approved value for a new meaning is permitted. A new mix requires approval because it introduces a shade. The stylesheet and fixtures own the exact values. [Palette](../src/web/styles/palette.css), [Dark baseline](../tests/fixtures/approved-dark-palette.json), [Theme baselines](../tests/fixtures/theme-palettes.json)
 
 Opaque `color-mix(in srgb, ...)` roles produce surfaces, borders and text shades;
 their contrast does not depend on what happens to be behind them. Alpha is reserved

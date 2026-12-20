@@ -329,7 +329,7 @@ test('switches active single-instance marker placements only after the user choo
     const key = 'ore-library-editor-draft';
     const raw = sessionStorage.getItem(key);
     if (!raw) return;
-    const draft = JSON.parse(raw) as import('../../src/web/library-draft').LibraryDraft;
+    const draft = JSON.parse(raw) as import('../../src/web/features/library/library-draft').LibraryDraft;
     if (draft.editor.kind !== 'prompts') return;
     for (const block of draft.editor.data.blocks) {
       if (block.kind === 'marker' && block.marker === 'messages') block.enabled = true;

@@ -5,7 +5,7 @@ import { defineConfig, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { InitialStoryShell } from './src/web/StorySkeleton.js';
+import { InitialStoryShell } from './src/web/features/story/StorySkeleton.js';
 
 function serializeTokenizerVocabulary(): Plugin {
   const vocabularyModule = normalizePath(fileURLToPath(import.meta.resolve('gpt-tokenizer/bpeRanks/o200k_base')));
@@ -43,7 +43,7 @@ export default defineConfig({
       name: 'distribute-icon-source',
       generateBundle() {
         // MPL-covered adaptations ship with their exact source, including portable builds.
-        this.emitFile({ type: 'asset', fileName: 'third-party/yandex-ui-icons/Icon.tsx.txt', source: readFileSync(new URL('./src/web/Icon.tsx', import.meta.url), 'utf8') });
+        this.emitFile({ type: 'asset', fileName: 'third-party/yandex-ui-icons/Icon.tsx.txt', source: readFileSync(new URL('./src/web/ui/Icon.tsx', import.meta.url), 'utf8') });
       },
     },
     {

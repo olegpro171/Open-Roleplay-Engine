@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { createApp } from '../src/server/app.js';
 import { ChatBehaviorSettings } from '../src/server/chat-behavior.js';
 import { defaultChatBehavior } from '../src/shared/chat-behavior.js';
-import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet } from '../src/web/composer-shortcuts.js';
+import { isComposerSendKey, isMacKeyboard, isPhoneOrTablet } from '../src/web/platform/input/composer-shortcuts.js';
 
 vi.mock('node:fs', async original => {
   const actual = await original<typeof import('node:fs')>();

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { hexToHsl, hslToHex } from '../src/web/hsl-color';
+import { hexToHsl, hslToHex } from '../src/web/ui/controls/hsl-color';
 
 it('converts known HSL colors, hue wraparound and achromatic boundaries to opaque hex', () => {
   for (const [hue, hex] of [[0, '#ff0000'], [60, '#ffff00'], [120, '#00ff00'], [180, '#00ffff'], [240, '#0000ff'], [300, '#ff00ff'], [360, '#ff0000']] as const) {
