@@ -6,7 +6,7 @@ import { formatMessage, t, useLocale } from '../../../localization/localization'
 import { Icon } from '../../../ui/Icon';
 import { WarningDetails } from '../../../ui/dialogs/WarningDialog';
 import { popupInput, restorePopupFocusAfterEscape, type PopupInput } from '../../../platform/input/popup-input';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { LibrarySnapshot } from '../../../../shared/library';
 import { canonicalTagName, tagLimits, type Tag, type TagPolicy, type TagReview } from '../../../../shared/tags';

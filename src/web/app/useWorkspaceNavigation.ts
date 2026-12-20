@@ -1,5 +1,5 @@
 import type { useBranchSelection } from '../workspace/useBranchSelection';
-import type { SetupParticipant, LibraryDestination } from '../features/library/Libraries';
+import type { SetupParticipant, LibraryDestination } from '../features/library/library-navigation';
 import type { SetupReturn } from '../features/library/library-draft';
 import type { WorkspaceTab, WorkspaceDestination, WorkspaceView } from '../workspace/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';

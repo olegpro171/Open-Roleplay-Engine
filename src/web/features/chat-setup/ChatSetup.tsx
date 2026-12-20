@@ -13,7 +13,7 @@ import { ChatWorkspace } from '../../workspace/ChatWorkspace';
 import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from '../../ui/controls/Controls';
 import { useWarnOnEditorLeave, type useEditorLeaveGuard } from '../../ui/editors/EditorLeaveGuard';
 import { Icon } from '../../ui/Icon';
-import type { LibraryTarget } from '../library/Libraries';
+import type { LibraryTarget } from '../library/library-navigation';
 import { sameDraftValue } from '../library/library-draft';
 import { sortLibraryRecords } from '../library/library-sorting';
 import { errorText, formatMessage, message as msg, t, useLocale, type MessageText } from '../../localization/localization';

@@ -4,7 +4,7 @@ import type { LibrarySnapshot } from '../../../shared/library';
 import { characterDropdownOptions, personaDropdownOptions, type ChatParticipantsValue } from '../../workspace/ChatParticipants';
 import { Dropdown } from '../../ui/controls/Controls';
 import { Icon } from '../../ui/Icon';
-import type { LibraryDestination, SetupLibrary } from '../library/Libraries';
+import type { LibraryDestination, SetupLibrary } from '../library/library-navigation';
 import { LibraryCard } from '../library/LibraryCard';
 import { PictureSquare } from '../../ui/files/Pictures';
 import { TranscriptImport } from './TranscriptImport';
