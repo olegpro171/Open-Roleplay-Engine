@@ -111,15 +111,17 @@ export function SuggestionPanel({ retained, chatId, attempt, generation, showRea
       <strong>{t('impersonate.title')}</strong>
       {showUsage && !running && ready && visibleChoice && <TurnUsage usage={visibleChoice.usage} title={t('impersonate.usage')} />}
     </div>
+    {(failed || error) && <div className="suggestion-feedback" tabIndex={0}>
+      {failed && <InlineNotice role="status" title={t('notice.suggestion')} message={attempt.errorMessage ?? attempt.error} />}
+      {error && <InlineNotice message={error} />}
+    </div>}
     <div className="suggestion-content" ref={content} tabIndex={0}
       onLoadCapture={event => { if (follow.following) follow.scrollToEnd(event.currentTarget); }} onScroll={event => follow.readMovement(event.currentTarget)}>
       {preview && <ReasoningPreview text={preview} />}
-      {failed && <InlineNotice role="status" title={t('notice.suggestion')} message={attempt.errorMessage ?? attempt.error} />}
       <div className="suggestion-prose">
         {text ? <ChatMarkdown text={text} speechColor={speechColor} textScale={textScale}>{progress}</ChatMarkdown> : progress}
         {loadingText && <span className="muted" role="status">{t('impersonate.loading')}</span>}
       </div>
-      {error && <InlineNotice message={error} />}
     </div>
     <div className="turn-controls suggestion-controls">
       <VariantSelector kind="suggestion" number={activeNumber} total={total} selectionIdentity={request}

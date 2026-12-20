@@ -50,6 +50,16 @@ test('drafts, retries with edited guidance, replaces the draft and sends exactly
   await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect(panel.getByText('The model returned an empty suggestion.')).toBeVisible();
   await expect(panel.getByText(reply, { exact: true })).toBeVisible();
+  // A failed retry leaves the last saved suggestion selected for both Send buttons.
+  const originalSize = page.viewportSize()!;
+  for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    await expect(panel.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await expect(panel.getByText(reply, { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole('status')).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize(originalSize);
   await f.setMode('markdown');
   await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect(panel.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
@@ -699,6 +709,7 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
 });
 
 test('recovers a failed version read through the selector without generating another suggestion', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
   const f = await setupScene(page, 'Mira waits.');
   const panel = page.getByRole('region', { name: 'Suggested turn' });
   await page.route('**/suggestions/*?version=1', route => route.fulfill({
@@ -707,6 +718,7 @@ test('recovers a failed version read through the selector without generating ano
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
   await expect(panel.getByRole('alert')).toContainText('Suggestion read unavailable.');
+  await expect(panel.getByRole('alert')).toBeInViewport({ ratio: 1 });
   await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
   await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect(panel.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();

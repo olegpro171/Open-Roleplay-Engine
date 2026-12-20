@@ -295,7 +295,12 @@ test('requires a fresh review after library changes and allows existing tags whe
   const stale = page.getByRole('dialog', { name: 'Warning', exact: true });
   await expect(stale).toContainText('Cancel and select the card again');
   await stale.getByRole('button', { name: 'Dismiss' }).click();
-  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  const importButton = page.getByRole('button', { name: 'Import', exact: true });
+  await expect(importButton).toBeDisabled();
+  await expect(importButton).toHaveAccessibleDescription(/Cancel and select the card again/);
+  await page.getByRole('radio', { name: 'Skip tags', exact: true }).check();
+  await expect(importButton).toBeDisabled();
+  await expect(page.locator('.character-import-review').getByRole('status')).toContainText('Cancel and select the card again');
   const changed = await library(page);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await library(page)).revision).toBe(changed.revision);

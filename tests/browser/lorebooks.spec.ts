@@ -233,6 +233,23 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await expect(peek.getByText('Resolved lore', { exact: true })).toHaveCount(0);
 });
 
+test('keeps recovery instructions with a stale lorebook review until the file is selected again', async ({ page }) => {
+  await login(page); await books(page);
+  const file = { name: 'harbor.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ name: 'Harbor', entries: [] })) };
+  const chooser = page.getByLabel('Lorebook JSON file');
+  const importButton = page.getByRole('button', { name: 'Import reviewed lorebook', exact: true });
+  await chooser.setInputFiles(file);
+  await expect(importButton).toBeEnabled();
+  await command(page, '/api/library/tags', { revision: (await library(page)).revision, name: 'library-change-during-lorebook-review' });
+  await dismissWarning(page, 'The library changed. Select the file again to review the import.');
+  await expect(importButton).toBeDisabled();
+  await expect(importButton).toHaveAccessibleDescription(/Select the file again/);
+  await expect(page.getByRole('status').filter({ hasText: 'Select the file again' })).toBeVisible();
+  await chooser.setInputFiles(file);
+  await expect(importButton).toBeEnabled();
+  await expect(page.getByText('Select the file again', { exact: false })).toHaveCount(0);
+});
+
 test('reviews separate and embedded imports and retries a lost import acknowledgement without duplication', async ({ page }) => {
   await login(page); await books(page);
   const raw = { name: 'Imported harbor atlas', entries: { '17': { uid: 17, key: ['harbor'], keysecondary: [], content: 'The harbor bell rings at dusk.', comment: 'Harbor bell', constant: false, disable: false, order: 1, position: 1, probability: 50, useProbability: true, group: 'unsupported-group' } } };

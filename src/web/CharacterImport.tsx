@@ -1,10 +1,10 @@
-import { ConditionWarning, WarningDialog } from './WarningDialog';
-import { LibraryImport, LibraryImportError } from './LibraryImport';
+import { WarningDialog } from './WarningDialog';
+import { LibraryImport, LibraryImportError, StaleImportWarning } from './LibraryImport';
 import { LocalizedError, formatMessage, type MessageText, errorText, t, message as msg, useLocale } from './localization';
 import { newId } from './uuid';
 import { CroppedPicture, PictureSquare } from './Pictures';
 import { characterCardLimits } from '../shared/character-card-limits';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { LibrarySnapshot } from '../shared/library';
 import type { CharacterImportResult, CharacterImportReview, TagPolicy } from '../shared/tags';
 import { ApiError, api } from './api';
@@ -17,6 +17,8 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
   useLocale();
   const [pending, setPending] = useState<Pending | null>(null), [working, setWorking] = useState(false), [error, setError] = useState<MessageText>('');
   const attempt = useRef(0), submitting = useRef(false), analysisAbort = useRef<AbortController | null>(null);
+  const staleReason = useId();
+  const stale = pending !== null && !working && !pending.uncertain && pending.review.revision !== revision;
   useEffect(() => () => { attempt.current++; analysisAbort.current?.abort(); }, []);
   async function analyze(file: File, requestId: string = newId()) {
     const current = ++attempt.current; setWorking(true); setError('');
@@ -74,10 +76,12 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
       {pending.review.picture?.status === 'error' && <p role="alert">{t("character_import.cancel_and_select_a_card_with_valid", { message: formatMessage(pending.review.picture.localized ?? pending.review.picture.message) })}</p>}
       <LoreDiagnostics diagnostics={pending.review.diagnostics} />
       <TagImportOptions review={pending.review.tags} policy={pending.policy} change={policy => setPending({ ...pending, policy, requestId: newId() })} disabled={working || pending.uncertain} />
-      {pending.review.revision !== revision && !working && !pending.uncertain && <ConditionWarning message={t("character_import.the_library_changed_cancel_and_select_the")} />}
+      {stale && <StaleImportWarning id={staleReason} message={t("character_import.the_library_changed_cancel_and_select_the")} />}
       {pending.uncertain && <p className="small">{t("character_import.a_command_has_been_sent_closing_this")}</p>}
-      <TagImportActions effect={pending.review.tags.modes[pending.policy]}>
-        <button type="button" disabled={busy || working || (!pending.uncertain && pending.review.revision !== revision) || Boolean(pending.review.tags.modes[pending.policy].blocked) || pending.review.picture?.status === 'error'} onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
+      <TagImportActions effect={stale ? null : pending.review.tags.modes[pending.policy]}>
+        <button type="button" aria-describedby={stale ? staleReason : undefined}
+          disabled={busy || working || stale || Boolean(pending.review.tags.modes[pending.policy].blocked) || pending.review.picture?.status === 'error'}
+          onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
         {!pending.uncertain && <button type="button" className="quiet" disabled={working || busy} onClick={() => { attempt.current++; analysisAbort.current?.abort(); setPending(null); setError(''); }}>{t("character_import.cancel")}</button>}
       </TagImportActions>
     </div>}{error && !pending?.uncertain && <LibraryImportError message={error} />}

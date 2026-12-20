@@ -360,9 +360,23 @@ test('opens Russian search by keyboard and clears an empty filtered result at ph
   await field.fill(needle);
   const hits = dialog.getByRole('list', { name: 'Результаты поиска' }).getByRole('listitem');
   await expect(hits).toHaveCount(7);
+  await page.setViewportSize({ width: 667, height: 375 });
   await dialog.locator('summary').filter({ hasText: 'Фильтры' }).click();
   await dialog.getByRole('checkbox', { name: 'Включать прошлые редакции' }).check();
   await expect(hits).toHaveCount(8);
+  await expect(hits.first().locator('mark')).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByText('8 совпадений', { exact: true })).toBeInViewport({ ratio: 1 });
+  await page.route('**/api/chats/main/search', route => route.fulfill({
+    status: 503, json: { message: 'Сервис поиска недоступен' },
+  }), { times: 1 });
+  await field.fill(query);
+  const retry = dialog.getByRole('button', { name: 'Повторить загрузку' });
+  await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await retry.click();
+  await expect(hits).toHaveCount(8);
+  await expect(hits.first().locator('mark')).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
   await choose(dialog, 'Источник', 'Сводки');
   await choose(dialog, 'Статус в памяти', 'Сохранённые');
   await expect(hits).toHaveCount(2);

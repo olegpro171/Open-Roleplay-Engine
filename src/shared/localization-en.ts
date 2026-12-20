@@ -2053,7 +2053,7 @@ export const englishMessages = {
   "regenerate.clear": "Clear",
   "regenerate.loading": "Loading guidance…",
   "regenerate.draft_changed": "The turn or its regeneration guidance has changed. Review the latest version.",
-  "regenerate.conflict": "Guidance changed on another device. Your edits are above and the saved version is below.",
+  "regenerate.conflict": "Another device saved different guidance",
   "regenerate.saved_empty": "The saved guidance is empty.",
   "regenerate.use_saved": "Use saved guidance",
   "regenerate.keep_mine": "Save my edits",

@@ -262,6 +262,39 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
   await expect(page.getByText('Later in the source')).toBeVisible();
 });
 
+for (const viewport of [{ width: 844, height: 390 }, { width: 320, height: 568 }]) {
+  test(`reveals the reason for retrying an interrupted transcript import at ${viewport.width}px`, async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel('Owner password').fill('browser-synthetic-password');
+    await page.getByRole('button', { name: 'Create owner account' }).click();
+    await navigateWorkspace(page, 'Libraries');
+    await selectLibraryCategory(page, 'Chats');
+    await page.setViewportSize(viewport);
+    const name = 'The last voyage of the lighthouse keeper - alternate ending - winter 2026.jsonl';
+    const messages = [true, true, false, false, true].map((is_user, i) => JSON.stringify({ mes: `Message ${i + 1}`, is_user }));
+    await page.getByLabel('Chat JSONL file').setInputFiles({ name, mimeType: 'application/jsonl', buffer: Buffer.from(messages.join('\n')) });
+    const review = page.getByRole('dialog', { name: 'Import chat from JSONL' });
+    await expect(review.getByText('5 messages across 4 turns')).toBeVisible();
+    const path = '**/api/chats/import';
+    await page.route(path, async route => {
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.abort();
+    }, { times: 1 });
+    await review.getByRole('button', { name: 'Import', exact: true }).click();
+    const retry = review.getByRole('button', { name: 'Retry import' });
+    await expect(retry).toBeInViewport({ ratio: 1 });
+    await expect(review.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    const title = name.replace(/\.jsonl$/, '');
+    await expect(review.getByLabel('Chat title')).toHaveValue(title);
+    await expect(review.getByLabel('Chat title')).toBeDisabled();
+    await retry.click();
+    await expect(review).toHaveCount(0);
+    const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
+    expect(library.chats.filter(chat => chat.title === title)).toHaveLength(1);
+  });
+}
+
 test('imports a downloaded branch into its group and as a standalone chat', async ({ page, browserApp }, testInfo) => {
   test.setTimeout(90_000);
   const headers = { Origin: browserApp.url };

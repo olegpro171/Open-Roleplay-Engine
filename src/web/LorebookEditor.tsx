@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { compareInsertionOrder, rankLoreEntry } from '../core/lore-entry-order';
 import { moveListItem } from './useListReorder';
 import { parseLibraryJson } from './library-import-json';
-import { LibraryImport, LibraryImportError } from './LibraryImport';
+import { LibraryImport, LibraryImportError, StaleImportWarning } from './LibraryImport';
 import { LocalizedError, formatMessage, type MessageText, errorText, t, message as msg, useLocale, locale } from './localization';
 import { validationMessage } from '../shared/localization-validation';
 import type { z } from 'zod';
@@ -56,6 +56,8 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
   const [review, setReview] = useState<{ preview: LoreImportPreview; value: unknown; revision: number; requestId: string; filename: string } | null>(null);
   const [error, setError] = useState<MessageText>(''), [reading, setReading] = useState(false), [attempted, setAttempted] = useState(false);
   const attempt = useRef(0);
+  const staleReason = useId();
+  const stale = review !== null && !attempted && review.revision !== revision;
   useEffect(() => () => { attempt.current++; }, []);
   return <>
     <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}>{leadingAction}<LibraryImport libraryShortcut label={t("lorebook_editor.import_lorebook")} description={t('library_import.lorebook_description')} inputLabel={t("lorebook_editor.lorebook_json_file")} accept=".json,application/json" disabled={busy || reading} onChange={async event => {
@@ -71,9 +73,9 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
     }} /></div>
     {error && <LibraryImportError message={error} />}
     {review && <div className="lore-import-review"><h3>{t("character_import.review", { name: review.preview.book.name })}</h3><p className="small">{t("lorebook_editor.format_entries_enabled", { filename: review.filename, format: review.preview.format, length: review.preview.book.entries.length, length2: review.preview.book.entries.filter(entry => entry.enabled).length })}</p><p className="small">{t("lorebook_editor.scan_depth_messages_lore_cap_tokens_recursion", { scanDepth: review.preview.book.scanDepth, value: review.preview.book.tokenBudget.toLocaleString(locale()), value2: review.preview.book.recursiveScanning ? t("interface.on") : t("interface.off") })}</p><LoreDiagnostics diagnostics={review.preview.diagnostics} />
-      <p className="small muted">{t("lorebook_editor.import_creates_a_new_book_select_it")}</p>
-      {review.revision !== revision && !attempted && <ConditionWarning message={msg("lorebook_editor.the_library_changed_select_the_file_again")} />}
-      <div className="actions"><button disabled={busy || (!attempted && review.revision !== revision)} onClick={async () => {
+      {stale ? <StaleImportWarning id={staleReason} message={t("lorebook_editor.the_library_changed_select_the_file_again")} />
+        : <p className="small muted">{t("lorebook_editor.import_creates_a_new_book_select_it")}</p>}
+      <div className="actions"><button aria-describedby={stale ? staleReason : undefined} disabled={busy || stale} onClick={async () => {
         setAttempted(true);
         await run(async () => {
           try {

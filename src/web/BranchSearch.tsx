@@ -59,14 +59,15 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
 
   useLayoutEffect(() => {
     const node = dialog.current;
-    if (!node) return;
+    const results = body.current;
+    if (!node || !results) return;
     alive.current = true;
     const dismiss = openModal(node);
     if (window.matchMedia('(pointer: fine)').matches) node.querySelector<HTMLInputElement>('input[type=search]')?.focus({ preventScroll: true });
-    const resize = () => setMapBins(Math.max(1, Math.min(24, Math.floor((node.clientWidth - 120) / 32))));
+    const resize = () => setMapBins(Math.max(1, Math.min(24, Math.floor((results.clientWidth - 120) / 32))));
     resize();
     const observer = new ResizeObserver(resize);
-    observer.observe(node);
+    observer.observe(results);
     return () => { alive.current = false; observer.disconnect(); dismiss?.(); };
   }, []);
 

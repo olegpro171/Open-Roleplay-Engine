@@ -6,7 +6,15 @@ import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
 import { t, useLocale, type MessageText } from './localization';
-import { WarningMessages } from './WarningDialog';
+import { ConditionWarning, WarningMessages } from './WarningDialog';
+
+export function StaleImportWarning({ id, message }: { id: string; message: string }) {
+  useLocale();
+  return <>
+    <ConditionWarning message={message} />
+    <InlineNotice role="status" title={t('warning.title')} messageId={id} message={message} />
+  </>;
+}
 
 export function LibraryImportError({ message }: { message: MessageText }) {
   useLocale();

@@ -2114,7 +2114,7 @@ export const russianMessages = {
   "regenerate.clear": "Очистить",
   "regenerate.loading": "Загрузка пожеланий…",
   "regenerate.draft_changed": "Ход или пожелания к ответу изменились. Проверьте последнюю версию.",
-  "regenerate.conflict": "Пожелания изменены на другом устройстве. Выше показаны ваши правки, ниже — сохранённый вариант.",
+  "regenerate.conflict": "На другом устройстве сохранены другие пожелания",
   "regenerate.saved_empty": "Сохранённые пожелания пусты.",
   "regenerate.use_saved": "Использовать сохранённые",
   "regenerate.keep_mine": "Сохранить мои правки",

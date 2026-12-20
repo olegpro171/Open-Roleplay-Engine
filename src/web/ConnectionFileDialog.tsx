@@ -1,4 +1,4 @@
-import { InlineNotice } from './InlineNotice';
+import { Icon } from './Icon';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { connectionFileMaxBytes } from '../shared/connection-files';
@@ -29,6 +29,7 @@ export function ConnectionFileDialog({ desktop, action, cancel, complete }: {
   const keyOption = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useTextState('');
+  const feedback = useRef<HTMLDivElement>(null);
   const pending = useRef(false), mounted = useRef(true);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -38,6 +39,9 @@ export function ConnectionFileDialog({ desktop, action, cancel, complete }: {
       closeModal?.();
     };
   }, []);
+  useLayoutEffect(() => {
+    feedback.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
   const exporting = action.kind === 'export';
   async function submit() {
     if (pending.current) return;
@@ -66,28 +70,28 @@ export function ConnectionFileDialog({ desktop, action, cancel, complete }: {
       if (mounted.current) setBusy(false);
     }
   }
-  return createPortal(<ModalDialog ref={dialog} className="confirmation-dialog backup-file-dialog" aria-labelledby={title} aria-describedby={description}
+  return createPortal(<ModalDialog ref={dialog} className="confirmation-dialog backup-file-dialog backup-operation-dialog backup-form-dialog" aria-labelledby={title} aria-describedby={description}
     onDismiss={() => { if (!pending.current) cancel(); }}>
-    <h2 id={title}>{t(exporting ? 'connection_files.export_title' : 'connection_files.import_title')}</h2>
-    <p id={description}>{t(exporting ? 'connection_files.export_help' : 'connection_files.import_help')}</p>
-    <p>{action.kind === 'export' ? action.name : action.file.name}</p>
+    <h2 id={title}><Icon name={exporting ? 'SaveOutline' : 'Import'} />{t(exporting ? 'connection_files.export_title' : 'connection_files.import_title')}</h2>
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <div className="form-grid">
-        <label className="full">{t(exporting ? 'connection_files.export_password' : 'connection_files.import_password')}
+      <div className="backup-form-body">
+        <small id={description} className="muted">{t(exporting ? 'connection_files.export_help' : 'connection_files.import_help')}</small>
+        <strong className={exporting ? 'small' : 'connection-filename'} dir="auto">{action.kind === 'import' ? action.file.name : action.name}</strong>
+        <label>{t(exporting ? 'connection_files.export_password' : 'connection_files.import_password')}
           <input type="password" autoComplete={exporting ? 'new-password' : 'off'} maxLength={filePasswordMaxLength} value={password} disabled={busy} aria-describedby={description} onChange={event => setPassword(event.target.value)} />
         </label>
-        {exporting && !action.chatgpt && desktop && <label className="checkbox full"><input ref={keyOption} type="checkbox" checked={includeApiKey} disabled={busy} onChange={event => {
+        {error && <div ref={feedback} role="alert" className="small">{error}</div>}
+        {exporting && !action.chatgpt && desktop && <label className="checkbox"><input ref={keyOption} type="checkbox" checked={includeApiKey} disabled={busy} onChange={event => {
           setIncludeApiKey(event.target.checked);
           setWarnAboutKey(event.target.checked);
         }} />{t('connection_files.include_key')}</label>}
       </div>
       {warnAboutKey && <WarningDialog message={message('connection_files.key_warning')} returnFocus={keyOption.current}
         close={() => setWarnAboutKey(false)} />}
-      {busy && <p role="status">{t('connection_files.working')}</p>}
-      {error && <InlineNotice message={error} />}
+      {busy && <small role="status" className="muted">{t('connection_files.working')}</small>}
       <div className="actions">
-        <button type="submit" disabled={busy}>{t(exporting ? 'application_settings.save_backup_file' : 'application_settings.import_backup_file')}</button>
         <button type="button" className="secondary" disabled={busy} onClick={cancel}>{t('character_import.cancel')}</button>
+        <button type="submit" disabled={busy}>{t(exporting ? 'application_settings.save_backup_file' : 'application_settings.import_backup_file')}</button>
       </div>
     </form>
   </ModalDialog>, document.body);

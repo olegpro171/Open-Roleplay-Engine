@@ -383,10 +383,12 @@ test('keeps guidance on the source branch while a fork starts with an independen
 
 for (const action of ['Use saved guidance', 'Save my edits']) {
   test(`resolves concurrent regeneration edits only after choosing “${action}”`, async ({ page }) => {
+    const landscape = action === 'Use saved guidance';
+    await page.setViewportSize(landscape ? { width: 844, height: 390 } : { width: 320, height: 568 });
     const { chatId, write, calls } = await setupScene(page, 'The ferry arrives.');
     const { options, field, dialog, read, path } = guidanceEditor(page, chatId);
     const local = 'Focus on the sky.';
-    const remote = 'Focus on the water.';
+    const remote = landscape ? 'Focus on the water.' : 'Focus on the water. The distant shore is empty. '.repeat(12).trim();
     const initial = await read();
     await options.click();
     await expect(field).toBeEditable();
@@ -400,6 +402,7 @@ for (const action of ['Use saved guidance', 'Save my edits']) {
       const pending = page.waitForRequest(request => request.url().endsWith(path) && request.method() === 'PUT');
       await field.fill(local);
       await pending;
+      if (landscape) await dialog.getByRole('button', { name: 'Close', exact: true }).scrollIntoViewIfNeeded();
       await write(path, { turnId: initial.turnId, baseRevision: initial.revision, text: remote }, 'PUT');
     } finally {
       release();
@@ -408,6 +411,11 @@ for (const action of ['Use saved guidance', 'Save my edits']) {
     await expect(resolve).toBeEnabled();
     await expect(field).toHaveValue(local);
     await expect(dialog.getByRole('alert')).toContainText(remote);
+    // A conflict must be apparent before a click can scroll its buttons into view.
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'Regenerate', exact: true })).toBeDisabled();
     expect((await read()).text).toBe(remote);
     await resolve.click();
     const expected = action === 'Use saved guidance' ? remote : local;

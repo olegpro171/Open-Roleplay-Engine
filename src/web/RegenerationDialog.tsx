@@ -18,6 +18,7 @@ export function RegenerationDialog({ editor, isSendKey, disabled, missingMessage
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
   const title = useId();
   const estimateId = useId();
   const swipeHelp = useId();
@@ -26,6 +27,12 @@ export function RegenerationDialog({ editor, isSendKey, disabled, missingMessage
   const [submitting, setSubmitting] = useState(false);
   useLayoutEffect(() => openModal(dialog.current), []);
   useLayoutEffect(() => editor.open(() => render(value => value + 1)), [editor]);
+  const conflict = editor.loaded && editor.conflict;
+  const error = editor.loaded && editor.error;
+  useLayoutEffect(() => {
+    // Reveal the choices with room above for the draft, without taking focus from it.
+    feedback.current?.scrollIntoView({ block: 'end' });
+  }, [conflict, error]);
   const locked = disabled || submitting;
   const canSubmit = editor.loaded && editor.ready && !editor.conflict && !editor.error && !locked;
   const handleSendKey = useEffectEvent((event: KeyboardEvent) => {
@@ -69,13 +76,15 @@ export function RegenerationDialog({ editor, isSendKey, disabled, missingMessage
         </div>
         {!editor.loaded && <span className="muted" role="status">{t('regenerate.loading')}</span>}
       </div>
-      {editor.loaded && editor.error && <ReadFailure message={t(editor.unsaved ? 'composer_draft.sync_failed' : 'regenerate.read_failed')}
-        label={t('settings.retry')} retry={() => editor.refresh()} />}
-      {editor.loaded && editor.conflict && <InlineNotice message={t('regenerate.conflict')}
-        detail={<div className="regeneration-saved">{editor.savedText || t('regenerate.saved_empty')}</div>}>
-        <button type="button" className="secondary" onClick={() => editor.resolve(false)}>{t('regenerate.use_saved')}</button>
-        <button type="button" className="secondary" onClick={() => editor.resolve(true)}>{t('regenerate.keep_mine')}</button>
-      </InlineNotice>}
+      {(conflict || error) && <div ref={feedback} className="regeneration-feedback">
+        {error && <ReadFailure message={t(editor.unsaved ? 'composer_draft.sync_failed' : 'regenerate.read_failed')}
+          label={t('settings.retry')} retry={() => editor.refresh()} />}
+        {conflict && <InlineNotice title={t('regenerate.conflict')}>
+          <div className="regeneration-saved" tabIndex={0}>{editor.savedText || t('regenerate.saved_empty')}</div>
+          <button type="button" className="secondary" onClick={() => editor.resolve(false)}>{t('regenerate.use_saved')}</button>
+          <button type="button" className="secondary" onClick={() => editor.resolve(true)}>{t('regenerate.keep_mine')}</button>
+        </InlineNotice>}
+      </div>}
       <div className="regeneration-swipes">
         <label className="checkbox">
           <input type="checkbox" checked={includePreviousSwipes} disabled={locked} aria-describedby={swipeHelp}

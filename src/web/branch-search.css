@@ -2,7 +2,7 @@
   width: min(68rem, calc(100vw - 24px));
   height: min(56rem, calc(100dvh - 32px));
   max-height: calc(100dvh - 16px);
-  overflow: hidden;
+  overflow: auto;
   scrollbar-gutter: auto;
   --search-inset: clamp(14px, 3vw, 24px);
 }
@@ -20,7 +20,9 @@
 }
 .branch-search-controls {
   --filter-gap: 8px;
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 4rem;
+  overflow: auto;
   padding: 10px var(--search-inset) var(--filter-gap);
   border-block-end: 1px solid var(--line);
 }
@@ -33,7 +35,7 @@
   background: var(--input-bg);
 }
 .branch-search-bar .library-search { flex: 1 0 35%; }
-@media (min-width: 681px) {
+@media (width > 680px) and (height > 640px) {
   .branch-search-bar:has(input:focus-visible) {
     outline: 2px solid var(--header-highlight);
     outline-offset: -2px;
@@ -111,7 +113,7 @@
 .branch-search-group { margin: 0 0 8px; color: var(--text-secondary); font-size: 13px; }
 .branch-search-body {
   display: flex;
-  flex: 1 1 0;
+  flex: 1 0 9rem;
   flex-direction: column;
   min-height: 0;
   overflow: auto;
@@ -245,7 +247,7 @@ button.branch-search-marker {
     filter: none;
   }
 }
-@media (max-width: 680px) {
+@media (max-width: 680px), (max-height: 640px) {
   .branch-search-bar {
     display: block;
     border: 0;
@@ -268,9 +270,37 @@ button.branch-search-marker {
   .branch-search-filters .select-trigger { padding-inline: 8px; gap: 6px; }
   .branch-search-map { padding: 8px 10px; }
 }
-@media (max-height: 370px) {
-  .catalog-dialog.branch-search-dialog { overflow: auto; scrollbar-gutter: stable; }
-  .branch-search-body { min-height: 9rem; }
+@media (max-height: 640px) {
+  .catalog-dialog.branch-search-dialog { height: calc(100dvh - 16px); --search-inset: 12px; }
+  .branch-search-dialog .catalog-dialog-heading { padding-top: 2px; }
+  .branch-search-controls { --filter-gap: 4px; padding-block: 4px; }
+  .branch-search-filters { column-gap: 8px; }
+  .branch-search-filters .select-trigger { padding-inline: 6px; gap: 4px; }
+  .branch-search-body > .inline-notice { margin-block: 6px 0; padding-block: 8px; }
+  .branch-search-map { margin-block: 6px 0; padding: 6px 8px; line-height: 1.3; }
+  .branch-search-map-heading { margin-block-end: 0; }
+  /* Tighten lane spacing without shrinking the clickable marks. */
+  .branch-search-track { height: 26px; }
+  .branch-search-track .search-summary-span { inset-block: 2px; }
+  .branch-search-track :is(.search-turn-base, .branch-search-marker) { inset-block: 5px; }
+  .branch-search-position { inset-block: 1px; }
+  .branch-search-results li { padding-block: 8px 4px; }
+  .branch-search-group { margin-block-end: 4px; }
+  .branch-search-footer { min-height: 49px; padding-block: 2px; }
+}
+/* Give the query and results separate scroll areas on short landscape screens. */
+@media (min-width: 600px) and (max-height: 640px) {
+  .catalog-dialog.branch-search-dialog[open] {
+    display: grid;
+    grid-template-columns: min(45%, 19rem) minmax(0, 1fr);
+    grid-template-rows: auto minmax(9rem, 1fr) auto;
+  }
+  .branch-search-dialog .catalog-dialog-heading { grid-column: 1 / -1; }
+  .branch-search-controls {
+    grid-row: 2 / 4;
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--line);
+  }
 }
 .search-summary-span {
   position: absolute;

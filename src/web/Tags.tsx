@@ -230,10 +230,10 @@ function tagImportSummary({ assign, create, blocked }: TagReview['modes'][TagPol
   return t('tags.assign_and_create', { count: assign - create, create });
 }
 
-export function TagImportActions({ effect, children }: { effect: TagReview['modes'][TagPolicy]; children: ReactNode }) {
+export function TagImportActions({ effect, children }: { effect: TagReview['modes'][TagPolicy] | null; children: ReactNode }) {
   useLocale();
   return <div className="tag-import-footer">
     <div className="actions">{children}</div>
-    <p className="small" role="status">{tagImportSummary(effect)}</p>
+    {effect && <p className="small" role="status">{tagImportSummary(effect)}</p>}
   </div>;
 }
