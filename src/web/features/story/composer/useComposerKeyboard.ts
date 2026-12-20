@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { isPhoneOrTablet } from '../../../platform/input/composer-shortcuts';
+import { type MouseEvent, useEffect, useState } from 'react';
 
 /** Infer a software keyboard from composer focus and unzoomed viewport loss. */
 export function useComposerKeyboard(enabled: boolean) {
@@ -55,4 +56,13 @@ export function useComposerKeyboard(enabled: boolean) {
   }, [enabled]);
 
   return enabled ? keyboardViewport : null;
+}
+
+// iPadOS can advertise a Mac when requesting desktop sites.
+export const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export function keepComposerKeyboard(event: MouseEvent) {
+  // Keep the touch target above the keyboard until its click lands.
+  if (isPhoneOrTablet(navigator) && event.button === 0 && event.target instanceof Element
+    && event.target.closest('button') && document.activeElement?.id === 'turn-input') event.preventDefault();
 }
