@@ -37,6 +37,16 @@ test('cancelling a search discards its result but drains deferred updates once',
   expect(reads.finishPage(reads.beginPage('history'), true)?.scope).toEqual(fullRefresh);
 });
 
+test('a page conflict reconciles Story even when only an unrelated setting was queued', () => {
+  const { reads } = fixture();
+  const page = reads.beginPage('history');
+  reads.beginRefresh({ scope: { appearance: true }, resume: 'initial' });
+  const next = reads.finishPage(page, true);
+  expect(next).toMatchObject({ scope: { story: true, library: true, appearance: true }, resume: 'initial' });
+  expect(reads.refreshPending).toBe(false);
+  expect(reads.finishPage(page, true)).toBeNull();
+});
+
 test('a command can supersede paging or a refresh without the late response reclaiming the screen', () => {
   const { reads, visible } = fixture();
   const history = reads.beginPage('history');

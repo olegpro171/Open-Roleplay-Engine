@@ -42,7 +42,9 @@ export class StoryReadCoordinator {
     // A superseded page may finish after its successor has already started.
     if (this.page !== page) return null;
     const deferred = this.release();
-    return deferred ?? (conflict ? { scope: fullRefresh } : null);
+    // A conflict may be the only notice of a changed branch. An unrelated
+    // settings notification must not narrow that recovery read.
+    return conflict ? mergeRefreshRequests(deferred, { scope: fullRefresh }) : deferred;
   }
 
   // A command acknowledgement or a new branch supersedes all in-flight reads.
