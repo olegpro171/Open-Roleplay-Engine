@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import type { SessionAccess } from '../workspace/sync/useSession';
 import type { WorkspaceSnapshots } from '../workspace/sync/useWorkspaceSnapshots';
 import type { Navigation } from './useWorkspaceNavigation';
@@ -84,6 +84,11 @@ export function useStoryLocations({
     refresh: sync.refresh, publishStory: sync.publishStory, acceptJump,
   });
 
+  const editTurn = useCallback((story: StorySnapshot, turn: TranscriptTurn, part: 'user' | 'assistant') => {
+    setLocatedTurn(null);
+    beginTurnEdit(story, turn, part);
+  }, [beginTurnEdit]);
+
   function openPins() {
     if (!snapshot) return;
     setTab('story');
@@ -116,6 +121,6 @@ export function useStoryLocations({
     moveTranscript, jumpTarget, locatedTurn, summaryTarget, openPins, openSearchResult, closeSearch, clear,
     searching: searchChat === snapshot?.id, showingPins: pinnedChat === snapshot?.id,
     openSearch: () => { if (snapshot) setSearchChat(snapshot.id); },
-    closePins: () => setPinnedChat(null), clearMatch: () => setLocatedTurn(null),
+    closePins: () => setPinnedChat(null), editTurn,
   };
 }

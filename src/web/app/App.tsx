@@ -1,3 +1,5 @@
+import { TranscriptTurns } from '../features/story/transcript/TranscriptTurns';
+import { generationState } from '../features/story/generation/generation-state';
 import { useStoryLocations } from './useStoryLocations';
 import type { TurnHit } from '../features/story/transcript/useTranscriptPaging';
 import { useWorkspaceSync } from './useWorkspaceSync';
@@ -18,8 +20,7 @@ import { compactChatDetailsOpen, storyShortcutProps, useStoryCommands } from '..
 import { useBrowserBooleanPreference } from '../platform/useBrowserBooleanPreference';
 import { ActionMenu } from '../ui/controls/ActionMenu';
 import { impersonate, SuggestionPanel, type SendableSuggestion } from '../features/story/composer/Impersonation';
-import { TurnUsage } from '../features/story/transcript/TurnUsage';
-import { PinnedTurns, saveTurnPin } from '../features/story/PinnedTurns';
+import { PinnedTurns } from '../features/story/PinnedTurns';
 import { BranchSearch } from '../features/search/BranchSearch';
 import { ChatBranches } from '../features/story/ChatBranches';
 import { chatGroupId } from '../workspace/chat-selection';
@@ -31,7 +32,6 @@ import { roleplayConnectionId } from '../../shared/chat-defaults';
 import { newId } from '../platform/uuid';
 import { Icon } from '../ui/Icon';
 import { ApplicationSettings } from '../features/settings/ApplicationSettings';
-import { useMemoryCleanup } from '../workspace/context/MemoryCleanupReview';
 import { useCallback, useEffect, useEffectEvent, useMemo, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { MemorySnapshot } from '../../shared/contracts';
 import { api, ApiError, datasetChanged } from '../platform/api';
@@ -45,7 +45,7 @@ import { Libraries } from '../features/library/Libraries';
 import { NewChatPage } from '../features/chat-setup/NewChatPage';
 import { useConfirmation } from '../ui/dialogs/Confirmation';
 import { LibraryDraftContext } from '../features/library/LibraryDraft';
-import { appendContinuation, trimBoundaryNewlines } from '../../shared/text';
+import { trimBoundaryNewlines } from '../../shared/text';
 import { Memory } from '../features/memory/Memory';
 import { PreparationStatus, TranscriptNotices } from '../features/story/generation/PreparationStatus';
 import { transcriptInitialSize, type StorySnapshot, type StorySuggestion, type TranscriptTurn } from '../../shared/transcript';
@@ -55,14 +55,8 @@ import { useTranscriptScroll } from '../features/story/transcript/useTranscriptS
 import { TranscriptScrollBoundary } from '../features/story/transcript/TranscriptScrollBoundary';
 import { ComposerNoticePanel, useComposerNotices, type ComposerNotice } from '../features/story/composer/ComposerNotices';
 import { composerDraftSchema } from '../../shared/composer-draft';
-import { regenerateResponse, usePreviousSwipesPreference } from '../features/story/generation/regenerate-response';
 import { continueResponse } from '../features/story/generation/continue-response';
-import { TurnControls } from '../features/story/transcript/TurnControls';
-import { isManualVariant } from '../../shared/manual-turns';
 import { ManualTurnDialog, type ManualTarget } from '../features/story/composer/ManualTurnDialog';
-import { GenerationProgress, ReasoningPreview } from '../features/story/transcript/Reasoning';
-import { ChatMessage } from '../ui/text/ChatMessage';
-import { ChatMarkdown } from '../ui/text/ChatMarkdown';
 import { ChatTextarea, focusComposerAtEnd, focusSearchRange, readComposerPosition, restoreComposerPosition } from '../ui/text/ChatTextarea';
 import { beginTextReplacement } from '../platform/input/text-undo';
 import { ChatWorkspace, useEscapeAction } from '../workspace/ChatWorkspace';
@@ -107,7 +101,6 @@ export function App() {
   const [storyBeforeCommand, setStoryBeforeCommand] = useState<StorySnapshot | null>(null);
   const workspaceReads = useMemo(() => new WorkspaceReads(), [session?.authenticated, dataChanged]);
   const branchReads = useMemo(() => new BranchReads(), [chatId, workspaceReads]);
-  const swipePreference = usePreviousSwipesPreference();
   const [storySidebarVisible, setStorySidebarVisible] = useBrowserBooleanPreference('ore-story-sidebar-visible', true);
   const pageLoading = Boolean(loadingPage);
   // Keep the edit or submitted draft paired with its original transcript until confirmation.
@@ -136,7 +129,6 @@ export function App() {
   const toolError = formatMessage(memoryRead.error);
   const keyboardViewport = useComposerKeyboard(isPhoneOrTablet(navigator) && view === 'story');
   useTouchScrollGuard(isIOS && session?.authenticated === true && view === 'story');
-  const reviewMemoryCleanup = useMemoryCleanup(command, `${chatId}:${tab}:${session?.authenticated}`);
   const [sendableSuggestion, setSendableSuggestion] = useState<SendableSuggestion | null>(null);
   const [applyingSuggestion, setApplyingSuggestion] = useState<{ chatId: string; attempt: StorySuggestion; draft: string; localEditId: string } | null>(null);
   const [appliedSuggestionId, setAppliedSuggestionId] = useState<string>();
@@ -244,6 +236,21 @@ export function App() {
     }
     toolComposerPosition.current = null;
   }, [view, chatId, snapshot?.id]);
+  const beginTurnEdit = useCallback((story: StorySnapshot, turn: TranscriptTurn, part: 'user' | 'assistant', match?: TurnHit) => {
+    const text = turn[part].text;
+    const field = composerForm.current?.querySelector('textarea');
+    if (field && !editRef.current) {
+      const opener = document.activeElement;
+      draftPosition.current = {
+        chatId: story.id, position: readComposerPosition(field),
+        keyboardOpener: popupInput() === 'keyboard' && opener instanceof HTMLElement && opener !== field ? opener : null,
+      };
+    }
+    editMatch.current = match ?? null;
+    setEdit({ turnId: turn.id, part, original: text, text, revision: story.revision, partRevision: turn[part].revision, skipGuidance: false });
+    // Mobile WebKit opens the native keyboard when focus is part of the tap.
+    field?.focus({ preventScroll: true });
+  }, []);
   const locations = useStoryLocations({
     access, navigation, selection, snapshots, sync, snapshot, scroll, editing: Boolean(edit), editRef,
     memoryReady: Boolean(memoryRead.value), openStoryTool, beginTurnEdit,
@@ -253,12 +260,7 @@ export function App() {
   const chatToolsLoading = tab === 'settings' && chatId !== null && !snapshot
     || tab === 'memory' && snapshot && (toolSnapshot?.id !== snapshot.id || (summaryTarget && !memoryRead.value));
   useEscapeAction(session?.authenticated && library && chatToolsLoading ? returnToChat : undefined);
-  const active = snapshot?.latestGeneration?.status === 'running' ? snapshot.latestGeneration : undefined;
-  const preparation = snapshot?.preparation;
-  const preparing = preparation?.status === 'running' ? preparation : undefined;
-  const guidance = snapshot?.guidance;
-  const learning = guidance?.status === 'running';
-  const working = Boolean(active || preparing || learning);
+  const { active, preparation, preparing, guidance, learning, working, latest, latestError } = generationState(snapshot);
   const authorNote = useAuthorNote(snapshot, working || busy || dataChanged, (id, status) => {
     const current = snapshotRef.current;
     if (current?.id !== id || status.revision < current.revision) return;
@@ -274,7 +276,6 @@ export function App() {
   const impersonateUsesSummary = snapshot?.sources.prompt?.blocks.some(block => block.marker === 'summary' && block.impersonate) ?? summariesEnabled;
   const impersonateMemoryStale = impersonateUsesSummary && memoryNeedsReview;
   const pending = snapshot?.latestTurn?.complete === false;
-  const latest = snapshot?.latestGeneration;
   const suggestion = savingSuggestion?.attempt ?? (snapshot?.suggestion?.id === appliedSuggestionId ? undefined : snapshot?.suggestion);
   const recoveredEdit = edit && snapshot && snapshot.existingEditTurnId !== edit.turnId
     && !snapshot.page.turns.some(turn => turn.id === edit.turnId) ? edit : null;
@@ -288,9 +289,6 @@ export function App() {
     ? continuationTarget?.id : undefined;
   const openingPreview = snapshot?.totalTurns === 0 && !working && !hasDraft && !drafts.recovery
     && hasPromptMarker(snapshot.sources.prompt, 'messages');
-  const interruption = preparation?.status === 'interrupted' && preparation.generationId === latest?.id
-    ? preparation.errorMessage ?? preparation.error : null;
-  const latestError = interruption ?? latest?.errorMessage ?? latest?.error;
   const preview = useRequestPreview(branchReads.estimates, snapshot, tab === 'settings' || preparing?.generationId ? '' : draft,
     view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && (!inspectorRequestId || inspectorView === 'compare') || peek,
     tab === 'memory' || tab === 'settings' ? undefined
@@ -324,13 +322,6 @@ export function App() {
     : targetOverflow ? 'errors.the_estimated_input_exceeds_your_target_prepare_context'
     : physicalOverflow ? (inspectedBudget?.reservedOutputTokens === 0 ? 'chatgpt.overflow'
       : 'errors.the_estimated_input_plus_reserved_output_exceeds_the') : null;
-  const generationById = new Map(snapshot?.page.generations.map(generation => [generation.id, generation]));
-  const selectedGenerations = new Map(snapshot?.page.turns.flatMap(turn => {
-    const variant = turn.variants?.find(item => item.id === turn.assistant.variantId);
-    const generation = variant?.generationId ? generationById.get(variant.generationId) : undefined;
-    return generation ? [[turn.id, generation] as const] : [];
-  }));
-
   async function editSuggestion(text: string) {
     const { savedRevision: base, localEditId } = drafts;
     if (!snapshot || !suggestion || base === null || !localEditId || busy) return;
@@ -377,7 +368,8 @@ export function App() {
   const enterKeyBehavior = chatBehaviorError ? 'button-only' : chatBehavior?.settings.enterKeyBehavior ?? 'button-only';
   const mobileKeyboard = isPhoneOrTablet(navigator);
   const macKeyboard = isMacKeyboard(navigator);
-  const isSendKey = (event: globalThis.KeyboardEvent) => isComposerSendKey(event, enterKeyBehavior, mobileKeyboard, macKeyboard);
+  const isSendKey = useCallback((event: globalThis.KeyboardEvent) =>
+    isComposerSendKey(event, enterKeyBehavior, mobileKeyboard, macKeyboard), [enterKeyBehavior, mobileKeyboard, macKeyboard]);
   const storySendShortcut = enterKeyBehavior === 'ctrl-enter' && !composerEdit && !continuationTarget;
   const sendTitle = connectionWarning ? t('composer_draft.offline') : authorNote.pending ? t('author_note.pending') : busy ? t('app.saving_changes')
     : continuationTarget
@@ -409,9 +401,9 @@ export function App() {
     if (!event.repeat && canSubmit) void send();
   });
   const cancelGenerationAvailable = Boolean(active && snapshot?.id === chatId && !busy && !dataChanged);
-  function cancelGeneration() {
+  const cancelGeneration = useCallback(() => {
     if (active && cancelGenerationAvailable) void command(() => api(`/generations/${active.id}/cancel`, 'POST', {}));
-  }
+  }, [active, cancelGenerationAvailable, command]);
   useStoryCommands(storyShortcutActive, { cancel: cancelGenerationAvailable ? cancelGeneration : undefined }, 'turn');
   const chatActions = {
     close: busy ? undefined : () => closeChat(),
@@ -526,23 +518,6 @@ export function App() {
     } finally {
       sendInFlight.current = false;
     }
-  }
-
-  function beginTurnEdit(story: StorySnapshot, turn: TranscriptTurn, part: 'user' | 'assistant', match?: TurnHit) {
-    const text = turn[part].text;
-    const field = composerForm.current?.querySelector('textarea');
-    if (field && !editRef.current) {
-      const opener = document.activeElement;
-      draftPosition.current = {
-        chatId: story.id, position: readComposerPosition(field),
-        keyboardOpener: popupInput() === 'keyboard' && opener instanceof HTMLElement && opener !== field ? opener : null,
-      };
-    }
-    editMatch.current = match ?? null;
-    locations.clearMatch();
-    setEdit({ turnId: turn.id, part, original: text, text, revision: story.revision, partRevision: turn[part].revision, skipGuidance: false });
-    // Mobile WebKit opens the native keyboard when focus is part of the tap.
-    field?.focus({ preventScroll: true });
   }
 
   async function saveEdit() {
@@ -730,10 +705,6 @@ export function App() {
   const selectedPersona = library.personas.find(persona => persona.id === snapshot?.settings.personaId);
   const personaSpeechColor = selectedPersona?.speechColor ?? appearance.settings.personaSpeechColor ?? 'var(--speech-persona)';
   const characterSpeechColor = selectedCharacter?.speechColor ?? appearance.settings.characterSpeechColor ?? 'var(--speech-character)';
-  const characterSpeaker = appearance.settings.showSpeakerNames
-    ? selectedCharacter?.name ?? snapshot?.sources.character?.name ?? t("app.character") : null;
-  const personaSpeaker = appearance.settings.showSpeakerNames
-    ? selectedPersona?.name ?? snapshot?.sources.persona?.name ?? t("app.you") : null;
 
   const activeBranch = library.chats.find(branch => branch.id === snapshot?.id);
   const chatBranches = activeBranch ? library.chats.filter(branch => chatGroupId(branch) === chatGroupId(activeBranch)) : [];
@@ -842,100 +813,14 @@ export function App() {
           {snapshot.page.hasOlder && <div className="history-page-control" data-history-direction="older"><button className="secondary" disabled={pageLoading || Boolean(edit)} onClick={() => void moveTranscript('older')}>{pageLoading ? t("app.loading_history") : t("app.load_older_turns")}</button></div>}
           {snapshot.totalTurns === 0 && <EmptyTranscript connected={Boolean(snapshot.connection)}
             canGenerate={canGenerateOpening} generate={() => void generateOpening()} openSettings={() => openStoryTool('settings')} />}
-          {snapshot.page.turns.map((turn) => {
-            const generating = active?.turnId === turn.id;
-            const continuing = generating && active.kind === 'continuation';
-            const pendingAttempt = !turn.complete && latest?.turnId === turn.id ? latest : undefined;
-            const pendingFailure = pendingAttempt?.status === 'failed' || pendingAttempt?.status === 'interrupted';
-            const pendingStatus = !turn.complete && !generating && (pendingAttempt?.status === 'cancelled'
-              ? t('app.generation_cancelled')
-              : formatMessage(pendingAttempt && latestError) || t('app.awaiting_response'));
-            const responseText = generating ? active.partialText : pendingAttempt?.partialText ?? '';
-            const visibleResponse = trimBoundaryNewlines(responseText);
-            const streamedAddition = continuing && visibleResponse.trim() ? visibleResponse : '';
-            const continuationError = latest?.turnId === turn.id && latest.kind === 'continuation'
-              && (latest.status === 'failed' || latest.status === 'interrupted')
-              ? formatMessage(latestError ?? msg('continue.failed')) : '';
-            const selectedGeneration = selectedGenerations.get(turn.id);
-            const usageGeneration = appearance.settings.showTurnTokenUsage && turn.complete && !generating ? selectedGeneration : undefined;
-            const reasoningGeneration = generating ? active : pendingAttempt ?? selectedGeneration;
-            const reasoning = reasoningGeneration?.reasoningText?.trim() ? {
-              text: reasoningGeneration.reasoningText, live: generating, chatId: snapshot.id,
-              generationId: reasoningGeneration.id, length: reasoningGeneration.reasoningLength ?? 0,
-            } : null;
-            const showLiveReasoning = appearance.settings.showReasoningDuringGeneration && reasoning && generating && !(continuing ? streamedAddition : responseText);
-            const progress = generating && <GenerationProgress streaming={Boolean(continuing ? streamedAddition : visibleResponse)}
-              preparing={preparing?.generationId === active.id} phase={active.phase} />;
-            const inputVisible = !((turn.complete || turn.ordinal === 1) && turn.user.text === '' && turn.user.revision === 0);
-            const match = locatedTurn?.id === turn.id && locatedTurn.partRevision === turn[locatedTurn.part].revision
-              && turn[locatedTurn.part].text.slice(locatedTurn.start, locatedTurn.end) === locatedTurn.match ? locatedTurn : null;
-            return <article className="turn" key={turn.id} data-turn-id={turn.id} aria-label={t("app.turn", { ordinal: turn.ordinal })}>
-            <div className="turn-heading"><span className="turn-number">{turn.pinned && <span className="turn-pinned" title={t('pins.pinned')}><Icon name="Bookmark" /><span className="sr-only">{t('pins.pinned')}</span></span>}{t("app.turn_2", { ordinal: turn.ordinal, value: turn.complete ? summariesEnabled && turn.archived ? t("interface.archived") : '' : t("interface.pending") })}
-              {!generating && isManualVariant(turn.assistant.variantId) && <span>{t('manual.label')}</span>}</span>
-              {usageGeneration && <TurnUsage usage={usageGeneration.usage}
-                title={t(usageGeneration.kind === 'continuation' ? 'continue.usage' : 'app.provider_reported_counts_for_the_saved_response')} />}
-            </div>
-            {(['user', 'assistant'] as const).filter(part => part !== 'user' || inputVisible).map((part) => <ChatMessage role={part} speaker={part === 'user' ? personaSpeaker : characterSpeaker} key={part}>
-              {part === 'assistant' && showLiveReasoning && !continuing && <ReasoningPreview text={reasoning.text} />}
-              <div className="prose">
-                {match?.part === 'assistant' && part === 'assistant' && generating && !continuing &&
-                  <ChatMarkdown textScale={appearance.settings.chatTextScale} text={turn.assistant.text} match={match} speechColor={characterSpeechColor} />}
-                {part === 'assistant' && continuing
-                  ? <><ChatMarkdown textScale={appearance.settings.chatTextScale} text={streamedAddition ? appendContinuation(turn.assistant.text, streamedAddition) : turn.assistant.text} match={match?.part === part ? match : undefined} speechColor={characterSpeechColor}>
-                      {streamedAddition && progress}
-                    </ChatMarkdown>
-                    {!streamedAddition && <div className="continuation-progress">
-                      {showLiveReasoning && <ReasoningPreview text={reasoning.text} />}
-                      {progress}
-                    </div>}</>
-                  : part === 'assistant' && (!turn.complete || generating)
-                    ? visibleResponse
-                      ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor}>{progress}</ChatMarkdown>
-                      : <>{!pendingFailure && pendingStatus && <span className="muted" role="status">{pendingStatus}</span>}{progress}</>
-                    : turn[part].text ? <ChatMarkdown textScale={appearance.settings.chatTextScale} text={turn[part].text} match={match?.part === part ? match : undefined} speechColor={part === 'user' ? personaSpeechColor : characterSpeechColor} /> : <span className="muted blank">{t("app.blank")}</span>}
-              </div>
-              {part === 'assistant' && pendingFailure && !generating && <InlineNotice role="status" title={t('notice.reply')} message={latestError} />}
-              {part === 'assistant' && !pendingFailure && visibleResponse && pendingStatus && <div className="muted small" role="status">{pendingStatus}</div>}
-              {part === 'assistant' && !edit && continuationError && <InlineNotice role="status" title={t('notice.continuation')} message={continuationError} />}
-            </ChatMessage>)}
-            <TurnControls latest={turn.id === snapshot.latestTurn?.id} turn={turn} revision={snapshot.revision} transcriptFrame={transcriptFrame} locked={working || busy} editing={Boolean(edit)} inputVisible={inputVisible} reasoning={reasoning}
-              regenerateShortcut={hasSuggestionPanel ? undefined : 'regenerate'} continuing={continuing}
-              pin={turn.complete ? {
-                disabled: dataChanged || snapshot.memory.awaitingReview,
-                toggle: () => void branchCommand(snapshot.id, () => saveTurnPin(snapshot.id, turn.id, snapshot.revision, !turn.pinned)),
-              } : undefined}
-              fork={turn.complete ? { disabled: authorNote.pending, open: () => setBranchDialog({ through: { id: turn.id, ordinal: turn.ordinal } }) } : undefined}
-              action={generating
-                ? { kind: 'cancel', disabled: !cancelGenerationAvailable, run: cancelGeneration }
-                : turn.id === snapshot.latestTurn?.id && (snapshot.connection || !turn.complete)
-                  ? {
-                    kind: 'regenerate', disabled: !snapshot.connection || working || busy || authorNote.pending || Boolean(edit),
-                    run: () => void command(() => turn.complete ? regenerateResponse(snapshot.id, turn.id, snapshot.revision, false)
-                      : api(`/chats/${snapshot.id}/retry`, 'POST', { revision: snapshot.revision, requestId: newId() })),
-                    options: turn.complete && regeneration ? { editor: regeneration, isSendKey, ...swipePreference, missingMessages: !hasPromptMarker(snapshot.sources.prompt, 'messages'),
-                      submit: guidance => command(() => regenerateResponse(snapshot.id, turn.id, snapshot.revision, swipePreference.includePreviousSwipes, guidance)),
-                    } : undefined,
-                  }
-                  : null}
-              select={id => branchCommand(snapshot.id, () => api(`/chats/${snapshot.id}/turns/${turn.id}/variants/${id}/select`, 'POST', { revision: snapshot.revision }))}
-              write={canWriteManual ? () => setManualTarget({ chatId: snapshot.id, revision: snapshot.revision,
-                turnId: turn.id, kind: turn.complete ? 'variant' : 'pending' }) : undefined}
-              edit={part => beginTurnEdit(snapshot, turn, part)}
-              remove={() => {
-                const path = `/chats/${snapshot.id}/turns/${turn.id}`;
-                const revision = snapshot.revision;
-                void reviewMemoryCleanup({
-                  path: `${path}/deletion-impact`, body: { revision }, alwaysConfirm: true,
-                  showRestoredTurns: false,
-                  copy: {
-                    confirmOnEnter: true, title: msg('app.delete_turn'), actionLabel: msg('app.delete_turn_2'),
-                    message: msg(snapshot.settings.lorebookId ? 'app.delete_turn_with_lore' : 'app.delete_this_entire_turn_including_its_saved'),
-                  },
-                  commit: memoryImpactToken => api(path, 'DELETE', { revision, memoryImpactToken }),
-                });
-              }} />
-          </article>;
-          })}
+          <TranscriptTurns snapshot={snapshot} appearance={appearance.settings} transcriptFrame={transcriptFrame}
+            characterName={selectedCharacter?.name} personaName={selectedPersona?.name}
+            characterSpeechColor={characterSpeechColor} personaSpeechColor={personaSpeechColor}
+            locatedTurn={locatedTurn} editing={Boolean(edit)} locked={working || busy} dataChanged={dataChanged}
+            authorNotePending={authorNote.pending} hasSuggestionPanel={hasSuggestionPanel} regeneration={regeneration}
+            isSendKey={isSendKey} cancel={cancelGenerationAvailable ? cancelGeneration : undefined}
+            command={command} branchCommand={branchCommand} fork={setBranchDialog} edit={locations.editTurn}
+            write={canWriteManual ? setManualTarget : undefined} />
           {snapshot.page.hasNewer && <div className="history-page-control" data-history-direction="newer"><button className="secondary" disabled={pageLoading || Boolean(edit)} onClick={() => void moveTranscript('newer')}>{pageLoading ? t("app.loading_history") : t("app.load_newer_turns")}</button></div>}
         </div>
           {(snapshot.memory.refusalCount > 0 || memoryStale || impersonateMemoryStale) && <TranscriptNotices transcript={transcript} hasOlderTurns={snapshot.page.hasOlder}>
@@ -966,7 +851,7 @@ export function App() {
             dismiss={() => void command(() => api(`/chats/${snapshot.id}/suggestions/${suggestion.id}/dismiss`, 'POST', {}, AbortSignal.timeout(8000)))}
             stop={cancelGenerationAvailable && active?.id === suggestion.id ? cancelGeneration : undefined}
             retry={requestImpersonation} />}
-          {learning && <div className="guidance-progress" role="status">
+          {guidance?.status === 'running' && <div className="guidance-progress" role="status">
             <p>{t('guidance.running')}</p>
             <button type="button" className="secondary" disabled={busy || dataChanged} onClick={() => void command(() =>
               api(`/chats/${snapshot.id}/guidance/${guidance.id}/cancel`, 'POST', {}))}>

@@ -29,7 +29,7 @@ export function useWorkspaceCommands(refreshQueue: RefreshQueue, { libraryCache,
     });
   }
 
-  async function command<T>(action: () => Promise<T>, observed?: (result: T) => boolean): Promise<boolean> {
+  const command = useCallback(async <T>(action: () => Promise<T>, observed?: (result: T) => boolean): Promise<boolean> => {
     setBusy(true); setFailure(null);
     try {
       const result = await action();
@@ -40,14 +40,15 @@ export function useWorkspaceCommands(refreshQueue: RefreshQueue, { libraryCache,
       await refreshQueue.requestBatch(workspaceRefresh);
       return false;
     } finally { setBusy(false); }
-  }
-  function branchCommand(id: string, action: () => Promise<{ revision: number }>) {
+  }, [refreshQueue]);
+
+  const branchCommand = useCallback((id: string, action: () => Promise<{ revision: number }>) => {
     return command(action, ({ revision }) => {
       const story = snapshotRef.current;
       const branch = libraryCache.current?.chats.find(branch => branch.id === id);
       return !datasetChanged() && story?.id === id && story.revision >= revision && Boolean(branch && branch.revision >= revision);
     });
-  }
+  }, [command, snapshotRef, libraryCache]);
 
   return { command, branchCommand, busy, setBusy, failure, error, setFailure, reportLoadFailure, reconcileTimeouts };
 }
