@@ -395,7 +395,10 @@ test('Russian picker preserves literal model identifiers and rejects malformed d
   await page.route('**/api/models', route => route.fulfill({ json: { models: [{ id: 'valid-model' }, 42] } }));
   await page.getByRole('button', { name: 'Идентификатор модели', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Выберите модель', exact: true });
-  await expect(dialog.getByRole('alert')).toContainText('Не удалось получить модели');
+  const error = dialog.getByRole('alert');
+  await expect(error).toContainText('Не удалось загрузить список моделей.');
+  await expect(error.getByRole('button', { name: 'Повторить', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'valid-model', exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Подтвердить', exact: true })).toBeDisabled();
   await dialog.getByRole('textbox', { name: 'Поиск или идентификатор модели', exact: true }).fill('Literal/provider-model');
   await page.screenshot({ path: testInfo.outputPath('picker-russian-error.png') });
