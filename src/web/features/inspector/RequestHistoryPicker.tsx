@@ -1,5 +1,6 @@
+import { useState, useId, useLayoutEffect, useRef } from 'react';
+import { FadingLabel } from '../../ui/controls/Controls';
 import { ReadFailure } from '../../ui/InlineNotice';
-import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { InspectorAttempt } from '../../../shared/request-history';
 import { dismissModalFromAction, openModal } from '../../ui/dialogs/dialog-focus';
@@ -8,7 +9,7 @@ import { locale, t, useLocale } from '../../localization/localization';
 import { resultLabel, stateLabel } from '../../localization/localization-labels';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 import { PageSelector } from '../../ui/controls/PageSelector';
-import type { useRequestHistory } from './useRequestHistory';
+import type { RequestHistory } from './useRequestHistory';
 
 function attemptAction(attempt: InspectorAttempt) {
   const keys = { impersonate: 'impersonate.action', continuation: 'continue.action', regeneration: 'turn_controls.regenerate', response: 'inspector.reply', extract: 'inspector.extract_summary', promote: 'inspector.promote_summaries', repair: 'inspector.repair_summary', guidance: 'guidance.title' } as const;
@@ -30,8 +31,32 @@ function attemptStatus(attempt: InspectorAttempt) {
   if (!attempt.requestAvailable && attempt.status !== 'running') return `${t('inspector.not_sent')} · ${status}`;
   return attempt.resultStatus ? `${resultLabel(attempt.resultStatus)} · ${status}` : status;
 }
-export function RequestHistoryPicker({ history, selectedId, select, close, compareFrom }: {
-  history: ReturnType<typeof useRequestHistory>; selectedId: string; select: (id: string) => void; close: () => void; compareFrom?: string;
+
+export function RequestSourcePicker({ history, selectedId, label, select, compareFrom }: {
+  history: RequestHistory;
+  selectedId: string;
+  label: string;
+  select: (id: string) => void;
+  compareFrom?: string;
+}) {
+  useLocale();
+  const [open, setOpen] = useState(false);
+  const title = t(compareFrom ? 'inspector.compare_with' : 'app.inspect_request');
+  return <>
+    <label className="inspector-source">{title}
+      <button className="select-trigger" type="button" aria-label={title} aria-description={label}
+        aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        <FadingLabel className="select-label" label={label} /><Icon name="ArrowShortBottom" />
+      </button>
+    </label>
+    {open && <RequestHistoryPicker history={history} selectedId={selectedId} compareFrom={compareFrom} close={() => setOpen(false)}
+      select={id => { select(id); setOpen(false); }} />}
+    {!compareFrom && !open && history.error && <ReadFailure message={history.error} retry={history.retry} />}
+  </>;
+}
+
+function RequestHistoryPicker({ history, selectedId, select, close, compareFrom }: {
+  history: RequestHistory; selectedId: string; select: (id: string) => void; close: () => void; compareFrom?: string;
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);

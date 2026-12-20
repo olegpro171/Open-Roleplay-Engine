@@ -1,11 +1,12 @@
+import type { InspectorAttempt, InspectorSavedRequest, InspectorHistoryPage } from '../../../shared/request-history';
+import { useRetainedRead } from '../../workspace/sync/useRetainedRead';
 import { useBranchReads } from '../../workspace/sync/retained-reads';
-import { useEffect, useRef, useState } from 'react';
-import type { InspectorHistoryPage } from '../../../shared/request-history';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { api, datasetChanged } from '../../platform/api';
 import { errorText, type MessageText } from '../../localization/localization';
 
 // The inspector is keyed by chat. Commit page navigation only when its page arrives.
-export function useRequestHistory(chatId: string, change: string, selectedId: string) {
+function useRequestHistory(chatId: string, change: string, selectedId: string) {
   const retained = useBranchReads().history;
   const cached = retained.get(change);
   const [history, setHistory] = useState<{ key: string; data: InspectorHistoryPage } | null>(() => cached ? { key: change, data: cached } : null);
@@ -16,7 +17,7 @@ export function useRequestHistory(chatId: string, change: string, selectedId: st
   const destination = useRef(cached?.page ?? 1);
   const identity = JSON.stringify([chatId, change, selectedId]);
   const currentIdentity = useRef(identity);
-  currentIdentity.current = identity;
+  useLayoutEffect(() => { currentIdentity.current = identity; }, [identity]);
   const request = useRef<AbortController | null>(null);
 
   async function load(target: number) {
@@ -63,3 +64,25 @@ export function useRequestHistory(chatId: string, change: string, selectedId: st
     missingSelected: knownMissing.current === identity,
     loading, error: failure?.error, move: load, retry: () => void load(failure?.page ?? page) };
 }
+
+function useSavedRequest(chatId: string, attempt: InspectorAttempt | null) {
+  const path = attempt?.requestAvailable ? `/chats/${chatId}/requests/${attempt.source}/${encodeURIComponent(attempt.requestId)}` : null;
+  const cache = useBranchReads().requests;
+  const key = path && JSON.stringify([path, attempt?.status, attempt?.resultStatus]);
+  const read = useRetainedRead(cache, key, async signal =>
+    path ? api<InspectorSavedRequest>(path, 'GET', undefined, signal) : null,
+    { retain: attempt?.status !== 'running' });
+  return { result: read.value !== undefined || read.error ? { saved: read.value, error: read.error } : null, retry: read.retry };
+}
+
+// The inspector and its comparison target can point at different requests
+// and pages. Each gets its own cursor while sharing bounded branch reads.
+export function useRequestSource(chatId: string, change: string, selectedId: string) {
+  const history = useRequestHistory(chatId, change, selectedId);
+  const selected = history.items.find(item => item.id === selectedId)
+    ?? (history.selected?.id === selectedId ? history.selected : null);
+  const saved = useSavedRequest(chatId, selected);
+  return { history, selected, saved };
+}
+
+export type RequestHistory = ReturnType<typeof useRequestHistory>;

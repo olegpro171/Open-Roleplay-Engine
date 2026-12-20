@@ -1,39 +1,23 @@
+import { RequestSourcePicker, attemptLabel } from './RequestHistoryPicker';
+import { useRequestSource } from './useRequestHistory';
+import { CompareRequests } from './CompareRequests';
 import { requestParameters, requestWireBody } from '../../../shared/chatgpt';
 import { InlineNotice, ReadFailure } from '../../ui/InlineNotice';
-import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { RequestPreview, TokenUsage } from '../../../shared/contracts';
 import { CacheForecastPanel } from '../../workspace/context/CacheForecastPanel';
-import { useBranchReads } from '../../workspace/sync/retained-reads';
-import { useRetainedRead } from '../../workspace/sync/useRetainedRead';
-import { api } from '../../platform/api';
 import { CopyText } from '../../ui/CopyText';
-import { FadingLabel } from '../../ui/controls/Controls';
 import { EditorTabs } from '../../ui/editors/EditorTabs';
-import { Icon } from '../../ui/Icon';
 import { locale, t, useLocale, type MessageText } from '../../localization/localization';
-import { RequestHistoryPicker, attemptLabel } from './RequestHistoryPicker';
 import { BudgetBreakdown, LoreInspection, RequestInputGauge, requestWarnings } from '../../workspace/context/PromptPeek';
 import { RequestMessages } from './RequestMessages';
-import { useRequestHistory } from './useRequestHistory';
-import type { InspectorAttempt, InspectorSavedRequest } from '../../../shared/request-history';
 import { RequestResponse } from './RequestResponse';
 import { WarningMessages } from '../../ui/dialogs/WarningDialog';
 
-const TextComparison = lazy(() => import('../../ui/TextComparison').then(module => ({ default: module.TextComparison })));
 const views = [['messages', 'marker_picker.messages'], ['context', 'app.context'], ['request', 'inspector.request']] as const;
 const responseView = ['response', 'inspector.response'] as const;
 const savedViews = [...views, responseView, ['compare', 'inspector.compare']] as const;
 export type InspectorView = typeof savedViews[number][0];
-
-function useSavedRequest(chatId: string, attempt: InspectorAttempt | null) {
-  const path = attempt?.requestAvailable ? `/chats/${chatId}/requests/${attempt.source}/${encodeURIComponent(attempt.requestId)}` : null;
-  const cache = useBranchReads().requests;
-  const key = path && JSON.stringify([path, attempt?.status, attempt?.resultStatus]);
-  const read = useRetainedRead(cache, key, async signal =>
-    path ? api<InspectorSavedRequest>(path, 'GET', undefined, signal) : null,
-    { retain: attempt?.status !== 'running' });
-  return { result: read.value !== undefined || read.error ? { saved: read.value, error: read.error } : null, retry: read.retry };
-}
 
 function RequestContext({ request, historical, utility, usage }: { request: RequestPreview; historical: boolean; utility: boolean; usage?: TokenUsage | null }) {
   useLocale();
@@ -67,44 +51,6 @@ function RequestParameters({ request }: { request: RequestPreview }) {
   </>;
 }
 
-function CompareBodies({ saved, target, label }: { saved: RequestPreview; target: RequestPreview; label: string }) {
-  useLocale();
-  const original = useMemo(() => JSON.stringify(requestWireBody(saved), null, 2), [saved.body]);
-  const next = useMemo(() => JSON.stringify(requestWireBody(target), null, 2), [target.body]);
-  return <Suspense fallback={<p role="status">{t('inspector.loading_compare')}</p>}>
-    <TextComparison initiallyCollapsed original={original} value={next}
-      originalLabel={t('inspector.saved')} modifiedLabel={label} />
-  </Suspense>;
-}
-
-function CompareRequests({ chatId, change, from, request, live, liveStatus }: {
-  chatId: string; change: string; from: string; request: RequestPreview; live: RequestPreview | null; liveStatus: ReactNode;
-}) {
-  useLocale();
-  const [targetId, setTargetId] = useState('');
-  const [open, setOpen] = useState(false);
-  const history = useRequestHistory(chatId, change, targetId);
-  const target = history.items.find(item => item.id === targetId) ?? (history.selected?.id === targetId ? history.selected : null);
-  const saved = useSavedRequest(chatId, target);
-  const body = targetId ? saved.result?.saved?.request : live;
-  const error = saved.result?.error || history.error;
-  const label = target ? attemptLabel(target) : t(targetId ? 'inspector.saved' : 'inspector.next_story_request');
-  return <>
-    <h2>{t('inspector.compare_bodies')}</h2>
-    <label className="inspector-source">{t('inspector.compare_with')}
-      <button className="select-trigger" type="button" aria-label={t('inspector.compare_with')} aria-description={label}
-        aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        <FadingLabel className="select-label" label={label} /><Icon name="ArrowShortBottom" />
-      </button>
-    </label>
-    {open && <RequestHistoryPicker history={history} selectedId={targetId} compareFrom={from} close={() => setOpen(false)}
-      select={id => { setTargetId(id); setOpen(false); }} />}
-    {body ? <CompareBodies saved={request} target={body} label={label} /> : !targetId ? liveStatus
-      : error ? <ReadFailure message={error} retry={saved.result?.error ? saved.retry : history.retry} />
-      : <p role="status">{t(history.missingSelected ? 'errors.saved_response_request_not_found' : 'inspector.loading_saved')}</p>}
-  </>;
-}
-
 type InspectorProps = {
   chatId: string; historyChange: string; selectedId: string; select: (id: string) => void;
   view: InspectorView | null; setView: (view: InspectorView | null) => void;
@@ -114,11 +60,8 @@ type InspectorProps = {
 
 export function RequestInspector({ chatId, historyChange, selectedId, select, view, setView, live, liveError, hasConnection, retryLive, openSettings, liveWarnings, budgetNotice }: InspectorProps) {
   useLocale();
-  const history = useRequestHistory(chatId, historyChange, selectedId);
+  const { history, selected, saved } = useRequestSource(chatId, historyChange, selectedId);
   const scrollPanel = useRef<HTMLElement>(null);
-  const selected = history.items.find(item => item.id === selectedId) ?? (history.selected?.id === selectedId ? history.selected : null);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const saved = useSavedRequest(chatId, selected);
   const historical = Boolean(selectedId);
   const request = historical ? saved.result?.saved?.request : live;
   const canCompare = Boolean(selected?.requestAvailable);
@@ -142,18 +85,11 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
   const selectedLabel = selected ? attemptLabel(selected) : t(historical ? 'inspector.saved' : 'app.current_request');
   return <section ref={scrollPanel} className="document-panel chat-panel request-inspector" aria-label={t('app.request_inspector')}>
     <h1>{t('app.request_inspector')}</h1>
-    <label className="inspector-source">{t('app.inspect_request')}<button type="button" className="select-trigger" aria-label={t('app.inspect_request')}
-        aria-description={selectedLabel} aria-haspopup="dialog" aria-expanded={pickerOpen} onClick={() => setPickerOpen(true)}>
-        <FadingLabel className="select-label" label={selectedLabel} /><Icon name="ArrowShortBottom" />
-      </button></label>
-    {pickerOpen && <RequestHistoryPicker history={history} selectedId={selectedId} close={() => setPickerOpen(false)}
-      select={id => {
-        const choice = history.items.find(item => item.id === id);
-        if (choice?.status === 'failed' || choice?.resultError || choice && !choice.requestAvailable) setView(null);
-        select(id);
-        setPickerOpen(false);
-      }} />}
-    {!pickerOpen && history.error && <ReadFailure message={history.error} retry={history.retry} />}
+    <RequestSourcePicker history={history} selectedId={selectedId} label={selectedLabel} select={id => {
+      const choice = history.items.find(item => item.id === id);
+      if (choice?.status === 'failed' || choice?.resultError || choice && !choice.requestAvailable) setView(null);
+      select(id);
+    }} />
     {diagnostic && <InlineNotice role="status" tone={failed ? 'error' : 'neutral'}
       title={t(selected?.resultError ? 'inspector.result_rejected' : failed ? 'inspector.request_failed' : 'notice.saved_outcome')}
       message={diagnostic} />}
