@@ -14,9 +14,10 @@ import { api } from '../../platform/api';
 import type { DraftOf, LibraryEditorDraft } from './library-draft';
 
 type RecordDraft = Exclude<LibraryEditorDraft, { kind: 'characters' | 'lorebooks' }>;
+type PlainDraft = Exclude<RecordDraft, { kind: 'connections' }>;
 
 export type RecordEditorProps<Kind extends RecordDraft['kind']> = {
-  initial: Omit<LibraryEditing, 'data'> & { data: DraftOf<Kind>['data'] };
+  initial: LibraryEditing<Kind>;
   recovered?: DraftOf<Kind>;
   currentRevision: number;
   busy: boolean;
@@ -26,19 +27,24 @@ export type RecordEditorProps<Kind extends RecordDraft['kind']> = {
 };
 
 type Props = {
-  editor: RecordEditorProps<RecordDraft['kind']>;
-  draft: RecordDraft;
   dirty: boolean;
   numberDraft: ReturnType<typeof useNumberDraft>;
   blocked?: boolean;
   view?: LibraryEditorView;
-  prepare: (form: HTMLFormElement) => { data: RecordDraft['data']; apiKey?: string } | undefined;
   children: ReactNode;
-};
+} & ({
+  editor: RecordEditorProps<'connections'>;
+  draft: DraftOf<'connections'>;
+  prepareConnection: (form: HTMLFormElement) => { data: DraftOf<'connections'>['data']; apiKey?: string } | undefined;
+} | {
+  editor: RecordEditorProps<PlainDraft['kind']>;
+  draft: PlainDraft;
+  prepareConnection?: never;
+});
 
 // Draft persistence only receives the recoverable fields. Validate transient
 // inputs (including a newly typed API key) when submitting the visible form.
-export function RecordEditorForm({ editor, draft, dirty, numberDraft, blocked, view, prepare, children }: Props) {
+export function RecordEditorForm({ editor, draft, dirty, numberDraft, blocked, view, prepareConnection, children }: Props) {
   useLocale();
   const { initial, recovered, currentRevision, busy, run, close, committed } = editor;
   const formId = useId();
@@ -51,15 +57,14 @@ export function RecordEditorForm({ editor, draft, dirty, numberDraft, blocked, v
     e.preventDefault();
     const keepOpen = savesInPlace(e);
     if (saveDisabled || (keepOpen && initial.id && !dirty)) return;
-    const prepared = prepare(e.currentTarget);
-    if (!prepared) return;
-    const { data: value, apiKey: draftApiKey } = prepared;
+    const connection = prepareConnection?.(e.currentTarget);
+    if (initial.kind === 'connections' && !connection) return;
     let receipt: LibrarySaveReceipt | undefined;
     const saved = () => { if (receipt) committed(receipt, keepOpen, view); };
-    if (initial.kind === 'contexts' && initial.id && 'batchSize' in value && 'batchSize' in initial.data
-      && (value.batchSize !== initial.data.batchSize || value.promotionGroup !== initial.data.promotionGroup)) {
+    if (initial.kind === 'contexts' && initial.id && draft.kind === 'contexts'
+      && (draft.data.batchSize !== initial.data.batchSize || draft.data.promotionGroup !== initial.data.promotionGroup)) {
       const id = initial.id;
-      const body = { revision: initial.revision, data: value };
+      const body = { revision: initial.revision, data: draft.data };
       await reviewMemoryCleanup({
         path: `/library/contexts/${id}/impact`, body, copy: saveMemoryCleanupCopy(), alwaysConfirm: true,
         commit: async memoryImpactToken => { receipt = await api<LibrarySaveReceipt>(`/library/${id}`, 'PUT', { ...body, kind: 'contexts', memoryImpactToken }); },
@@ -69,8 +74,8 @@ export function RecordEditorForm({ editor, draft, dirty, numberDraft, blocked, v
     }
     if (await run(async () => {
       receipt = await api<LibrarySaveReceipt>(initial.id ? `/library/${initial.id}` : '/library', initial.id ? 'PUT' : 'POST', {
-        revision: initial.revision, kind: initial.kind, data: value,
-        ...(initial.kind === 'connections' && draftApiKey !== undefined ? { apiKey: draftApiKey } : {}),
+        revision: initial.revision, kind: initial.kind, data: connection?.data ?? draft.data,
+        ...(initial.kind === 'connections' && connection?.apiKey !== undefined ? { apiKey: connection.apiKey } : {}),
       });
     })) saved();
   }

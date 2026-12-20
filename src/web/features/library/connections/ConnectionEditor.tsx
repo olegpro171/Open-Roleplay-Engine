@@ -120,7 +120,7 @@ export function ConnectionEditor(props: Props) {
   }
 
   return <RecordEditorForm editor={props} draft={draft} dirty={dirty} numberDraft={numberDraft} blocked={blocked}
-    view={{ kind: 'connections', tab: connectionTab }} prepare={prepare}>
+    view={{ kind: 'connections', tab: connectionTab }} prepareConnection={prepare}>
     <ConnectionFields accounts={desktop ? accounts : undefined} accountUnavailable={accountUnavailable} switchProvider={switchProvider} libraryRevision={currentRevision} value={connection} change={setConnection} id={initial.id} hasApiKey={initial.hasApiKey}
       openPricing={initial.returnTo === 'memory'}
       saved={!stale && initial.recordRevision !== undefined

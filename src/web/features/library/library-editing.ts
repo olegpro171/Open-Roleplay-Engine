@@ -3,24 +3,34 @@ import { type MessageText, t } from '../../localization/localization';
 import type { PromptEditorTab } from './presets/PromptEditor';
 import { defaultConnection } from './connections/connection-form';
 import { newLibraryLabel } from '../../localization/localization-labels';
-import type { ConnectionRecord } from '../../../shared/contracts';
-import { defaultPrompt, markerLabel, type LibraryCharacter, type LibraryPersona, type LibraryKind, type LibrarySnapshot, type PromptPreset } from '../../../shared/library';
+import { defaultPrompt, markerLabel, type LibraryKind, type LibrarySnapshot, type PromptPreset } from '../../../shared/library';
 import type { ConnectionTab } from './connections/ConnectionFields';
 import type { CharacterTab } from './characters/CharacterEditor';
-import type { ContextPreset } from '../../../shared/context';
 import { newContextPresetDefaults } from '../../../shared/default-context-preset';
-import { newLorebook, type Lorebook } from '../../../shared/lorebook';
+import { newLorebook } from '../../../shared/lorebook';
 import type { LorebookView } from './lorebooks/LorebookEditor';
 
 export type LibraryNotice = { message: MessageText; returnFocus?: HTMLElement | null };
-export type LibraryRecord = LibraryCharacter | LibraryPersona | PromptPreset | ConnectionRecord | ContextPreset | Lorebook;
-
 export type LibraryEditorView = { kind: 'characters'; tab: CharacterTab } | { kind: 'lorebooks'; view: LorebookView }
   | { kind: 'connections'; tab: ConnectionTab } | { kind: 'prompts'; tab: PromptEditorTab };
-export type LibraryEditing = {
-  kind: LibraryKind; id?: string; recordRevision?: number; revision: number; data: LibraryRecord; hasApiKey?: boolean; returnTo?: SetupReturn;
-  listScrollTop?: number; view?: LibraryEditorView;
-};
+
+// The category determines the shape of both a saved record and a new editor.
+// Keep revision and key-presence metadata out of editable fields.
+type SavedRecord<K extends LibraryKind> = LibrarySnapshot[K][number] & { hasApiKey?: boolean };
+export type LibraryEditing<K extends LibraryKind = LibraryKind> = {
+  [Kind in K]: {
+    kind: Kind;
+    data: Omit<SavedRecord<Kind>, 'id' | 'revision' | 'hasApiKey'>;
+    id?: string;
+    recordRevision?: number;
+    revision: number;
+    hasApiKey?: boolean;
+    returnTo?: SetupReturn;
+    listScrollTop?: number;
+    view?: LibraryEditorView;
+  }
+}[K];
+export type LibraryRecord = LibraryEditing['data'];
 
 function newPrompt(): PromptPreset {
   const sourceMarkers = defaultPrompt.blocks.filter(block => block.kind === 'marker')
@@ -35,21 +45,23 @@ function newPrompt(): PromptPreset {
   };
 }
 
-export function savedEditor(library: LibrarySnapshot, kind: LibraryKind, id: string, returnTo?: SetupReturn): LibraryEditing | null {
-  const record = library[kind].find(record => record.id === id);
+export function savedEditor<K extends LibraryKind>(library: LibrarySnapshot, kind: K, id: string, returnTo?: SetupReturn): LibraryEditing<K> | null {
+  const records: readonly SavedRecord<K>[] = library[kind];
+  const record = records.find(item => item.id === id);
   if (!record) return null;
-  const { id: _id, revision: recordRevision, hasApiKey, ...data } = { ...record, hasApiKey: 'hasApiKey' in record && record.hasApiKey };
-  return { kind, id, recordRevision, revision: library.revision, data, hasApiKey, returnTo };
+  const { id: recordId, revision: recordRevision, hasApiKey, ...data } = record;
+  return { kind, id: recordId, recordRevision, revision: library.revision, data, hasApiKey, returnTo };
 }
 
 export function newEditor(kind: LibraryKind, revision: number): LibraryEditing {
-  if (kind === 'contexts') {
-    return { kind, revision, data: { ...structuredClone(newContextPresetDefaults), name: newLibraryLabel('contexts') } };
+  switch (kind) {
+    case 'characters': return { kind, revision, data: {
+      name: '', titleComment: '', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', lorebookId: null,
+    } };
+    case 'personas': return { kind, revision, data: { name: '', titleComment: '', description: '' } };
+    case 'lorebooks': return { kind, revision, data: newLorebook() };
+    case 'connections': return { kind, revision, data: defaultConnection };
+    case 'prompts': return { kind, revision, data: newPrompt() };
+    case 'contexts': return { kind, revision, data: { ...structuredClone(newContextPresetDefaults), name: newLibraryLabel(kind) } };
   }
-  const data = kind === 'lorebooks' ? newLorebook()
-    : kind === 'connections' ? defaultConnection
-    : kind === 'prompts' ? newPrompt()
-    : kind === 'personas' ? { name: '', titleComment: '', description: '' }
-    : { name: '', titleComment: '', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', lorebookId: null };
-  return { kind, revision, data };
 }

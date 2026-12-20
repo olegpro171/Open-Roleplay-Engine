@@ -32,8 +32,8 @@ export function LibraryEditorHost({ session, library, desktop, appearance, filte
   if (!initial) return null;
   const recovered = recovery?.editor;
   const hold = busy || session.awaitingSave;
-  if (initial.kind === 'characters' && 'personality' in initial.data) {
-    return <CharacterEditor key={(initial.id ?? 'new-character') + ':' + editorVisit} initial={{ ...initial, data: initial.data, startTab: initial.view?.kind === 'characters' ? initial.view.tab : undefined }}
+  if (initial.kind === 'characters') {
+    return <CharacterEditor key={(initial.id ?? 'new-character') + ':' + editorVisit} initial={{ ...initial, startTab: initial.view?.kind === 'characters' ? initial.view.tab : undefined }}
       recovered={recovered?.kind === 'characters' ? recovered : undefined} library={library} appearance={appearance} busy={hold} run={run}
       close={cancelEditor} openBook={openBook}
       saved={(receipt, keepOpen, tab, savedTags) => {
@@ -42,23 +42,22 @@ export function LibraryEditorHost({ session, library, desktop, appearance, filte
       }}
       extracted={extracted} />;
   }
-  if (initial.kind === 'lorebooks' && 'entries' in initial.data) {
-    return <LorebookEditor key={(initial.id ?? 'new-lorebook') + ':' + editorVisit} initial={{ ...initial, data: initial.data, startView: initial.view?.kind === 'lorebooks' ? initial.view.view : undefined }}
+  if (initial.kind === 'lorebooks') {
+    return <LorebookEditor key={(initial.id ?? 'new-lorebook') + ':' + editorVisit} initial={{ ...initial, startView: initial.view?.kind === 'lorebooks' ? initial.view.view : undefined }}
       recovered={recovered?.kind === 'lorebooks' ? recovered : undefined} currentRevision={library.revision}
       busy={hold} run={run} close={cancelEditor} committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen, undefined, { kind: 'lorebooks', view })} />;
   }
-  if ('personality' in initial.data || 'entries' in initial.data) return null;
   const key = (initial.id ?? initial.kind) + ':' + editorVisit;
   const shared = { currentRevision: library.revision, busy: hold, run, close: cancelEditor };
-  if ('endpoint' in initial.data) {
+  if (initial.kind === 'connections') {
     return <Suspense fallback={<p role="status">{t('application_settings.loading_record')}</p>}>
-      <ConnectionEditor {...shared} desktop={desktop} key={key} initial={{ ...initial, data: initial.data }}
+      <ConnectionEditor {...shared} desktop={desktop} key={key} initial={initial}
         recovered={recovered?.kind === 'connections' ? recovered : undefined}
         committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen, undefined, view)} />
     </Suspense>;
   }
-  const restored = recovered?.kind === 'contexts' || recovered?.kind === 'prompts' || recovered?.kind === 'personas' ? recovered : undefined;
-  return <LibraryEditor {...shared} key={key} initial={{ ...initial, data: initial.data }} recovered={restored} appearance={appearance}
+  const restored = recovered?.kind === initial.kind ? recovered : undefined;
+  return <LibraryEditor {...shared} key={key} initial={initial} recovered={restored} appearance={appearance}
     connections={initial.kind === 'contexts' ? sortLibraryRecords(library.connections, 'connections', library.dates) : []}
     committed={(receipt, keepOpen, view) => saveComplete(receipt, keepOpen,
       initial.kind === 'personas' ? { kind: 'personas', id: receipt.id } : undefined, view)} />;
