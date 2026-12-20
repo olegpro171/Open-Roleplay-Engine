@@ -70,50 +70,11 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
       // Switching between equivalent zero indents invalidates line layout before sizing.
       field.style.textIndent = field.style.textIndent === '0%' ? '' : '0%';
     }
-    // With an outer scrollport the native field can grow without its own height cap.
-    // Avoid measuring a second textarea (and resetting scroll) on modern WebKit.
-    if (sharedScroll && getComputedStyle(field).getPropertyValue('field-sizing') === 'content') return;
-    const measurement = field.cloneNode();
-    if (!(measurement instanceof HTMLTextAreaElement)) return;
-    measurement.removeAttribute('id');
-    measurement.removeAttribute('name');
-    measurement.removeAttribute('placeholder');
-    measurement.removeAttribute('aria-label');
-    measurement.setAttribute('aria-hidden', 'true');
-    measurement.tabIndex = -1;
-    Object.assign(measurement.style, {
-      position: 'fixed', visibility: 'hidden', pointerEvents: 'none',
-      top: '0', left: '0', height: '0', minHeight: '0', maxHeight: 'none', overflow: 'hidden',
-    });
-    const fitContent = () => {
-      const scrollTop = sharedScroll ? 0 : field.scrollTop;
-      // Measure outside normal flow so transient heights never move the transcript.
-      measurement.style.width = `${field.getBoundingClientRect().width}px`;
-      measurement.value = field.value;
-      field.after(measurement);
-      try {
-        const borderHeight = measurement.offsetHeight - measurement.clientHeight;
-        field.style.height = `${measurement.scrollHeight + borderHeight}px`;
-      } finally {
-        measurement.remove();
-      }
-      if (sharedScroll) {
-        // Old WebKit can wrap the live text differently from an unfocused copy.
-        // Leave selection and scrolling to the native field and the outer port.
-        const clippedHeight = field.scrollHeight - field.clientHeight;
-        if (clippedHeight > 0) field.style.height = `${field.offsetHeight + clippedHeight}px`;
-      } else field.scrollTop = scrollTop;
-    };
-    fitContent();
-    let width = field.getBoundingClientRect().width;
-    const observer = new ResizeObserver(() => {
-      const nextWidth = field.getBoundingClientRect().width;
-      if (nextWidth === width) return;
-      width = nextWidth;
-      fitContent();
-    });
-    observer.observe(field);
-    return () => observer.disconnect();
+    if (getComputedStyle(field).getPropertyValue('field-sizing') === 'content') {
+      if (field.style.height) field.style.removeProperty('height');
+      return;
+    }
+    return fitFixedTextarea(field, sharedScroll);
   }, [autoSize, value, textScale, sharedScroll, composing]);
 
   useLayoutEffect(() => {
@@ -141,6 +102,51 @@ export function ChatTextarea({ value, onValueChange, autoSize = false, textScale
   return sharedScroll ? <ComposerViewportScroll style={style} value={value} identity={textIdentity} keyboardHeight={keyboardHeight}>
     {editor}
   </ComposerViewportScroll> : editor;
+}
+
+// For engines without content sizing, measure a copy to leave the live
+// selection, scroll position and surrounding transcript in place.
+function fitFixedTextarea(field: HTMLTextAreaElement, sharedScroll: boolean) {
+  const measurement = field.cloneNode();
+  if (!(measurement instanceof HTMLTextAreaElement)) return;
+  measurement.removeAttribute('id');
+  measurement.removeAttribute('name');
+  measurement.removeAttribute('placeholder');
+  measurement.removeAttribute('aria-label');
+  measurement.setAttribute('aria-hidden', 'true');
+  measurement.tabIndex = -1;
+  Object.assign(measurement.style, {
+    position: 'fixed', visibility: 'hidden', pointerEvents: 'none',
+    top: '0', left: '0', height: '0', minHeight: '0', maxHeight: 'none', overflow: 'hidden',
+  });
+  const fitContent = () => {
+    const scrollTop = sharedScroll ? 0 : field.scrollTop;
+    measurement.style.width = `${field.getBoundingClientRect().width}px`;
+    measurement.value = field.value;
+    field.after(measurement);
+    try {
+      const borderHeight = measurement.offsetHeight - measurement.clientHeight;
+      field.style.height = `${measurement.scrollHeight + borderHeight}px`;
+    } finally {
+      measurement.remove();
+    }
+    if (sharedScroll) {
+      // Old WebKit can wrap the live text differently from an unfocused copy.
+      // Leave selection and scrolling to the native field and the outer port.
+      const clippedHeight = field.scrollHeight - field.clientHeight;
+      if (clippedHeight > 0) field.style.height = `${field.offsetHeight + clippedHeight}px`;
+    } else field.scrollTop = scrollTop;
+  };
+  fitContent();
+  let width = field.getBoundingClientRect().width;
+  const observer = new ResizeObserver(() => {
+    const nextWidth = field.getBoundingClientRect().width;
+    if (nextWidth === width) return;
+    width = nextWidth;
+    fitContent();
+  });
+  observer.observe(field);
+  return () => observer.disconnect();
 }
 
 function measureOverlay(field: HTMLTextAreaElement, layer: HTMLDivElement) {

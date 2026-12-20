@@ -192,6 +192,7 @@
   position: relative;
   z-index: 1;
   display: block;
+  field-sizing: content;
   min-width: 0;
   min-height: calc(1lh + 8px);
   max-height: min(calc(14lh + 8px), var(--draft-height-limit));
@@ -202,6 +203,9 @@
   overflow-x: hidden;
   overflow-y: auto;
 }
+/* Size the empty field to its one-line minimum even when a translated
+   placeholder wraps. iOS keeps its existing shared scroll surface. */
+.composer:not(.composer-ios) textarea:placeholder-shown { height: 0; }
 .composer-scrollport {
   min-width: 0;
   min-height: calc(1lh + 8px);
@@ -212,7 +216,7 @@
   line-height: calc(22px * var(--chat-text-scale,1));
   max-height: min(calc(14lh + 8px), var(--draft-height-limit));
 }
-.composer-scrollport #turn-input { max-height: none; overflow: hidden; field-sizing: content; }
+.composer-scrollport #turn-input { max-height: none; overflow: hidden; }
 .suggestion-panel {
   display: flex;
   flex-direction: column;

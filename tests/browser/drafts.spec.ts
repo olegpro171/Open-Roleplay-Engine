@@ -392,6 +392,23 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
   });
 });
 
+test('a wrapping placeholder keeps the composer at one line on a narrow screen', async ({ page }) => {
+  await setup(page);
+  await page.setViewportSize({ width: 320, height: 712 });
+  const composer = page.getByLabel('Your next turn');
+  const height = () => composer.evaluate(field => field.getBoundingClientRect().height);
+  await composer.fill('A');
+  const line = await height();
+  await composer.fill('Mira returns.\nThe tide has turned.');
+  await expect.poll(height).toBeGreaterThan(line);
+  await composer.clear();
+  await expect.poll(height).toBe(line);
+  await composer.evaluate((field: HTMLTextAreaElement) => { field.placeholder = 'What happens next? '.repeat(5); });
+  await expect.poll(height).toBe(line);
+  await composer.press('A');
+  await expect.poll(height).toBe(line);
+});
+
 for (const width of [1440, 390]) test(`composer fits its content at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await setup(page);
