@@ -1,16 +1,16 @@
-import { InlineNotice } from '../../ui/InlineNotice';
+import { InlineNotice } from '../ui/InlineNotice';
 import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { importChat, matchTranscriptParticipant } from '../../../core/chat-import';
-import { transcriptFileLimit, transcriptImportResultSchema, type ImportBranch, type ImportChat, type LibrarySnapshot } from '../../../shared/library';
-import { MessageError } from '../../../shared/localization';
-import { api, ApiError, datasetChanged } from '../../platform/api';
-import { ChatParticipants, type ChatParticipantsValue } from '../../workspace/ChatParticipants';
-import { openModal } from '../../ui/dialogs/dialog-focus';
-import { ModalDialog } from '../../ui/dialogs/ModalDialog';
-import { LibraryImport } from '../../ui/files/LibraryImport';
-import { errorText, locale, message, t, useLocale, type MessageText } from '../../localization/localization';
-import { newId } from '../../platform/uuid';
+import { importChat, matchTranscriptParticipant } from '../../core/chat-import';
+import { transcriptFileLimit, transcriptImportResultSchema, type ImportBranch, type ImportChat, type LibrarySnapshot } from '../../shared/library';
+import { MessageError } from '../../shared/localization';
+import { api, ApiError, datasetChanged } from '../platform/api';
+import { ChatParticipants, type ChatParticipantsValue } from './ChatParticipants';
+import { openModal } from '../ui/dialogs/dialog-focus';
+import { ModalDialog } from '../ui/dialogs/ModalDialog';
+import { LibraryImport } from '../ui/files/LibraryImport';
+import { errorText, locale, message, t, useLocale, type MessageText } from '../localization/localization';
+import { newId } from '../platform/uuid';
 
 type Destination = { kind: 'chat'; library: LibrarySnapshot } | { kind: 'branch'; groupId: string; title: string };
 

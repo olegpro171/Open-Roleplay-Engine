@@ -1,11 +1,12 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
+import { cardShortcutProps, LibraryCard } from '../../workspace/library/LibraryCard';
 import type { LibraryBrowse } from './useLibraryBrowse';
-import type { LibraryNotice, LibraryRecord, Run } from './library-editing';
+import type { LibraryNotice, LibraryRecord } from './library-editing';
 import { useMemo } from 'react';
-import { cardShortcutProps } from './library-shortcuts';
 import { ActionMenu } from '../../ui/controls/ActionMenu';
 import { t, message as msg, useLocale, locale, currentPack } from '../../localization/localization';
 import { libraryLabel } from '../../localization/localization-labels';
-import { sortLibraryItems } from './library-sorting';
+import { sortLibraryItems } from '../../workspace/library/library-sorting';
 import { chatGroupId, preferredBranch } from '../../workspace/chat-selection';
 import { ChatCardActivity } from './ChatCardActivity';
 import { newId } from '../../platform/uuid';
@@ -14,7 +15,6 @@ import type { ChatDefaultsStatus, ChatDefaultKind } from '../../../shared/chat-d
 import { useConfirmation } from '../../ui/dialogs/Confirmation';
 import type { LibraryDeletionTarget } from './LibraryDeletionDialog';
 import { CharacterAvatar, PictureSquare } from '../../ui/files/Pictures';
-import { LibraryCard } from './LibraryCard';
 import { characterLabel, type ChatSummary, type LibraryKind, type LibrarySnapshot, type Saved } from '../../../shared/library';
 import type { ConnectionFileAction } from './connections/ConnectionFileDialog';
 import { TagChips } from './characters/Tags';
@@ -25,7 +25,7 @@ type ListProps = {
   library: LibrarySnapshot;
   browse: LibraryBrowse;
   busy: boolean;
-  run: Run;
+  run: RunCommand;
 };
 
 function libraryCardDescription(section: LibraryKind, item: LibraryRecord): string {
@@ -244,7 +244,7 @@ export function LibraryRecords({
 
 function DefaultBookmark({ kind, item, defaults, libraryRevision, busy, run }: {
   kind: ChatDefaultKind; item: { id: string; name: string }; defaults: ChatDefaultsStatus;
-  libraryRevision: number; busy: boolean; run: Run;
+  libraryRevision: number; busy: boolean; run: RunCommand;
 }) {
   useLocale();
   const selected = defaults.settings[kind] === item.id;

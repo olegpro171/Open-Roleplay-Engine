@@ -1,14 +1,14 @@
-import { LocalizedError, useTextState, errorText, message as msg } from '../../localization/localization';
-import { newId } from '../../platform/uuid';
+import { LocalizedError, useTextState, errorText, message as msg } from '../../../localization/localization';
+import { newId } from '../../../platform/uuid';
 import type { BackupFileAction } from './BackupFileDialog';
 import type { BackupFileInfo } from './BackupFileSummary';
 import { BackupUploadError, uploadBackup } from './backup-upload';
-import { startDownload } from '../../platform/downloads';
+import { startDownload } from '../../../platform/downloads';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { backupReviewSchema, dataCommandSchema, type BackupReview, type DataOutcome } from '../../../shared/backups';
-import { api, ApiError } from '../../platform/api';
+import { backupReviewSchema, dataCommandSchema, type BackupReview, type DataOutcome } from '../../../../shared/backups';
+import { api, ApiError } from '../../../platform/api';
 import { z } from 'zod';
-import { useConfirmation } from '../../ui/dialogs/Confirmation';
+import { useConfirmation } from '../../../ui/dialogs/Confirmation';
 
 const commandSchema = z.object({ path: z.string().regex(/^\/data\/(wipe|stages\/[0-9a-f-]+\/import)$/), body: dataCommandSchema });
 type Command = z.infer<typeof commandSchema>;

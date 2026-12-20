@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { backupReviewSchema, type BackupReview } from '../../../shared/backups';
-import { localizedMessageSchema, message, type LocalizedMessage } from '../../../shared/localization';
-import { LocalizedError } from '../../localization/localization';
+import { backupReviewSchema, type BackupReview } from '../../../../shared/backups';
+import { localizedMessageSchema, message, type LocalizedMessage } from '../../../../shared/localization';
+import { LocalizedError } from '../../../localization/localization';
 
 export class BackupUploadError extends Error {
   constructor(message: string, readonly details?: string, readonly localized?: LocalizedMessage) { super(message); }

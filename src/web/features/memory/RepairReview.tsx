@@ -1,3 +1,4 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { InlineNotice, ReadFailure } from '../../ui/InlineNotice';
 import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { dismissModalWithEscape, openModal } from '../../ui/dialogs/dialog-focus';
@@ -10,10 +11,10 @@ import type { MemorySnapshot } from '../../../shared/contracts';
 import { refKey, type ContextJob, type ContextJobDetails, type ContextJobProgress, type SummaryPhase, type RepairAction } from '../../../shared/context';
 import { api } from '../../platform/api';
 import { TextComparison } from '../../ui/TextComparison';
-import { RejectedSummary } from './RejectedSummary';
+import { RejectedSummary } from '../../workspace/context/RejectedSummary';
 
 export function RepairReview({ snapshot, job, busy, run, dismissed }: {
-  snapshot: MemorySnapshot; job: ContextJob; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; dismissed: () => void;
+  snapshot: MemorySnapshot; job: ContextJob; busy: boolean; run: RunCommand; dismissed: () => void;
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);

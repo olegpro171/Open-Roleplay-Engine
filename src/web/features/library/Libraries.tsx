@@ -1,19 +1,21 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
+import { LoreDiagnostics } from '../../workspace/context/LoreDiagnostics';
+import type { LibraryCategory, LibraryDestination, SetupParticipant, SetupReturn } from '../../workspace/library/library-navigation';
 import { LibraryCreateActions, type ImportFailure } from './LibraryCreateActions';
 import { LibraryChats, LibraryRecords } from './LibraryLists';
 import { useLibraryBrowse } from './useLibraryBrowse';
 import { useLibraryEditorSession } from './useLibraryEditorSession';
 import { LibraryEditorHost } from './LibraryEditorHost';
-import type { LibraryNotice, Run, LibraryCategory } from './library-editing';
+import type { LibraryNotice } from './library-editing';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { LibraryHeader, libraryIcons } from './LibraryHeader';
-import type { LibraryDestination, SetupParticipant } from './library-navigation';
 import { actionShortcutProps } from '../../platform/input/action-shortcuts';
 import { sectionKeys, useLibraryShortcuts } from './library-shortcuts';
 import { LibraryImportError } from '../../ui/files/LibraryImport';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
 import { t, useLocale } from '../../localization/localization';
 import { searchLibraryLabel, sortLibraryLabel, libraryLabel } from '../../localization/localization-labels';
-import { sortOptions } from './library-sorting';
+import { sortOptions } from '../../workspace/library/library-sorting';
 import type { ChatPreviewAppearance } from '../../ui/text/ChatTextPreview';
 import type { ChatDefaultsStatus } from '../../../shared/chat-defaults';
 import { LibraryDeletionDialog, readDeletionRetry, type LibraryDeletionTarget } from './LibraryDeletionDialog';
@@ -26,8 +28,7 @@ import type { LeaveEditor } from '../../ui/editors/EditorLeaveGuard';
 import { TagFilterMenu } from './characters/Tags';
 import { Dropdown, FadingLabel } from '../../ui/controls/Controls';
 import type { LoreDiagnostic } from '../../../shared/lorebook';
-import { LoreDiagnostics } from './lorebooks/LorebookEditor';
-import type { LibraryDraft, SetupReturn } from './library-draft';
+import type { LibraryDraft } from './library-draft';
 
 const libraryCategories = ['chats', 'characters', 'personas', 'lorebooks', 'prompts', 'connections', 'contexts'] as const satisfies readonly LibraryCategory[];
 
@@ -46,7 +47,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
   currentBranchId: string | null;
   branchSelections: ReadonlyMap<string, string>;
   busy: boolean;
-  run: Run;
+  run: RunCommand;
   reconcileChange: () => Promise<boolean>;
   openChat: (id: string, destination?: 'story' | 'settings') => void;
   openNewChat: () => void;

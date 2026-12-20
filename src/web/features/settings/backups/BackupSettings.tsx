@@ -1,11 +1,11 @@
 import type { BackupManagement } from './useBackupManagement';
-import { DisclosureSummary } from '../../ui/DisclosureSummary';
-import { t, message as msg, useLocale } from '../../localization/localization';
-import { LibraryImport } from '../../ui/files/LibraryImport';
+import { DisclosureSummary } from '../../../ui/DisclosureSummary';
+import { t, message as msg, useLocale } from '../../../localization/localization';
+import { LibraryImport } from '../../../ui/files/LibraryImport';
 import { BackupFileDialog, BackupRestoreDialog } from './BackupFileDialog';
 import { BackupInspection } from './BackupInspection';
-import { Icon } from '../../ui/Icon';
-import { ConditionWarning, WarningDialog } from '../../ui/dialogs/WarningDialog';
+import { Icon } from '../../../ui/Icon';
+import { ConditionWarning, WarningDialog } from '../../../ui/dialogs/WarningDialog';
 
 export function BackupNotices({ manager }: { manager: BackupManagement }) {
   useLocale();

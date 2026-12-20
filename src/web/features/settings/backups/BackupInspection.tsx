@@ -1,13 +1,13 @@
-import { ReadFailure } from '../../ui/InlineNotice';
-import { DisclosureSummary } from '../../ui/DisclosureSummary';
+import { ReadFailure } from '../../../ui/InlineNotice';
+import { DisclosureSummary } from '../../../ui/DisclosureSummary';
 import { useEffect, useState } from 'react';
-import { backupLimits, backupTables, type BackupTable, type BackupReview, type BackupPage, type BackupLeaf } from '../../../shared/backups';
-import type { MessageKey } from '../../../shared/localization';
+import { backupLimits, backupTables, type BackupTable, type BackupReview, type BackupPage, type BackupLeaf } from '../../../../shared/backups';
+import type { MessageKey } from '../../../../shared/localization';
 import { BackupFileSummary, type BackupFileInfo } from './BackupFileSummary';
-import { errorText, formatMessage, locale, t, useLocale, useTextState } from '../../localization/localization';
-import { Dropdown } from '../../ui/controls/Controls';
-import { Icon } from '../../ui/Icon';
-import { api } from '../../platform/api';
+import { errorText, formatMessage, locale, t, useLocale, useTextState } from '../../../localization/localization';
+import { Dropdown } from '../../../ui/controls/Controls';
+import { Icon } from '../../../ui/Icon';
+import { api } from '../../../platform/api';
 
 const labels = {
   chat_groups: 'branches.shared_settings',

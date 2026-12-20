@@ -1,14 +1,14 @@
-import { DisclosureSummary } from '../../ui/DisclosureSummary';
+import { DisclosureSummary } from '../../../ui/DisclosureSummary';
 import { BackupFileSummary } from './BackupFileSummary';
-import { Icon } from '../../ui/Icon';
-import { openModal } from '../../ui/dialogs/dialog-focus';
-import { ModalDialog } from '../../ui/dialogs/ModalDialog';
+import { Icon } from '../../../ui/Icon';
+import { openModal } from '../../../ui/dialogs/dialog-focus';
+import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
 import { useId, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api } from '../../platform/api';
-import { backupProgressSchema, type BackupProgress as ServerProgress } from '../../../shared/backups';
-import { filePasswordMaxLength } from '../../../shared/protected-files';
-import { locale, t, useLocale } from '../../localization/localization';
+import { api } from '../../../platform/api';
+import { backupProgressSchema, type BackupProgress as ServerProgress } from '../../../../shared/backups';
+import { filePasswordMaxLength } from '../../../../shared/protected-files';
+import { locale, t, useLocale } from '../../../localization/localization';
 
 export type BackupFileAction = { kind: 'save' } | { kind: 'import'; file: File };
 

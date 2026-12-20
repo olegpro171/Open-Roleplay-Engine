@@ -1,3 +1,4 @@
+import type { RunCommand } from '../sync/useWorkspaceCommands';
 import { useLayoutEffect, useRef } from 'react';
 import type { MemoryCleanupImpact } from '../../../shared/memory-cleanup';
 import { api, datasetChanged } from '../../platform/api';
@@ -10,7 +11,7 @@ export const saveMemoryCleanupCopy = (): ConfirmationCopy => ({
   actionLabel: message('memory_cleanup.save_changes'),
 });
 
-export function useMemoryCleanup(run: (action: () => Promise<unknown>) => Promise<boolean>, scope?: string | null) {
+export function useMemoryCleanup(run: RunCommand, scope?: string | null) {
   const confirm = useConfirmation(scope);
   const visit = useRef(0);
   const reading = useRef(false);

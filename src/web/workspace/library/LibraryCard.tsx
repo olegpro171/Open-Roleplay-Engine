@@ -1,8 +1,15 @@
-import { cardShortcutProps } from './library-shortcuts';
+import { actionShortcut } from '../../platform/input/action-shortcuts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FadingLabel } from '../../ui/controls/Controls';
 import { characterLabel } from '../../../shared/library';
 import { locale, t, useLocale } from '../../localization/localization';
+
+export function cardShortcutProps(index?: number) {
+  if (index === undefined || index >= 10) return {};
+  const digit = (index + 1) % 10;
+  const keys = 'Shift+' + digit;
+  return { 'aria-keyshortcuts': actionShortcut(keys) + ' ' + keys, 'data-card-hint': '⇧' + digit };
+}
 
 export function LibraryCard({ title, description, picture, tools, details, titleAction, tokenEstimate, open, disabled, shortcutIndex, heading = 'h2' }: {
   title: { name: string; titleComment?: string };

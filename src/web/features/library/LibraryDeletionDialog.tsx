@@ -1,3 +1,4 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { Icon } from '../../ui/Icon';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,7 +12,7 @@ import { Dropdown } from '../../ui/controls/Controls';
 import { dismissModalFromAction, openModal } from '../../ui/dialogs/dialog-focus';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
 import type { LibrarySnapshot } from '../../../shared/library';
-import { sortLibraryRecords } from './library-sorting';
+import { sortLibraryRecords } from '../../workspace/library/library-sorting';
 import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from '../../localization/localization';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 import { newId } from '../../platform/uuid';
@@ -137,7 +138,7 @@ function hasDeletionChoices(review: LibraryDeletionReview, preset: boolean) {
 
 export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, complete }: {
   target: LibraryDeletionTarget; name?: string; dates: LibrarySnapshot['dates']; busy: boolean;
-  run: (action: () => Promise<unknown>) => Promise<boolean>; cancel: () => void; complete: () => void;
+  run: RunCommand; cancel: () => void; complete: () => void;
 }) {
   useLocale();
   const { id, kind } = target;

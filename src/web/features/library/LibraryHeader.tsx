@@ -1,4 +1,4 @@
-import type { LibraryCategory } from './library-editing';
+import type { LibraryCategory } from '../../workspace/library/library-navigation';
 import { actionShortcutProps } from '../../platform/input/action-shortcuts';
 import { t } from '../../localization/localization';
 import { Icon } from '../../ui/Icon';

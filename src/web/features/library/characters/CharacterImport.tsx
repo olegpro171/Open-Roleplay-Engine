@@ -1,3 +1,5 @@
+import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
+import { LoreDiagnostics } from '../../../workspace/context/LoreDiagnostics';
 import { WarningDialog } from '../../../ui/dialogs/WarningDialog';
 import { LibraryImport, LibraryImportError, StaleImportWarning } from '../../../ui/files/LibraryImport';
 import { LocalizedError, formatMessage, type MessageText, errorText, t, message as msg, useLocale } from '../../../localization/localization';
@@ -8,12 +10,11 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { LibrarySnapshot } from '../../../../shared/library';
 import type { CharacterImportResult, CharacterImportReview, TagPolicy } from '../../../../shared/tags';
 import { ApiError, api } from '../../../platform/api';
-import { LoreDiagnostics } from '../lorebooks/LorebookEditor';
 import { TagImportActions, TagImportOptions } from './Tags';
 
 type FileReview = CharacterImportReview & { digest: string };
 type Pending = { file: File; review: FileReview; requestId: string; policy: TagPolicy; uncertain: boolean };
-export function CharacterImport({ revision, busy, run, imported, leadingAction, hidden }: { leadingAction?: ReactNode; hidden?: boolean; revision: number; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; imported: (result: CharacterImportResult, missing: boolean) => void }) {
+export function CharacterImport({ revision, busy, run, imported, leadingAction, hidden }: { leadingAction?: ReactNode; hidden?: boolean; revision: number; busy: boolean; run: RunCommand; imported: (result: CharacterImportResult, missing: boolean) => void }) {
   useLocale();
   const [pending, setPending] = useState<Pending | null>(null), [working, setWorking] = useState(false), [error, setError] = useState<MessageText>('');
   const attempt = useRef(0), submitting = useRef(false), analysisAbort = useRef<AbortController | null>(null);

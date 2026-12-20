@@ -1,4 +1,4 @@
-import type { Run } from './memory-types';
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { ReadFailure } from '../../ui/InlineNotice';
 import { type MessageText, errorText, t, useLocale } from '../../localization/localization';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -53,7 +53,7 @@ export function SummaryDeletionReview({ model, rows, busy, locked, awaiting, run
   busy: boolean;
   locked: boolean;
   awaiting: boolean;
-  run: Run;
+  run: RunCommand;
   deleted: () => void;
 }) {
   useLocale();

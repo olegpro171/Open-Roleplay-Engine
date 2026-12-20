@@ -1,7 +1,7 @@
+import type { LibraryCategory } from '../../workspace/library/library-navigation';
 import { useEffect, useLayoutEffect, useState } from 'react';
-import type { LibraryCategory } from './library-editing';
 import { useWorkspaceReads } from '../../workspace/sync/retained-reads';
-import { librarySortSchema, readLibrarySort, sortOptions } from './library-sorting';
+import { librarySortSchema, readLibrarySort, sortOptions } from '../../workspace/library/library-sorting';
 import type { LibrarySnapshot } from '../../../shared/library';
 
 // Keep each section's query and the character filters across editor and

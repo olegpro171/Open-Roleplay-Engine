@@ -1,13 +1,13 @@
-import { type LibraryNotice, type LibraryEditing, type LibraryEditorView, type LibraryCategory, newEditor, savedEditor } from './library-editing';
+import type { LibraryCategory, LibraryDestination, SetupParticipant, SetupReturn } from '../../workspace/library/library-navigation';
+import { type LibraryNotice, type LibraryEditing, type LibraryEditorView, newEditor, savedEditor } from './library-editing';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler } from 'react';
 import { libraryScroller } from './LibraryHeader';
-import type { LibraryDestination, SetupParticipant } from './library-navigation';
 import type { LibrarySaveReceipt } from './LibraryDraft';
 import { message as msg } from '../../localization/localization';
 import type { LibrarySnapshot } from '../../../shared/library';
 import type { LeaveEditor } from '../../ui/editors/EditorLeaveGuard';
 import { datasetEpoch } from '../../platform/api';
-import type { LibraryDraft, SetupReturn } from './library-draft';
+import type { LibraryDraft } from './library-draft';
 
 type Options = {
   library: LibrarySnapshot;

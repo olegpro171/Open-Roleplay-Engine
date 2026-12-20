@@ -1,3 +1,4 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,10 +12,9 @@ import { LibraryImport } from '../../ui/files/LibraryImport';
 import { errorText, LocalizedError, message, t, useLocale, type MessageText } from '../../localization/localization';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 
-type Run = (action: () => Promise<unknown>) => Promise<boolean>;
 
 export function SummaryFiles({ branchId, revision, hasSelection, disabled, importLocked, run, replaced }: {
-  branchId: string; revision: number; hasSelection: boolean; disabled: boolean; importLocked: boolean; run: Run; replaced: () => void;
+  branchId: string; revision: number; hasSelection: boolean; disabled: boolean; importLocked: boolean; run: RunCommand; replaced: () => void;
 }) {
   useLocale();
   const [selection, setSelection] = useState<{ file: File; revision: number } | null>(null);
@@ -51,7 +51,7 @@ export function SummaryFiles({ branchId, revision, hasSelection, disabled, impor
 
 function SummaryImportReview({ file, path, revision, current, blocked, close, returnFocus, run, replaced }: {
   file: File; path: string; revision: number; current: boolean; blocked: boolean; close: () => void;
-  returnFocus: HTMLElement | null; run: Run; replaced: () => void;
+  returnFocus: HTMLElement | null; run: RunCommand; replaced: () => void;
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);

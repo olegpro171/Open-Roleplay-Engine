@@ -4,6 +4,10 @@ import { useCallback, useState } from 'react';
 import { datasetChanged } from '../../platform/api';
 import { type RefreshQueue, workspaceRefresh } from './refresh-queue';
 
+// A successful action is followed by workspace reconciliation. An action
+// failure is reported centrally and still requests a fresh snapshot.
+export type RunCommand = (action: () => Promise<unknown>) => Promise<boolean>;
+
 type AppFailure =
   | { kind: 'loading'; message: MessageText; timedOut?: string[] }
   | { kind: 'action'; message: MessageText; guidanceDismissal?: string };
@@ -29,7 +33,7 @@ export function useWorkspaceCommands(refreshQueue: RefreshQueue, { libraryCache,
     });
   }
 
-  const command = useCallback(async <T>(action?: () => Promise<T>, observed?: (result: T) => boolean): Promise<boolean> => {
+  const execute = useCallback(async <T>(action?: () => Promise<T>, observed?: (result: T) => boolean): Promise<boolean> => {
     setBusy(true); setFailure(null);
     try {
       // Some dialogs handle validation and commit locally. They still need a
@@ -48,16 +52,17 @@ export function useWorkspaceCommands(refreshQueue: RefreshQueue, { libraryCache,
     } finally { setBusy(false); }
   }, [refreshQueue]);
 
+  const command: RunCommand = execute;
   const branchCommand = useCallback((id: string, action: () => Promise<{ revision: number }>) => {
-    return command(action, ({ revision }) => {
+    return execute(action, ({ revision }) => {
       const story = snapshotRef.current;
       const branch = libraryCache.current?.chats.find(branch => branch.id === id);
       return !datasetChanged() && story?.id === id && story.revision >= revision && Boolean(branch && branch.revision >= revision);
     });
-  }, [command, snapshotRef, libraryCache]);
+  }, [execute, snapshotRef, libraryCache]);
 
   return {
-    command, branchCommand, reconcileChange: () => command(),
+    command, branchCommand, reconcileChange: () => execute(),
     busy, setBusy, failure, error, setFailure, reportLoadFailure, reconcileTimeouts,
   };
 }

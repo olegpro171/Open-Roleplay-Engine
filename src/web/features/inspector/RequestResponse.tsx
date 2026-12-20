@@ -7,7 +7,7 @@ import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { ReadFailure } from '../../ui/InlineNotice';
 import { formatMessage, locale, t, useLocale } from '../../localization/localization';
 import { resultLabel, stateLabel } from '../../localization/localization-labels';
-import { RejectedSummary } from '../memory/RejectedSummary';
+import { RejectedSummary } from '../../workspace/context/RejectedSummary';
 import { useBranchReads } from '../../workspace/sync/retained-reads';
 import { useRetainedRead } from '../../workspace/sync/useRetainedRead';
 

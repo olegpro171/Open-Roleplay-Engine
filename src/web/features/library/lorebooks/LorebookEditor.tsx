@@ -1,4 +1,8 @@
-import type { LibrarySaveReceipt } from '../LibraryDraft';
+import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
+import { LoreDiagnostics } from '../../../workspace/context/LoreDiagnostics';
+import { lorePageSize as pageSize } from '../../../workspace/context/LorePagination';
+import { sameDraftValue } from '../../../ui/editors/same-draft-value';
+import { type LibrarySaveReceipt, CopyLibraryDraft, LibraryDraftNotice, useLibraryEditorDraft } from '../LibraryDraft';
 import { SaveInPlaceShortcut, savesInPlace } from '../../../ui/editors/SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from '../../../ui/editors/editor-field-keys';
 import { flushSync } from 'react-dom';
@@ -13,45 +17,26 @@ import { entryNumberFields, entryNumberKey, LoreEntryFields } from './LoreEntryF
 import { newId } from '../../../platform/uuid';
 import { Icon } from '../../../ui/Icon';
 import { useConfirmation } from '../../../ui/dialogs/Confirmation';
-import { ConditionWarning, WarningDetails } from '../../../ui/dialogs/WarningDialog';
+import { ConditionWarning } from '../../../ui/dialogs/WarningDialog';
 import { EditorActions } from '../../../ui/editors/EditorActions';
-import { CopyLibraryDraft, LibraryDraftNotice, useLibraryEditorDraft } from '../LibraryDraft';
-import { sameDraftValue, type DraftOf } from '../library-draft';
+import type { DraftOf } from '../library-draft';
 import { EditorTextarea } from '../../../ui/editors/EditorTextarea';
 import { EditorNameField, revealInvalidField } from '../../../ui/editors/LibraryEditorFields';
 import { EditorTabs } from '../../../ui/editors/EditorTabs';
-import { LoreEntryList, LorePagination, lorePageSize as pageSize } from './LoreEntryList';
+import { LoreEntryList } from './LoreEntryList';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEventHandler, type ReactNode } from 'react';
-import { LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorebookSchema, newLoreEntry, type Lorebook, type LoreDiagnostic, type LoreEntry, type LoreImportPreview } from '../../../../shared/lorebook';
+import { LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorebookSchema, newLoreEntry, type Lorebook, type LoreEntry, type LoreImportPreview } from '../../../../shared/lorebook';
 import { api, ApiError } from '../../../platform/api';
 import { NumberDraftContext, NumberInput, useNumberDraft } from '../../../ui/controls/Controls';
 import { loreCompatibility } from '../../../../core/lorebook-formats';
 
-type Run = (action: () => Promise<unknown>) => Promise<boolean>;
 const tabs = [
   ['entries', 'lorebook_editor.edit_entries'], ['arrange', 'lorebook_editor.arrange_entries'], ['settings', 'lorebook_editor.book_settings'],
 ] as const;
 type LoreTab = (typeof tabs)[number][0];
 export type LorebookView = { tab: LoreTab; selectedId: string; selectedIndex: number };
 
-export function LoreDiagnostics({ diagnostics }: { diagnostics: LoreDiagnostic[] }) {
-  useLocale();
-  const [page, setPage] = useState(0);
-  const last = Math.max(0, Math.ceil(diagnostics.length / pageSize) - 1);
-  const shown = Math.min(page, last);
-  if (diagnostics.length === 0) return null;
-  const label = t("lorebook_editor.compatibility_notices", { length: diagnostics.length });
-  return <WarningDetails label={label} title={label}>
-    {diagnostics.some(item => !item.code.startsWith('default_') && item.code !== 'invalid_card_instruction' && item.code !== 'duplicate_card_metadata') &&
-      <p>{t("lorebook_editor.unsupported_behavior_is_preserved_for_export_and")}</p>}
-    <ul className="warning-messages">{diagnostics.slice(shown * pageSize, (shown + 1) * pageSize).map((item, index) => (
-      <li key={index}>{formatMessage(item.localized ?? item.message)}{item.field && <small> ({item.field})</small>}</li>
-    ))}</ul>
-    {last > 0 && <LorePagination page={shown} last={last} change={setPage} />}
-  </WarningDetails>;
-}
-
-export function LorebookImport({ leadingAction, revision, busy, run }: { leadingAction: ReactNode; revision: number; busy: boolean; run: Run }) {
+export function LorebookImport({ leadingAction, revision, busy, run }: { leadingAction: ReactNode; revision: number; busy: boolean; run: RunCommand }) {
   useLocale();
   const [review, setReview] = useState<{ preview: LoreImportPreview; value: unknown; revision: number; requestId: string; filename: string } | null>(null);
   const [error, setError] = useState<MessageText>(''), [reading, setReading] = useState(false), [attempted, setAttempted] = useState(false);
@@ -125,7 +110,7 @@ function recoveredNumbers(draft?: DraftOf<'lorebooks'>) {
   return values;
 }
 
-export function LorebookEditor({ initial, recovered, currentRevision, busy, run, close, committed }: { initial: { id?: string; revision: number; data: Lorebook; startView?: LorebookView }; recovered?: DraftOf<'lorebooks'>; currentRevision: number; busy: boolean; run: Run; close: MouseEventHandler<HTMLButtonElement>; committed: (receipt: LibrarySaveReceipt, keepOpen: boolean, view: LorebookView) => void }) {
+export function LorebookEditor({ initial, recovered, currentRevision, busy, run, close, committed }: { initial: { id?: string; revision: number; data: Lorebook; startView?: LorebookView }; recovered?: DraftOf<'lorebooks'>; currentRevision: number; busy: boolean; run: RunCommand; close: MouseEventHandler<HTMLButtonElement>; committed: (receipt: LibrarySaveReceipt, keepOpen: boolean, view: LorebookView) => void }) {
   useLocale();
   const formId = useId();
   const confirmAction = useConfirmation();

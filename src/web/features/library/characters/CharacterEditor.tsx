@@ -1,3 +1,5 @@
+import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
+import type { SetupReturn } from '../../../workspace/library/library-navigation';
 import type { LibrarySaveReceipt } from '../LibraryDraft';
 import { SaveInPlaceShortcut, savesInPlace } from '../../../ui/editors/SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from '../../../ui/editors/editor-field-keys';
@@ -18,14 +20,14 @@ import { EditorTokenEstimates } from '../../../ui/editors/EditorTokenEstimate';
 import { EditorTabs } from '../../../ui/editors/EditorTabs';
 import { EditorActions } from '../../../ui/editors/EditorActions';
 import { CopyLibraryDraft, LibraryDraftNotice, useLibraryEditorDraft } from '../LibraryDraft';
-import type { DraftOf, SetupReturn } from '../library-draft';
+import type { DraftOf } from '../library-draft';
 import { readCharacterAlternateGreetings, characterLabel, maxAlternateGreetings, type LibraryCharacter, type LibrarySnapshot } from '../../../../shared/library';
 import type { TagPolicy, TagReview } from '../../../../shared/tags';
 import { ApiError, api } from '../../../platform/api';
 import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from '../../../ui/controls/Controls';
 import { TagChooser, TagImportActions, TagImportOptions } from './Tags';
 import { TagManager, type TagCommit } from './TagManager';
-import { sortLibraryRecords } from '../library-sorting';
+import { sortLibraryRecords } from '../../../workspace/library/library-sorting';
 
 const characterTabs = [
   ['profile', 'character_editor.profile'],
@@ -47,7 +49,7 @@ function editableCharacter(data: LibraryCharacter): LibraryCharacter {
   if (note.success) editable.depth_prompt = note.data;
   return editable;
 }
-export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: LibrarySnapshot; appearance: ChatPreviewAppearance; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (receipt: LibrarySaveReceipt, keepOpen: boolean, tab: CharacterTab, savedTags: readonly string[]) => void }) {
+export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: LibrarySnapshot; appearance: ChatPreviewAppearance; busy: boolean; run: RunCommand; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (receipt: LibrarySaveReceipt, keepOpen: boolean, tab: CharacterTab, savedTags: readonly string[]) => void }) {
   useLocale();
   const formId = useId();
   const [activeTab, setActiveTab] = useState<CharacterTab>(initial.startTab ?? 'profile');

@@ -1,5 +1,6 @@
-import { useBackupManagement } from '../backups/useBackupManagement';
-import { BackupNotices, BackupSettings, BackupDialogs } from '../backups/BackupSettings';
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
+import { useBackupManagement } from './backups/useBackupManagement';
+import { BackupNotices, BackupSettings, BackupDialogs } from './backups/BackupSettings';
 import { settingsCategories, useSettingsNavigation } from './useSettingsNavigation';
 import { finishEditorFieldOnEnter } from '../../ui/editors/editor-field-keys';
 import { t, message as msg, useLocale } from '../../localization/localization';
@@ -31,7 +32,7 @@ export function ApplicationSettings({ desktop, serverConnection, serverUnavailab
   signingOutDisabled: boolean;
   presetRevision: number;
   presetCatalog?: string;
-  runCommand: (action: () => Promise<unknown>) => Promise<boolean>;
+  runCommand: RunCommand;
   onDataCommandRecoveryChange: (recovering: boolean) => void;
   appearance: SettingsAutosave<Appearance, AppearanceStatus>;
   chatBehavior: SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>;

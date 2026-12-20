@@ -1,10 +1,11 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import type { LibraryEditorSession } from './useLibraryEditorSession';
-import type { LibraryNotice, Run } from './library-editing';
+import type { LibraryNotice } from './library-editing';
 import { lazy, Suspense } from 'react';
 import { LibraryEditor } from './LibraryEditor';
 import { StaleLibraryDraft } from './LibraryDraft';
 import { t, message as msg, useLocale } from '../../localization/localization';
-import { sortLibraryRecords } from './library-sorting';
+import { sortLibraryRecords } from '../../workspace/library/library-sorting';
 import type { ChatPreviewAppearance } from '../../ui/text/ChatTextPreview';
 import type { LibrarySnapshot } from '../../../shared/library';
 import { CharacterEditor } from './characters/CharacterEditor';
@@ -20,7 +21,7 @@ type Props = {
   appearance: ChatPreviewAppearance;
   filters: string[];
   busy: boolean;
-  run: Run;
+  run: RunCommand;
   setWarning: (notice: LibraryNotice) => void;
 };
 

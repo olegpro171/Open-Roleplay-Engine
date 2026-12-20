@@ -1,3 +1,4 @@
+import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LibrarySnapshot } from '../../../../shared/library';
 import { canonicalTagName, normalizeTagName, tagLimits, type Tag } from '../../../../shared/tags';
@@ -14,7 +15,7 @@ import { TagPagination } from './TagPagination';
 
 export type TagCommit = (before: number, after: number, snapshot: LibrarySnapshot, deletedIds?: ReadonlySet<string>) => void;
 type Props = {
-  library: LibrarySnapshot; busy: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>;
+  library: LibrarySnapshot; busy: boolean; run: RunCommand;
   committed?: TagCommit; close: () => void;
 };
 type NameDraft = { name: string; target?: { id: string; revision: number } };

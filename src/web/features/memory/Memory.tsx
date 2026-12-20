@@ -1,5 +1,6 @@
-import type { Run, MemoryBehavior } from './memory-types';
-import { MemorySettings, useMemorySettings } from './MemorySettings';
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
+import type { OutcomeReceipts } from '../../workspace/sync/useAcknowledgedOutcomes';
+import { type MemoryBehavior, MemorySettings, useMemorySettings } from './MemorySettings';
 import { MemoryOverview, useMemoryPlan } from './MemoryOverview';
 import { SummaryDeletionReview, useSummaryDeletion } from './SummaryDeletionReview';
 import { InlineNotice, NoticeDismiss } from '../../ui/InlineNotice';
@@ -24,7 +25,6 @@ import { MemoryCoverage } from './MemoryCoverage';
 import { MemoryHistory } from './MemoryHistory';
 import { RefusalReview } from './RefusalReview';
 import { SummaryFiles } from './SummaryFiles';
-import type { OutcomeReceipts } from '../story/composer/ComposerNotices';
 
 const RepairReview = lazy(() => import('./RepairReview').then(module => ({ default: module.RepairReview })));
 
@@ -40,7 +40,7 @@ type Props = {
   snapshot: MemorySnapshot;
   library: LibrarySnapshot;
   busy: boolean;
-  run: Run;
+  run: RunCommand;
   editPreset: (id: string) => void;
   editPricing: (id: string) => void;
   openPins: () => void;

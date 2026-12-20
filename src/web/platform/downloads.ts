@@ -1,9 +1,9 @@
 import { preparedDownloadSchema } from '../../shared/downloads';
-import { LocalizedError, message } from '../localization/localization';
+import { MessageError, message } from '../../shared/localization';
 
 export function startDownload(value: unknown): void {
   const parsed = preparedDownloadSchema.safeParse(value);
-  if (!parsed.success) throw new LocalizedError(message('errors.download_failed'));
+  if (!parsed.success) throw new MessageError(message('errors.download_failed'));
   const link = document.createElement('a');
   link.href = parsed.data.url;
   link.download = parsed.data.filename;

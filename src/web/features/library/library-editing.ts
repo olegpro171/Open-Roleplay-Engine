@@ -1,8 +1,8 @@
-import type { MessageText } from '../../localization/localization';
+import type { SetupReturn } from '../../workspace/library/library-navigation';
+import { type MessageText, t } from '../../localization/localization';
 import type { PromptEditorTab } from './presets/PromptEditor';
 import { defaultConnection } from './connections/connection-form';
 import { newLibraryLabel } from '../../localization/localization-labels';
-import { t } from '../../localization/localization';
 import type { ConnectionRecord } from '../../../shared/contracts';
 import { defaultPrompt, markerLabel, type LibraryCharacter, type LibraryPersona, type LibraryKind, type LibrarySnapshot, type PromptPreset } from '../../../shared/library';
 import type { ConnectionTab } from './connections/ConnectionFields';
@@ -11,12 +11,9 @@ import type { ContextPreset } from '../../../shared/context';
 import { newContextPresetDefaults } from '../../../shared/default-context-preset';
 import { newLorebook, type Lorebook } from '../../../shared/lorebook';
 import type { LorebookView } from './lorebooks/LorebookEditor';
-import type { SetupReturn } from './library-draft';
 
 export type LibraryNotice = { message: MessageText; returnFocus?: HTMLElement | null };
-export type Run = (action: () => Promise<unknown>) => Promise<boolean>;
 export type LibraryRecord = LibraryCharacter | LibraryPersona | PromptPreset | ConnectionRecord | ContextPreset | Lorebook;
-export type LibraryCategory = LibraryKind | 'chats';
 
 export type LibraryEditorView = { kind: 'characters'; tab: CharacterTab } | { kind: 'lorebooks'; view: LorebookView }
   | { kind: 'connections'; tab: ConnectionTab } | { kind: 'prompts'; tab: PromptEditorTab };

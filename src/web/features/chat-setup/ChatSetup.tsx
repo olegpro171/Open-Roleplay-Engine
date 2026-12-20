@@ -1,3 +1,6 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
+import type { LibraryTarget } from '../../workspace/library/library-navigation';
+import { sameDraftValue } from '../../ui/editors/same-draft-value';
 import { ReadFailure } from '../../ui/InlineNotice';
 import { CacheInputLimit, cacheSetup, hasLimitDraft, MemoryModeField } from '../../workspace/context/MemoryModeField';
 import { hasPromptMarker } from '../../../shared/library';
@@ -13,9 +16,7 @@ import { ChatWorkspace } from '../../workspace/ChatWorkspace';
 import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from '../../ui/controls/Controls';
 import { useWarnOnEditorLeave, type useEditorLeaveGuard } from '../../ui/editors/EditorLeaveGuard';
 import { Icon } from '../../ui/Icon';
-import type { LibraryTarget } from '../library/library-navigation';
-import { sameDraftValue } from '../library/library-draft';
-import { sortLibraryRecords } from '../library/library-sorting';
+import { sortLibraryRecords } from '../../workspace/library/library-sorting';
 import { errorText, formatMessage, message as msg, t, useLocale, type MessageText } from '../../localization/localization';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from '../../workspace/context/MemoryCleanupReview';
 import { ConditionWarning, WarningDetails } from '../../ui/dialogs/WarningDialog';
@@ -56,7 +57,7 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   library: LibrarySnapshot;
   busy: boolean;
   working: boolean;
-  run: (action: () => Promise<unknown>) => Promise<boolean>;
+  run: RunCommand;
   sidebar: ReactNode;
   addConnection: () => void;
   returnToChat: () => void;

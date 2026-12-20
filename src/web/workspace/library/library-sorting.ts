@@ -1,12 +1,12 @@
+import type { LibraryCategory } from './library-navigation';
 import { t, locale } from '../../localization/localization';
 import { z } from 'zod';
 import type { LibraryDates, LibraryKind, LibrarySnapshot } from '../../../shared/library';
 
-export type LibrarySection = LibraryKind | 'chats';
 export const librarySortSchema = z.enum(['name-asc', 'name-desc', 'created-desc', 'created-asc', 'updated-desc', 'updated-asc', 'message-desc', 'message-asc']);
 export type LibrarySort = z.infer<typeof librarySortSchema>;
 
-export function sortOptions(section: LibrarySection) {
+export function sortOptions(section: LibraryCategory) {
   return [
     { value: 'name-asc', label: t("library-sorting.name_a_z") },
     { value: 'name-desc', label: t("library-sorting.name_z_a") },
@@ -21,11 +21,11 @@ export function sortOptions(section: LibrarySection) {
   ];
 }
 
-export function defaultLibrarySort(section: LibrarySection): LibrarySort {
+export function defaultLibrarySort(section: LibraryCategory): LibrarySort {
   return section === 'chats' ? 'message-desc' : 'created-desc';
 }
 
-export function readLibrarySort(section: LibrarySection): LibrarySort {
+export function readLibrarySort(section: LibraryCategory): LibrarySort {
   try {
     const result = librarySortSchema.safeParse(localStorage.getItem(`roleplay-library-sort-${section}`));
     if (result.success && sortOptions(section).some(option => option.value === result.data)) return result.data;

@@ -1,3 +1,4 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../../../shared/contracts';
@@ -10,7 +11,7 @@ import { api } from '../../platform/api';
 import { t, useLocale } from '../../localization/localization';
 
 export function RefusalReview({ snapshot, locked, run }: {
-  snapshot: MemorySnapshot; locked: boolean; run: (action: () => Promise<unknown>) => Promise<boolean>;
+  snapshot: MemorySnapshot; locked: boolean; run: RunCommand;
 }) {
   useLocale();
   const findings = useMemo(() => refusalFindings(snapshot.context), [snapshot.context]);

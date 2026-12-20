@@ -1,16 +1,17 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
+import { LibraryCard } from '../../workspace/library/LibraryCard';
+import type { LibraryDestination, SetupLibrary } from '../../workspace/library/library-navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { resolveChatDefaults, type ChatDefaultsStatus } from '../../../shared/chat-defaults';
 import type { LibrarySnapshot } from '../../../shared/library';
 import { characterDropdownOptions, personaDropdownOptions, type ChatParticipantsValue } from '../../workspace/ChatParticipants';
 import { Dropdown } from '../../ui/controls/Controls';
 import { Icon } from '../../ui/Icon';
-import type { LibraryDestination, SetupLibrary } from '../library/library-navigation';
-import { LibraryCard } from '../library/LibraryCard';
 import { PictureSquare } from '../../ui/files/Pictures';
-import { TranscriptImport } from './TranscriptImport';
+import { TranscriptImport } from '../../workspace/TranscriptImport';
 import { locale, message as msg, t, useLocale } from '../../localization/localization';
 import { useConfirmation } from '../../ui/dialogs/Confirmation';
-import { sortLibraryRecords } from '../library/library-sorting';
+import { sortLibraryRecords } from '../../workspace/library/library-sorting';
 import { libraryLabel } from '../../localization/localization-labels';
 import { useCreateChat } from './useCreateChat';
 
@@ -24,7 +25,7 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
   defaults: ChatDefaultsStatus;
   busy: boolean;
   pendingTurnEdit: boolean;
-  run: (action: () => Promise<unknown>) => Promise<boolean>;
+  run: RunCommand;
   openLibrary: (destination: LibraryDestination) => void;
   openChat: (id: string, destination: 'story' | 'settings') => void;
   selections: NewChatSelections;

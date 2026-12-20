@@ -1,3 +1,4 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { useRef } from 'react';
 import type { createChatSchema } from '../../../shared/library';
 import type { z } from 'zod';
@@ -5,7 +6,7 @@ import { api } from '../../platform/api';
 import { locale } from '../../localization/localization';
 
 export function useCreateChat(
-  run: (action: () => Promise<unknown>) => Promise<boolean>,
+  run: RunCommand,
   created: (id: string, destination: 'story' | 'settings') => void,
 ) {
   const submitting = useRef(false);

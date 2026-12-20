@@ -1,3 +1,4 @@
+import { sameDraftValue } from '../../ui/editors/same-draft-value';
 import { RecordEditorForm, type RecordEditorProps } from './RecordEditorForm';
 import { PromptEditor, type PromptEditorTab } from './presets/PromptEditor';
 import { t, useLocale } from '../../localization/localization';
@@ -10,7 +11,6 @@ import { ContextPresetFields } from './presets/ContextPresetFields';
 import { EditorNameField, EstimatedEditorTextarea } from '../../ui/editors/LibraryEditorFields';
 import { EditorTokenEstimates } from '../../ui/editors/EditorTokenEstimate';
 import { useNumberDraft } from '../../ui/controls/Controls';
-import { sameDraftValue } from './library-draft';
 
 type Props = RecordEditorProps<'contexts' | 'prompts' | 'personas'> & {
   connections: Saved<Connection>[];

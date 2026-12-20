@@ -1,5 +1,5 @@
-import { Icon } from '../../ui/Icon';
-import { locale, useLocale } from '../../localization/localization';
+import { Icon } from '../../../ui/Icon';
+import { locale, useLocale } from '../../../localization/localization';
 
 export type BackupFileInfo = Pick<File, 'name' | 'size'>;
 

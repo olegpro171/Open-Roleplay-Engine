@@ -1,4 +1,6 @@
-import type { LibraryNotice, Run, LibraryCategory } from './library-editing';
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
+import type { LibraryCategory } from '../../workspace/library/library-navigation';
+import type { LibraryNotice } from './library-editing';
 import { useRef } from 'react';
 import { LibraryCreateButton } from './LibraryHeader';
 import { readImportedPrompt } from './presets/import-prompt';
@@ -8,7 +10,7 @@ import { type MessageText, LocalizedError, errorText, t, message as msg, useLoca
 import { newLibraryLabel } from '../../localization/localization-labels';
 import { newId } from '../../platform/uuid';
 import type { LibrarySnapshot } from '../../../shared/library';
-import { TranscriptImport } from '../chat-setup/TranscriptImport';
+import { TranscriptImport } from '../../workspace/TranscriptImport';
 import { CharacterImport } from './characters/CharacterImport';
 import type { ConnectionFileAction } from './connections/ConnectionFileDialog';
 import { api, ApiError } from '../../platform/api';
@@ -22,7 +24,7 @@ type Props = {
   library: LibrarySnapshot;
   editorOpen: boolean;
   busy: boolean;
-  run: Run;
+  run: RunCommand;
   create: () => void;
   openNewChat: () => void;
   openChat: (id: string, destination: 'settings') => void;

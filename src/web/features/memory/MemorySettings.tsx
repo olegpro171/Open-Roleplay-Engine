@@ -1,8 +1,10 @@
-import type { Run, MemoryBehavior } from './memory-types';
+import { type ChatBehaviorStatus, defaultChatBehavior } from '../../../shared/chat-behavior';
+import type { SettingsAutosave } from '../../workspace/sync/settings-autosave';
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { flushSync } from 'react-dom';
 import { activeMemoryMode } from '../../../shared/memory-mode';
 import { CacheInputLimit, cacheSetup, hasLimitDraft, MemoryModeField } from '../../workspace/context/MemoryModeField';
-import { sortLibraryRecords } from '../library/library-sorting';
+import { sortLibraryRecords } from '../../workspace/library/library-sorting';
 import { t, useLocale } from '../../localization/localization';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from '../../workspace/context/MemoryCleanupReview';
 import { useId, useRef, useState } from 'react';
@@ -11,8 +13,9 @@ import type { LibrarySnapshot } from '../../../shared/library';
 import { api } from '../../platform/api';
 import { Dropdown, NumberDraftContext, NumberInput, useNumberDraft } from '../../ui/controls/Controls';
 import { Icon } from '../../ui/Icon';
-import { defaultChatBehavior } from '../../../shared/chat-behavior';
 import { SettingsSaveStatus, useSettingsState } from '../../workspace/sync/useSettingsAutosave';
+
+export type MemoryBehavior = SettingsAutosave<ChatBehaviorStatus['settings'], ChatBehaviorStatus>;
 
 // Keep each local choice until the saved value catches up or the owner reverts it.
 function useMemorySetting<T>(saved: T) {
@@ -21,8 +24,7 @@ function useMemorySetting<T>(saved: T) {
   return [override === undefined ? saved : override, (value: T) => setOverride(value === saved ? undefined : value)] as const;
 }
 
-
-export function useMemorySettings(snapshot: MemorySnapshot, behavior: MemoryBehavior, run: Run) {
+export function useMemorySettings(snapshot: MemorySnapshot, behavior: MemoryBehavior, run: RunCommand) {
   const reviewMemoryCleanup = useMemoryCleanup(run, snapshot.id);
   const retryHelpId = useId();
   const retryControls = useRef<HTMLFieldSetElement>(null);

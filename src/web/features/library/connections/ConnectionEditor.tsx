@@ -1,3 +1,4 @@
+import { sameDraftValue } from '../../../ui/editors/same-draft-value';
 import { RecordEditorForm, type RecordEditorProps } from '../RecordEditorForm';
 import { ConnectionFields, type ConnectionTab } from './ConnectionFields';
 import { ConnectionTools } from './ConnectionTools';
@@ -12,7 +13,7 @@ import { ConnectionFieldError, connectionParameterDraft, recoverConnectionParame
 import { parsePricing, pricingDraft } from './connection-pricing-draft';
 import { revealFieldDisclosures } from '../../../ui/editors/LibraryEditorFields';
 import { useNumberDraft } from '../../../ui/controls/Controls';
-import { sameDraftValue, type DraftOf } from '../library-draft';
+import type { DraftOf } from '../library-draft';
 
 type Props = RecordEditorProps<'connections'> & { desktop: boolean };
 type ContextWindowSource = DraftOf<'connections'>['contextWindowSource'];

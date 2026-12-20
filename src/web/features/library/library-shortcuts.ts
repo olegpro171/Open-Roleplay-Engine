@@ -1,18 +1,11 @@
+import type { LibraryCategory } from '../../workspace/library/library-navigation';
 import { useEffect, type RefObject } from 'react';
 import { actionModifierHeld, actionShortcut, shortcutFocusScope } from '../../platform/input/action-shortcuts';
-import type { LibraryKind } from '../../../shared/library';
 
 export const sectionKeys = {
   chats: 'C', characters: 'H', personas: 'P', lorebooks: 'L',
   prompts: 'R', connections: 'O', contexts: 'M',
-} as const satisfies Record<LibraryKind | 'chats', string>;
-
-export function cardShortcutProps(index?: number) {
-  if (index === undefined || index >= 10) return {};
-  const digit = (index + 1) % 10;
-  const keys = 'Shift+' + digit;
-  return { 'aria-keyshortcuts': actionShortcut(keys) + ' ' + keys, 'data-card-hint': '⇧' + digit };
-}
+} as const satisfies Record<LibraryCategory, string>;
 
 const libraryPopup = 'dialog[open], [role="menu"], [role="listbox"], .tag-filter-panel';
 

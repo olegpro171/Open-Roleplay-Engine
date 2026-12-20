@@ -1,3 +1,4 @@
+import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
 import { DisclosureSummary } from '../../../ui/DisclosureSummary';
 import { LibrarySearchField } from '../../../ui/controls/LibrarySearchField';
 import { TagManager } from './TagManager';
@@ -11,7 +12,6 @@ import { createPortal } from 'react-dom';
 import type { LibrarySnapshot } from '../../../../shared/library';
 import { canonicalTagName, tagLimits, type Tag, type TagPolicy, type TagReview } from '../../../../shared/tags';
 
-type Run = (action: () => Promise<unknown>) => Promise<boolean>;
 
 export function TagChips({ tags, selected, remove, catalog }: { catalog?: ReadonlyMap<string, Tag>; tags: Tag[]; selected: readonly string[]; remove?: (id: string) => void }) {
   useLocale();
@@ -65,7 +65,7 @@ export function TagChooser({ tags, selected, change, label, disabled = false, sh
     ? <div className="tag-chooser" role="group" aria-label={label} aria-disabled={disabled || undefined}><div className="tag-chooser-title">{label}</div>{controls}</div>
     : <fieldset className="tag-chooser" disabled={disabled}><legend>{label}</legend>{controls}</fieldset>;
 }
-export function TagFilterMenu({ library, busy, run, selected, change }: { library: LibrarySnapshot; busy: boolean; run: Run; selected: string[]; change: (ids: string[]) => void }) {
+export function TagFilterMenu({ library, busy, run, selected, change }: { library: LibrarySnapshot; busy: boolean; run: RunCommand; selected: string[]; change: (ids: string[]) => void }) {
   useLocale();
   const [open, setOpen] = useState(false), [manager, setManager] = useState(false);
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);

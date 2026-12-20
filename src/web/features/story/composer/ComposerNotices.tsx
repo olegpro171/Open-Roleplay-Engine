@@ -1,3 +1,4 @@
+import { useAcknowledgedOutcomes, type OutcomeId } from '../../../workspace/sync/useAcknowledgedOutcomes';
 import { InlineNotice, NoticeDismiss } from '../../../ui/InlineNotice';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { datasetEpoch } from '../../../platform/api';
@@ -9,7 +10,7 @@ const recoverySources = ['turn-edit', 'unconfirmed-send', 'draft-review', 'conti
 type RecoverySource = typeof recoverySources[number];
 type CollapsedWarnings = Partial<Record<RecoverySource, string>>;
 type NoticeIdentity =
-  | { kind: 'outcome'; id: 'regeneration' | 'preparation' | 'guidance'; occurrence: string; dismissShared?: () => void }
+  | (OutcomeId & { kind: 'outcome'; dismissShared?: () => void })
   | { kind: 'warning'; id: RecoverySource; occurrence?: string }
   | { kind: 'progress'; id: 'author-note-delay' | 'awaiting-send' };
 
@@ -44,47 +45,6 @@ function saveWarning(scope: string | null, id: RecoverySource, occurrence: strin
 }
 
 type Outcome = Extract<ComposerNotice, { kind: 'outcome' }>;
-type OutcomeId = Pick<Outcome, 'id' | 'occurrence'>;
-export type OutcomeReceipts = ReturnType<typeof useAcknowledgedOutcomes>;
-function outcomeKey(scope: string, notice: OutcomeId) {
-  return `${scope}${notice.id}:${notice.occurrence}`;
-}
-
-function useAcknowledgedOutcomes(scope: string | null) {
-  // Each attempt has its own receipt. A delayed dismissal in another tab
-  // cannot overwrite the acknowledgement of a newer attempt.
-  const [acknowledged] = useState(() => new Map<string, boolean>());
-  const [, refreshOutcomes] = useState(0);
-  useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key !== null && !acknowledged.has(event.key)) return;
-      if (event.storageArea !== localStorage) return;
-      if (event.key === null) acknowledged.clear();
-      else acknowledged.delete(event.key);
-      refreshOutcomes(value => value + 1);
-    };
-    window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
-  }, [acknowledged]);
-
-  function has(notice: OutcomeId) {
-    if (!scope) return false;
-    const key = outcomeKey(scope, notice);
-    if (!acknowledged.has(key)) {
-      try { acknowledged.set(key, localStorage.getItem(key) === '1'); }
-      catch { acknowledged.set(key, false); }
-    }
-    return acknowledged.get(key) === true;
-  }
-  function acknowledge(notice: OutcomeId) {
-    if (!scope) return;
-    const key = outcomeKey(scope, notice);
-    try { localStorage.setItem(key, '1'); } catch { /* Keep the acknowledgement in memory. */ }
-    acknowledged.set(key, true);
-    refreshOutcomes(value => value + 1);
-  }
-  return { has, acknowledge };
-}
 
 export function useComposerNotices(
   branchId: string | null, notices: ComposerNotice[], connected: boolean, resolved: Record<RecoverySource, boolean>,

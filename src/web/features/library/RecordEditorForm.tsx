@@ -1,5 +1,6 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { type ReactNode, useId, type FormEvent, type MouseEventHandler } from 'react';
-import type { LibraryEditing, LibraryEditorView, Run } from './library-editing';
+import type { LibraryEditing, LibraryEditorView } from './library-editing';
 import { type LibrarySaveReceipt, CopyLibraryDraft, LibraryDraftNotice, useLibraryEditorDraft } from './LibraryDraft';
 import { SaveInPlaceShortcut, savesInPlace } from '../../ui/editors/SaveInPlaceShortcut';
 import { finishEditorFieldOnEnter } from '../../ui/editors/editor-field-keys';
@@ -19,7 +20,7 @@ export type RecordEditorProps<Kind extends RecordDraft['kind']> = {
   recovered?: DraftOf<Kind>;
   currentRevision: number;
   busy: boolean;
-  run: Run;
+  run: RunCommand;
   close: MouseEventHandler<HTMLButtonElement>;
   committed: (receipt: LibrarySaveReceipt, keepOpen: boolean, view?: LibraryEditorView) => void;
 };

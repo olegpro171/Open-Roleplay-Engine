@@ -1,3 +1,4 @@
+import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { ReadFailure } from '../../ui/InlineNotice';
 import { useBranchReads } from '../../workspace/sync/retained-reads';
 import { useRetainedRead } from '../../workspace/sync/useRetainedRead';
@@ -57,7 +58,7 @@ type SummaryInspectionProps = {
 } | {
   historical: false; initialSearch: SummarySearchTarget | null; reportDirty: (node: SummaryNode | null) => void;
   locked: boolean; saved: (ref: SummaryRef) => void;
-  run: (action: () => Promise<unknown>) => Promise<boolean>; previewDelete: (node: SummaryNode) => void;
+  run: RunCommand; previewDelete: (node: SummaryNode) => void;
 });
 
 export function SummaryInspection({ initialSearch, reportDirty, snapshot, node, historical, selected, locked, inspect, saved, run, previewDelete, turnIds }: SummaryInspectionProps) {

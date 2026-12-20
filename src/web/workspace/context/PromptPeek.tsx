@@ -1,3 +1,4 @@
+import { LoreDiagnostics } from './LoreDiagnostics';
 import { requestMessages, requestParameters, type WireMessage } from '../../../shared/chatgpt';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { CopyText, promptText } from '../../ui/CopyText';
@@ -14,7 +15,6 @@ import { Icon } from '../../ui/Icon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PromptEntry, RequestPreview, RequestEstimate } from '../../../shared/contracts';
 import { requestEstimate } from '../../../shared/contracts';
-import { LoreDiagnostics } from '../../features/library/lorebooks/LorebookEditor';
 import { WarningMessages } from '../../ui/dialogs/WarningDialog';
 
 const loreDisclosureKey = 'ore-prompt-peek-lore-open';

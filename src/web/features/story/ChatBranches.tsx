@@ -13,7 +13,7 @@ import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
 import { errorText, locale, message, t, useLocale, type MessageText } from '../../localization/localization';
 import { newId } from '../../platform/uuid';
 import { chatGroupId } from '../../workspace/chat-selection';
-import { TranscriptImport } from '../chat-setup/TranscriptImport';
+import { TranscriptImport } from '../../workspace/TranscriptImport';
 
 type Fork = { id: string; ordinal: number };
 type Edit =
