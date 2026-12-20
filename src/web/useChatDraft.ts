@@ -115,6 +115,7 @@ class ChatDrafts {
         text, edit, baseRevision: expectedDraft, dismissSuggestionId,
       }, AbortSignal.timeout(8000)));
       if (this.active) this.observe(id, entry, result);
+      return result.revision;
     } catch (error) {
       void this.refresh(id);
       throw error;

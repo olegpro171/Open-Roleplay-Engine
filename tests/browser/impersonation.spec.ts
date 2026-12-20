@@ -739,6 +739,9 @@ test('keeps the suggestion open after a failed draft save and closes it after a 
   await expect(composer).toHaveValue('The lantern flickers. 🕯');
   const saved = await page.request.get(`/api/chats/${f.chatId}/draft`).then(response => response.json());
   expect(saved.text).toBe('The lantern flickers. 🕯');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(composer).toHaveValue('');
+  await expect(panel).toBeHidden();
   expect((await f.state()).turns).toHaveLength(1);
   expect(await f.calls()).toHaveLength(1);
 });
@@ -785,6 +788,10 @@ test('keeps the previous draft visible during Edit confirmation and preserves ne
   await expect(composer).toHaveValue(replacement);
   expect(await composer.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd])).toEqual([2, 6]);
   await expect.poll(async () => (await readDraft()).text).toBe(replacement);
+  await composer.press('ControlOrMeta+z');
+  await expect(composer).toHaveValue(guidance);
+  await composer.press('ControlOrMeta+Shift+z');
+  await expect(composer).toHaveValue(replacement);
 });
 
 test('opens a long suggestion at its editable end in one frame even when Story refresh is delayed', async ({ page }) => {

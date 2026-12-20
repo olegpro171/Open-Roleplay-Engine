@@ -44,8 +44,20 @@ export function resetTextUndo(field: TextField): History {
 
 function historyFor(field: TextField): History {
   const history = histories.get(field);
-  // A loaded draft or programmatic replacement starts a fresh history.
+  // An untracked value change, such as loading a draft, starts a fresh history.
   return history?.current.value === field.value ? history : resetTextUndo(field);
+}
+
+/** Commit in the layout effect after React updates the field, before focus checks its history. */
+export function beginTextReplacement(field: TextField) {
+  const history = historyFor(field);
+  const before = read(field);
+  return () => {
+    // The same field may have been reused for a different document while saving.
+    if (histories.get(field) !== history) return;
+    history.current = read(field);
+    record(history, before, history.current);
+  };
 }
 
 function kindOf(inputType: string, before: TextState): EditKind | undefined {

@@ -71,6 +71,7 @@ import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { ChatMessage } from './ChatMessage';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ChatTextarea, focusComposerAtEnd, focusSearchRange, readComposerPosition, restoreComposerPosition } from './ChatTextarea';
+import { beginTextReplacement } from './text-undo';
 import { ChatDetailsTarget, ChatWorkspace, useEscapeAction } from './ChatWorkspace';
 import { ChatCharacterPortrait } from './Pictures';
 import { StorySkeleton, WorkspaceNavigationSkeleton } from './StorySkeleton';
@@ -264,15 +265,18 @@ export function App() {
   const [awaitingSend, setAwaitingSend] = useState<{ chatId: string; showNotice: boolean } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const composerForm = useRef<HTMLFormElement>(null);
-  const suggestionFocus = useRef<{ field: HTMLTextAreaElement; localEditId: string } | null>(null);
+  const suggestionFocus = useRef<{
+    field: HTMLTextAreaElement; localEditId: string; revision: number; recordReplacement: () => void;
+  } | null>(null);
   useLayoutEffect(() => {
     const request = suggestionFocus.current;
     suggestionFocus.current = null;
-    if (!request || request.localEditId !== drafts.localEditId) return;
+    if (!request || request.localEditId !== drafts.localEditId || request.revision !== drafts.savedRevision) return;
     const { field } = request;
     if (!field.isConnected || field.form !== composerForm.current) return;
+    request.recordReplacement();
     focusComposerAtEnd(field);
-  }, [appliedSuggestionId, drafts.localEditId]);
+  }, [appliedSuggestionId, drafts.localEditId, drafts.savedRevision]);
   const observeEditHeader = useCallback((header: HTMLDivElement | null) => {
     const field = header?.parentElement;
     if (!header || !field) return;
@@ -899,13 +903,15 @@ export function App() {
     if (!snapshot || !suggestion || base === null || !localEditId || busy) return;
     const id = snapshot.id;
     const field = composerForm.current?.elements.namedItem('turn-input');
+    const replacement = field instanceof HTMLTextAreaElement
+      ? { field, localEditId, recordReplacement: beginTextReplacement(field) } : null;
     setApplyingSuggestion({ chatId: id, attempt: suggestion, draft, localEditId });
     setBusy(true);
     setFailure(null);
     try {
-      await drafts.replace(id, text, base, suggestion.id);
+      const revision = await drafts.replace(id, text, base, suggestion.id);
       if (datasetChanged()) return;
-      if (selectedChat.current === id && field instanceof HTMLTextAreaElement) suggestionFocus.current = { field, localEditId };
+      if (selectedChat.current === id && replacement) suggestionFocus.current = { ...replacement, revision };
       setAppliedSuggestionId(suggestion.id);
     } catch (error) {
       if (selectedChat.current === id) setFailure({ kind: 'action', message: errorText(error) });
