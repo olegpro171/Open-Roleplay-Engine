@@ -146,7 +146,8 @@ for (const width of [1440, 390]) test(`keeps the transcript anchored when switch
     const longText = 'I listen to the wind rising outside.\n'.repeat(24);
     await draft.fill(longText);
     await expect.poll(bottomGap).toBeLessThan(2);
-    await edit.click();
+    // A click retry during composer reflow must not scroll on the reader's behalf.
+    await edit.click({ scroll: 'none' });
     await expect(editor).toHaveValue('The keeper waves.');
     await expect(page.getByText('Saving a history edit starts fresh lore activation history for this chat.')).toBeHidden();
     await expect.poll(bottomGap).toBeLessThan(2);
@@ -155,12 +156,12 @@ for (const width of [1440, 390]) test(`keeps the transcript anchored when switch
     await expect.poll(bottomGap).toBeLessThan(2);
 
     await draft.clear();
-    await edit.click();
+    await edit.click({ scroll: 'none' });
     await editor.fill(longText.trimEnd());
     await page.getByRole('button', { name: 'Save edit', exact: true }).click();
     await expect(draft).toHaveValue('');
     await expect.poll(bottomGap).toBeLessThan(2);
-    await edit.click();
+    await edit.click({ scroll: 'none' });
     await expect(editor).toHaveValue(longText.trimEnd());
     await expect.poll(bottomGap).toBeLessThan(2);
     await editor.press((await cancel.getAttribute('aria-keyshortcuts'))!);

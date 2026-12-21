@@ -220,22 +220,31 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   });
   expect((await composerPositions()).right).toBe(true);
   const bottomGap = () => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
+  const lastTurn = page.getByRole('article', { name: 'Turn 220', exact: true });
+  const editResponse = lastTurn.getByRole('button', { name: 'Edit response', exact: true });
+  const editTop = () => editResponse.evaluate(button => button.getBoundingClientRect().top);
   for (const width of [1380, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    await expect.poll(bottomGap).toBeLessThan(2);
+    const settledTop = await editTop();
     await composer.fill('\n\n\n\n\n');
     await expect.poll(bottomGap).toBeLessThan(2);
+    await expect.poll(editTop).toBeLessThan(settledTop);
     await composer.pressSequentially('Mira waits.');
     await expect.poll(bottomGap).toBeLessThan(2);
     await composer.fill('');
     await expect.poll(bottomGap).toBeLessThan(2);
-    const lastTurn = page.getByRole('article', { name: 'Turn 220', exact: true });
-    await lastTurn.getByRole('button', { name: 'Edit response', exact: true }).click();
+    await expect.poll(editTop).toBe(settledTop);
+    // Playwright can scroll a moving button into alignment on a click retry.
+    // The reader must be able to click it without leaving the bottom.
+    await editResponse.click({ scroll: 'none' });
     const editor = page.getByLabel('Edit assistant text');
     await expect(editor).toBeFocused();
     await expect(editor).toBeInViewport({ ratio: 1 });
     await expect.poll(bottomGap).toBeLessThan(2);
     await editor.fill(`${await editor.inputValue()} The lantern stays lit.`);
     await expect(editor).toHaveValue(/The lantern stays lit\.$/);
+    await expect.poll(bottomGap).toBeLessThan(2);
     await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
     await expect.poll(bottomGap).toBeLessThan(2);
   }
@@ -315,6 +324,7 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   await composer.clear();
   await expect.poll(() => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(2);
   await page.setViewportSize({ width: 760, height: 620 });
+  await expect.poll(() => transcript.evaluate(node => node.getBoundingClientRect().bottom)).toBe(620);
   await expect.poll(() => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(2);
 
   // A synthetic read-only snapshot exercises small summary boxes without paid model calls.

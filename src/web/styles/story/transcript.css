@@ -9,9 +9,9 @@
 }
 .transcript {
   position: absolute;
-  inset: 0;
-  inset-inline-end: calc(-1 * var(--story-side-gutter));
-  inset-block-end: calc(-1 * var(--composer-stack-height));
+  inset-block-start: 0;
+  inset-inline: 0 calc(-1 * var(--story-side-gutter));
+  block-size: var(--transcript-height, 100%);
   padding-block-start: 20px;
   padding-inline: var(--transcript-side-padding) calc(var(--transcript-side-padding) + var(--story-side-gutter));
   scroll-padding-block-end: var(--composer-stack-height);

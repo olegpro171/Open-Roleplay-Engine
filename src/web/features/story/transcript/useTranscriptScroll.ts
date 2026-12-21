@@ -40,14 +40,23 @@ export function useTranscriptScroll(chatId: string | null, content: unknown) {
     follow.rememberPosition(node);
     let width = node.clientWidth;
     let height = node.clientHeight;
+    let viewportHeight: number | undefined;
     let footerHeight: number | undefined;
-    const syncFooterHeight = () => {
-      // Measure the space reserved by the composer and its notices. Extend the
-      // scrollport and its bottom padding together so the reading area stays clear.
-      const nextHeight = Math.max(0, conversation.getBoundingClientRect().bottom - frame.getBoundingClientRect().bottom);
-      if (nextHeight !== footerHeight) {
-        footerHeight = nextHeight;
-        frame.style.setProperty('--composer-stack-height', `${nextHeight}px`);
+    const syncLayout = () => {
+      // Native text replacement can briefly shrink the composer before the
+      // input event. Let only the padding depend on it. Growing the scrollport
+      // in that interval would clamp scrollTop and look like a manual scroll.
+      const bottom = conversation.getBoundingClientRect().bottom;
+      const bounds = frame.getBoundingClientRect();
+      const viewport = Math.max(0, bottom - bounds.top);
+      const footer = Math.max(0, bottom - bounds.bottom);
+      if (viewport !== viewportHeight) {
+        viewportHeight = viewport;
+        node.style.setProperty('--transcript-height', `${viewport}px`);
+      }
+      if (footer !== footerHeight) {
+        footerHeight = footer;
+        frame.style.setProperty('--composer-stack-height', `${footer}px`);
       }
     };
     const turns = () => Array.from(node.querySelectorAll<HTMLElement>('[data-turn-id]'));
@@ -69,10 +78,12 @@ export function useTranscriptScroll(chatId: string | null, content: unknown) {
       if (follow.readMovement(node) || forceAnchor) captureAnchor();
     };
     const restore = (trackMovement = true) => {
-      syncFooterHeight();
+      // A wider layout may already have clamped the reader to the end. Read
+      // it before a shorter viewport or taller footer extends the range again.
+      if (trackMovement) capture(false);
+      syncLayout();
       width = node.clientWidth;
       height = node.clientHeight;
-      if (trackMovement) capture(false);
       if (follow.following) follow.scrollToEnd(node);
       else if (anchor.current) {
         const savedAnchor = anchor.current;
@@ -85,14 +96,11 @@ export function useTranscriptScroll(chatId: string | null, content: unknown) {
           const offset = widthChanged || savedAnchor.offset >= rect.height
             ? rect.height * savedAnchor.progress : savedAnchor.offset;
           const adjustment = rect.top - node.getBoundingClientRect().top + offset;
-          if (adjustment !== 0) {
-            node.scrollTop += adjustment;
-            follow.rememberPosition(node);
-          }
+          if (adjustment !== 0) node.scrollTop += adjustment;
           if (widthChanged) captureAnchor();
         }
       }
-      if (!trackMovement && !follow.following) follow.rememberPosition(node);
+      if (!follow.following) follow.rememberPosition(node);
       updateLatestButton();
     };
     const onScroll = () => {
