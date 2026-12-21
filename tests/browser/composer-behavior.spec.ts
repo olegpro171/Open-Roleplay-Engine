@@ -265,10 +265,10 @@ test('keeps horizontal scrolling out of the chat composer', async ({ page, setAp
         await page.locator('form.composer').screenshot({ path: testInfo.outputPath(`composer-${theme}-${width}.png`) });
 
         await composer.fill('LongDraftWord'.repeat(200) + '\nMore text');
-        expect(await composer.evaluate(field => {
-          field.scrollTop = field.scrollHeight;
-          return field.scrollTop > 0 && field.scrollWidth === field.clientWidth;
-        }), `long draft in ${theme} at ${width}px`).toBe(true);
+        // The caret should reveal the final line with its padding intact.
+        await expect.poll(() => composer.evaluate(field => field.scrollHeight - field.scrollTop - field.clientHeight)).toBeLessThan(2);
+        expect(await composer.evaluate(field => field.scrollTop > 0 && field.scrollWidth === field.clientWidth),
+          `long draft in ${theme} at ${width}px`).toBe(true);
         await composer.fill('I wait for the last note to fade. From the back of the room, someone calls for another song.\n\nI turn toward the stage. The band is watching, ready for my cue.');
         await page.locator('form.composer').screenshot({ path: testInfo.outputPath(`expanded-${theme}-${width}.png`) });
         await composer.clear();

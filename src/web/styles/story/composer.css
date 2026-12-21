@@ -202,6 +202,8 @@
   resize: none;
   overflow-x: hidden;
   overflow-y: auto;
+  /* Reveal the whole last line, including its inset, when the caret moves to the end. */
+  scroll-padding-block-end: 8px;
 }
 /* Size the empty field to its one-line minimum even when a translated
    placeholder wraps. iOS keeps its existing shared scroll surface. */
