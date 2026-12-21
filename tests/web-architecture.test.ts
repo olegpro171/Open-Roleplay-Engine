@@ -5,7 +5,7 @@ import { normalizePath, parseSync } from 'vite';
 import { expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../src/web/', import.meta.url));
-const layers = ['platform', 'localization', 'ui', 'workspace', 'features', 'app'];
+const layers = ['platform', 'styles', 'localization', 'ui', 'workspace', 'features', 'app', 'main'];
 const moduleName = (path: string) => path.replace(/\.[jt]sx?$/, '');
 
 function references(file: string) {
@@ -37,11 +37,13 @@ it('keeps shared browser code independent of its consumers and features independ
   const violations: string[] = [];
   for (const [from, edges] of modules) {
     const [source, feature] = from.split('/');
+    if (!layers.includes(source)) violations.push(`${from} has no browser layer`);
     for (const { path } of edges) {
       const [target, otherFeature] = path.split('/');
-      const upward = layers.includes(source) && layers.indexOf(target) > layers.indexOf(source);
+      const outside = target === '..' && otherFeature !== 'shared' && otherFeature !== 'core';
+      const upward = layers.indexOf(target) > layers.indexOf(source);
       const siblings = source === 'features' && target === 'features' && feature !== otherFeature;
-      if (upward || siblings) violations.push(`${from} imports ${path}`);
+      if (outside || upward || siblings) violations.push(`${from} imports ${path}`);
     }
   }
   expect(violations).toEqual([]);

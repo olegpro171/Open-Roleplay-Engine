@@ -13,22 +13,30 @@ import { selectLibraryCategory } from './browser/library-card-helpers';
 async function measure(page: Page) {
   const session = await page.context().newCDPSession(page);
   await session.send('Performance.enable');
-  const scriptTime = async () => {
+  const timings = async () => {
     const { metrics } = await session.send('Performance.getMetrics');
-    const script = metrics.find(item => item.name === 'ScriptDuration');
-    if (!script) throw new Error('Missing Chromium script timing');
-    return script.value * 1000;
+    const milliseconds = (name: string) => {
+      const item = metrics.find(metric => metric.name === name);
+      if (!item) throw new Error(`Missing Chromium timing for ${name}`);
+      return item.value * 1000;
+    };
+    return {
+      script: milliseconds('ScriptDuration'), style: milliseconds('RecalcStyleDuration'), layout: milliseconds('LayoutDuration'),
+    };
   };
-  const samples = new Map<string, { elapsed: number; script: number }[]>();
+  type Sample = { elapsed: number; script: number; style: number; layout: number };
+  const samples = new Map<string, Sample[]>();
   async function time(name: string, work: () => Promise<void>, newDocument = false) {
-    // Chromium resets ScriptDuration when the page navigates.
-    const before = newDocument ? 0 : await scriptTime();
+    // Chromium reports cumulative times for the current document.
+    const before = newDocument ? { script: 0, style: 0, layout: 0 } : await timings();
     const start = performance.now();
     await work();
     const elapsed = performance.now() - start;
-    const script = await scriptTime() - before;
+    const after = await timings();
     const entries = samples.get(name) ?? [];
-    entries.push({ elapsed, script });
+    entries.push({
+      elapsed, script: after.script - before.script, style: after.style - before.style, layout: after.layout - before.layout,
+    });
     samples.set(name, entries);
   }
   const turns = page.locator('.transcript .turn');
@@ -122,6 +130,7 @@ async function measure(page: Page) {
   console.table([...samples].map(([action, values]) => ({
     action, samples: values.length,
     medianElapsedMs: median(values.map(v => v.elapsed)), medianScriptMs: median(values.map(v => v.script)),
+    medianStyleMs: median(values.map(v => v.style)), medianLayoutMs: median(values.map(v => v.layout)),
   })));
 }
 
@@ -129,7 +138,7 @@ const app = await startBrowserApp();
 try {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ baseURL: app.url, viewport: { width: 1380, height: 900 }, storageState: starterChatStorage(app.url) });
+    const page = await browser.newPage({ baseURL: app.url, locale: 'en-US', viewport: { width: 1380, height: 900 }, storageState: starterChatStorage(app.url) });
     const { chatId, write, state } = await setupScene(page);
     const { connectionId, characterId } = (await state()).settings;
     const stream = await write('/api/chats', { title: 'Stream sample', connectionId, characterId, promptId: 'default',
