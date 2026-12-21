@@ -239,11 +239,10 @@
   grid-template-columns: minmax(0,1fr);
   grid-template-rows: auto auto 1fr auto;
 }
-.suggestion-feedback { margin-block-start: 6px; overflow-y: auto; max-block-size: 8rem; min-block-size: 2rem; }
+.suggestion-feedback { margin-block-start: 10px; overflow-y: auto; max-block-size: 8rem; min-block-size: 2rem; }
 .suggestion-feedback > .inline-notice {
   margin: 0;
-  padding: 6px 10px;
-  gap: 2px;
+  row-gap: 8px;
   border-radius: 8px;
   background: var(--surface-low);
 }

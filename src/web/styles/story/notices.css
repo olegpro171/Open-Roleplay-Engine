@@ -37,7 +37,12 @@
   flex-shrink: 0;
   box-shadow: 0 2px 8px var(--shadow-soft);
 }
-.composer-notices > .inline-notice:has(> .notice-title + p + .notice-dismiss:last-child) { padding-block-end: 12px; }
+/* Keep the title inset and message gap when the title wraps past the dismiss button's height. */
+.composer-notices > .inline-notice:has(> .notice-title + p + .notice-dismiss:last-child) {
+  padding-block: 4px 16px;
+  & > .notice-title { padding-block: 12px; }
+  & > .notice-dismiss { align-self: center; }
+}
 .guidance-progress { grid-template-columns: minmax(0,1fr) fit-content(50%); padding: 5px 8px 5px 16px; }
 .guidance-progress p,div.inline-notice > p {
   margin: 0;
