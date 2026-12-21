@@ -1,5 +1,5 @@
 import { FadingLabel } from '../../ui/controls/FadingLabel';
-import { LoreDiagnostics } from './LoreDiagnostics';
+import { LoreInspection, LoreTokenTotal } from './LoreInspection';
 import { requestMessages, requestParameters, type WireMessage } from '../../../shared/chatgpt';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { CopyText, promptText } from '../../ui/CopyText';
@@ -10,9 +10,9 @@ import { openModal } from '../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 import { formatMessage, message, type MessageText } from '../../localization/localization';
 import { t, useLocale, locale } from '../../localization/localization';
-import { loreReasonLabel, placementLabel, stateLabel } from '../../localization/localization-labels';
+import { stateLabel } from '../../localization/localization-labels';
 import { Icon } from '../../ui/Icon';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { PromptEntry, RequestPreview, RequestEstimate } from '../../../shared/contracts';
 import { requestEstimate } from '../../../shared/contracts';
 import { WarningMessages } from '../../ui/dialogs/WarningDialog';
@@ -97,34 +97,6 @@ function PromptInputSummary({ request }: { request: RequestPreview }) {
   </div>;
 }
 
-export function LoreInspection({ request, historical = false }: { request: RequestPreview; historical?: boolean }) {
-  useLocale();
-  const [page, setPage] = useState(0);
-  const lore = request.lore;
-  const signature = lore ? `${lore.book.id}:${lore.book.revision}:${lore.epoch}:${lore.outcomes.map(outcome => outcome.id + outcome.status).join(',')}` : '';
-  useEffect(() => { setPage(0); }, [signature]);
-  if (lore === null) return <p className="small muted">{t("prompt_peek.no_lorebook_was_selected_for_this_request")}</p>;
-  if (!lore) return <p className="small muted">{historical ? t("prompt_peek.lore_metadata_is_unavailable_for_this_saved") : t("prompt_peek.no_lorebook_resolution_is_attached_to_this")}</p>;
-  if (lore.detailsAvailable) return <section className="lore-inspection" aria-label={t("prompt_peek.resolved_lore")}><h3>{t("prompt_peek.lore_2", { name: lore.book.name })}</h3><p className="small" role="status">{t("prompt_peek.loading_saved_lore_details")}</p></section>;
-  const admitted = lore.outcomes.filter(outcome => outcome.status === 'admitted').length;
-  const last = Math.max(0, Math.ceil(lore.outcomes.length / 50) - 1), shown = Math.min(page, last);
-  return <section className="lore-inspection" aria-label={t("prompt_peek.resolved_lore")}><h3>{t("prompt_peek.lore_2", { name: lore.book.name })}</h3><p className="small">{t("prompt_peek.book_revision_admitted_evaluated_estimated_tokens", { revision: lore.book.revision, admitted: admitted, length: lore.outcomes.length, value: lore.tokens.toLocaleString(locale()), value2: lore.pressure ? t("interface.pressure_exclusions_applied") : '' })}</p><p className="small muted">{historical ? t("prompt_peek.this_saved_resolution_retains_the_original_entry") : t("prompt_peek.resolved_against_original_recent_messages_including_unsent")}</p>
-    <LoreDiagnostics diagnostics={lore.diagnostics} />
-    {lore.outcomes.length === 0 && <p className="small muted">{t("prompt_peek.this_book_has_no_entries_to_evaluate")}</p>}
-    {lore.outcomes.slice(shown * 50, (shown + 1) * 50).map(outcome => <details className={`lore-outcome ${outcome.status}`} key={outcome.id}>
-      <DisclosureSummary>{t("prompt_peek.est", {
-        value: outcome.name || t("lorebook_editor.unnamed_entry"),
-        status: stateLabel(outcome.status),
-        value2: outcome.tokens.toLocaleString(locale()),
-      })}</DisclosureSummary>
-      <p className="small">{loreReasonLabel(outcome.reason)}</p>
-      {outcome.destination && <p className="small">{placementLabel(outcome.destination.placement)}, {stateLabel(outcome.destination.role)}{outcome.destination.placement === 'history' ? t("prompt_peek.depth", { depth: outcome.destination.depth }) : ''}</p>}
-      {outcome.text ? <div className="prose">{outcome.text}</div> : <p className="small muted">{t("prompt_peek.no_resolved_prose")}</p>}
-    </details>)}
-    {last > 0 && <div className="actions lore-pagination"><button type="button" className="secondary" disabled={shown === 0} onClick={() => setPage(shown - 1)}>{t("prompt_peek.previous_lore_page")}</button><span>{t("lorebook_editor.page_of", { value: shown + 1, value2: last + 1 })}</span><button type="button" className="secondary" disabled={shown === last} onClick={() => setPage(shown + 1)}>{t("prompt_peek.next_lore_page")}</button></div>}
-  </section>;
-}
-
 export function requestWarnings(request?: RequestPreview | null): MessageText[] {
   return request?.warnings?.map((warning, index) => request.warningMessages?.[index] ?? warning) ?? [];
 }
@@ -149,8 +121,11 @@ export function PromptPeek({ request, stale, close, error, retry }: { request: R
           setLoreOpen(open);
           try { localStorage.setItem(loreDisclosureKey, String(open)); }
           catch { /* The disclosure remains usable when browser preferences cannot be saved. */ }
-        }}>{t("prompt_peek.resolved_lore")}</DisclosureSummary>
-        <LoreInspection request={request} />
+        }}>
+          <span>{t('prompt_peek.resolved_lore')}</span>
+          <LoreTokenTotal tokens={request.lore.tokens} />
+        </DisclosureSummary>
+        <LoreInspection lore={request.lore} />
       </details>}
       <div className="peek-prompt-heading"><h3>{t('prompt_peek.assembled_prompt')}</h3>
         <CopyText text={() => promptText(requestMessages(request))} label={t('prompt_peek.copy_prompt')} manualLabel={t('prompt_peek.copy_prompt_manually')} />

@@ -9,7 +9,8 @@ import { CacheForecastPanel } from '../../workspace/context/CacheForecastPanel';
 import { CopyText } from '../../ui/CopyText';
 import { EditorTabs } from '../../ui/editors/EditorTabs';
 import { locale, t, useLocale, type MessageText } from '../../localization/localization';
-import { BudgetBreakdown, LoreInspection, RequestInputGauge, requestWarnings } from '../../workspace/context/PromptPeek';
+import { BudgetBreakdown, RequestInputGauge, requestWarnings } from '../../workspace/context/PromptPeek';
+import { LoreInspection, LoreTokenTotal } from '../../workspace/context/LoreInspection';
 import { RequestMessages } from './RequestMessages';
 import { RequestResponse } from './RequestResponse';
 import { WarningMessages } from '../../ui/dialogs/WarningDialog';
@@ -28,8 +29,13 @@ function RequestContext({ request, historical, utility, usage }: { request: Requ
       ? t('chatgpt.window', { tokens: request.budget.contextWindow.toLocaleString(locale()) })
       : t('app.reserved_output_model_window', { value: request.budget.reservedOutputTokens.toLocaleString(locale()), value2: request.budget.contextWindow.toLocaleString(locale()) })}</p>
     {request.layout?.length ? <BudgetBreakdown request={request} /> : <p className="small muted">{t('inspector.no_source_allocation')}</p>}
-    {!utility && <><h2>{t('prompt_peek.resolved_lore')}</h2>
-      <LoreInspection request={request} historical={historical} /></>}
+    {!utility && <>
+      <div className="inspector-section-heading">
+        <h2>{t('prompt_peek.resolved_lore')}</h2>
+        {request.lore && <LoreTokenTotal tokens={request.lore.tokens} />}
+      </div>
+      <LoreInspection lore={request.lore} historical={historical} />
+    </>}
   </>;
 }
 

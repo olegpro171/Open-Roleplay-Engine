@@ -6,7 +6,7 @@ import { test, expect, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
-import { appearanceStatusSchema } from '../../src/shared/appearance';
+import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 
 async function login(page: Page) {
   const session = await page.request.get('/api/session').then(response => response.json());
@@ -48,6 +48,9 @@ test('localizes Prompt Peek lore outcomes while keeping entry names and prose li
         { ...newLoreEntry('rika'), name: 'Rika', content, placement: 'history', keys: ['harbor'] },
         { ...newLoreEntry('moon'), name: 'Moon', content: 'Moonlight reveals the path.', placement: 'history', keys: ['harbor'], secondaryKeys: ['moonlight'], selective: true },
         { ...newLoreEntry('tower'), name: 'Tower', content: 'The tower bell rings at dusk.', placement: 'history', keys: ['tower'] },
+        ...Array.from({ length: 49 }, (_, index) => ({
+          ...newLoreEntry(`appendix-${index}`), name: `Appendix ${index + 1}`, content: 'Archive note.', placement: 'history', keys: ['archive'],
+        })),
       ],
     },
   });
@@ -67,30 +70,45 @@ test('localizes Prompt Peek lore outcomes while keeping entry names and prose li
   const peek = page.getByRole('dialog', { name: 'Просмотр промпта', exact: true });
   await peek.getByText('Подобранный лор', { exact: true }).click();
   const region = peek.getByRole('region', { name: 'Подобранный лор' });
-  for (const [name, status, reason] of [
-    ['Rika', 'допущено', 'ключевое слово'],
-    ['Moon', 'исключено', 'дополнительное условие'],
-    ['Tower', 'исключено', 'нет совпадения'],
-  ]) {
-    const summary = region.getByText(`${name}, ${status}, ≈`, { exact: false });
-    await expect(summary).toBeVisible();
+  const admitted = region.getByRole('group', { name: 'Допущено (1)', exact: true });
+  const excluded = region.getByRole('group', { name: 'Исключено (51)', exact: true });
+  await expect(admitted.getByText('Оценка токенов')).toBeVisible();
+  await expect(admitted.locator('summary').filter({ hasText: 'Rika' })).toHaveAccessibleName(/Rika.*≈ [1-9][\d ]* ток/);
+  await admitted.getByText('Rika', { exact: true }).click();
+  await expect(admitted.getByText('ключевое слово', { exact: true })).toBeVisible();
+  await expect(admitted.getByText(content, { exact: true })).toBeVisible();
+  const excludedSummary = excluded.locator(':scope > summary');
+  await expect(excluded.getByText('Moon', { exact: true })).toBeHidden();
+  await excludedSummary.press('Enter');
+  await expect(excluded.getByText('Оценка токенов')).toHaveCount(0);
+  const rowBounds = await excluded.locator('.lore-outcome > summary').evaluateAll(rows =>
+    rows.slice(0, 2).map(row => ({ top: row.getBoundingClientRect().top, bottom: row.getBoundingClientRect().bottom })));
+  const gap = rowBounds[1].top - rowBounds[0].bottom;
+  expect(gap).toBeGreaterThan(0);
+  expect(gap).toBeLessThanOrEqual(10);
+  for (const [name, reason] of [['Moon', 'дополнительное условие'], ['Tower', 'нет совпадения']]) {
+    const entry = excluded.getByRole('group').filter({ has: page.getByText(name, { exact: true }) });
+    const summary = entry.locator(':scope > summary');
+    await expect(summary).toHaveText(name);
     await summary.click();
-    await expect(region.getByText(reason, { exact: true })).toBeVisible();
+    await expect(entry.getByText(reason, { exact: true })).toBeVisible();
   }
-  await expect(region.getByText(content, { exact: true })).toBeVisible();
+  await excluded.getByRole('button', { name: 'Следующая страница' }).click();
+  await expect(excluded.getByText('Appendix 49', { exact: true })).toBeVisible();
+  await expect(admitted.getByText(content, { exact: true })).toBeVisible();
 
   const readAppearance = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
   const originalAppearance = await readAppearance();
   try {
-    for (const theme of ['dark', 'light', 'midnight-black']) {
+    for (const theme of themeSchema.options) {
       const { revision, settings } = await readAppearance();
       await command(page, '/api/application/appearance', { revision, settings: { ...settings, theme } }, 'PUT');
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 844 });
-        await region.scrollIntoViewIfNeeded();
+        await peek.locator('.peek-lore').evaluate(section => section.scrollIntoView({ block: 'center' }));
         expect(await peek.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-        await page.screenshot({ path: testInfo.outputPath(`localized-lore-${theme}-${width}.png`) });
+        await peek.locator('.peek-lore').screenshot({ path: testInfo.outputPath(`localized-lore-${theme}-${width}.png`) });
       }
     }
   } finally {
@@ -165,7 +183,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await page.getByRole('tab', { name: 'Context', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory, admitted');
+  await expect(page.getByRole('region', { name: 'Resolved lore' }).getByRole('group', { name: 'Admitted (1)', exact: true }).getByText('Moon Gate memory', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Request', exact: true }).click();
   const body = await revealRequestJson(page);
   await expect(body).toHaveValue(/silver crescent/);
@@ -209,7 +227,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await page.getByRole('dialog').getByRole('button', { name: /succeeded/ }).first().click();
   await page.getByRole('tab', { name: 'Context', exact: true }).click();
   const region = page.getByRole('region', { name: 'Resolved lore' });
-  await region.getByText('Moon Gate memory, admitted', { exact: false }).click();
+  await region.getByRole('group', { name: 'Admitted (1)', exact: true }).getByText('Moon Gate memory', { exact: true }).click();
   await expect(region).toContainText('silver crescent');
   await expect(region).not.toContainText('golden sun');
   const after = await chatState();

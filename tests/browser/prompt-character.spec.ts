@@ -99,7 +99,10 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
   await expect(lore).not.toHaveAttribute('open');
   await expect(lore.getByRole('region', { name: 'Resolved lore' })).not.toBeVisible();
   await lore.locator(':scope > summary').click();
-  await expect(peek).toContainText('Absent personality lore, excluded');
+  const excluded = lore.getByRole('group', { name: 'Excluded (1)', exact: true });
+  await expect(excluded.getByText('Absent personality lore')).toBeHidden();
+  await excluded.locator(':scope > summary').click();
+  await expect(excluded.getByText('Absent personality lore')).toBeVisible();
   await expect(lore.getByRole('region', { name: 'Resolved lore' })).toBeVisible();
   await lore.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/character-peek-lore-desktop.png', fullPage: true });
