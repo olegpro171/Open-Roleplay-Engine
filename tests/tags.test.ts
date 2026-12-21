@@ -264,17 +264,45 @@ describe('version 9 migration and pre-tags command history', () => {
     const saved=store.libraries();store.close();store=open(path);expect(store.libraries()).toEqual(saved);expect(allRows(store.sqlite, true)).toEqual(rows);
   });
   it('rolls the migration back and can retry safely after a write failure', () => {
-    const path=join(folder(),'rollback.sqlite');const store=open(path);addCharacter(store,importCharacter(modern()));store.close();
-    const old=new Database(path);removeTagSchema(old);const rows=allRows(old, true);old.exec("CREATE TRIGGER reject_tag_migration BEFORE UPDATE ON library_state BEGIN SELECT RAISE(ABORT, 'synthetic migration failure'); END");old.close();
-    expect(()=>new Store(path)).toThrow('synthetic migration failure');const failed=new Database(path);expect(failed.pragma('user_version',{simple:true})).toBe(8);expect(failed.prepare("SELECT name FROM sqlite_master WHERE name='tags'").get()).toBeUndefined();expect(allRows(failed, true)).toEqual(rows);failed.exec('DROP TRIGGER reject_tag_migration');failed.close();
+    const path = join(folder(), 'rollback.sqlite');
+    const store = open(path);
+    addCharacter(store, importCharacter(modern()));
+    // A successful retry runs every later migration. Compare with the original
+    // populated database so the check also covers tables introduced after tags.
+    const currentRows = allRows(store.sqlite, true);
+    store.close();
+
+    const old = new Database(path);
+    let legacyRowsBeforeFailure: ReturnType<typeof allRows>;
+    try {
+      removeTagSchema(old);
+      legacyRowsBeforeFailure = allRows(old, true);
+      old.exec("CREATE TRIGGER reject_tag_migration BEFORE UPDATE ON library_state BEGIN SELECT RAISE(ABORT, 'synthetic migration failure'); END");
+    } finally { old.close(); }
+
+    expect(() => open(path)).toThrow('synthetic migration failure');
+    const failed = new Database(path);
+    try {
+      expect(failed.pragma('user_version', { simple: true })).toBe(8);
+      expect(failed.prepare("SELECT name FROM sqlite_master WHERE name IN ('tags', 'character_tags', 'tagged_character_kind')").all()).toEqual([]);
+      expect(allRows(failed, true)).toEqual(legacyRowsBeforeFailure);
+      failed.exec('DROP TRIGGER reject_tag_migration');
+    } finally { failed.close(); }
+
     const recovered = open(path);
     expect(recovered.sqlite.pragma('user_version', { simple: true })).toBe(databaseSchemaVersion);
-    expect(allRows(recovered.sqlite, true)).toEqual({
-      ...rows,
+    const recoveredRows = allRows(recovered.sqlite, true);
+    expect(recoveredRows).toEqual(currentRows);
+    expect(recoveredRows).toMatchObject({
       composer_suggestion_sessions: [],
       guidance_operations: [],
       guidance_versions: [],
+      cache_events: [],
+      cache_resets: [],
+      regeneration_drafts: [],
     });
+    expect(recovered.tags.catalog()).toEqual([]);
+    expect(recovered.tags.links()).toEqual([]);
   });
 });
 
