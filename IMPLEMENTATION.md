@@ -16,6 +16,13 @@ npm run test:e2e -- tests/browser/chat.spec.ts
 The browser app fixture copies the built client into its temporary directory at startup. The running fixture serves that copy so later builds can replace `dist/client` without removing the assets referenced by its HTML.
 Playwright clears its output directory at startup. Use `--output <directory>` for focused runs when retaining artifacts from an earlier run. Keep the source checkout stable until a browser run ends so its workers load matching test and server modules.
 
+For frontend performance work, build each revision and run the [browser benchmark](tests/measure-frontend.ts) on the same machine. It uses a temporary database, synthetic stories, a large Library and the mock provider. Compare repeated medians for elapsed time, script execution, style recalculation and layout. These measurements have no pass threshold.
+
+```sh
+npm run build
+node --import tsx tests/measure-frontend.ts
+```
+
 ### Requested background full check
 
 From the checkout to test, with supported Node, installed dependencies and the current Codex chat's UUID, start one run:
@@ -47,11 +54,26 @@ End the turn after launch. The worker waits 30 seconds, runs `npm --version` and
 | `src/persistence/`, `migrations/` | Durable records, revisions, migrations, transactional commands | Commit-time invariants and exact-command recovery |
 | `src/server/` | Auth, HTTP/SSE, generation/preparation coordination, files/settings/LAN | Handlers validate/delegate; coordinators own lifecycles |
 | `src/provider/` | Request encoding, stream decoding, transport/cancellation | No history selection, cutoff or coverage policy |
-| `src/web/` | Editors, inspection, progress, recovery, browser drafts | Authoritative server state separate from unsaved drafts |
+| [`src/web/`](#browser-architecture) | Editors, inspection, progress, recovery, browser drafts | Authoritative server state separate from unsaved drafts |
 | `tests/` | Core, SQLite, API, crash and browser verification | Isolated deterministic fixtures, meaningful state assertions |
 | `experiments/compaction/` | Synthetic Python reference and Tkinter visualizer | Forward-state parity without importing simulation assumptions |
 
 Focused contracts: [memory/counting/repair](docs/CONTEXT.md), [data/portable files](docs/DATA.md), [cards/lore/prompt compatibility](docs/COMPATIBILITY.md), [localization](docs/LOCALIZATION.md), [palette](docs/PALETTE.md), [delivery/recovery](docs/RELEASES.md). Numeric bounds and wire constants are owned by the corresponding shared schemas; update producers, validators, readers and tests together when explicitly changing a contract.
+
+### Browser architecture
+
+[`main.tsx`](src/web/main.tsx) installs browser-wide input handling and mounts React. [`app/`](src/web/app/App.tsx) connects the shell, navigation, Story and the other screens. Compose interactions between features here. For example, [Story locations](src/web/app/useStoryLocations.ts) connects search results to a transcript page, an editor or a Memory record.
+
+| Under `src/web/` | Responsibility |
+| --- | --- |
+| `features/` | Workflows owned by Story, chat setup, Library, search, Memory, Inspector or Settings. Keep each feature independent of its siblings. |
+| `workspace/` | Shared application workflows, including branch selection, read coordination, request previews and Library navigation contracts. |
+| `ui/` | Reusable controls, text rendering, dialogs, field editors and file inputs. |
+| `localization/`, `styles/`, `platform/` | Language selection and formatting, themes and style rules, browser input, HTTP, events and downloads. |
+
+Dependencies run down the table. The [architecture checks](tests/web-architecture.test.ts) cover import direction, feature isolation and cycles between eagerly loaded modules. Browser code can reuse shared contracts and browser-safe core policy. [`style.css`](src/web/style.css) orders the shared cascade. [`index.html`](index.html) loads the [palette](docs/PALETTE.md) first so the startup shell and mounted app use the same roles.
+
+Choose the lifetime of state by what must survive navigation. [Workspace synchronization](src/web/app/useWorkspaceSync.ts) and [composer commands](src/web/app/useStoryComposer.ts) stay mounted while tools replace Story. The branch owns its [retained reads](src/web/workspace/sync/retained-reads.ts). An editor owns its transient inputs, while the [draft session](src/web/features/library/LibraryDraft.tsx) manages recovery across visits. Keep keystrokes and changing input estimates outside the [saved transcript](src/web/features/story/transcript/TranscriptTurns.tsx) so editing a draft does not rerender every loaded turn.
 
 ## Persistence and migration boundaries
 
@@ -88,6 +110,8 @@ Story uses indexed, revision-checked windows of whole turns. Generation, memory 
 Branch search counts matches and reads the requested page in one SQLite snapshot. Regex scans run in a time-limited child process with a read-only connection. Disconnect stops the scan, and the server rechecks the branch revision before returning results. [Search reader](src/persistence/branch-search.ts), [Regex search worker](src/server/branch-search-work.ts)
 
 Notifications invalidate specific scopes. The browser coalesces reads, preserves scroll anchors and guards pending responses by branch, session and dataset. Reconcile on reconnect or resume. An acknowledgement can reuse an in-flight read only if it observes the committed revision. Superseded reads cannot replace newer edits or the currently selected chat. [Refresh queue](src/web/workspace/sync/refresh-queue.ts), [Retained reads](src/web/workspace/sync/retained-reads.ts)
+
+The [Story read coordinator](src/web/workspace/sync/story-read-coordinator.ts) defers refreshes while a transcript page is in flight. A superseded page cannot release its successor’s pending changes. Switching branches or applying a confirmed command can retire the active page and resume the deferred reads. A revision conflict requires a fresh Story and Library even when the only pending notification concerns an unrelated setting.
 
 ## Settings, editing and browser state
 
