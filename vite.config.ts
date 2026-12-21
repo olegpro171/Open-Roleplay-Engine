@@ -64,5 +64,6 @@ export default defineConfig({
   worker: { plugins: () => [serializeTokenizerVocabulary()] },
   // Keep the vocabulary visible to the plugin in Vite's development server too.
   optimizeDeps: { exclude: ['gpt-tokenizer/encoding/o200k_base'] },
-  server: { proxy: { '/api': 'http://127.0.0.1:3000' } },
+  // ORE checks the browser's Origin against Host, including the Vite port.
+  server: { proxy: { '/api': { target: 'http://127.0.0.1:3000', changeOrigin: false } } },
 });
