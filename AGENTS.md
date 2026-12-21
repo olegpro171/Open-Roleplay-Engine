@@ -49,6 +49,18 @@ Use the sections relevant to the task:
 - Use temporary databases and synthetic or copied fixtures for destructive tests. Live SQLite backups must include committed WAL data. Verify restoration before claiming restore safety. Use the local mock provider for routine tests and synthetic keys for credential checks. Real-provider use requires authorization.
 - Validate imports, provider responses and commands at the trust boundary. Preserve authentication, origin, LAN admission, TLS and credential-forwarding rules. Map public fields explicitly and exclude credentials from ordinary responses, logs, errors and previews. Only documented protected exports may carry saved keys. Keep untrusted HTML, instructions and unsupported metadata inert.
 
+## Frontend architecture
+
+Before changing `src/web/`, read the [browser architecture](IMPLEMENTATION.md#browser-architecture) and identify which module owns the workflow and how long its state must survive.
+
+- Keep the application shell focused on composing screens and coordinating interactions between features.
+- Keep feature-specific behavior in its owning directory under `features/`. Never import a sibling feature, even for types. Connect features through `app/`.
+- Put shared application workflows in `workspace/` and reusable controls in `ui/`. Keep shared modules independent of their consumers.
+- When a component takes on a distinct responsibility, extract a focused component, hook or module. Avoid accumulating unrelated behavior in large screens or the shell.
+- Keep unsaved drafts separate from confirmed server state. Preserve pending work and recovery actions across navigation. Check ownership before applying late results so they cannot overwrite newer edits or affect another branch.
+- Keep composer keystrokes and changing input estimates from rerendering every loaded turn. Use the [frontend benchmark](tests/measure-frontend.ts) to verify performance claims.
+- When changing module boundaries or imports, run `npm test -- tests/web-architecture.test.ts`. Fix dependency direction, sibling imports and eager import cycles at their source. Never weaken or bypass the [architecture checks](tests/web-architecture.test.ts) to accommodate a feature.
+
 ## Interface changes
 
 - Read the [localization contract](docs/LOCALIZATION.md) before changing application text. Maintain English and Russian together, including accessibility text. Carry core and server diagnostics as `LocalizedMessage` descriptors with English fallbacks and translate them at presentation time. Remove unused keys after checking consumers and retained historical diagnostics. Keep model-bound text and user content literal.
