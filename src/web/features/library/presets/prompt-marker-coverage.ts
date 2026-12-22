@@ -25,6 +25,10 @@ export function markerOccupied(source: MarkerSource) {
   return singlePromptMarkers.has(source.marker) && source.covered;
 }
 
+export function canAddMarker(source: MarkerSource) {
+  return !source.placements.length || !singlePromptMarkers.has(source.marker);
+}
+
 export function otherActivePlacements(sources: MarkerSource[], block: PromptBlock): MarkerPlacement[] {
   if (block.kind !== 'marker' || !singlePromptMarkers.has(block.marker)) return [];
   return sources.find(source => source.marker === block.marker)?.placements.filter(

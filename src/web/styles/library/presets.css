@@ -1,27 +1,105 @@
 .marker-picker {
-  width: min(580px,calc(100% - 24px));
-  max-height: min(640px,calc(100dvh - 32px));
+  width: min(680px,calc(100% - 24px));
+  max-width: none;
+  max-height: min(1000px,calc(100dvh - 24px));
   padding: 0;
   border: 1px solid var(--control-border);
-  border-radius: 12px;
+  border-radius: 18px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 12px 36px var(--shadow);
+  box-shadow: 0 20px 80px var(--shadow-heavy);
 }
 .marker-picker::backdrop { background: var(--overlay-bg); }
-.marker-picker[open] { display: flex; flex-direction: column; }
-.marker-picker > header {
+.marker-picker[open] { display: flex; flex-direction: column; gap: 12px; }
+.marker-picker-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px 15px;
+  scroll-padding-block: 6px;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.marker-picker-group + .marker-picker-group { margin-block-start: 9px; }
+.marker-picker-group h3 {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 8px 18px;
-  border-block-end: 1px solid var(--line);
+  gap: 14px;
+  margin: 0;
+  padding: 6px 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
 }
-.marker-picker h2 { margin: 0; }
-.marker-picker > header button { min-width: 44px; min-height: 44px; }
-.marker-picker-list { overflow: auto; overscroll-behavior: contain; padding: 0 18px; }
+.marker-picker-group h3::after { content: ""; flex: 1; border-block-start: 1px solid var(--line); }
+.marker-picker-group .marker-status-warning { color: var(--warning-icon); }
+.marker-picker-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) fit-content(45%);
+  align-items: center;
+  gap: 12px;
+  padding: 9px 3px 9px 9px;
+}
+.marker-picker-row + .marker-picker-row::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 9px;
+  border-block-start: 1px solid var(--line);
+}
+.marker-picker-row strong { font-size: 15.5px; font-weight: 600; letter-spacing: -.13px; }
+.marker-picker-row:has(.marker-picker-meta + .marker-picker-meta) { align-items: start; }
+.marker-picker-label { display: grid; gap: 2px; }
+.marker-picker-meta,.marker-picker-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.marker-picker-meta { font-size: 13px; color: var(--muted); line-height: 1.45; }
+.marker-picker-actions { justify-content: flex-end; }
+.marker-picker-row button.quiet {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 5px 9px;
+  font-size: 14px;
+  font-weight: 550;
+  text-align: start;
+  color: var(--accent);
+}
+.marker-picker-row button.marker-picker-enable { background: var(--accent-tint); }
+.marker-picker-row button.marker-picker-go { color: var(--text-secondary); font-weight: 500; }
+.marker-picker-meta button.marker-picker-go {
+  padding: 2px 6px;
+  margin-inline-start: -7px;
+  min-height: 28px;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.marker-picker-again + span { display: none; }
+.marker-picker-fields { margin-block-start: 8px; padding-block-start: 6px; border-block-start: 1px solid var(--line); }
+.marker-picker-fields > summary { padding-inline: 9px; color: var(--text-secondary); }
+.marker-picker-fields > summary .muted { margin-inline-start: 4px; font-weight: 450; }
+.marker-picker-fields > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+@media (hover:hover) {
+  .marker-picker-row button.quiet:enabled:hover { color: var(--text); background: var(--surface-raised); filter: none; }
+}
+
+@media (pointer:coarse) {
+  .marker-picker-row button.quiet { min-height: 44px; }
+}
+
+@container picker (max-width:570px) {
+  .marker-picker-list { padding-inline: 12px; }
+  .marker-picker-group h3,.marker-picker-fields > summary { padding-inline: 5px; }
+  .marker-picker-row { gap: 9px; padding-inline: 5px 0; }
+  .marker-picker-row + .marker-picker-row::before { inset-inline: 5px; }
+  .marker-picker-row strong { font-size: 14.5px; }
+  .marker-picker-meta { font-size: 12.5px; }
+  .marker-picker-row button.quiet { padding-inline: 5px; font-size: 13px; min-height: 44px; }
+  .marker-picker-again { display: none; }
+  .marker-picker-again + span { display: inline; }
+}
+
 .marker-source { min-width: 0; padding-block: 8px; overflow-wrap: anywhere; }
-.marker-source + .marker-source,.marker-warning-list > li + li { border-block-start: 1px solid var(--line); }
+.marker-warning-list > li + li { border-block-start: 1px solid var(--line); }
 .marker-source-heading,.marker-placement {
   display: flex;
   flex-wrap: wrap;
@@ -32,29 +110,18 @@
 .marker-source-heading strong { flex: 1 1 11rem; font-size: 14px; }
 .marker-placement > span { flex: 1 1 11rem; }
 .marker-placement > div { display: flex; flex-wrap: wrap; }
-.marker-source small,.marker-placement > span,.select-option-detail small {
+.marker-placement > span,.select-option-detail small {
   color: var(--muted);
   font-weight: 400;
   font-size: 12px;
 }
-.marker-source button.quiet,.marker-warning-list button.quiet { min-height: 44px; color: var(--header-highlight); }
-.marker-picker-list .marker-source { display: grid; padding-block: 10px; }
-.marker-picker-list .marker-source-heading {
-  display: grid;
-  grid-template-columns: minmax(0,1fr) fit-content(50%);
-  margin-block-end: 4px;
-}
-
-@media (hover:hover) and (pointer:fine) {
-  .marker-picker-list .marker-source button.quiet { min-height: 28px; padding-block: 3px; }
-}
-
+.marker-warning-list button.quiet { min-height: 44px; color: var(--header-highlight); }
 .marker-source-heading button .ui-icon { width: 14px; height: 14px; }
 .marker-source p,.marker-warning-list p { margin: 4px 0; font-size: 14px; }
 .marker-warning-list { margin: 0; padding: 0; list-style: none; }
 .marker-warning-list > li { padding-block: 6px; }
 .select-option-detail { display: grid; min-width: 0; gap: 3px; }
-.marker-source .marker-status-warning,.marker-placement .marker-status-warning,.select-option-detail .marker-status-warning {
+.marker-placement .marker-status-warning,.select-option-detail .marker-status-warning {
   color: var(--warning-icon);
 }
 .marker-type-label { justify-self: end; color: var(--muted); font-size: 12px; font-weight: 400; }

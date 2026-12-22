@@ -181,7 +181,9 @@ test('keeps prompt tools reachable midway through a long preset and focuses each
   await expect(addText).toBeDisabled();
   await addMarker.click();
   await expect(page.getByRole('dialog').getByRole('region', { name: 'Summary — saved chat memory' }).getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await page.getByRole('dialog').getByText(/^Character fields\b/).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Go to #100' }).click();
+  await expect(marker).toBeFocused();
   await marker.click();
   await page.getByRole('option', { name: 'Summary — saved chat memory', exact: true }).click();
   await expect(page.getByRole('button', { name: '6 warnings' })).toBeVisible();
@@ -218,6 +220,7 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
   const picker = page.getByRole('dialog', { name: 'Add marker', exact: true });
   const pins = 'Pinned messages — excerpts from pinned turns';
   const desc = picker.getByRole('region', { name: 'Character description', exact: true });
+  const fields = picker.locator('summary').filter({ hasText: 'Character fields' });
   const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
   const editSource = (n: number) => page.getByRole('combobox', { name: `Marker source for block ${n}`, exact: true });
   for (const theme of themeSchema.options) {
@@ -225,16 +228,29 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 820 });
       await add.click();
-      const pinsRow = picker.getByRole('region', { name: pins });
-      const uncovered = pinsRow.getByText('Disabled at #1 Keepsakes');
-      await expect(uncovered).toBeVisible();
-      await expect(desc).toContainText('Included via #2 Crew dossier');
-      const enabledColor = await desc.getByText('Enabled at #4 Portrait').evaluate(el => getComputedStyle(el).color);
-      await expect(desc.getByText('Disabled at #9 Old portrait')).toHaveCSS('color', enabledColor);
-      await expect(uncovered).not.toHaveCSS('color', enabledColor);
-      await expect(pinsRow.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
-      await expect(desc.getByRole('button', { name: 'Add another', exact: true })).toBeEnabled();
+      const missing = picker.getByRole('group', { name: 'Missing' });
+      const pinsRow = picker.getByRole('group', { name: 'Disabled' }).getByRole('region', { name: pins });
+      const active = picker.getByRole('group', { name: 'In use' });
+      await expect(missing.getByRole('region', { name: /^Card post-history/ }).getByRole('button', { name: 'Add' })).toBeEnabled();
+      await expect(pinsRow.getByRole('button', { name: 'Go to #1' })).toHaveAccessibleDescription('#1 — Keepsakes');
+      await expect(pinsRow.getByRole('button', { name: 'Enable block 1' })).toBeEnabled();
+      await expect(pinsRow.getByRole('button', { name: /^Add/ })).toHaveCount(0);
+      await expect(active.getByRole('button', { name: 'Go to #6' })).toHaveAccessibleDescription('#6 — Logbook');
+      await expect(desc).toBeHidden();
       await picker.screenshot({ path: testInfo.outputPath(`picker-${theme}-${width}.png`) });
+      await fields.click();
+      await expect(desc).toBeInViewport();
+      await expect(desc.getByRole('button', { name: 'Go to #2' })).toHaveAccessibleDescription('Via #2 — Crew dossier');
+      await expect(desc.getByRole('button', { name: 'Go to #4' })).toHaveAccessibleDescription('#4 — Portrait');
+      await expect(desc.getByRole('button', { name: 'Go to #9' })).toHaveAccessibleDescription('Disabled at #9 Old portrait');
+      const enabledColor = await desc.getByText('#4 — Portrait').evaluate(el => getComputedStyle(el).color);
+      await expect(desc.getByText('Disabled at #9 Old portrait')).toHaveCSS('color', enabledColor);
+      await expect(picker.getByRole('heading', { name: 'Disabled' })).not.toHaveCSS('color', enabledColor);
+      await expect(desc.getByRole('button', { name: 'Add another', exact: true })).toBeEnabled();
+      await expect(desc.getByRole('button', { name: 'Enable block 9' })).toBeEnabled();
+      await expect(picker.getByRole('region', { name: 'Character personality' }).getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+      await desc.scrollIntoViewIfNeeded();
+      await picker.screenshot({ path: testInfo.outputPath(`fields-${theme}-${width}.png`) });
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: '3 warnings' }).click();
       await expect(warning).toContainText('Character fields omitted from the prompt: Personality.');
@@ -244,7 +260,23 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
       await expect(page.locator('.prompt-block')).toHaveCount(blocks.length);
     }
   }
+  await add.press('Enter');
+  await expect(picker.getByRole('heading', { name: 'Add marker' })).toBeFocused();
+  await fields.press('Enter');
+  await desc.getByRole('button', { name: 'Enable block 9' }).press('Enter');
+  await expect(editSource(9)).toBeFocused();
+  const oldPortrait = page.getByRole('checkbox', { name: 'Enable block 9' });
+  await expect(oldPortrait).toBeChecked();
+  await oldPortrait.uncheck();
   await add.click();
+  await picker.getByRole('group', { name: 'Disabled' }).getByRole('button', { name: 'Enable block 1' }).click();
+  await expect(editSource(1)).toBeFocused();
+  await expect(page.getByRole('button', { name: '2 warnings' })).toBeVisible();
+  await add.click();
+  await expect(picker.getByRole('group', { name: 'In use' }).getByRole('region', { name: pins })
+    .getByRole('button', { name: 'Go to #1' })).toBeVisible();
+  await expect(picker.getByRole('group', { name: 'Disabled' })).toHaveCount(0);
+  await fields.click();
   await desc.getByRole('button', { name: 'Go to #4' }).click();
   await expect(editSource(4)).toBeFocused();
   await editSource(4).click();
@@ -252,6 +284,7 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
     'Included via #2 Crew dossier, This block (Enabled at #4 Portrait)');
   await expect(page.getByRole('option', { name: 'Messages — conversation turns' })).toBeDisabled();
   await page.keyboard.press('Escape');
+  await page.getByRole('checkbox', { name: 'Enable block 1', exact: true }).uncheck();
   await page.getByRole('tab', { name: 'Action instructions' }).click();
   await page.getByRole('button', { name: '3 warnings' }).click();
   await warning.getByRole('region', { name: pins }).getByRole('button', { name: 'Enable', exact: true }).click();
@@ -299,7 +332,7 @@ test('switches active single-instance marker placements only after the user choo
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Add marker', exact: true }).click();
     const placements = page.getByRole('dialog').getByRole('region', { name: source, exact: true });
-    await expect(placements.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    await expect(placements.getByRole('button', { name: /^(Add|Enable)/ })).toHaveCount(0);
     await expect(placements.getByRole('button', { name: `Go to #${original}`, exact: true })).toBeVisible();
     await expect(placements.getByRole('button', { name: `Go to #${alternative}`, exact: true })).toBeVisible();
     await page.keyboard.press('Escape');

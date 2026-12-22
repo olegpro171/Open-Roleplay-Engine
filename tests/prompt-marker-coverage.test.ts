@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type PromptBlock } from '../src/shared/library';
-import { markerOccupied, promptMarkerSources, type Marker } from '../src/web/features/library/presets/prompt-marker-coverage';
+import { canAddMarker, markerOccupied, promptMarkerSources, type Marker } from '../src/web/features/library/presets/prompt-marker-coverage';
 
 function marker(id: string, marker: Marker, enabled = true): Extract<PromptBlock, { kind: 'marker' }> {
   return { kind: 'marker', id, marker, name: id, enabled, role: 'system' };
@@ -30,5 +30,7 @@ describe('editor marker coverage', () => {
       'character', 'name', 'description', 'personality', 'scenario', 'examples', 'pinned_messages',
     ]);
     expect(index.filter(markerOccupied).map(s => s.marker)).toEqual(['pinned_messages']);
+    // Disabled singleton markers can be re-enabled in place. Repeated Character fields remain available.
+    expect(index.filter(source => !canAddMarker(source)).map(s => s.marker)).toEqual(['pinned_messages', 'card_system_prompt']);
   });
 });
