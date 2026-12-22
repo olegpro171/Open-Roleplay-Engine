@@ -349,7 +349,7 @@ test('UI controls, prompt collapse and drop position, model completion, and repe
   const model = page.getByRole('button', { name: 'Model identifier', exact: true });
   await model.click();
   const picker = page.getByRole('dialog', { name: 'Select model', exact: true });
-  await picker.getByRole('textbox').fill('roleplay');
+  await picker.getByRole('searchbox').fill('roleplay');
   await expect(picker.locator('[data-model]')).toHaveCount(1);
   await picker.getByRole('button', { name: 'synthetic-roleplay', exact: true }).click();
   await expect(model).toHaveText('synthetic-roleplay');

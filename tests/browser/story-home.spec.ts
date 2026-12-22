@@ -9,6 +9,7 @@ import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { quadrantPicture } from '../support/pictures';
 import { openChatCreation } from './chat-tools';
+import { enterModel } from './model-picker-helpers';
 
 test.use({ starterChat: false });
 
@@ -141,9 +142,7 @@ async function addConnection(page: Page) {
   await button(page, 'Create Connection').click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('First model');
   await page.getByLabel('API base URL').fill(endpoint);
-  await button(page, 'Model identifier').click();
-  await page.getByLabel('Search or enter model identifier').fill('mock');
-  await button(page, 'Submit').click();
+  await enterModel(page, 'mock');
   await button(page, 'Save').click();
   await expect(home(page).getByRole('region', { name: 'Connection' })).toContainText('First model');
 }

@@ -64,7 +64,7 @@ export function connectionSettings({ modelWindowReport: _report, reasoningReport
 }
 
 export const modelDiscoveryLimit = 10_000;
-const discoveredModelSchema = z.object({
+export const discoveredModelSchema = z.object({
   id: connectionSchema.shape.model,
   reasoningEfforts: reasoningEffortsSchema.optional(),
   displayName: z.string().trim().min(1).max(200).optional(),

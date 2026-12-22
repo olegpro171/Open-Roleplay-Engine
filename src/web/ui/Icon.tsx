@@ -12,6 +12,7 @@ function sidebarIcon(filled: boolean) {
 }
 
 const icons = {
+  Cube: <path d="M12 2 21 7v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   SortDescending: <path d="M4 5v14m-3-3 3 3 3-3M9 5h13M9 10h10M9 15h7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
   SidebarHide: sidebarIcon(true),
   SidebarShow: sidebarIcon(false),

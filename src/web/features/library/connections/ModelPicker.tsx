@@ -1,15 +1,17 @@
 import { FadingLabel } from '../../../ui/controls/FadingLabel';
+import { LibrarySearchField } from '../../../ui/controls/LibrarySearchField';
 import { ReadFailure } from '../../../ui/InlineNotice';
 import { RecentReads, useWorkspaceReads } from '../../../workspace/sync/retained-reads';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { connectionSchema, modelDiscoverySchema, type DiscoveredModel } from '../../../../shared/contracts';
 import { api, ApiError } from '../../../platform/api';
-import { openModal } from '../../../ui/dialogs/dialog-focus';
+import { dismissModalWithEscape, openModal } from '../../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
+import { PickerHeading, PickerSymbol } from '../../../ui/dialogs/PickerParts';
 import { Icon } from '../../../ui/Icon';
 import { EditorFieldError } from '../../../ui/editors/LibraryEditorFields';
-import { errorText, LocalizedError, message, t, useLocale, type MessageText } from '../../../localization/localization';
+import { errorText, locale, LocalizedError, message, t, useLocale, type MessageText } from '../../../localization/localization';
 
 type ModelSource = { endpoint: string; onSignInRequired?: () => void; chatgptAccountId?: string; connectionId?: string; apiKey?: string };
 export async function discoverModels({ endpoint, connectionId, chatgptAccountId, apiKey }: ModelSource, signal: AbortSignal) {
@@ -53,17 +55,24 @@ function ModelPicker({ cache, value, onSignInRequired, endpoint, connectionId, c
   cache: RecentReads<DiscoveredModel[]>; value: string; cancel: () => void; select: (model: DiscoveredModel) => void; reportWindow: ReportWindow;
 }) {
   useLocale();
+  const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(pageSize);
   const [attempt, setAttempt] = useState(0);
+  const [refreshed, setRefreshed] = useState(false);
   const [discovery, setDiscovery] = useState<Discovery>({ kind: 'loading' });
-  const manual = connectionSchema.shape.model.safeParse(query);
-  const search = t(chatgptAccountId ? 'chatgpt_ui.search' : 'model_picker.search');
-  const filter = query.toLowerCase();
-  const matches = discovery.kind === 'ready'
-    ? discovery.models.filter(model => model.id.toLowerCase().includes(filter) || model.displayName?.toLowerCase().includes(filter)) : [];
+  const models = discovery.kind === 'ready' ? discovery.models : undefined;
+  // An API connection can use a literal ID outside the catalog. Keep it
+  // visible without recording it as a provider report or caching it.
+  const unlisted = useMemo(() => Boolean(models && !chatgptAccountId && value && !models.some(model => model.id === value)),
+    [models, chatgptAccountId, value]);
+  const options: DiscoveredModel[] | undefined = models && unlisted ? [{ id: value }, ...models] : models;
+  const filter = query.trim().toLowerCase();
+  const matches = filter ? options?.filter(model => model.id.toLowerCase().includes(filter) || model.displayName?.toLowerCase().includes(filter)) : options;
+  const language = locale();
+  const compact = useMemo(() => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 3 }), [language]);
 
   useLayoutEffect(() => {
     const node = dialog.current;
@@ -73,17 +82,16 @@ function ModelPicker({ cache, value, onSignInRequired, endpoint, connectionId, c
       // The entire picker occupies the visible area above the keyboard. Its
       // input and footer stay in flow; only the model list gives up space.
       const viewportWidth = viewport?.width ?? innerWidth;
-      const availableHeight = (viewport?.height ?? innerHeight) - 16;
-      const width = Math.max(0, Math.min(560, viewportWidth - 16));
+      const viewportHeight = viewport?.height ?? innerHeight;
+      const availableHeight = Math.max(0, viewportHeight - 16);
+      const height = viewportWidth <= 800 ? availableHeight : Math.min(1000, availableHeight);
+      const width = Math.max(0, Math.min(600, viewportWidth - 16));
       node.style.width = `${width}px`;
-      node.style.height = `${Math.max(0, viewportWidth <= 800 ? availableHeight : Math.min(640, availableHeight))}px`;
+      node.style.height = `${height}px`;
       node.style.left = `${(viewport?.offsetLeft ?? 0) + (viewportWidth - width) / 2}px`;
-      node.style.top = `${(viewport?.offsetTop ?? 0) + 8}px`;
+      node.style.top = `${(viewport?.offsetTop ?? 0) + (viewportHeight - height) / 2}px`;
     };
     resize();
-    // There is no visible title row. Focus the dialog itself from the start,
-    // before showModal can focus the search field and raise a phone keyboard.
-    node.autofocus = true;
     const closeModal = openModal(node);
     viewport?.addEventListener('resize', resize);
     viewport?.addEventListener('scroll', resize);
@@ -123,9 +131,21 @@ function ModelPicker({ cache, value, onSignInRequired, endpoint, connectionId, c
     return () => controller.abort();
   }, [cache, endpoint, connectionId, chatgptAccountId, apiKey, attempt, value, reportWindow, onSignInRequired]);
 
+  useEffect(() => {
+    if (!attempt || !models) { setRefreshed(false); return; }
+    setRefreshed(true);
+    const timer = window.setTimeout(() => setRefreshed(false), 1400);
+    return () => window.clearTimeout(timer);
+  }, [attempt, models]);
+
   function navigate(event: KeyboardEvent<HTMLButtonElement>) {
     const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('[data-model]') ?? []);
     const index = buttons.indexOf(event.currentTarget);
+    if (event.key === 'ArrowUp' && index === 0) {
+      event.preventDefault();
+      dialog.current?.querySelector<HTMLInputElement>('input[type=search]')?.focus();
+      return;
+    }
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
       : event.key === 'ArrowDown' ? Math.min(index + 1, buttons.length - 1)
       : event.key === 'ArrowUp' ? Math.max(0, index - 1) : null;
@@ -135,52 +155,102 @@ function ModelPicker({ cache, value, onSignInRequired, endpoint, connectionId, c
     buttons[next]?.scrollIntoView({ block: 'nearest' });
   }
 
-  return createPortal(<ModalDialog ref={dialog} className="model-picker" aria-label={t('model_picker.select')} tabIndex={-1}
-    onDismiss={cancel}>
-    <form onSubmit={event => {
-      // The portal still belongs to the Connection editor in React's event
-      // tree. Submitting a model must never submit/save that outer editor.
-      event.preventDefault();
-      event.stopPropagation();
-      if (!chatgptAccountId && manual.success) {
-        const id = manual.data;
-        const model = discovery.kind === 'ready' ? discovery.models.find(model => model.id === id) : undefined;
-        select(model ?? { id });
-      }
-    }}>
-      <div className="model-picker-search">
-        <input aria-label={search} placeholder={search} autoComplete="off" autoCapitalize="none"
-          spellCheck={false} maxLength={200} value={query} onChange={event => {
-            setQuery(event.target.value); setLimit(pageSize);
+  return createPortal(<ModalDialog ref={dialog} className="model-picker" aria-labelledby={title} onDismiss={cancel}>
+    <div className="picker-content">
+      <PickerHeading id={title} title={t('model_picker.select')} count={options?.length} closeLabel={t('reasoning.close')} close={cancel}>
+        <button type="button" className="quiet picker-action" aria-label={t('model_picker.refresh')} disabled={!models} onClick={() => {
+          cache.forget('models');
+          setAttempt(current => current + 1);
+        }}><Icon name={refreshed ? 'Check' : 'Refresh'} /><span aria-live="polite">{t(refreshed ? 'model_picker.refreshed' : 'model_picker.refresh')}</span></button>
+      </PickerHeading>
+      <div className="picker-search" onKeyDown={event => {
+        // A native search field consumes the first Escape when a filter is set.
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          dismissModalWithEscape(dialog.current, cancel);
+          return;
+        }
+        if (event.key !== 'ArrowDown') return;
+        const first = list.current?.querySelector<HTMLButtonElement>('[data-model]');
+        if (first) { event.preventDefault(); first.focus({ preventScroll: true }); first.scrollIntoView({ block: 'nearest' }); }
+      }}>
+        <LibrarySearchField label={t('model_picker.search')} value={query} autoComplete="off" autoCapitalize="none"
+          spellCheck={false} maxLength={200} change={text => {
+            setQuery(text); setLimit(pageSize);
             if (list.current) list.current.scrollTop = 0;
-          }} onKeyDown={event => {
-            if (event.key !== 'ArrowDown') return;
-            const first = list.current?.querySelector<HTMLButtonElement>('[data-model]');
-            if (first) { event.preventDefault(); first.focus({ preventScroll: true }); first.scrollIntoView({ block: 'nearest' }); }
           }} />
       </div>
       <div ref={list} className="model-picker-list" role="region" aria-label={t('model_picker.models')} aria-busy={discovery.kind === 'loading'}>
         {discovery.kind === 'loading' && <p className="small" role="status">{t('model_picker.loading')}</p>}
         {discovery.kind === 'failed' && <ReadFailure message={discovery.error} label={t('model_picker.retry')}
           retry={() => setAttempt(current => current + 1)} />}
-        {discovery.kind === 'ready' && (matches.length ? <>
-          {matches.slice(0, limit).map(model => <button key={model.id} type="button" className="quiet model-picker-option" data-model
-            aria-pressed={model.id === value} onKeyDown={navigate} onClick={() => select(model)}>
-            <span>{model.displayName ?? model.id}</span>{model.id === value && <Icon name="Check" />}
-          </button>)}
+        {matches && matches.length > 0 && <>
+          <div className="model-picker-columns"><span>{t('model_picker.model')}</span><span>{t('model_picker.window')}</span></div>
+          {matches.slice(0, limit).map(model => {
+            const current = model.id === value;
+            const name = model.displayName ?? model.id;
+            const detail = current && unlisted ? t('model_picker.unlisted') : name === model.id ? null : model.id;
+            const tokens = model.contextWindow;
+            const exact = tokens?.toLocaleString(language);
+            const windowLabel = exact ? t('chatgpt.window', { tokens: exact }) : t('libraries.context_window_unknown');
+            return <button key={model.id} type="button" className="quiet model-picker-option" data-model
+              aria-label={name} aria-description={detail ? `${detail}, ${windowLabel}` : windowLabel}
+              aria-pressed={current} onKeyDown={navigate} onClick={() => select(model)}>
+              <PickerSymbol selected={current} icon="Cube" />
+              <span className="model-picker-info">
+                <span><strong>{name}</strong>{current && <span className="picker-current">{t('model_picker.current')}</span>}</span>
+                {detail && <small>{detail}</small>}
+              </span>
+              <span className="model-picker-window" title={windowLabel}>
+                {tokens && tokens % 1000 === 0 ? compact.format(tokens) : exact ?? '—'}
+              </span>
+            </button>;
+          })}
           {matches.length > limit && <button type="button" className="secondary" onClick={() => setLimit(current => current + pageSize)}>{t('model_picker.more')}</button>}
-        </> : <p className="small muted" role="status">{t(chatgptAccountId
-          ? discovery.models.length ? 'chatgpt_ui.no_matches' : 'chatgpt_ui.no_models'
-          : discovery.models.length ? 'model_picker.no_matches' : 'libraries.the_provider_returned_an_empty_model_list')}</p>)}
+        </>}
+        {models?.length === 0 && <p className="small muted" role="status">{t(chatgptAccountId
+          ? 'chatgpt_ui.no_models' : 'libraries.the_provider_returned_an_empty_model_list')}</p>}
+        {models && models.length > 0 && matches?.length === 0 && <p className="small muted" role="status">{t('model_picker.no_matches')}</p>}
       </div>
       <div className="model-picker-footer">
-        {discovery.kind === 'ready' && <button type="button" className="quiet" onClick={() => {
-          cache.forget('models');
-          setAttempt(current => current + 1);
-        }}>{t('model_picker.refresh')}</button>}
-        <button type="button" className="secondary" onClick={cancel}>{t('character_import.cancel')}</button>
-        {!chatgptAccountId && <button type="submit" disabled={!manual.success}>{t('model_picker.submit')}</button>}
+        {chatgptAccountId ? <button type="button" className="quiet" onClick={cancel}>{t('character_import.cancel')}</button>
+          : <ManualModelEntry initial={query.trim() || value} cancel={cancel} choose={id => select(models?.find(model => model.id === id) ?? { id })} />}
       </div>
-    </form>
+    </div>
   </ModalDialog>, document.body);
+}
+
+function ManualModelEntry({ initial, cancel, choose }: { initial: string; cancel: () => void; choose: (id: string) => void }) {
+  useLocale();
+  const [draft, setDraft] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (draft === null) return <>
+    <button type="button" className="quiet model-picker-manual" ref={trigger} onClick={() => setDraft(initial)}>
+      <Icon name="Code" />{t('model_picker.manual')}
+    </button>
+    <button type="button" className="quiet" onClick={cancel}>{t('character_import.cancel')}</button>
+  </>;
+  const manual = connectionSchema.shape.model.safeParse(draft);
+  function back() {
+    flushSync(() => setDraft(null));
+    trigger.current?.focus({ preventScroll: true });
+  }
+  return <form onKeyDown={event => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    back();
+  }} onSubmit={event => {
+    // The portal belongs to the Connection editor in React's event tree.
+    // Submitting a manual ID must never save that outer editor.
+    event.preventDefault();
+    event.stopPropagation();
+    if (manual.success) choose(manual.data);
+  }}>
+    <label>{t('libraries.model_identifier')}
+      <input autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={200}
+        value={draft} onChange={event => setDraft(event.target.value)} />
+    </label>
+    <button type="button" className="quiet" onClick={back}>{t('character_import.cancel')}</button>
+    <button type="submit" disabled={!manual.success}>{t('model_picker.submit')}</button>
+  </form>;
 }

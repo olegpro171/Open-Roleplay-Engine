@@ -20,7 +20,8 @@ async function editor(page: Page) {
 
 for (const width of [1280, 801, 800, 390]) {
   test.describe(`model picker at ${width}px`, () => {
-    test.use({ viewport: { width, height: 844 }, hasTouch: width === 390 });
+    const height = width === 1280 ? 1168 : 844;
+    test.use({ viewport: { width, height }, hasTouch: width === 390 });
     for (const theme of themeSchema.options) {
       test(`${theme} browses and filters in a compact keyboard-safe modal`, async ({ page, browserApp }, testInfo) => {
         await page.addInitScript(() => {
@@ -46,10 +47,14 @@ for (const width of [1280, 801, 800, 390]) {
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         const models = Array.from({ length: 250 }, (_, index) => index < 3
           ? `moon/model-with-a-long-identifier-that-wraps-on-phone-${index}` : `synthetic/model-${index}`);
+        let release = () => {};
+        const discovery = new Promise<void>(resolve => { release = resolve; });
         const calls: unknown[] = [];
-        await page.route('**/api/models', route => {
+        await page.route('**/api/models', async route => {
           calls.push(route.request().postDataJSON());
-          return route.fulfill({ json: { models: models.map(id => ({ id })) } });
+          await discovery;
+          return route.fulfill({ json: { models: models.map((id, index) => index === 0
+            ? { id, displayName: 'Lunar test model', contextWindow: 128000 } : index === 1 ? { id, contextWindow: 16384 } : { id }) } });
         });
         const trigger = page.getByRole('button', { name: 'Model identifier', exact: true });
         await expect(trigger).toHaveText('Select model');
@@ -57,11 +62,26 @@ for (const width of [1280, 801, 800, 390]) {
         expect(calls).toHaveLength(0);
         await trigger.click();
         const dialog = page.getByRole('dialog', { name: 'Select model', exact: true });
-        const search = dialog.getByRole('textbox');
+        const search = dialog.getByRole('searchbox');
         const list = dialog.getByRole('region', { name: 'Models', exact: true });
-        await expect(dialog).toBeFocused();
+        const manual = dialog.getByRole('button', { name: 'Enter ID manually' });
+        const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+        const close = dialog.getByRole('button', { name: 'Close', exact: true });
+        const geometry = () => Promise.all([dialog, close, search, manual, cancel].map(item => item.boundingBox()));
+        await expect(dialog.getByRole('heading', { name: 'Select model' })).toBeFocused();
+        await expect(list.getByRole('status')).toHaveText('Loading models…');
+        const loading = await geometry();
+        release();
         await expect(list.locator('[data-model]')).toHaveCount(100);
-        if (width <= 800) expect(await list.evaluate(node => node.clientHeight)).toBeGreaterThan(600);
+        expect(await geometry()).toEqual(loading);
+        await expect(dialog.getByText('250', { exact: true })).toBeVisible();
+        const first = list.getByRole('button', { name: 'Lunar test model', exact: true });
+        await expect(first).toContainText(models[0]);
+        await expect(first).toContainText('128K');
+        await expect(first).toHaveAccessibleDescription(/128,000/);
+        await expect(list.getByRole('button', { name: models[1], exact: true })).toContainText('16,384');
+        expect(await list.evaluate(node => node.clientHeight)).toBeGreaterThan(600);
+        if (width === 1280) await expect(list.locator('[data-model]').nth(8)).toBeInViewport({ ratio: 1 });
         expect(calls).toEqual([{ endpoint }]);
         await dialog.getByRole('button', { name: 'Show more models', exact: true }).click();
         await expect(list.locator('[data-model]')).toHaveCount(200);
@@ -87,6 +107,9 @@ for (const width of [1280, 801, 800, 390]) {
         }
         await expect.poll(() => list.evaluate(node => node.scrollTop)).toBeGreaterThan(beforeGesture);
         await expect(dialog).toBeVisible();
+        await search.fill('lunar');
+        await expect(list.locator('[data-model]')).toHaveCount(1);
+        await expect(first).toBeVisible();
         await search.fill('MOON');
         await expect(list.locator('[data-model]')).toHaveCount(3);
         expect(calls).toHaveLength(1);
@@ -115,6 +138,9 @@ for (const width of [1280, 801, 800, 390]) {
         await page.screenshot({ path: testInfo.outputPath('picker-keyboard.png') });
         await search.press('ArrowDown');
         await expect(list.locator('[data-model]').first()).toBeFocused();
+        await page.keyboard.press('ArrowUp');
+        await expect(search).toBeFocused();
+        await search.press('ArrowDown');
         await list.locator('[data-model]').first().press('ArrowDown');
         await expect(list.locator('[data-model]').nth(1)).toBeFocused();
         await list.locator('[data-model]').nth(1).press('Enter');
@@ -126,6 +152,8 @@ for (const width of [1280, 801, 800, 390]) {
 
         await trigger.click();
         await expect(list.getByRole('button', { name: models[1], exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await page.evaluate(height => window.dispatchEvent(new CustomEvent('test-model-viewport', { detail: { height, top: 0, type: 'resize' } })), height);
+        await page.screenshot({ path: testInfo.outputPath(`picker-current-${theme}-${width}.png`) });
         await search.fill('cancel-this');
         if (width === 390) await page.touchscreen.tap(2, 2);
         else if (width === 1280) await page.mouse.click(2, 2);
@@ -134,7 +162,6 @@ for (const width of [1280, 801, 800, 390]) {
         await expect(trigger).toHaveText(models[1]);
         if (width === 390 || width === 1280) await expect(trigger).toBeFocused();
         else await expect(trigger).not.toBeFocused();
-        await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-model-viewport', { detail: { height: 844, top: 0, type: 'resize' } })));
         await page.getByRole('button', { name: 'Save', exact: true }).click();
         await expect(page.getByRole('article')).toContainText(models[1]);
         expect(calls).toHaveLength(1);
@@ -142,6 +169,40 @@ for (const width of [1280, 801, 800, 390]) {
     }
   });
 }
+
+test('keeps the chosen identifier and provider window readable across picker widths', async ({ page }, testInfo) => {
+  await editor(page);
+  const id = 'fiction/' + 'long-name-'.repeat(10);
+  const displayName = 'A model with a very long descriptive name that wraps when selected';
+  await page.route('**/api/models', route => route.fulfill({ json: { models: [
+    { id, displayName, contextWindow: 1048576 }, { id: 'other', displayName, contextWindow: 32000 },
+  ] } }));
+  const trigger = page.getByRole('button', { name: 'Model identifier', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Select model', exact: true });
+  const manual = dialog.getByRole('button', { name: 'Enter ID manually' });
+  await trigger.click();
+  await dialog.getByRole('searchbox').fill(id);
+  await expect(dialog.getByRole('button', { name: displayName, exact: true })).toHaveAccessibleDescription(/fiction\/long-name/);
+  await manual.click();
+  await dialog.getByRole('button', { name: 'Select', exact: true }).click();
+  await expect(trigger).toHaveText(id);
+  await expect(page.getByLabel('Model context window', { exact: true })).toHaveValue('1048576');
+  await trigger.click();
+  for (const width of [589, 588, 374, 373, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const current = dialog.getByRole('button', { name: displayName, pressed: true });
+    await expect(current.getByText(id, { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(current.getByText('1,048,576')).toBeInViewport({ ratio: 1 });
+    const badge = current.getByText('Current', { exact: true });
+    if (width === 589) {
+      await expect(badge).toBeVisible();
+      expect((await badge.boundingBox())!.y).toBeCloseTo((await current.getByText(displayName).boundingBox())!.y, 0);
+    } else await expect(badge).toBeHidden();
+    await expect(manual).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
+    await dialog.screenshot({ path: testInfo.outputPath(`picker-wrapped-${width}.png`) });
+  }
+});
 
 test('manual identifiers work during loading, after errors/empty lists, and after a successful fetch', async ({ page }) => {
   await editor(page);
@@ -156,32 +217,57 @@ test('manual identifiers work during loading, after errors/empty lists, and afte
   });
   const trigger = page.getByRole('button', { name: 'Model identifier', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Select model', exact: true });
+  const manual = dialog.getByRole('button', { name: 'Enter ID manually' });
+  const select = dialog.getByRole('button', { name: 'Select', exact: true });
+  const identifier = dialog.getByRole('textbox', { name: 'Model identifier' });
   await trigger.click();
   await expect(dialog.getByRole('status')).toHaveText('Loading models…');
-  await dialog.getByRole('textbox').fill('manual-while-loading');
-  await dialog.getByRole('textbox').press('Enter');
+  await manual.click();
+  await expect(identifier).toBeFocused();
+  await identifier.fill('manual-while-loading');
+  await identifier.press('Enter');
   await expect(trigger).toHaveText('manual-while-loading');
   release();
   await trigger.click();
   await expect(dialog.getByRole('alert')).toContainText('Synthetic model discovery failure');
-  await dialog.getByRole('textbox').fill('manual-after-error');
-  await dialog.getByRole('button', { name: 'Submit', exact: true }).click();
+  await manual.click();
+  await identifier.fill('manual-after-error');
+  await select.click();
   await expect(trigger).toHaveText('manual-after-error');
   await trigger.click();
   await expect(dialog.getByRole('status')).toContainText('empty model list');
-  await dialog.getByRole('textbox').fill(' ');
-  await expect(dialog.getByRole('button', { name: 'Submit', exact: true })).toBeDisabled();
-  await dialog.getByRole('textbox').fill('  manual-after-empty  ');
-  await dialog.getByRole('button', { name: 'Submit', exact: true }).click();
+  await manual.click();
+  await identifier.fill(' ');
+  await expect(select).toBeDisabled();
+  await identifier.fill('  manual-after-empty  ');
+  await select.click();
   await expect(trigger).toHaveText('manual-after-empty');
   await trigger.click();
   await expect(dialog.getByRole('status')).toContainText('empty model list');
   await dialog.getByRole('button', { name: 'Refresh list' }).click();
   await expect(dialog.getByRole('button', { name: 'listed-model', exact: true })).toBeVisible();
-  await dialog.getByRole('textbox').fill('unlisted-model');
+  await expect(dialog.getByText('Refreshed', { exact: true })).toBeVisible();
+  const search = dialog.getByRole('searchbox');
+  await search.fill('unlisted-model');
+  await search.press('Enter');
   await expect(dialog.getByRole('status')).toContainText('No matching models');
-  await dialog.getByRole('button', { name: 'Submit', exact: true }).click();
+  await manual.click();
+  await expect(identifier).toHaveValue('unlisted-model');
+  await identifier.fill('wrong-model');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(manual).toBeFocused();
+  await expect(search).toHaveValue('unlisted-model');
+  await manual.click();
+  await identifier.press('Escape');
+  await expect(manual).toBeFocused();
+  await manual.click();
+  await select.click();
   await expect(trigger).toHaveText('unlisted-model');
+  await trigger.click();
+  const custom = dialog.getByRole('button', { name: 'unlisted-model', exact: true, pressed: true });
+  await expect(custom).toContainText('Not listed by the provider');
+  await expect(dialog.getByRole('button', { name: 'listed-model', exact: true, pressed: false })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('article')).toContainText('unlisted-model');
   await page.getByRole('article').getByRole('heading').getByRole('button').click();
@@ -201,9 +287,9 @@ test('retries retain the query and new openings use the latest endpoint/key with
   const dialog = page.getByRole('dialog', { name: 'Select model', exact: true });
   await trigger.click();
   await expect(dialog.getByRole('alert')).toBeVisible();
-  await dialog.getByRole('textbox').fill('retry');
+  await dialog.getByRole('searchbox').fill('retry');
   await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(dialog.getByRole('textbox')).toHaveValue('retry');
+  await expect(dialog.getByRole('searchbox')).toHaveValue('retry');
   await dialog.getByRole('button', { name: 'retry-model', exact: true }).click();
   await page.getByLabel('API base URL', { exact: true }).fill(`${endpoint}/changed`);
   await page.getByLabel('API key', { exact: true }).fill('synthetic-new-key');
@@ -264,7 +350,8 @@ test('a cancelled discovery cannot replace a reopened picker and missing models 
   await expect(dialog.getByRole('button', { name: 'current-model', exact: true })).toBeVisible();
   release();
   await firstSettled;
-  await expect(dialog.locator('[data-model]')).toHaveText(['current-model']);
+  await expect(dialog.locator('[data-model]')).toHaveCount(1);
+  await expect(dialog.locator('[data-model]')).toHaveAccessibleName('current-model');
   await dialog.getByRole('button', { name: 'current-model', exact: true }).click();
   await expect(trigger).toHaveText('current-model');
   await expect(trigger).toHaveAccessibleDescription('');
@@ -399,10 +486,11 @@ test('Russian picker preserves literal model identifiers and rejects malformed d
   await expect(error).toContainText('Не удалось загрузить список моделей.');
   await expect(error.getByRole('button', { name: 'Повторить', exact: true })).toBeEnabled();
   await expect(dialog.getByRole('button', { name: 'valid-model', exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Подтвердить', exact: true })).toBeDisabled();
-  await dialog.getByRole('textbox', { name: 'Поиск или идентификатор модели', exact: true }).fill('Literal/provider-model');
+  await dialog.getByRole('button', { name: 'Ввести ID вручную' }).click();
+  await expect(dialog.getByRole('button', { name: 'Выбрать', exact: true })).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'Идентификатор модели', exact: true }).fill('Literal/provider-model');
   await page.screenshot({ path: testInfo.outputPath('picker-russian-error.png') });
-  await dialog.getByRole('button', { name: 'Подтвердить', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Выбрать', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Идентификатор модели', exact: true })).toHaveText('Literal/provider-model');
 });
 
@@ -556,8 +644,9 @@ test('ignores a delayed window after the model or endpoint changes', async ({ pa
   });
   await trigger.click();
   await expect(picker.getByRole('status')).toHaveText('Loading models…');
+  await picker.getByRole('button', { name: 'Enter ID manually' }).click();
   await picker.getByRole('textbox').fill('new-model');
-  await picker.getByRole('button', { name: 'Submit', exact: true }).click();
+  await picker.getByRole('button', { name: 'Select', exact: true }).click();
   await expect(window).toHaveValue('128000');
   await endpointField.fill(`${endpoint}/changed`);
   await chooseModel(page, 'new-model');

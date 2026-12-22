@@ -163,6 +163,7 @@ for (const theme of themeSchema.options) {
       await expect(warning).toBeInViewport({ ratio: 1 });
       await warning.screenshot({ path: testInfo.outputPath(`model-list-${width}.png`) });
     }
+    await dialog.getByRole('button', { name: 'Ввести ID вручную' }).click();
     await dialog.getByRole('textbox').fill('manual-model');
     await dialog.getByRole('textbox').press('Enter');
     await expect(model).toHaveText('manual-model');

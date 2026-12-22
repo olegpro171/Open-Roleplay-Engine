@@ -4,7 +4,7 @@ import { openRouterPricing } from './openrouter-pricing.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { z } from 'zod';
-import { connectionSchema, modelDiscoveryLimit, type DiscoveredModel, type RequestPreview, type TokenUsage } from '../shared/contracts.js';
+import { connectionSchema, discoveredModelSchema, modelDiscoveryLimit, type DiscoveredModel, type RequestPreview, type TokenUsage } from '../shared/contracts.js';
 import { compatibleFault, httpFailureMessage, networkFailure } from './compatible-errors.js';
 import { ModelCatalogTooLarge, providerFault, readModelCatalog, readProviderFault, streamResponse, type Provider, type ProviderActivity } from './stream.js';
 
@@ -48,12 +48,19 @@ const modelListError = (diagnostic: LocalizedMessage) => new AppError(502, 'mode
 const listedModelsSchema = z.object({
   data: z.array(z.object({
     id: connectionSchema.shape.model,
+    name: discoveredModelSchema.shape.displayName.catch(undefined),
     context_length: connectionSchema.shape.contextWindow.optional().catch(undefined),
     available: z.unknown().optional(),
     pricing: z.unknown().optional(),
   })).max(modelDiscoveryLimit),
 });
 const nanoGptCatalogs = new Set(['/api/v1/models', '/api/subscription/v1/models', '/api/paid/v1/models']);
+
+// A missing report can be filled by a duplicate row. A conflict stays unknown.
+function mergeReport<T extends string | number>(previous: T | null | undefined, next: T | undefined) {
+  if (next === undefined) return previous;
+  return previous === undefined || previous === next ? next : null;
+}
 
 export async function fetchModels(endpoint: string, apiKey: string): Promise<DiscoveredModel[]> {
   const timeoutSeconds = 20;
@@ -81,9 +88,11 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
       throw modelListError(compatibleFault(providerFault(raw)?.code) ?? message('provider.models_invalid'));
     }
     const { data } = list.data;
+    const credential = apiKey.trim();
     const windows = new Map<string, number | null | undefined>();
+    const names = new Map<string, string | null>();
     const prices = new Map<string, PricingRates>();
-    for (const { id, context_length: window, available, pricing } of data) {
+    for (const { id, name, context_length: window, available, pricing } of data) {
       if (nanoGpt && available === false) continue;
       if (openRouter) {
         // Duplicate rows must agree, including whether all three prices are available.
@@ -91,15 +100,16 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
         if (!windows.has(id) && parsed) prices.set(id, parsed);
         else if (JSON.stringify(prices.get(id)) !== JSON.stringify(parsed)) prices.delete(id);
       }
-      const prior = windows.get(id);
-      // Conflicting totals for the same ID leave its capacity unknown.
-      if (prior !== undefined && window !== undefined && prior !== window) windows.set(id, null);
-      else if (prior === undefined) windows.set(id, window);
+      windows.set(id, mergeReport(windows.get(id), window));
+      if (name && name !== id && !(credential && name.includes(credential))) {
+        names.set(id, mergeReport(names.get(id), name) ?? null);
+      }
     }
     return [...windows.keys()].sort().map(id => {
+      const displayName = names.get(id);
       const contextWindow = windows.get(id);
       const pricing = prices.get(id);
-      return { id, ...(contextWindow != null && { contextWindow }), ...(pricing && { pricing }) };
+      return { id, ...(displayName && { displayName }), ...(contextWindow != null && { contextWindow }), ...(pricing && { pricing }) };
     });
   } catch (error) {
     if (error instanceof AppError) throw error;

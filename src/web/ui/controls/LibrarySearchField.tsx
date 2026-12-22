@@ -1,15 +1,15 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type InputHTMLAttributes } from 'react';
 import { Icon } from '../Icon';
 import { t, useLocale } from '../../localization/localization';
 
-export function LibrarySearchField({ label, placeholder = label, value, change, disabled = false, showLabel = false }: {
+export function LibrarySearchField({ label, placeholder = label, value, change, disabled = false, showLabel = false, ...inputOptions }: {
   label: string;
   placeholder?: string;
   value: string;
   change: (value: string) => void;
   disabled?: boolean;
   showLabel?: boolean;
-}) {
+} & Pick<InputHTMLAttributes<HTMLInputElement>, 'autoComplete' | 'autoCapitalize' | 'spellCheck' | 'maxLength'>) {
   useLocale();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -18,7 +18,7 @@ export function LibrarySearchField({ label, placeholder = label, value, change, 
     {showLabel && <label htmlFor={id}>{label}</label>}
     <div className="library-search">
       <Icon name="Search" />
-      <input id={id} ref={input} type="search" aria-label={showLabel ? undefined : label}
+      <input id={id} ref={input} type="search" {...inputOptions} aria-label={showLabel ? undefined : label}
         placeholder={showLabel ? undefined : placeholder} value={value} disabled={disabled}
         onChange={event => change(event.target.value)} />
       {value !== '' && <button type="button" className="quiet search-clear" aria-label={clearLabel} title={clearLabel}

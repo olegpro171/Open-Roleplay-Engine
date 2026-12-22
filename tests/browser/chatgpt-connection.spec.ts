@@ -89,7 +89,9 @@ test('authorizes one account, scopes discovery, tests and saves a native Connect
   await expect(usage).toHaveCount(0);
   await model.click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox').fill('Available');
+  await expect(dialog.getByRole('button', { name: 'Enter ID manually' })).toHaveCount(0);
+  await dialog.getByRole('searchbox').fill('Available');
+  await expect(dialog.getByRole('button', { name: 'Available model' })).toContainText('model-1');
   await dialog.getByRole('button', { name: 'Available model' }).click();
   await expect(page.getByLabel('Model context window')).toHaveValue('64000');
   await page.getByRole('tab', { name: 'Request parameters' }).click();

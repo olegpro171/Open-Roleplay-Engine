@@ -14,6 +14,32 @@ function mockCatalog(data: unknown[]) {
 describe('Connection model discovery', () => {
   const endpoint = 'https://openrouter.ai/api/v1/';
   const price = { prompt: '0.000002', input_cache_read: '2e-7', completion: '0.000008', request: '0' };
+  it('keeps catalog names separate from sorted identifiers and independent of reported windows', async () => {
+    const fetch = mockCatalog([
+      { id: 'z/story', name: '  A Story Model  ', context_length: 16_384, description: 'internal' },
+      { id: 'z/story', name: 'A Story Model', context_length: 32_768 },
+      { id: 'a/writer', context_length: 32_768 },
+      { id: 'a/writer', name: 'Автор' },
+      { id: 'b/chat', name: 'One', context_length: 8_192 },
+      { id: 'b/chat', name: 'Two' },
+      { id: 'b/chat', name: 'One' },
+    ]);
+    expect(await fetchModels(endpoint, '')).toEqual([
+      { id: 'a/writer', displayName: 'Автор', contextWindow: 32_768 },
+      { id: 'b/chat', contextWindow: 8_192 },
+      { id: 'z/story', displayName: 'A Story Model' },
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores invalid, redundant or credential-bearing names without dropping selectable IDs', async () => {
+    const key = 'synthetic-api-secret';
+    const names = [null, 12, '  ', 'x'.repeat(201), 'model-4', 'Bearer ' + key, { name: key }];
+    const rows = names.map((name, index) => ({ id: 'model-' + index, name }));
+    mockCatalog(rows);
+    expect(await fetchModels('https://proxy.invalid/v1', key)).toEqual(rows.map(({ id }) => ({ id })));
+  });
+
   it('converts OpenRouter token prices once and resolves overlapping long-context overrides', async () => {
     const fetch = mockCatalog([{
       id: 'priced', context_length: 512_000, description: 'a'.repeat(2_001_000),
