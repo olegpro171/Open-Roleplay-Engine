@@ -1,5 +1,5 @@
 import { InlineNotice } from '../../ui/InlineNotice';
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ChatSummary } from '../../../shared/library';
 import { api, ApiError } from '../../platform/api';
@@ -8,10 +8,11 @@ import { openModal } from '../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 import { startDownload } from '../../platform/downloads';
 import { Icon } from '../../ui/Icon';
-import { ChatCardActivity } from '../../ui/ChatCardActivity';
+import { ActivityTime, useActivityFormats } from '../../ui/ActivityTime';
+import { PickerHeading, PickerSymbol } from '../../ui/dialogs/PickerParts';
 import { ActionMenu } from '../../ui/controls/ActionMenu';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
-import { errorText, locale, message, t, useLocale, type MessageText } from '../../localization/localization';
+import { errorText, message, t, useLocale, type MessageText } from '../../localization/localization';
 import { newId } from '../../platform/uuid';
 import { chatGroupId } from '../../workspace/chat-selection';
 import { TranscriptImport } from '../../workspace/TranscriptImport';
@@ -91,21 +92,19 @@ export function ChatBranches({ current, branches, fork, locked, close, open, ref
 
   return createPortal(<ModalDialog ref={dialog} className={fork ? 'prompt-peek' : 'catalog-dialog branch-selector'} aria-labelledby={title}
     style={{ height: edit || failure ? undefined : search.height }} onDismiss={dismiss}>
-    <div className={fork ? 'peek-content' : 'branch-manager-content'}>
-      <header className={fork ? 'peek-heading' : 'catalog-dialog-heading'}>
-        <h2 id={title}>{fork ? t('branches.fork_title', { turn: fork.ordinal }) : t('branches.title')}</h2>
-        {!fork && <>
-          <span className="branch-count">{branches.length}</span>
-          <TranscriptImport destination={{ kind: 'branch', groupId: chatGroupId(current), title: current.title }} disabled={pending} created={open}
-            renderTrigger={(choose, ref) => <button ref={ref} type="button" className="quiet branch-import" disabled={pending}
-              aria-label={t('branches.import')} title={t('branches.import')} onClick={choose}>
-              <Icon name="Import" /><span>{t('branches.import')}</span>
-            </button>} />
-          <span className="branch-divider" />
-        </>}
-        <button type="button" className={fork ? 'secondary' : 'quiet'} aria-label={t('reasoning.close')} disabled={pending} onClick={dismiss}><Icon name="Close" /></button>
-      </header>
-      <div className={fork ? undefined : 'branch-manager-controls'}>
+    <div className={fork ? 'peek-content' : 'branch-manager-content picker-content'}>
+      {fork ? <header className="peek-heading">
+        <h2 id={title}>{t('branches.fork_title', { turn: fork.ordinal })}</h2>
+        <button type="button" className="secondary" aria-label={t('reasoning.close')} disabled={pending} onClick={dismiss}><Icon name="Close" /></button>
+      </header> : <PickerHeading id={title} title={t('branches.title')} count={branches.length}
+        closeLabel={t('reasoning.close')} disabled={pending} close={dismiss}>
+        <TranscriptImport destination={{ kind: 'branch', groupId: chatGroupId(current), title: current.title }} disabled={pending} created={open}
+          renderTrigger={(choose, ref) => <button ref={ref} type="button" className="quiet picker-action" disabled={pending}
+            aria-label={t('branches.import')} title={t('branches.import')} onClick={choose}>
+            <Icon name="Import" /><span>{t('branches.import')}</span>
+          </button>} />
+      </PickerHeading>}
+      <div className={fork ? undefined : 'picker-search'}>
         {failure && <InlineNotice message={failure} />}
         {edit && <form onSubmit={event => { event.preventDefault(); void perform(save); }}>
           <label>{t('branches.name')}<input required maxLength={100} disabled={pending} value={edit.name} onChange={event => {
@@ -150,22 +149,17 @@ function BranchList({ branches, currentId, pending, open, actions }: {
   open: (id: string) => void;
   actions: (branch: ChatSummary, name: string) => React.ReactNode;
 }) {
-  const language = locale();
-  const formats = useMemo(() => ({
-    date: new Intl.DateTimeFormat(language, { dateStyle: 'medium' }),
-    clock: new Intl.DateTimeFormat(language, { timeStyle: 'short' }),
-    exact: new Intl.DateTimeFormat(language, { dateStyle: 'long', timeStyle: 'medium' }),
-  }), [language]);
+  const formats = useActivityFormats();
   return <div className="branch-rows">{branches.map(branch => {
     const name = branchName(branch);
     const selected = branch.id === currentId;
     const messageTime = branch.lastMessageAt ? Date.parse(branch.lastMessageAt) : NaN;
     return <article className="chat-card branch-row" key={branch.id}>
-      <span className="branch-symbol"><Icon name={selected ? 'Check' : 'GitBranch'} /></span>
+      <PickerSymbol selected={selected} icon="GitBranch" />
       <div className="branch-heading">
         <h2><button type="button" className="chat-card-open" aria-current={selected || undefined}
           disabled={pending} onClick={() => open(branch.id)}>{name}</button></h2>
-        {selected && <span className="branch-current">{t('branches.current')}</span>}
+        {selected && <span className="picker-current">{t('branches.current')}</span>}
       </div>
       <div className="branch-meta">
         <span className="branch-turns">
@@ -173,7 +167,7 @@ function BranchList({ branches, currentId, pending, open, actions }: {
           {branch.running && <span>{t('branches.response_running')}</span>}
         </span>
         {branch.lastMessageAt && Number.isFinite(messageTime) &&
-          <ChatCardActivity key={branch.lastMessageAt} timestamp={branch.lastMessageAt} messageTime={messageTime}
+          <ActivityTime key={branch.lastMessageAt} timestamp={branch.lastMessageAt} messageTime={messageTime}
             dateFormat={formats.date} details={formats} />}
       </div>
       <div className="chat-card-actions">{actions(branch, name)}</div>

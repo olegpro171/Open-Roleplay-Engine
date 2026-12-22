@@ -3,14 +3,17 @@ import { useBranchReads } from '../../workspace/sync/retained-reads';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RequestEstimate } from '../../../shared/contracts';
+import { requestInputLimit } from '../../../shared/memory-mode';
 import type { PinList } from '../../../shared/transcript';
 import { api, datasetChanged } from '../../platform/api';
 import { openModal } from '../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
+import { PickerHeading } from '../../ui/dialogs/PickerParts';
+import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { Icon } from '../../ui/Icon';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
-import { errorText, message, t, useLocale, type MessageText } from '../../localization/localization';
-import { BudgetBreakdown, RequestInputGauge } from '../../workspace/context/PromptPeek';
+import { errorText, locale, message, t, useLocale, type MessageText } from '../../localization/localization';
+import { allocationBuckets, AllocationLegend, InputMeter, limitLabel } from '../../workspace/context/PromptPeek';
 import { TurnActionButton } from './transcript/TurnActionButton';
 
 type Row = PinList['turns'][number];
@@ -26,6 +29,28 @@ export function saveTurnPin(branch: string, turn: string, revision: number, pinn
 const normalize = (value: string) => value.normalize('NFC').toLowerCase();
 const pageSize = 30;
 const excerpt = (text: string) => text.length > 240 ? `${text.slice(0, 240)}…` : text;
+
+function PinnedBudget({ estimate, busy }: { estimate: RequestEstimate; busy: boolean }) {
+  useLocale();
+  const { inputTokens, memoryMode } = estimate.budget;
+  const { limit, kind } = requestInputLimit(estimate.budget);
+  const buckets = allocationBuckets(estimate);
+  return <details className="pinned-budget" aria-busy={busy}>
+    <DisclosureSummary title={t('chat_workspace.input_breakdown')}>
+      <span className="pinned-total">
+        <span>{t('pins.estimated_input', { input: inputTokens.toLocaleString(locale()), limit: limit.toLocaleString(locale()) })}</span>
+        <span className="pinned-allocation"><i className="allocation pinned" />
+          {t('pins.pinned_input', { tokens: (estimate.allocations.pinned ?? 0).toLocaleString(locale()) })}
+        </span>
+        <InputMeter input={inputTokens} limit={limit} kind={kind} memoryMode={memoryMode} buckets={buckets} />
+      </span>
+    </DisclosureSummary>
+    <div className="pinned-details">
+      <span className="input-limit-label">{limitLabel(kind, memoryMode)} — {limit.toLocaleString(locale())}</span>
+      <AllocationLegend buckets={buckets} compact />
+    </div>
+  </details>;
+}
 
 export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estimateError, retryEstimate, locked, close, refresh, jump }: {
   branch: string;
@@ -134,53 +159,50 @@ export function PinnedTurns({ branch, revision, estimate, estimateCurrent, estim
     if (!inFlight.current) close();
   }
 
-  return createPortal(<ModalDialog ref={dialog} className="catalog-dialog chat-branches-dialog" aria-labelledby={title}
+  return createPortal(<ModalDialog ref={dialog} className="catalog-dialog pins-dialog" aria-labelledby={title}
     onDismiss={dismiss}>
-    <div className="branch-manager-content">
-      <header className="catalog-dialog-heading">
-        <h2 id={title}>{t('pins.title')}</h2>
-        <button type="button" className="quiet" aria-label={t('pins.close')} disabled={pending} onClick={dismiss}><Icon name="Close" /></button>
-      </header>
-      <div className="branch-manager-controls">
+    <div className="branch-manager-content picker-content">
+      <PickerHeading id={title} title={t('pins.title')} count={list?.turns.length} closeLabel={t('pins.close')}
+        disabled={pending} close={dismiss} />
+      <div className="picker-search">
         <LibrarySearchField label={t('pins.search')} value={search} change={value => { setSearch(value); setVisibleRows(pageSize); }} />
       </div>
       <div className="branch-manager-results">
-        {list?.hasConnection && <>
-          {estimate && <div className="budget pinned-budget" aria-busy={!estimateError && (!estimateCurrent || list.revision > revision)}>
-            <RequestInputGauge budget={estimate.budget} />
-            <BudgetBreakdown request={estimate} />
-          </div>}
-          {estimateError ? <ReadFailure message={estimateError} retry={retryEstimate} label={t('app.retry_preview')} /> : !estimate && <p role="status">{t('app.counting_current_input')}</p>}
-        </>}
-        {readError ? <ReadFailure message={readError} retry={reloadList} /> : !list && <p role="status">{t('pins.loading')}</p>}
+        {readError ? <ReadFailure message={readError} retry={reloadList} /> : !list && <p className="pins-empty" role="status">{t('pins.loading')}</p>}
         {failure && <InlineNotice message={failure.message}>
           {failure.change && retryRow && <button type="button" className="secondary" disabled={locked || pending || !listCurrent}
             onClick={() => { if (failure.change) changePin({ row: retryRow.turn, pinned: failure.change.pinned }); }}>{t('settings.retry')}</button>}
         </InlineNotice>}
-        {list && matches.length === 0 && <p className={query ? undefined : 'pins-empty'} role="status">
+        {list && matches.length === 0 && <p className="pins-empty" role="status">
           {t(query ? 'pins.no_matches' : 'pins.empty')}
         </p>}
-        <div className="library-list branch-list">{matches.slice(0, visibleRows).map(({ turn, pinned }) => {
-          const status = !pinned ? 'pins.unpinned' : !list?.markerEnabled ? 'pins.omitted'
+        <div className="pinned-rows">{matches.slice(0, visibleRows).map(({ turn, pinned }) => {
+          const status = !list?.markerEnabled ? 'pins.omitted'
             : !turn.hasModelText ? 'pins.no_text' : !list.hasConnection ? 'pins.no_connection' : null;
-          return <article className="library-card" key={turn.id}>
-            <div className="library-card-body pinned-row">
-              <div className="pinned-row-header">
-                <h3><button type="button" className="library-card-open" aria-disabled={pending || !listCurrent}
-                  onClick={() => { if (listCurrent && list) void perform(() => jump(turn.id, list.revision), message('pins.jump_failed')); }}>
-                  {t('app.turn', { ordinal: turn.ordinal })}
-                </button></h3>
-                <TurnActionButton action={pinned ? 'unpin' : 'pin'} label={t(pinned ? 'pins.unpin_short' : 'pins.pin_short')}
-                  aria-disabled={pending || locked || !listCurrent} onClick={() => changePin({ row: turn, pinned: !pinned })} />
-              </div>
-              {status && <p className="small muted">{t(status)}</p>}
-              {turn.user && <p className="pin-excerpt">{excerpt(turn.user)}</p>}
-              {turn.assistant && <p className="pin-excerpt">{excerpt(turn.assistant)}</p>}
+          const label = t('app.turn', { ordinal: turn.ordinal });
+          return <article className={`library-card pinned-row${pinned ? '' : ' unpinned'}`} key={turn.id}>
+            <div className="pinned-row-header">
+              <h3><button type="button" className="library-card-open" aria-disabled={pending || !listCurrent}
+                onClick={() => { if (listCurrent && list) void perform(() => jump(turn.id, list.revision), message('pins.jump_failed')); }}>
+                {label}<Icon name="ArrowLongTop" />
+              </button></h3>
+              {!pinned && <span className="small">{t('pins.unpinned')}</span>}
+              <TurnActionButton action={pinned ? 'unpin' : 'pin'} label={t(pinned ? 'pins.unpin_short' : 'pins.pin_short')}
+                aria-description={label} aria-disabled={pending || locked || !listCurrent}
+                onClick={() => changePin({ row: turn, pinned: !pinned })} />
             </div>
+            {pinned && status && <p className="small muted">{t(status)}</p>}
+            {turn.user && <p className="pin-excerpt pin-user">{excerpt(turn.user)}</p>}
+            {turn.assistant && <p className="pin-excerpt">{excerpt(turn.assistant)}</p>}
           </article>;
         })}</div>
         {visibleRows < matches.length && <button type="button" className="secondary" onClick={() => setVisibleRows(visibleRows + pageSize)}>{t('pins.show_more')}</button>}
       </div>
+      {list?.hasConnection && <footer className="pinned-footer">
+        {estimate && <PinnedBudget estimate={estimate} busy={!estimateError && (!estimateCurrent || list.revision > revision)} />}
+        {estimateError ? <ReadFailure message={estimateError} retry={retryEstimate} label={t('app.retry_preview')} />
+          : !estimate && <p role="status">{t('app.counting_current_input')}</p>}
+      </footer>}
     </div>
   </ModalDialog>, document.body);
 }

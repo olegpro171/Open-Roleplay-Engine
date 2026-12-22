@@ -1,11 +1,22 @@
-import { useEffect, useId, useState } from 'react';
-import { t, useLocale } from '../localization/localization';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { locale, t, useLocale } from '../localization/localization';
 
 const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
 
-export function ChatCardActivity({ timestamp, messageTime, dateFormat, details }: {
+export function useActivityFormats() {
+  useLocale();
+  const language = locale();
+  return useMemo(() => ({
+    date: new Intl.DateTimeFormat(language, { dateStyle: 'medium' }),
+    clock: new Intl.DateTimeFormat(language, { timeStyle: 'short' }),
+    exact: new Intl.DateTimeFormat(language, { dateStyle: 'long', timeStyle: 'medium' }),
+  }), [language]);
+}
+
+export function ActivityTime({ timestamp, messageTime, dateFormat, details, labelKey = 'libraries.chat_last_message' }: {
+  labelKey?: 'libraries.chat_last_message' | 'guidance.updated_at';
   timestamp: string;
   messageTime: number;
   dateFormat: Intl.DateTimeFormat;
@@ -47,8 +58,8 @@ export function ChatCardActivity({ timestamp, messageTime, dateFormat, details }
     return () => window.clearTimeout(timer);
   }, [now, nextRefresh]);
 
-  const label = t('libraries.chat_last_message', { date: displayedDate });
-  const title = t('libraries.chat_last_message', { date: details ? details.exact.format(messageTime) : exactDate });
+  const label = t(labelKey, { date: displayedDate });
+  const title = t(labelKey, { date: details ? details.exact.format(messageTime) : exactDate });
   if (!details) return <time className="chat-card-activity" dateTime={timestamp} aria-label={label} title={title}>{displayedDate}</time>;
   return <>
     <button className="quiet chat-card-activity" type="button" popoverTarget={detailId} aria-label={label} title={title}>

@@ -1,0 +1,89 @@
+.picker-content { container: picker / inline-size; }
+.picker-heading, .picker-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+.picker-heading { padding: 16px 18px 0 24px; }
+.picker-heading h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -.5px;
+}
+.picker-count {
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 7px;
+}
+.picker-actions { margin-inline-start: auto; }
+.picker-actions button.quiet {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+  padding: 0 8px;
+}
+.picker-actions button.picker-action { font-size: 14px; font-weight: 550; color: var(--text-secondary); }
+.picker-divider { width: 1px; height: 20px; background: var(--line); }
+.picker-search { flex: none; padding: 12px 20px 16px; }
+.picker-content .library-search { --search-radius: 10px; }
+.picker-content .library-search input::placeholder { color: var(--muted); opacity: 1; }
+.picker-content :is(button,input):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.picker-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.picker-checked { background: var(--accent); color: var(--on-accent); }
+.picker-checked svg.ui-icon { width: 16px; height: 16px; }
+.picker-current {
+  flex: none;
+  max-inline-size: 50%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-selected);
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+.activity-detail {
+  padding: 8px 12px;
+  max-width: calc(100vw - 24px);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  background: var(--tooltip-bg);
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  color: var(--text);
+  box-shadow: 0 4px 16px var(--shadow);
+}
+@supports (position-area: top) {
+  .activity-detail { inset: auto; margin: 6px; position-area: top; position-try-fallbacks: flip-block; }
+}
+@media (hover:hover) {
+  .picker-actions button.quiet:enabled:hover { background: var(--surface-raised); color: var(--text); filter: none; }
+}
+@container picker (max-width: 570px) {
+  .picker-heading { padding: 10px 8px 0 16px; }
+  .picker-heading, .picker-actions { gap: 6px; }
+  .picker-heading h2 { font-size: 19px; }
+  .picker-search { padding: 8px 12px 12px; }
+  .picker-symbol { width: 21px; height: 21px; }
+  .picker-current { display: none; }
+}
+@container picker (max-width: 364px) {
+  .picker-action span { display: none; }
+}

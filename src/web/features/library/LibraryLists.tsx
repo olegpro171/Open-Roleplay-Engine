@@ -9,7 +9,7 @@ import { t, message as msg, useLocale, locale, currentPack } from '../../localiz
 import { libraryLabel } from '../../localization/localization-labels';
 import { sortLibraryItems } from '../../workspace/library/library-sorting';
 import { chatGroupId, preferredBranch } from '../../workspace/chat-selection';
-import { ChatCardActivity } from '../../ui/ChatCardActivity';
+import { ActivityTime } from '../../ui/ActivityTime';
 import { newId } from '../../platform/uuid';
 import { Icon } from '../../ui/Icon';
 import type { ChatDefaultsStatus, ChatDefaultKind } from '../../../shared/chat-defaults';
@@ -122,7 +122,7 @@ export function LibraryChats({ library, browse, busy, run, currentBranchId, bran
           </div>
         </div>
         {lastMessageAt && Number.isFinite(messageTime)
-          ? <ChatCardActivity key={lastMessageAt} timestamp={lastMessageAt} messageTime={messageTime} dateFormat={chatDateFormat} />
+          ? <ActivityTime key={lastMessageAt} timestamp={lastMessageAt} messageTime={messageTime} dateFormat={chatDateFormat} />
           : branches.every(item => item.turnCount === 0) &&
             <span className="chat-card-activity">{t('libraries.chat_no_messages')}</span>}
         <div className="chat-card-actions">

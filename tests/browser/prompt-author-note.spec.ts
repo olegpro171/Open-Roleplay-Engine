@@ -540,6 +540,36 @@ test.describe('Automatic guidance', () => {
     await header.screenshot({ path: testInfo.outputPath('guidance-skipped-ru-320.png') });
   });
 
+  for (const width of [1280,390]) test(`keeps version history stable during a delayed read at ${width}px`, async ({ page }) => {
+    const id = await setup(page);
+    await setAutomaticGuidance(page, id, true);
+    const noteDialog = await openNote(page);
+    const guide = noteDialog.getByRole('textbox', { name:'Automatic guidance' });
+    await guide.fill('A quiet pause.');
+    await expect.poll(async () => (await note(page,id)).settings.guidance).toBe('A quiet pause.');
+    await page.setViewportSize({ width, height: 844 });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**/api/chats/${id}/guidance/versions`, async route => {
+      await gate;
+      await route.continue();
+    });
+    const trigger = noteDialog.getByRole('button', { name:'Version history' });
+    await trigger.press('Enter');
+    const picker = page.getByRole('dialog', { name:'Version history' });
+    const close = picker.getByRole('button', { name:'Close version history' });
+    const geometry = () => Promise.all([picker.boundingBox(), close.boundingBox(), picker.locator('footer').boundingBox()]);
+    await expect(picker.getByRole('status')).toBeVisible();
+    const initial = await geometry();
+    release();
+    await expect(picker.locator('.comparison-editors')).toContainText('A quiet pause.');
+    expect(await geometry()).toEqual(initial);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(guide).toHaveValue('A quiet pause.');
+  });
+
+
   test('learns on ordinary edit saves when enabled, opens the diff, and pauses using the saved guide when disabled', async ({ page }, testInfo) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const id = await setup(page);
@@ -583,7 +613,7 @@ test.describe('Automatic guidance', () => {
     expect(await requests()).toHaveLength(baseline);
     await page.reload();
     await openNote(page);
-    await expect(automatic.locator('details')).not.toHaveAttribute('open','');
+    await expect(automatic.getByRole('button', { name: 'Version history' })).toHaveAttribute('aria-expanded', 'false');
     for (const width of [1280,390]) {
       await page.setViewportSize({width,height:844});
       for (const theme of themeSchema.options) {
@@ -606,8 +636,18 @@ test.describe('Automatic guidance', () => {
     expect(JSON.parse(utility[1].content)).toEqual({before:'Ordinary saved variant.',after:'Short answer.',guide:''});
     expect(JSON.stringify(utility)).not.toContain('Handwritten secret.');
     await page.getByRole('button',{name:'View change'}).click();
-    await expect(dialog.getByRole('heading',{name:'Selected version #1'})).toBeInViewport();
-    await expect(dialog.getByRole('button',{name:/From edit to turn 1/})).toBeVisible();
+    const history = page.getByRole('dialog', { name: 'Version history', exact: true });
+    const closeHistory = history.getByRole('button', { name: 'Close version history' });
+    const versionOne = history.getByRole('button', { name: /From edit to turn 1/ });
+    await expect(history.getByRole('heading',{name:'Selected version #1'})).toBeInViewport();
+    await expect(versionOne).toHaveAttribute('aria-pressed', 'true');
+    await expect(history.getByText('Version #1 is current')).toBeVisible();
+    await expect(history.getByRole('button', { name: /Restore version/ })).toHaveCount(0);
+    const updated = history.getByRole('button', { name: /^Updated less than a minute ago$/ });
+    await updated.click();
+    await expect(history.locator(':popover-open')).toHaveText((await updated.getAttribute('title'))!);
+    await updated.click();
+    await closeHistory.click();
     const guide = dialog.getByRole('textbox',{name:'Automatic guidance',exact:true});
     await expect(guide).toHaveValue(title);
     await expect(guide).toHaveAccessibleDescription('≈ 4 tok.');
@@ -616,31 +656,55 @@ test.describe('Automatic guidance', () => {
       const path = new URL(request.url()).pathname;
       if (path.includes('/guidance/versions')) historyReads.push(path);
     });
-    const historyToggle = automatic.locator('details > summary');
-    await historyToggle.click();
-    await historyToggle.click();
-    await expect(dialog.getByRole('heading', { name: 'Selected version #1' })).toBeVisible();
+    const historyToggle = automatic.getByRole('button', { name:'Version history' });
+    await historyToggle.press('Enter');
+    await expect(history.getByRole('heading', { name: 'Selected version #1' })).toBeVisible();
     expect(historyReads).toEqual([]);
-    for (const width of [1280,390]) {
-      await page.setViewportSize({width,height:844});
-      for (const theme of themeSchema.options) {
-        await setTheme(theme);
-        const restore = dialog.getByRole('button', { name: 'Restore this version', exact: true });
-        await restore.scrollIntoViewIfNeeded();
-        const legend = (await dialog.locator('.comparison-legend').boundingBox())!;
-        expect((await restore.boundingBox())!.y - (legend.y + legend.height)).toBeGreaterThanOrEqual(8);
-        expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-        await page.screenshot({path:testInfo.outputPath(`history-${theme}-${width}.png`)});
-      }
-    }
-    await dialog.getByRole('button',{name:'Initial empty guide'}).click();
-    await expect(dialog.getByRole('heading', { name: 'Selected version #0' })).toBeVisible();
-    expect(historyReads).toEqual([`/api/chats/${id}/guidance/versions/0`]);
-    await dialog.getByRole('button',{name:'Restore this version'}).click();
+    await history.getByRole('button',{name:/Initial empty guide/}).click();
+    await expect(history.getByRole('heading', { name: 'Selected version #0' })).toBeVisible();
+    // The initial version is always empty and has no predecessor to request.
+    expect(historyReads).toEqual([]);
+    const restoreEmpty = history.getByRole('button',{name:'Restore version #0'});
+    const confirm = history.getByRole('button',{name:'Restore',exact:true});
+    await restoreEmpty.click();
+    await history.getByRole('button',{name:'Cancel'}).click();
+    await expect(restoreEmpty).toBeFocused();
+    expect((await note(page,id)).settings.guidance).toBe(title);
+    await restoreEmpty.click();
+    await confirm.click();
+    await expect(history.getByText('Version #2 is current')).toBeVisible();
+    await closeHistory.click();
     await expect(guide).toHaveValue('');
     await expect(guide).toHaveAccessibleDescription('≈ 0 tok.');
-    await dialog.getByRole('button',{name:/From edit to turn 1/}).click();
-    await dialog.getByRole('button',{name:'Restore this version'}).click();
+    await historyToggle.click();
+    await versionOne.click();
+    await expect(versionOne).toHaveAttribute('aria-pressed', 'true');
+    await expect(history.getByRole('button',{name:/Restored version 0/})).toHaveAttribute('aria-pressed', 'false');
+    await expect(history.locator('.comparison-editors')).toContainText(title);
+    const restore = history.getByRole('button', { name: 'Restore version #1', exact: true });
+    for (const width of [1584,1280,593,592,390,320]) {
+      await page.setViewportSize({ width, height: width === 1584 ? 1168 : 844 });
+      for (const theme of themeSchema.options) {
+        await setTheme(theme);
+        await expect(restore).toBeInViewport({ ratio: 1 });
+        if (width === 1584) {
+          const panes = history.locator('.cm-mergeViewEditor');
+          await expect(panes).toHaveCount(2);
+          for (const pane of await panes.all()) expect((await pane.boundingBox())!.width).toBeGreaterThan(450);
+        }
+        const legend = (await history.locator('.comparison-legend').boundingBox())!;
+        expect((await restore.boundingBox())!.y - (legend.y + legend.height)).toBeGreaterThanOrEqual(8);
+        expect(await history.evaluate(el => [el,...el.querySelectorAll('.guide-body,.guidance-versions,.guide-footer')]
+          .every(node => node.scrollWidth <= node.clientWidth))).toBe(true);
+        await history.screenshot({path:testInfo.outputPath(`history-${theme}-${width}.png`)});
+      }
+    }
+    await page.setViewportSize({ width:390, height:844 });
+    await restore.click();
+    await expect(history.getByText('Create a new version from #1?')).toBeVisible();
+    await confirm.click();
+    await expect(history.getByText('Version #3 is current')).toBeVisible();
+    await closeHistory.click();
     await expect(guide).toHaveValue(title);
     await enabled.uncheck();
     await expect(automatic).toHaveText(collapsedGuidance);
@@ -658,7 +722,9 @@ test.describe('Automatic guidance', () => {
     }
     await enabled.check();
     await expect(guide).toHaveValue(title);
-    await expect(dialog.getByRole('button',{name:/From edit to turn 1/})).toBeVisible();
+    await historyToggle.click();
+    await expect(versionOne).toBeVisible();
+    await closeHistory.click();
     await expect.poll(async () => (await note(page, id)).settings.automaticGuidanceEnabled).toBe(true);
     await dialog.getByRole('button',{name:'Close Guidance'}).click();
     const editInput = first.getByRole('button', { name: 'Edit input', exact: true });
@@ -733,11 +799,17 @@ test.describe('Automatic guidance', () => {
     await page.unroute(path); await page.reload();
     await expect.poll(async () => (await note(page,id)).settings.guidance).toBe('Short sentences.');
     await openNote(page);
-    await dialog.getByText('Version history',{exact:true}).click();
-    await expect(dialog.getByRole('button',{name:/Manual edit/})).toHaveCount(1);
+    const history = page.getByRole('dialog', { name: 'Version history' });
+    const toggle = dialog.getByRole('button', { name:'Version history' });
+    const closeHistory = history.getByRole('button', { name:'Close version history' });
+    await toggle.click();
+    await expect(history.getByRole('button',{name:/Manual edit/})).toHaveCount(1);
+    await closeHistory.click();
     await dialog.getByRole('button',{name:'Clear guidance'}).click();
     await expect.poll(async () => (await note(page,id)).settings.guidance ?? '').toBe('');
-    await expect(dialog.getByRole('button',{name:/Manual edit/})).toHaveCount(2);
+    await toggle.click();
+    await expect(history.getByRole('button',{name:/Manual edit/})).toHaveCount(2);
+    await closeHistory.click();
     await dialog.getByRole('button',{name:'Close Guidance'}).click();
     const getCalls = () => page.request.get('/__test/requests').then(response => response.json());
     const count = (await getCalls()).length;

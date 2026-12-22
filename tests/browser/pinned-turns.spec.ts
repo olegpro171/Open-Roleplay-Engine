@@ -1,11 +1,69 @@
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 import { openChatTool, openSidebarPromptPeek } from './chat-tools';
-import { appearanceStatusSchema } from '../../src/shared/appearance';
+import { setupScene } from './scene-fixture';
+import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import type { RequestEstimate } from '../../src/shared/contracts';
 import { defaultContextPreset } from '../../src/shared/context';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import type { StorySnapshot } from '../../src/shared/transcript';
+
+for (const width of [1280, 390]) test(`keeps pinned turn controls steady while the list loads at ${width}px`, async ({ page }) => {
+  const { chatId, write, state } = await setupScene(page, 'The ferry returns.');
+  const before = await state();
+  await write(`/api/chats/${chatId}/turns/${before.turns[0].id}/pin`, { revision: before.revision, pinned: true }, 'PUT');
+  await page.reload();
+  await page.setViewportSize({ width, height: 740 });
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/api/chats/${chatId}/pins`, async route => { await gate; await route.continue(); });
+  const dialog = page.getByRole('dialog', { name: 'Pinned turns' });
+  const positions = () => Promise.all([dialog.boundingBox(), dialog.getByRole('searchbox').boundingBox(),
+    dialog.getByRole('button', { name: 'Close Pinned turns' }).boundingBox()]);
+  let initial;
+  try {
+    await openChatTool(page, 'Pinned turns');
+    await expect(dialog.getByRole('status').filter({ hasText: 'Loading pinned turns' })).toBeVisible();
+    initial = await positions();
+  } finally { release(); }
+  await expect(dialog.getByRole('article')).toContainText('The ferry returns.');
+  await expect(dialog.getByRole('meter')).toBeVisible();
+  expect(await positions()).toEqual(initial);
+});
+
+test('bounds pinned previews with repeated breaks and long wrapped text while keeping full replies searchable', async ({ page }, testInfo) => {
+  const { chatId, write, state } = await setupScene(page);
+  const breaks = '1' + '\n'.repeat(60) + '1';
+  const wrapped = 'The boat crosses the river. '.repeat(20);
+  await write(`/api/__test/transcripts/${chatId}`, { revision: (await state()).revision, turns: [
+    { user: 'Across the water', assistant: breaks, complete: true },
+    { user: wrapped, assistant: wrapped + 'Far shore', complete: true },
+    { user: breaks, assistant: 'The lantern is lit.', complete: true },
+  ] }, 'PUT');
+  for (const turn of (await state()).turns) {
+    await write(`/api/chats/${chatId}/turns/${turn.id}/pin`, { revision: (await state()).revision, pinned: true }, 'PUT');
+  }
+  await page.reload();
+  await openChatTool(page, 'Pinned turns');
+  const dialog = page.getByRole('dialog', { name: 'Pinned turns' });
+  const rows = dialog.getByRole('article');
+  await expect(rows).toHaveCount(3);
+  await dialog.locator('summary').click();
+  for (const width of [1584, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 1584 ? 1168 : 844 });
+    const heights = await rows.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
+    expect(Math.max(...heights), `Row heights at ${width}px: ${heights}`).toBeLessThan(190);
+    await expect(rows.first()).toBeInViewport({ ratio: 1 });
+    if (width === 1584) {
+      await expect(rows.last()).toBeInViewport({ ratio: 1 });
+      await expect(dialog.locator('.allocation-legend')).toBeInViewport({ ratio: 1 });
+    }
+    await dialog.screenshot({ path: testInfo.outputPath(`pin-previews-${width}.png`) });
+  }
+  await dialog.getByRole('searchbox').fill('Far shore');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.getByRole('button', { name: 'Turn 2', exact: true })).toBeVisible();
+});
 
 test('manages and jumps to off-page pins with stable estimates and prompt warnings', async ({ page, browserApp }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -73,9 +131,19 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   }) as RequestEstimate;
   expect(estimate.allocations.pinned).toBeGreaterThan(0);
   await expect(manager.getByRole('meter')).toHaveAttribute('aria-valuenow', String(estimate.budget.inputTokens));
-  await expect(manager.locator('.allocation-legend')).toContainText('Pinned turns');
+  const summary = manager.locator('summary');
+  const legend = manager.locator('.allocation-legend');
+  const total = manager.locator('header').getByText('2', { exact: true });
+  await expect(summary).toContainText(`Pinned ${estimate.allocations.pinned}`);
+  await expect(legend).toBeHidden();
+  await summary.press('Enter');
+  await expect(legend).toBeVisible();
+  await expect(legend).toContainText('Pinned turns');
+  await summary.press('Enter');
+  await expect(legend).toBeHidden();
   await search.fill('SILVER KEY');
   await expect(manager.getByRole('article')).toHaveCount(1);
+  await expect(total).toBeVisible();
 
   async function keepEstimateDuring(change: () => Promise<void>, pinned: boolean) {
     const meter = manager.getByRole('meter');
@@ -111,9 +179,13 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   await expect(older.getByRole('button', { name: 'Unpin', exact: true })).toBeVisible();
   await keepEstimateDuring(() => failure.getByRole('button', { name: 'Retry', exact: true }).click(), false);
   await expect(older.getByText('Unpinned', { exact: true })).toBeVisible();
+  await expect(manager.locator('header').getByText('1', { exact: true })).toBeVisible();
   await expect.poll(async () => Number(await manager.getByRole('meter').getAttribute('aria-valuenow'))).toBeLessThan(estimate.budget.inputTokens);
+  await expect(summary).not.toContainText(`Pinned ${estimate.allocations.pinned}`);
   await keepEstimateDuring(() => older.getByRole('button', { name: 'Pin', exact: true }).press('Enter'), true);
   await expect(manager.getByRole('meter')).toHaveAttribute('aria-valuenow', String(estimate.budget.inputTokens));
+  await expect(summary).toContainText(`Pinned ${estimate.allocations.pinned}`);
+  await expect(total).toBeVisible();
   await older.getByRole('button', { name: 'Turn 3', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(manager).toHaveCount(0);
@@ -152,6 +224,7 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   await page.getByRole('textbox', { name: 'Your next turn' }).clear();
   await open();
   await expect(older).toContainText('Omitted because the marker is unavailable');
+  await expect(summary).toContainText('Pinned 0');
   await manager.getByRole('button', { name: 'Close Pinned turns' }).click();
   await openChatTool(page, 'Chat settings');
   await checkPinWarning();
@@ -159,11 +232,11 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => (await story()).settings.promptId).toBe(enabled.id);
 
-  for (const theme of ['dark', 'light', 'midnight-black'] as const) {
+  for (const theme of themeSchema.options) {
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     await command('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    for (const width of [1280, 801, 800, 390]) {
+    for (const width of [1280, 801, 800, 593, 592, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await open();
       await expect(manager.getByRole('heading', { name: 'Pinned turns' })).toBeFocused();
@@ -179,7 +252,17 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
       expect(actionBox.x).toBeGreaterThan(headingBox.x);
       expect(await manager.evaluate(node => node.getBoundingClientRect().width <= innerWidth
         && node.querySelector('.branch-manager-results')!.scrollWidth <= node.querySelector('.branch-manager-results')!.clientWidth)).toBe(true);
-      if (width === 1280 || width === 390) await page.screenshot({ path: testInfo.outputPath(`pins-${theme}-${width}.png`) });
+      await expect(summary).toBeInViewport();
+      await expect(older).toBeInViewport();
+      if (width === 1280 || width === 390 || width === 320 || width === 592 || width === 593) {
+        await manager.screenshot({ path: testInfo.outputPath(`pins-${theme}-${width}.png`) });
+        await summary.click();
+        await expect(legend).toBeVisible();
+        await expect(search).toBeInViewport();
+        await expect(older).toBeInViewport();
+        expect(await manager.locator('footer').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        if (width === 1280 || width === 390) await manager.screenshot({ path: testInfo.outputPath(`budget-${theme}-${width}.png`) });
+      }
       await page.keyboard.press('Escape');
       await expect(manager).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Pinned turns', exact: true })).not.toBeFocused();
