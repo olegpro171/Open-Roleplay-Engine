@@ -82,7 +82,7 @@ test('filters literal matches across branch memory and navigates to results beyo
   await expect(rows.filter({ hasText: 'Old account' })).toHaveCount(0);
   await expect(dialog.getByRole('list').getByRole('heading', { level: 3 })).toHaveText(['Turns', 'Level 1 summaries', 'Level 2 summaries']);
   const turnLane = overview.getByRole('group', { name: 'Turns', exact: true });
-  const firstMark = turnLane.getByRole('button', { name: /^Turn 1 ·/ });
+  const firstMark = turnLane.getByRole('button', { name: /^Turn 1 —/ });
   await firstMark.hover();
   const track = (await turnLane.boundingBox())!;
   const mark = (await firstMark.boundingBox())!;

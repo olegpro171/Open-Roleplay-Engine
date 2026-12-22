@@ -109,7 +109,7 @@ test('reviews field errors for standalone lorebooks and memory presets independe
   await selectLibraryCategory(page, 'Lorebooks');
   await libraryImportInput(page, 'Lorebook JSON file').setInputFiles(json(invalidBook));
   await details.click();
-  await expect(dialog).toContainText('1–150 · position');
+  await expect(dialog).toContainText('1–150 — position');
   await dialog.getByRole('button', { name: 'Dismiss' }).click();
   await selectLibraryCategory(page, 'Memory presets');
   await expect(details).toHaveCount(0);
@@ -157,7 +157,7 @@ test('groups repeated validation failures and shows Russian compatibility notice
       await details.focus();
       await page.screenshot({ path: testInfo.outputPath(`${theme}-summary-${width}.png`) });
       await details.press('Enter');
-      await expect(errors).toContainText('Записи лорбука 1–150 · position');
+      await expect(errors).toContainText('Записи лорбука 1–150 — position');
       await expect(errors.getByRole('button', { name: 'Закрыть' })).toBeInViewport({ ratio: 1 });
       await errors.screenshot({ path: testInfo.outputPath(`${theme}-errors-${width}.png`) });
       await page.keyboard.press('Escape');

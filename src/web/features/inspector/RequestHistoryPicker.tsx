@@ -28,8 +28,8 @@ export function attemptLabel(attempt: InspectorAttempt) {
 
 function attemptStatus(attempt: InspectorAttempt) {
   const status = stateLabel(attempt.status);
-  if (!attempt.requestAvailable && attempt.status !== 'running') return `${t('inspector.not_sent')} · ${status}`;
-  return attempt.resultStatus ? `${resultLabel(attempt.resultStatus)} · ${status}` : status;
+  if (!attempt.requestAvailable && attempt.status !== 'running') return `${t('inspector.not_sent')} — ${status}`;
+  return attempt.resultStatus ? `${resultLabel(attempt.resultStatus)} — ${status}` : status;
 }
 
 export function RequestSourcePicker({ history, selectedId, label, select, compareFrom }: {

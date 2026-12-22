@@ -76,7 +76,7 @@ export class ChatGPTAuth {
 
   accounts() {
     return this.state.accounts.map(({ id, email, credentials }) => ({
-      id, label: (email ?? 'ChatGPT') + ' · ' + id.slice(0, 8), signedIn: Boolean(credentials) && !this.signingOut.has(id),
+      id, label: (email ?? 'ChatGPT') + ' — ' + id.slice(0, 8), signedIn: Boolean(credentials) && !this.signingOut.has(id),
     }));
   }
 

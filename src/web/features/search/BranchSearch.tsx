@@ -185,7 +185,7 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
       <details className="branch-search-filter-panel">
         <DisclosureSummary>
           <span>{t('search.filters')}</span>
-          {scopeLabels.length > 0 && <small>{scopeLabels.join(' · ')}</small>}
+          {scopeLabels.length > 0 && <small>{scopeLabels.join(', ')}</small>}
         </DisclosureSummary>
         <div className="branch-search-filters">
           <Dropdown aria-label={t('search.scope')} value={scope} disabled={opening}

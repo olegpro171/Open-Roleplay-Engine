@@ -59,7 +59,7 @@ export function parseImported<T>(schema: z.ZodType<T>, input: unknown): T {
   const issues: ImportIssue[] = Array.from(groups.values(), ({ field, list, indices, localized }) => {
     if (!list) return { path: field, localized };
     const key = list === 'entries' ? 'importErrors.entries' : list === 'personas' ? 'importErrors.personas' : 'importErrors.greetings';
-    const location = message(key, { positions: positions(indices), suffix: field ? ` · ${field}` : '' });
+    const location = message(key, { positions: positions(indices), suffix: field ? ` — ${field}` : '' });
     return { path: location.fallback, location, localized };
   });
   if (omitted) issues.push({ path: '', localized: message('importErrors.more', { omitted }) });
