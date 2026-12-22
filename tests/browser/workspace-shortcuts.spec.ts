@@ -1,5 +1,6 @@
 import { devices, expect } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
+import { newLorebook } from '../../src/shared/lorebook';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
 import { openChatTool } from './chat-tools';
@@ -252,12 +253,10 @@ test('compact Chat details blocks the Impersonate shortcut until dismissed', asy
 test('a focused closed dropdown lets Save through and still accepts typed letters', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
-  await f.write('/api/library', { revision: library.revision, kind: 'characters', data: {
-    name: 'Scout', description: 'A scout.', personality: '', scenario: '', mes_example: '', first_mes: '',
-  } });
+  await f.write('/api/library', { revision: library.revision, kind: 'lorebooks', data: { ...newLorebook(), name: 'Scout' } });
   await openChatTool(page, 'Chat settings');
   const title = page.getByLabel('Chat title', { exact: true });
-  const picker = page.getByRole('combobox', { name: 'Character', exact: true });
+  const picker = page.getByRole('combobox', { name: 'Lorebook', exact: true });
   await title.fill('Saved from picker');
   await picker.press('Meta+s');
   await expect(picker).toHaveAttribute('aria-expanded', 'false');

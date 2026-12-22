@@ -513,10 +513,10 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
         }
         const review = await chooseDownload(kind, width === 1280 ? testInfo.outputPath(`picker-${kind}-${theme}.png`) : undefined);
         if (kind === 'chat') {
-          await expect(review.getByRole('combobox', { name: 'Character' }).getByText('Keeper', { exact: true })).toBeVisible();
-          await expect(review.getByRole('combobox', { name: 'Persona' })).toHaveText('Traveler — At sea');
+          await expect(review.getByRole('button', { name: 'Character', exact: true }).getByText('Keeper', { exact: true })).toBeVisible();
+          await expect(review.getByRole('button', { name: 'Persona', exact: true })).toHaveText('Traveler — At sea');
         } else {
-          await expect(review.getByRole('combobox')).toHaveCount(0);
+          await expect(review.getByRole('button', { name: /^(Character|Persona)$/ })).toHaveCount(0);
         }
         await expect(review.getByRole('heading')).toBeFocused();
         await expect(review.getByRole('button', { name: 'Import', exact: true })).toBeInViewport();

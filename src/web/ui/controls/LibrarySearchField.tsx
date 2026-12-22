@@ -2,9 +2,10 @@ import { useId, useRef, type InputHTMLAttributes } from 'react';
 import { Icon } from '../Icon';
 import { t, useLocale } from '../../localization/localization';
 
-export function LibrarySearchField({ label, placeholder = label, value, change, disabled = false, showLabel = false, ...inputOptions }: {
+export function LibrarySearchField({ label, placeholder = label, value, change, disabled = false, showLabel = false, clearLabel = t('interface.clear_search'), ...inputOptions }: {
   label: string;
   placeholder?: string;
+  clearLabel?: string;
   value: string;
   change: (value: string) => void;
   disabled?: boolean;
@@ -13,7 +14,6 @@ export function LibrarySearchField({ label, placeholder = label, value, change, 
   useLocale();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
-  const clearLabel = t('interface.clear_search');
   return <>
     {showLabel && <label htmlFor={id}>{label}</label>}
     <div className="library-search">

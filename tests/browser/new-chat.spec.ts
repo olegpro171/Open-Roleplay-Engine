@@ -1,6 +1,6 @@
 import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
-import { addChatCharacter, addChatModel, chooseNewChatCharacter, openChatTool, openNewChatSettings, openChatCreation } from './chat-tools';
+import { chooseParticipant, addChatCharacter, addChatModel, chooseNewChatCharacter, openChatTool, openNewChatSettings, openChatCreation } from './chat-tools';
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -87,7 +87,7 @@ for (const width of [1440, 390]) {
     await navigateWorkspace(page, 'New chat');
     await expectCurrentWorkspace(page, 'New chat');
     await chooseNewChatCharacter(page, characterName);
-    await choose(page, 'Persona', `Starter visitor ${width}`);
+    await chooseParticipant(page, 'Persona', `Starter visitor ${width}`);
     await expect(connectionPicker).toHaveText(connectionName);
     await expect(promptPicker).toHaveText(promptName);
     await expect(setup.getByRole('region', { name: 'Connection', exact: true })).toContainText('story-model');
@@ -120,7 +120,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('alert')).toContainText('Synthetic creation failure.');
     await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(setup.getByRole('heading', { name: characterName, exact: true })).toBeVisible();
-    await expect(setup.getByRole('combobox', { name: 'Persona', exact: true })).toContainText(`Starter visitor ${width}`);
+    await expect(setup.getByRole('button', { name: 'Persona', exact: true })).toContainText(`Starter visitor ${width}`);
     await expect(connectionPicker).toHaveText(connectionName);
     await expect(promptPicker).toHaveText(promptName);
     expect((await library(page)).chats).toEqual(before.chats);
@@ -164,8 +164,8 @@ for (const width of [1440, 390]) {
     await navigateWorkspace(page, 'Story');
     await openChatTool(page, 'Chat settings');
     await expect(page.getByLabel('Chat title')).toHaveValue(title);
-    await expect(page.getByRole('combobox', { name: 'Character', exact: true })).toContainText(characterName);
-    await expect(page.getByRole('combobox', { name: 'Persona', exact: true })).toContainText(`Starter visitor ${width}`);
+    await expect(page.getByRole('button', { name: 'Character', exact: true })).toContainText(characterName);
+    await expect(page.getByRole('button', { name: 'Persona', exact: true })).toContainText(`Starter visitor ${width}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');

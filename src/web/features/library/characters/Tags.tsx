@@ -2,7 +2,7 @@ import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
 import { DisclosureSummary } from '../../../ui/DisclosureSummary';
 import { LibrarySearchField } from '../../../ui/controls/LibrarySearchField';
 import { TagManager } from './TagManager';
-import { TagPagination } from './TagPagination';
+import { TagPagination } from '../../../workspace/library/TagPagination';
 import { formatMessage, t, useLocale } from '../../../localization/localization';
 import { Icon } from '../../../ui/Icon';
 import { WarningDetails } from '../../../ui/dialogs/WarningDialog';

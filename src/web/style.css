@@ -43,6 +43,7 @@
 @import './styles/imports.css';
 @import './styles/password.css';
 @import './styles/picker.css';
+@import './styles/chat-setup/participants.css';
 @import './styles/story/branches.css';
 
 @import './styles/library/deletion.css';

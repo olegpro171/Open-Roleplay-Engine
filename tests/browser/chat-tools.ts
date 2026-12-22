@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { defaultChatInputTarget } from '../../src/shared/chat-defaults';
 
@@ -9,14 +9,27 @@ export async function openChatCreation(page: Page, language: 'en' | 'ru' = 'en')
   await expect(page.getByRole('main', { name: label, exact: true })).toBeVisible();
 }
 
+export function participantRow(dialog: Locator, name: string) {
+  return dialog.getByRole('region').getByRole('button', { name, exact: true });
+}
+
+export async function chooseParticipant(page: Page, label: 'Character' | 'Persona', name: string | null) {
+  await page.getByRole('button', { name: label, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: `Select ${label.toLowerCase()}`, exact: true });
+  if (name === null) await dialog.getByRole('button', { name: `No ${label.toLowerCase()}`, exact: true }).click();
+  else await participantRow(dialog, name).click();
+}
+
 export async function chooseNewChatCharacter(page: Page, name: string, language: 'en' | 'ru' = 'en') {
-  const panel = page.getByRole('region', { name: language === 'ru' ? 'Персонаж' : 'Character', exact: true });
-  const selector = panel.getByRole('combobox');
+  const label = language === 'ru' ? 'Персонаж' : 'Character';
+  const panel = page.getByRole('region', { name: label, exact: true });
+  const selector = panel.getByRole('button', { name: label, exact: true });
   const selected = panel.getByRole('heading', { name, exact: true });
   await expect(selector.or(selected).first()).toBeVisible();
   if (await selector.isVisible()) {
     await selector.click();
-    await page.getByRole('option', { name, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: language === 'ru' ? 'Выбор персонажа' : 'Select character', exact: true });
+    await participantRow(dialog, name).click();
   }
   await expect(selected).toBeVisible();
 }

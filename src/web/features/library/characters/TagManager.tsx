@@ -11,7 +11,7 @@ import { LibrarySearchField } from '../../../ui/controls/LibrarySearchField';
 import { errorText, locale, message, t, useLocale, useTextState } from '../../../localization/localization';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
 import { popupInput } from '../../../platform/input/popup-input';
-import { TagPagination } from './TagPagination';
+import { TagPagination } from '../../../workspace/library/TagPagination';
 
 export type TagCommit = (before: number, after: number, snapshot: LibrarySnapshot, deletedIds?: ReadonlySet<string>) => void;
 type Props = {

@@ -1,24 +1,6 @@
 .model-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .model-field .select-trigger { min-height: 44px; }
 .model-field .model-placeholder { color: var(--muted); min-width: 0; flex-shrink: 1; }
-.model-picker {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  padding: 0;
-  max-width: none;
-  max-height: none;
-  border: 1px solid var(--control-border);
-  border-radius: 18px;
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 20px 80px var(--shadow-heavy);
-  container: model-dialog / size;
-  overflow: auto;
-}
-.model-picker::backdrop { background: var(--overlay-bg); }
-.model-picker .picker-content { display: flex; flex-direction: column; height: 100%; }
-.model-picker input { font-size: 16px; min-height: 44px; }
 .model-picker-list {
   flex: 1;
   min-height: 44px;
@@ -101,7 +83,7 @@
   .model-picker-footer button.quiet { font-size: 13px; }
 }
 /* Retain room for the results above a phone keyboard. */
-@container model-dialog (max-height: 380px) {
+@container search-dialog (max-height: 380px) {
   .model-picker .picker-heading { padding-block: 0; }
   .model-picker .picker-search { padding-block: 2px 4px; }
   .model-picker input { padding-block: 4px; }

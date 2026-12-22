@@ -1,7 +1,7 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { enterModel } from './model-picker-helpers';
 import { chooseNewMarker, confirmLeaveEditor, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
-import { openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
+import { chooseParticipant, openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
 import { expect, devices, type Page } from '@playwright/test';
 import { test as isolatedTest } from './isolated-app';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
@@ -57,8 +57,8 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Chat title').fill('The Lantern Tower');
   await choose(page, 'Connection', 'Tower model');
-  await choose(page, 'Character', 'Keeper');
-  await choose(page, 'Persona', 'Traveller');
+  await chooseParticipant(page, 'Character', 'Keeper');
+  await chooseParticipant(page, 'Persona', 'Traveller');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'The Lantern Tower' })).toBeVisible();
 
@@ -229,7 +229,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await selectLibraryCategory(page, 'Chats');
   await openChatCreation(page);
   await chooseNewChatCharacter(page, 'Moon');
-  await choose(page, 'Persona', 'Visitor');
+  await chooseParticipant(page, 'Persona', 'Visitor');
   await page.getByRole('button', { name: 'Start chat', exact: true }).click();
   await openNewChatSettings(page);
   await expect(page.getByLabel('Chat title')).toHaveValue('Moon');
@@ -273,14 +273,14 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await expect(review.getByText('The final user turn will await a response.')).toBeVisible();
   await expect(review.getByText('1 separate turn', { exact: false })).toBeVisible();
   await expect(review.getByLabel('Chat title')).toHaveValue('story');
-  await expect(review.getByRole('combobox', { name: 'Character' }).getByText('Moon', { exact: true })).toBeVisible();
-  await expect(review.getByRole('combobox', { name: 'Persona' })).toHaveText('Visitor');
+  await expect(review.getByRole('button', { name: 'Character', exact: true }).getByText('Moon', { exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Persona', exact: true })).toHaveText('Visitor');
   await review.getByLabel('Chat title').fill('Imported Observatory');
-  await choose(page, 'Persona', 'None selected');
+  await chooseParticipant(page, 'Persona', null);
   await review.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.getByLabel('Chat title')).toHaveValue('Imported Observatory');
-  await expect(page.getByRole('combobox', { name: 'Character', exact: true }).getByText('Moon', { exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Persona', exact: true })).toHaveText('None selected');
+  await expect(page.getByRole('button', { name: 'Character', exact: true }).getByText('Moon', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Persona', exact: true })).toHaveText('None selected');
   await expect(page.getByRole('combobox', { name: 'Lorebook' })).toContainText('Moon');
   await expect(page.getByLabel('Chat JSONL file')).toHaveCount(0);
   await navigateWorkspace(page, 'Story');

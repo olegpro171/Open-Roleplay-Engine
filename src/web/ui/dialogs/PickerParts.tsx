@@ -10,7 +10,7 @@ export function PickerSymbol({ selected, icon }: { selected: boolean; icon: Icon
 export function PickerHeading({ id, title, count, close, closeLabel, disabled, children }: {
   id: string;
   title: string;
-  count?: number;
+  count?: number | string;
   close: () => void;
   closeLabel: string;
   disabled?: boolean;

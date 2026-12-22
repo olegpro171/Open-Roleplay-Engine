@@ -1,5 +1,6 @@
 import { expect, type Locator } from '@playwright/test';
 import { test } from './isolated-app';
+import { participantRow } from './chat-tools';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
 test.use({ starterChat: false, browserName: 'webkit' });
@@ -30,7 +31,7 @@ test('keeps the New chat scroll position when participant cards replace their pl
 
   const character = home.getByRole('region', { name: 'Character', exact: true });
   const persona = home.getByRole('region', { name: 'Persona', exact: true });
-  await expect(persona.getByRole('combobox')).toBeVisible();
+  await expect(persona.getByRole('button', { name: 'Persona', exact: true })).toBeVisible();
   const position = () => home.evaluate(element =>
     new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop)))));
   // Start partway down so both selectors remain reachable without auto-scrolling.
@@ -43,13 +44,14 @@ test('keeps the New chat scroll position when participant cards replace their pl
     if (!bounds) throw new Error('Missing visible selection control');
     await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   };
-  for (const [panel, name] of [[character, 'Second character'], [persona, 'Traveller']] as const) {
-    for (const optionName of [name, 'None selected']) {
-      await clickInPlace(panel.getByRole('combobox'));
+  for (const [panel, label, name] of [[character, 'Character', 'Second character'], [persona, 'Persona', 'Traveller']] as const) {
+    const picker = page.getByRole('dialog', { name: `Select ${label.toLowerCase()}`, exact: true });
+    for (const clear of [false, true]) {
+      await clickInPlace(panel.getByRole('button', { name: label, exact: true }));
       expect(await position(), 'opening the participant list').toBe(initialScrollTop);
-      await clickInPlace(page.getByRole('option', { name: optionName, exact: true }));
-      await expect(panel.getByRole('article')).toHaveCount(optionName === 'None selected' ? 0 : 1);
-      expect(await position(), `choosing ${optionName}`).toBe(initialScrollTop);
+      await clickInPlace(clear ? picker.getByRole('button', { name: `No ${label.toLowerCase()}` }) : participantRow(picker, name));
+      await expect(panel.getByRole('article')).toHaveCount(clear ? 0 : 1);
+      expect(await position(), `${clear ? 'clearing' : 'choosing'} ${name}`).toBe(initialScrollTop);
     }
   }
 });

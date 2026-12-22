@@ -215,12 +215,14 @@ test('Character and Persona choices follow each Library sort in new and existing
   await selectLibraryCategory(page, 'Chats');
   await openChatCreation(page);
   const check = async () => {
-    for (const [label, names] of [['Character', ['None selected', 'Zulu', 'Alpha']], ['Persona', ['None selected', 'Alpha', 'Zulu']]] as const) {
-      await page.getByRole('combobox', { name: label, exact: true }).click();
-      const options = page.getByRole('listbox').getByRole('option');
+    for (const [label, names] of [['Character', ['Zulu', 'Alpha']], ['Persona', ['Alpha', 'Zulu']]] as const) {
+      await page.getByRole('button', { name: label, exact: true }).click();
+      const picker = page.getByRole('dialog', { name: `Select ${label.toLowerCase()}`, exact: true });
+      await expect(picker.getByRole('button', { name: `No ${label.toLowerCase()}`, exact: true })).toBeVisible();
+      const options = picker.getByRole('region', { name: 'Search results' }).getByRole('button');
       await expect(options).toHaveCount(names.length);
       for (const [index, name] of names.entries()) await expect(options.nth(index)).toHaveAccessibleName(name);
-      await page.getByRole('option', { name: 'Alpha', exact: true }).click();
+      await picker.getByRole('button', { name: 'Alpha', exact: true }).click();
     }
   };
   await check();

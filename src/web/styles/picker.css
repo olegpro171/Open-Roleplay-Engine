@@ -1,3 +1,21 @@
+.search-picker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  max-height: none;
+  border: 1px solid var(--control-border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 20px 80px var(--shadow-heavy);
+  container: search-dialog / size;
+  overflow: auto;
+}
+.search-picker::backdrop { background: var(--overlay-bg); }
+.search-picker .picker-content { display: flex; flex-direction: column; height: 100%; }
+.search-picker input { font-size: 16px; min-height: 44px; }
 .picker-content { container: picker / inline-size; }
 .picker-heading, .picker-actions {
   display: flex;

@@ -6,7 +6,8 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { createPortal, flushSync } from 'react-dom';
 import { connectionSchema, modelDiscoverySchema, type DiscoveredModel } from '../../../../shared/contracts';
 import { api, ApiError } from '../../../platform/api';
-import { dismissModalWithEscape, openModal } from '../../../ui/dialogs/dialog-focus';
+import { usePickerDialog } from '../../../ui/dialogs/usePickerDialog';
+import { dismissModalWithEscape } from '../../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
 import { PickerHeading, PickerSymbol } from '../../../ui/dialogs/PickerParts';
 import { Icon } from '../../../ui/Icon';
@@ -56,7 +57,7 @@ function ModelPicker({ cache, value, onSignInRequired, endpoint, connectionId, c
 }) {
   useLocale();
   const title = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = usePickerDialog(600, 1000);
   const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(pageSize);
@@ -73,36 +74,6 @@ function ModelPicker({ cache, value, onSignInRequired, endpoint, connectionId, c
   const matches = filter ? options?.filter(model => model.id.toLowerCase().includes(filter) || model.displayName?.toLowerCase().includes(filter)) : options;
   const language = locale();
   const compact = useMemo(() => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 3 }), [language]);
-
-  useLayoutEffect(() => {
-    const node = dialog.current;
-    if (!node) return;
-    const viewport = window.visualViewport;
-    const resize = () => {
-      // The entire picker occupies the visible area above the keyboard. Its
-      // input and footer stay in flow; only the model list gives up space.
-      const viewportWidth = viewport?.width ?? innerWidth;
-      const viewportHeight = viewport?.height ?? innerHeight;
-      const availableHeight = Math.max(0, viewportHeight - 16);
-      const height = viewportWidth <= 800 ? availableHeight : Math.min(1000, availableHeight);
-      const width = Math.max(0, Math.min(600, viewportWidth - 16));
-      node.style.width = `${width}px`;
-      node.style.height = `${height}px`;
-      node.style.left = `${(viewport?.offsetLeft ?? 0) + (viewportWidth - width) / 2}px`;
-      node.style.top = `${(viewport?.offsetTop ?? 0) + (viewportHeight - height) / 2}px`;
-    };
-    resize();
-    const closeModal = openModal(node);
-    viewport?.addEventListener('resize', resize);
-    viewport?.addEventListener('scroll', resize);
-    window.addEventListener('resize', resize);
-    return () => {
-      viewport?.removeEventListener('resize', resize);
-      viewport?.removeEventListener('scroll', resize);
-      window.removeEventListener('resize', resize);
-      closeModal?.();
-    };
-  }, []);
 
   useLayoutEffect(() => {
     const controller = new AbortController();
@@ -155,7 +126,7 @@ function ModelPicker({ cache, value, onSignInRequired, endpoint, connectionId, c
     buttons[next]?.scrollIntoView({ block: 'nearest' });
   }
 
-  return createPortal(<ModalDialog ref={dialog} className="model-picker" aria-labelledby={title} onDismiss={cancel}>
+  return createPortal(<ModalDialog ref={dialog} className="search-picker model-picker" aria-labelledby={title} onDismiss={cancel}>
     <div className="picker-content">
       <PickerHeading id={title} title={t('model_picker.select')} count={options?.length} closeLabel={t('reasoning.close')} close={cancel}>
         <button type="button" className="quiet picker-action" aria-label={t('model_picker.refresh')} disabled={!models} onClick={() => {

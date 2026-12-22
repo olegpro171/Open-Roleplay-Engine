@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { openNewChatSettings, openChatCreation, addChatModel } from './chat-tools';
+import { participantRow, chooseParticipant, openNewChatSettings, openChatCreation, addChatModel } from './chat-tools';
 import { expect, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { test } from './isolated-app';
@@ -7,10 +7,6 @@ import { confirmLeaveEditor, selectLibraryCategory } from './library-card-helper
 
 async function library(page: Page): Promise<LibrarySnapshot> {
   return page.request.get('/api/library').then(response => response.json());
-}
-async function choose(page: Page, name: string) {
-  await page.getByRole('combobox', { name: 'Character', exact: true }).click();
-  await page.getByRole('option', { name, exact: true }).click();
 }
 
 for (const width of [1440, 390]) {
@@ -93,17 +89,20 @@ for (const width of [1440, 390]) {
     await addChatModel(page);
     await selectLibraryCategory(page, 'Chats');
     await openChatCreation(page);
-    await page.getByRole('combobox', { name: 'Character', exact: true }).click();
-    await expect(page.getByRole('option', { name: university, exact: true })).toBeVisible();
-    await expect(page.getByRole('option', { name: medieval, exact: true })).toBeVisible();
-    await page.getByRole('option', { name: university, exact: true }).click();
+    await page.getByRole('button', { name: 'Character', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'Select character', exact: true });
+    await expect(participantRow(picker, university)).toBeVisible();
+    await expect(participantRow(picker, medieval)).toBeVisible();
+    await picker.getByRole('searchbox', { name: 'Search by name or description' }).fill('UNIVERSITY VERSION');
+    await expect(participantRow(picker, medieval)).toHaveCount(0);
+    await participantRow(picker, university).click();
     await page.getByRole('button', { name: 'Start chat', exact: true }).click();
     await openNewChatSettings(page);
     await expect(page.getByLabel('Chat title')).toHaveValue(name);
-    await expect(page.getByRole('combobox', { name: 'Character', exact: true })).toContainText(university);
-    await choose(page, medieval);
-    await expect(page.getByRole('combobox', { name: 'Character', exact: true })).toContainText(medieval);
-    await choose(page, university);
+    await expect(page.getByRole('button', { name: 'Character', exact: true })).toContainText(university);
+    await chooseParticipant(page, 'Character', medieval);
+    await expect(page.getByRole('button', { name: 'Character', exact: true })).toContainText(medieval);
+    await chooseParticipant(page, 'Character', university);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await navigateWorkspace(page, 'Story');
     await expect(page.locator('.part.assistant .part-heading strong')).toHaveText(name);

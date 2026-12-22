@@ -12,7 +12,7 @@ import type { StorySnapshot } from '../../../shared/transcript';
 import type { LibraryKind, LibrarySnapshot, editSelectionsSchema } from '../../../shared/library';
 import type { PromptDiagnostic } from '../../../shared/prompt-diagnostics';
 import { api } from '../../platform/api';
-import { characterDropdownOptions, personaDropdownOptions } from '../../workspace/ChatParticipants';
+import { ChatParticipants } from '../../workspace/ChatParticipants';
 import { ChatWorkspace } from '../../workspace/ChatWorkspace';
 import { Dropdown } from '../../ui/controls/Dropdown';
 import { useWarnOnEditorLeave, type useEditorLeaveGuard } from '../../ui/editors/EditorLeaveGuard';
@@ -189,8 +189,8 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
           <div className="form-grid">
             <label>{t('libraries.chat_title')}<input required disabled={fieldsDisabled} maxLength={100} value={value.title} onChange={event => setValue({ ...value, title: event.target.value })} /></label>
             {selector('lorebookId', t('libraries.lorebook'), libraryDropdownOptions(library, 'lorebooks'))}
-            {selector('characterId', t('app.character'), characterDropdownOptions(library))}
-            {selector('personaId', t('libraries.persona'), personaDropdownOptions(library))}
+            <ChatParticipants library={library} disabled={fieldsDisabled} value={value}
+              change={participants => setValue(previous => ({ ...previous, ...participants }))} />
           </div>
         </section>
         <section className="chat-settings-group" aria-labelledby={`${formId}-generation`}>

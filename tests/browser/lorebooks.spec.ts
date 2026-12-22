@@ -1,7 +1,7 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { dismissWarning } from './warning-dialog';
 import { confirmLeaveEditor, openLibraryActions, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
-import { openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
+import { chooseParticipant, openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
 import { test, expect, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -235,7 +235,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   expect(await page.request.get(`/api/chats/${chat.id}/generations/${generation.id}/request`).then(response => response.json())).toEqual(historical);
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat settings');
-  await choose(page, 'Character', 'None selected');
+  await chooseParticipant(page, 'Character', null);
   await expect(page.getByRole('combobox', { name: 'Lorebook', exact: true })).toContainText('Moon Gate atlas');
   await choose(page, 'Lorebook', 'None selected');
   await page.getByRole('button', { name: 'Save', exact: true }).click();

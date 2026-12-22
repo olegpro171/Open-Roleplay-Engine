@@ -8,7 +8,7 @@ import { englishContextPreset } from '../../src/shared/default-context-preset';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 import { quadrantPicture } from '../support/pictures';
-import { openChatCreation } from './chat-tools';
+import { participantRow, chooseParticipant, openChatCreation } from './chat-tools';
 import { enterModel } from './model-picker-helpers';
 
 test.use({ starterChat: false });
@@ -102,16 +102,17 @@ test('chat import fits participant names and fades only overflowing selections',
   await review.getByRole('button', { name: 'Drop file here or click to browse' }).click();
   await (await chooser).setFiles({ name: 'Harbor.jsonl', mimeType: 'application/jsonl',
     buffer: Buffer.from('{"is_user":false,"mes":"Welcome."}') });
-  const character = review.getByRole('combobox', { name: 'Character' });
-  const persona = review.getByRole('combobox', { name: 'Persona' });
+  const character = review.getByRole('button', { name: 'Character', exact: true });
+  const persona = review.getByRole('button', { name: 'Persona', exact: true });
+  const picker = page.getByRole('dialog', { name: 'Select character', exact: true });
   await character.click();
-  await review.getByRole('option', { name, exact: true }).click();
+  await participantRow(picker, name).click();
   const selected = character.getByText(name, { exact: true });
   await expect(selected).toBeVisible();
   expect(await selected.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   expect(await character.evaluate(node => node.clientHeight)).toBe(await persona.evaluate(node => node.clientHeight));
   await character.click();
-  await review.getByRole('option', { name: longName, exact: true }).click();
+  await participantRow(picker, longName).click();
   const text = character.getByText(longName, { exact: true });
   for (const theme of themeSchema.options) {
     await setAppTheme(page, browserApp.url, theme);
@@ -128,12 +129,15 @@ test('chat import fits participant names and fades only overflowing selections',
       }
     }
   }
-  await character.press('ArrowDown');
-  const option = review.getByRole('option', { name: longName, exact: true });
-  await expect(option).toHaveAttribute('aria-selected', 'true');
+  await character.press('Enter');
+  const option = participantRow(picker, longName);
+  await expect(option).toHaveAttribute('aria-current', 'true');
   const optionText = option.getByText(longName);
   expect(await optionText.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
-  await character.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await expect(review.getByText('Harbor.jsonl', { exact: true })).toBeVisible();
+  await expect(text).toBeVisible();
   await expect(character).toBeFocused();
 });
 
@@ -234,25 +238,18 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   const characterCard = characterPanel.getByRole('article');
   await expect(characterCard).toContainText('Keeps watch over a quiet tower.');
   await addCharacter(page, browserApp.url, 'Another character', '', true);
-  const homeCharacter = characterPanel.getByRole('combobox', { name: 'Character', exact: true });
-  await homeCharacter.click();
-  await page.getByRole('option', { name: 'Another character', exact: true }).click();
+  await chooseParticipant(page, 'Character', 'Another character');
   await expect(characterCard.getByRole('heading')).toHaveText('Another character');
   const [picture] = (await library(page)).characterPictures;
   await expect(characterCard.locator('img')).toHaveAttribute('src', picture.thumbnailUrl);
-  await homeCharacter.click();
-  await page.getByRole('option', { name: 'Keeper', exact: true }).click();
+  await chooseParticipant(page, 'Character', 'Keeper');
   await expect(button(page, 'Start chat')).toBeEnabled();
-  await homeCharacter.click();
-  await page.getByRole('option', { name: 'None selected', exact: true }).click();
+  await chooseParticipant(page, 'Character', null);
   await expect(characterCard).toHaveCount(0);
   await expect(button(page, 'Start chat')).toBeDisabled();
-  await homeCharacter.click();
-  await page.getByRole('option', { name: 'Keeper', exact: true }).click();
+  await chooseParticipant(page, 'Character', 'Keeper');
 
-  const homePersona = personaPanel.getByRole('combobox', { name: 'Persona', exact: true });
-  await homePersona.click();
-  await page.getByRole('option', { name: 'Visitor — Tower traveller', exact: true }).click();
+  await chooseParticipant(page, 'Persona', 'Visitor — Tower traveller');
 
   let rejectCreation = () => {};
   const pendingCreation = new Promise<void>(resolve => { rejectCreation = resolve; });
@@ -316,8 +313,7 @@ test('first run guides setup, preserves a closed chat and lets an in-flight repl
   await navigateWorkspace(page, 'Libraries');
   await openChatCreation(page);
   await expect(home(page)).toBeVisible();
-  await homeCharacter.click();
-  await page.getByRole('option', { name: 'Keeper', exact: true }).click();
+  await chooseParticipant(page, 'Character', 'Keeper');
   await button(page, 'Start chat').click();
   const startConfirm = page.getByRole('dialog', { name: 'Start chat', exact: true });
   await startConfirm.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -420,8 +416,7 @@ test('edits selected cards from New chat and returns there after saving and reco
   await addCharacter(page, browserApp.url, 'Unselected guide');
   await addCharacter(page, browserApp.url, 'Forest guide', '', true);
   const character = home(page).getByRole('region', { name: 'Character', exact: true });
-  await character.getByRole('combobox').click();
-  await page.getByRole('option', { name: 'Forest guide', exact: true }).click();
+  await chooseParticipant(page, 'Character', 'Forest guide');
   await button(page, 'Create persona').click();
   const name = page.getByRole('textbox', { name: 'Name', exact: true });
   await name.fill('Traveller');
@@ -485,7 +480,7 @@ test('edits selected cards from New chat and returns there after saving and reco
   expect((await library(page)).characters).toEqual(before.characters);
   await button(page, 'Save').click();
   await expect(character.getByRole('article')).toContainText('Knows the paths through the grove.');
-  await expect(character.getByRole('combobox')).toContainText('Grove guide');
+  await expect(character.getByRole('button', { name: 'Character', exact: true })).toContainText('Grove guide');
   await expect(persona.getByRole('article')).toContainText('Traveller');
 
   await persona.getByRole('button', { name: 'Traveller', exact: true }).press('Enter');
@@ -497,15 +492,14 @@ test('edits selected cards from New chat and returns there after saving and reco
   await expect(name).toHaveValue('Wanderer');
   await expect(page.getByLabel('Persona description')).toHaveValue('A wanderer with a worn map.');
   await button(page, 'Save').click();
-  await expect(persona.getByRole('combobox')).toHaveText('Wanderer');
+  await expect(persona.getByRole('button', { name: 'Persona', exact: true })).toHaveText('Wanderer');
   await expect(persona.getByRole('article')).toContainText('A wanderer with a worn map.');
   const saved = await library(page);
   expect(saved.characters.map(item => item.id).sort()).toEqual(before.characters.map(item => item.id).sort());
   expect(saved.characters.find(item => item.id === priorCharacter.id)?.name).toBe('Grove guide');
   expect(saved.personas).toEqual([expect.objectContaining({ id: priorPersona.id, name: 'Wanderer' })]);
 
-  await character.getByRole('combobox').click();
-  await page.getByRole('option', { name: 'Grove guide', exact: true }).click();
+  await chooseParticipant(page, 'Character', 'Grove guide');
   await expect(character.getByRole('article')).toContainText('Grove guide');
   await persona.getByRole('button', { name: 'Create persona', exact: true }).click();
   await expect(name).toHaveValue('');
@@ -686,10 +680,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Woodland traveller');
   await page.getByLabel('Persona description').fill('An explorer with a well-worn map.');
   await button(page, 'Save').click();
-  const chooseForestGuide = async () => {
-    await characterPanel.getByRole('combobox', { name: 'Character', exact: true }).click();
-    await page.getByRole('option', { name: 'Forest guide', exact: true }).click();
-  };
+  const chooseForestGuide = () => chooseParticipant(page, 'Character', 'Forest guide');
   await chooseForestGuide();
   await button(page, 'Start chat').click();
   await expect(page.getByRole('region', { name: 'Conversation' })).toContainText('Welcome to the forest.');
@@ -716,7 +707,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
         if (compact) expect(start.width).toBeCloseTo(lastPanel.width);
         else expect(start.x).toBeGreaterThan(lastPanel.x);
       }
-      await expect(characterPanel.getByRole('button')).toHaveText(['Create', 'Characters']);
+      await expect(characterPanel.getByRole('button')).toHaveText(['None selected', 'Create', 'Characters']);
       await expect(button(page, 'Characters')).toHaveCSS('font-size',
         await button(page, 'Personas').evaluate(element => getComputedStyle(element).fontSize));
       await expect(characterPanel.getByRole('article')).toHaveCount(0);
@@ -736,8 +727,7 @@ test('New chat fits desktop and phone in each theme and updates when switched to
         await start.scrollIntoViewIfNeeded();
         await page.screenshot({ path: testInfo.outputPath(`optional-persona-${theme}-${width}.png`), animations: 'disabled' });
       }
-      await personaPanel.getByRole('combobox', { name: 'Persona', exact: true }).click();
-      await page.getByRole('option', { name: 'Woodland traveller', exact: true }).click();
+      await chooseParticipant(page, 'Persona', 'Woodland traveller');
       await expect(characterPanel.getByRole('article').locator('img')).toBeVisible();
       await expect(personaPanel.getByRole('article')).toContainText('An explorer with a well-worn map.');
       expect(await characterPreviewLayout(characterPanel)).toEqual(emptyCharacterLayout.get(width));
@@ -769,9 +759,8 @@ test('New chat fits desktop and phone in each theme and updates when switched to
       await page.screenshot({ path: testInfo.outputPath(`ready-${theme}-${width}-top.png`), animations: 'disabled' });
       await start.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`ready-${theme}-${width}-bottom.png`), animations: 'disabled' });
-      for (const panel of [characterPanel, personaPanel]) {
-        await panel.getByRole('combobox').click();
-        await page.getByRole('option', { name: 'None selected', exact: true }).click();
+      for (const [panel, label] of [[characterPanel, 'Character'], [personaPanel, 'Persona']] as const) {
+        await chooseParticipant(page, label, null);
         await expect(panel.getByRole('article')).toHaveCount(0);
       }
       expect(await characterPreviewLayout(characterPanel)).toEqual(emptyCharacterLayout.get(width));

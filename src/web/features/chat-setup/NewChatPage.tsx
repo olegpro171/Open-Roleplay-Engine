@@ -4,7 +4,7 @@ import type { LibraryDestination, SetupLibrary } from '../../workspace/library/l
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { resolveChatDefaults, type ChatDefaultsStatus } from '../../../shared/chat-defaults';
 import type { LibrarySnapshot } from '../../../shared/library';
-import { characterDropdownOptions, personaDropdownOptions, type ChatParticipantsValue } from '../../workspace/ChatParticipants';
+import { ParticipantField, type ChatParticipantsValue } from '../../workspace/ChatParticipants';
 import { Dropdown } from '../../ui/controls/Dropdown';
 import { Icon } from '../../ui/Icon';
 import { PictureSquare } from '../../ui/files/Pictures';
@@ -52,10 +52,10 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
     if (position !== null && scroller.current) scroller.current.scrollTop = position;
   }, [selections]);
 
-  function selectParticipant(key: keyof ChatParticipantsValue, id: string) {
+  function selectParticipant(key: keyof ChatParticipantsValue, id: string | null) {
     // WebKit can scroll the page when a preview is replaced even if its size stays the same.
     scrollBeforeSelection.current = scroller.current?.scrollTop ?? null;
-    chooseSelection(key, id || null);
+    chooseSelection(key, id);
   }
 
   const { connectionId, promptId } = resolveChatDefaults(defaults.settings, library, locale());
@@ -109,9 +109,8 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
           <h2 id={headingId}>{title}</h2>
           {personaHint && <small className="muted">{personaHint}</small>}
         </div>
-        {canChoose && <Dropdown aria-label={title} disabled={busy} value={participant?.id ?? ''}
-          options={isCharacter ? characterDropdownOptions(library) : personaDropdownOptions(library)}
-          onChange={id => selectParticipant(isCharacter ? 'characterId' : 'personaId', id)} />}
+        {canChoose && <ParticipantField kind={kind} library={library} disabled={busy} value={participant?.id ?? null}
+          change={id => selectParticipant(isCharacter ? 'characterId' : 'personaId', id)} />}
         {compact && !canChoose && !participant && <small className="muted story-home-participant-status">{t('character_editor.none_selected')}</small>}
       </header>
       {participant

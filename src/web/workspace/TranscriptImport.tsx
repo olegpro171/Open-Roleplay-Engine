@@ -173,8 +173,10 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
               requestId.current = newId();
             }} />
           </label>
-          {destination.kind === 'chat' && <ChatParticipants library={destination.library} value={participants} disabled={locked}
-            change={value => { setParticipants(value); requestId.current = newId(); }} />}
+          {destination.kind === 'chat' && <div className="form-grid">
+            <ChatParticipants library={destination.library} value={participants} disabled={locked}
+              change={value => { setParticipants(value); requestId.current = newId(); }} />
+          </div>}
         </div>}
         {saving && <p role="status">{t('transcript_import.saving')}</p>}
         {error && <div className="transcript-import-feedback" ref={feedback}><InlineNotice message={error} /></div>}

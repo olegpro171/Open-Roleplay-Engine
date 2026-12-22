@@ -1,5 +1,5 @@
-import { t, useLocale } from '../../../localization/localization';
-import { Icon } from '../../../ui/Icon';
+import { t, useLocale } from '../../localization/localization';
+import { Icon } from '../../ui/Icon';
 
 export function TagPagination({ shown, last, disabled = false, change }: { shown: number; last: number; disabled?: boolean; change: (page: number) => void }) {
   useLocale();

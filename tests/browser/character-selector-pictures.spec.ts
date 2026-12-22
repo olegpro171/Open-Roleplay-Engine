@@ -5,18 +5,20 @@ import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { quadrantPicture } from '../support/pictures';
-import { openChatTool, openNewChatSettings, openChatCreation, addChatModel } from './chat-tools';
+import { participantRow, openChatTool, openNewChatSettings, openChatCreation, addChatModel } from './chat-tools';
 
-async function expectInlinePortrait(option: Locator) {
+async function expectInlinePortrait(option: Locator, row = false) {
   const avatar = await option.locator('.character-avatar').boundingBox();
-  const text = await option.locator('.select-option-text').boundingBox();
+  const text = await option.locator(row ? 'strong' : '.select-option-text').boundingBox();
   const bounds = await option.boundingBox();
   if (!avatar || !text || !bounds) throw new Error('Missing inline portrait geometry');
-  expect(avatar.width).toBe(24);
-  expect(avatar.height).toBe(24);
+  if (row) expect(avatar.width).toBeGreaterThanOrEqual(40);
+  else expect(avatar.width).toBe(24);
+  expect(avatar.height).toBe(avatar.width);
   expect(avatar.x + avatar.width).toBeLessThan(text.x);
   expect(text.x + text.width).toBeLessThanOrEqual(bounds.x + bounds.width);
-  expect(Math.abs(avatar.y + avatar.height / 2 - text.y - text.height / 2)).toBeLessThanOrEqual(1);
+  const aligned = row ? bounds : text;
+  expect(Math.abs(avatar.y + avatar.height / 2 - aligned.y - aligned.height / 2)).toBeLessThanOrEqual(1);
 }
 
 test('character selectors show saved portraits and fallbacks while preserving selection at desktop and phone widths', async ({ page, browserApp }, testInfo) => {
@@ -63,34 +65,33 @@ test('character selectors show saved portraits and fallbacks while preserving se
     await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
     await openChatCreation(page);
-    const selector = page.getByRole('combobox', { name: 'Character', exact: true });
+    const selector = page.getByRole('button', { name: 'Character', exact: true });
     await expect(selector).toHaveText('None selected');
     await expect(selector.locator('.character-avatar')).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: 'Persona', exact: true }).locator('.character-avatar')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Persona', exact: true }).locator('.character-avatar')).toHaveCount(0);
     await selector.click();
-    const portraitOption = page.getByRole('option', { name: portrait.name, exact: true });
-    const missingOption = page.getByRole('option', { name: longLabel, exact: true });
+    const picker = page.getByRole('dialog', { name: 'Select character', exact: true });
+    const portraitOption = participantRow(picker, portrait.name);
+    const missingOption = participantRow(picker, longLabel);
+    const clear = picker.getByRole('button', { name: 'No character', exact: true });
     await portraitOption.scrollIntoViewIfNeeded();
     await expect(portraitOption.locator('img')).toHaveAttribute('src', picture.thumbnailUrl);
     await expect.poll(() => portraitOption.locator('img').evaluate(image => image instanceof HTMLImageElement && image.naturalWidth > 0)).toBe(true);
-    const unavailableOption = page.getByRole('option', { name: unavailable.name, exact: true });
+    const unavailableOption = participantRow(picker, unavailable.name);
     await unavailableOption.scrollIntoViewIfNeeded();
     await expect(unavailableOption.locator('.picture-placeholder')).toContainText('Picture unavailable');
     await missingOption.scrollIntoViewIfNeeded();
     await expect(missingOption.locator('.picture-placeholder')).toContainText('No picture');
-    await expectInlinePortrait(portraitOption);
-    await expectInlinePortrait(missingOption);
-    await expect(page.getByRole('listbox', { name: 'Character', exact: true })).toBeInViewport({ ratio: 1 });
+    await expectInlinePortrait(portraitOption, true);
+    await expectInlinePortrait(missingOption, true);
+    await expect(picker).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: testInfo.outputPath(`new-chat-options-${width}.png`), fullPage: true });
-    // Move to this exact option before exercising keyboard commit, independent of other saved fixtures.
-    await portraitOption.hover();
-    await selector.press('Enter');
+    await portraitOption.press('Enter');
     await expect(selector).toHaveText(portrait.name);
     await expect(selector.locator('img')).toHaveAttribute('src', picture.thumbnailUrl);
     await selector.press('ArrowDown');
-    await expect(portraitOption).toHaveAttribute('aria-selected', 'true');
-    await selector.press('Home');
-    await selector.press('Enter');
+    await expect(portraitOption).toHaveAttribute('aria-current', 'true');
+    await clear.press('Enter');
     await expect(selector).toHaveText('None selected');
     await expect(selector.locator('.character-avatar')).toHaveCount(0);
     await selector.click();
@@ -108,7 +109,7 @@ test('character selectors show saved portraits and fallbacks while preserving se
     await expect(selector.locator('img')).toHaveAttribute('src', picture.thumbnailUrl);
     await expectInlinePortrait(selector);
     await selector.click();
-    await page.getByRole('option', { name: unavailable.name, exact: true }).click();
+    await unavailableOption.click();
     await expect(selector.locator('.picture-placeholder')).toContainText('Picture unavailable');
     await selector.click();
     await missingOption.click();
@@ -126,8 +127,8 @@ test('character selectors show saved portraits and fallbacks while preserving se
     await expect(selector.locator('.select-option-text')).toHaveText(longLabel);
     await expect(selector.locator('.picture-placeholder')).toContainText('No picture');
     await selector.press('ArrowDown');
-    await selector.press('Home');
-    await selector.press('Enter');
+    await expect(missingOption).toHaveAttribute('aria-current', 'true');
+    await clear.press('Enter');
     await expect(selector.locator('.character-avatar')).toHaveCount(0);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await page.getByRole('dialog', { name: 'Leave editor?', exact: true }).getByRole('button', { name: 'Leave editor', exact: true }).click();
