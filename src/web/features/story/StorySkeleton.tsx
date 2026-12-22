@@ -1,13 +1,28 @@
+import { englishMessages } from '../../../shared/localization-en.js';
+import { russianNavigationMessages } from '../../../shared/localization-ru.js';
+import { destinations, workspaceLabelKeys, type WorkspaceDestination } from '../../workspace/navigation.js';
+
 function SkeletonText({ lines = 1 }: { lines?: number }) {
   return Array.from({ length: lines }, (_, index) => <span className="story-skeleton-text" key={index}>
     <span className="story-skeleton-line" />
   </span>);
 }
 
-export function WorkspaceNavigationSkeleton() {
-  return <div className="workspace-nav story-skeleton-navigation" aria-hidden="true">
-    <div className="tabs"><span className="story-skeleton-line" /><span className="story-skeleton-line" /><span className="story-skeleton-line" /></div>
-    <div className="compact-navigation"><span className="story-skeleton-line" /></div>
+export function WorkspaceNavigationSkeleton({ labels }: { labels?: Record<WorkspaceDestination, string> }) {
+  return <div className="workspace-nav story-skeleton-navigation" aria-hidden="true" inert>
+    <div className="tabs">{destinations.map(destination => {
+      const key = workspaceLabelKeys[destination];
+      const newChat = !labels && destination === 'story';
+      return <button type="button" key={destination}>
+        <span className="story-skeleton-line" data-label={labels?.[destination] ?? englishMessages[key]}
+          data-ru={!labels ? russianNavigationMessages[key] : undefined}
+          data-new-chat={newChat ? englishMessages['libraries.new_chat'] : undefined}
+          data-new-chat-ru={newChat ? russianNavigationMessages['libraries.new_chat'] : undefined} />
+      </button>;
+    })}</div>
+    <div className="compact-navigation">
+      <span className="action-menu-trigger"><span className="story-skeleton-line" /></span>
+    </div>
   </div>;
 }
 
@@ -16,7 +31,7 @@ export function InitialStoryShell() {
     <header className="topbar">
       <div className="brand story-skeleton-brand">
         <span className="brand-mark story-skeleton-line" />
-        <span className="story-skeleton-line story-skeleton-brand-name" />
+        <span className="brand-name story-skeleton-line" data-label={englishMessages['app.ore']} />
       </div>
       <WorkspaceNavigationSkeleton />
       <div className="story-sidebar-control"><span className="story-skeleton-line" /></div>

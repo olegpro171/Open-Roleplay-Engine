@@ -5,10 +5,10 @@
   border-radius: 6px;
   background: var(--skeleton-fill);
 }
-.story-skeleton-navigation .tabs { align-items: center; }
-.story-skeleton-navigation .tabs .story-skeleton-line { inline-size: 48px; }
-.story-skeleton-navigation .compact-navigation { padding: 15px; }
-.story-skeleton-navigation .compact-navigation .story-skeleton-line,
+/* Size the fill from the label using the same font and padding as the live header. */
+.story-skeleton-line[data-label] { inline-size: max-content; margin-inline: auto; }
+.story-skeleton-line[data-label]::before { content: attr(data-label); visibility: hidden; }
+.story-skeleton-navigation .action-menu-trigger { display: flex; align-items: center; }
 .story-sidebar-control > .story-skeleton-line {
   inline-size: 20px;
   block-size: 20px;
@@ -16,7 +16,7 @@
 .story-sidebar-control > .story-skeleton-line { margin-inline: 12px; }
 .story-skeleton-chat-title { inline-size: 112px; block-size: 16px; margin-inline: 6px; }
 .story-skeleton-brand .brand-mark { inline-size: 60px; block-size: 60px; }
-.story-skeleton-brand-name { inline-size: 38px; block-size: 14px; }
+.story-skeleton-brand .brand-name { block-size: 14px; }
 
 .story-skeleton .transcript { overflow: hidden; }
 .story-skeleton .conversation { --story-side-gutter: 0px; }

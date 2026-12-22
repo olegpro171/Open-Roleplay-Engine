@@ -3,6 +3,7 @@ import { initReactI18next, useTranslation } from 'react-i18next';
 import { useEffect, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
 import { api } from '../platform/api';
 import { ApiError } from '../platform/api';
+import { russianNavigationMessages } from '../../shared/localization-ru';
 import { englishPack, languagePackSchema, languageStatusSchema, localizedMessageSchema, message, validateTranslations, type LanguagePack, type LanguageStatus, type LocalizedMessage, type MessageKey, type MessageParameters } from '../../shared/localization';
 
 export { message };
@@ -79,8 +80,12 @@ try { preferred = localStorage.getItem(preferenceKey) ?? ''; } catch { /* Select
 let loaded: LanguageStatus | null = null;
 let discovery = 0;
 const languageListeners = new Set<() => void>();
+function subscribeLanguages(listener: () => void) {
+  languageListeners.add(listener);
+  return () => { languageListeners.delete(listener); };
+}
 export function useLanguages() {
-  return useSyncExternalStore(listener => { languageListeners.add(listener); return () => { languageListeners.delete(listener); }; }, () => loaded);
+  return useSyncExternalStore(subscribeLanguages, () => loaded);
 }
 export function publishLanguages(status: LanguageStatus) {
   discovery++;
@@ -101,8 +106,7 @@ async function read<T>(path: string, parse: (value: unknown) => T, body?: unknow
   return parse(await response.json());
 }
 
-function choose(status: LanguageStatus): string {
-  const available = new Set(status.languages.map(item => item.locale));
+function choose(available: Set<string>): string {
   const preferences = preferred ? [preferred] : navigator.languages;
   for (const candidate of preferences) {
     if (available.has(candidate)) return candidate;
@@ -110,6 +114,16 @@ function choose(status: LanguageStatus): string {
     if (available.has(base)) return base;
   }
   return 'en';
+}
+
+// The workspace can be interactive before its language pack arrives. Keep the
+// same built-in labels as first paint until the active pack or fallback takes over.
+const bundledLanguages = new Set(['en', 'ru']);
+let starting = true;
+export function useNavigationLabel(): (key: keyof typeof russianNavigationMessages) => string {
+  const pending = useSyncExternalStore(subscribeLanguages, () => starting);
+  return pending && activeRevision === undefined && choose(bundledLanguages) === 'ru'
+    ? key => russianNavigationMessages[key] : t;
 }
 
 export async function selectLanguage(language: string, remember = true): Promise<boolean> {
@@ -141,7 +155,7 @@ export async function loadLanguages(reload = false): Promise<LanguageStatus> {
   loaded = status;
   for (const listener of languageListeners) listener();
   // An older discovery response must not supersede a user's explicit selection.
-  const language = choose(status);
+  const language = choose(new Set(status.languages.map(item => item.locale)));
   const revision = status.languages.find(item => item.locale === language)?.revision;
   if (request === selection && (language !== locale() || revision !== activeRevision)) await selectLanguage(language, false);
   return status;
@@ -150,8 +164,16 @@ export async function loadLanguages(reload = false): Promise<LanguageStatus> {
 export function currentPack(): LanguagePack { return activePack; }
 
 export function LocalizationStartup() {
-  useEffect(() => { void loadLanguages().catch(() => {
-    if (loaded) publishLanguages({ ...loaded, issues: [{ file: 'languages', message: message('language.unavailable') }] });
-  }); }, []);
+  useEffect(() => {
+    let current = true;
+    void loadLanguages().catch(() => {
+      if (current && loaded) publishLanguages({ ...loaded, issues: [{ file: 'languages', message: message('language.unavailable') }] });
+    }).finally(() => {
+      if (!current) return;
+      starting = false;
+      for (const listener of languageListeners) listener();
+    });
+    return () => { current = false; };
+  }, []);
   return null;
 }

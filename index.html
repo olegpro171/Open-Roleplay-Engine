@@ -27,7 +27,15 @@
         story.querySelector('.composer').classList.toggle('composer-ios', ios);
         try {
           // Read the same tab layout hints as App and StorySidebarIdentity.
-          const chatId = localStorage.getItem('roleplay-chat') ?? 'main';
+          const chatId = localStorage.getItem('roleplay-chat');
+          const preferred = localStorage.getItem('ore-interface-language');
+          const languages = preferred ? [preferred] : navigator.languages;
+          const russian = languages.map(language => language.split('-')[0]).find(base => base === 'en' || base === 'ru') === 'ru';
+          for (const tab of story.parentElement.querySelectorAll('.tabs [data-label]')) {
+            const labels = tab.dataset;
+            if (!chatId && labels.newChat) labels.label = russian ? labels.newChatRu : labels.newChat;
+            else if (russian) labels.label = labels.ru;
+          }
           if (!chatId) {
             story.parentElement.querySelector('.story-sidebar-control').remove();
             story.parentElement.querySelector('.chat-details-slot').remove();

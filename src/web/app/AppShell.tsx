@@ -6,7 +6,8 @@ import type { LauncherUpdate } from '../../shared/launcher-update';
 import { type ReactNode, useState, type CSSProperties } from 'react';
 import { BrandMark } from './BrandMark';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
-import { t, useLocale } from '../localization/localization';
+import { workspaceLabelKeys } from '../workspace/navigation';
+import { t, useLocale, useNavigationLabel } from '../localization/localization';
 import { Icon } from '../ui/Icon';
 import { LauncherUpdateNotice } from './LauncherUpdateNotice';
 import type { LibrarySnapshot } from '../../shared/library';
@@ -45,9 +46,10 @@ export function AppShell({
   const { tab, view, workspaceView, navigateWorkspace } = navigation;
   const [chatDetailsTarget, setChatDetailsTarget] = useState<HTMLDivElement | null>(null);
   const currentWorkspace = tab === 'library' || tab === 'data' ? tab : 'story';
+  const label = useNavigationLabel();
   const workspaceLabels = {
-    story: t(workspaceView === 'new-chat' ? 'libraries.new_chat' : 'app.story'),
-    library: t('app.libraries'), data: t('app.settings'),
+    story: label(workspaceView === 'new-chat' ? 'libraries.new_chat' : workspaceLabelKeys.story),
+    library: label(workspaceLabelKeys.library), data: label(workspaceLabelKeys.data),
   };
   const appStyle = {
     '--chat-column-width': `${columnWidth}px`,
@@ -62,7 +64,7 @@ export function AppShell({
     {library ? <WorkspaceNavigation current={currentWorkspace} labels={workspaceLabels} navigate={navigateWorkspace}
       presetUpdates={Object.values(library.builtinPresets ?? {}).some(preset => preset.updateAvailable)}
       busyLeavingEditor={busy && (tab === 'library' || tab === 'settings')} />
-      : <WorkspaceNavigationSkeleton />}
+      : <WorkspaceNavigationSkeleton labels={workspaceLabels} />}
     {view === 'story' && library && storyReady ? <div className="story-sidebar-control">
       <button type="button" className="quiet" title={sidebarToggleLabel} aria-label={sidebarToggleLabel}
         aria-controls="story-sidebar" aria-expanded={storySidebarVisible} onClick={() => setStorySidebarVisible(!storySidebarVisible)}>

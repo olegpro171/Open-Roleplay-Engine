@@ -6,7 +6,16 @@ type PluralBase = { [K in EnglishKey]: K extends `${infer Base}_one`
   ? `${Base}_other` extends EnglishKey ? Base : never : never }[EnglishKey];
 type RussianKey = EnglishKey | `${PluralBase}_${'few' | 'many'}`;
 
+// The startup header needs these measurements before the full language pack arrives.
+export const russianNavigationMessages = {
+  "app.story": "История",
+  "app.libraries": "Библиотека",
+  "app.settings": "Настройки",
+  "libraries.new_chat": "Новый чат",
+} as const;
+
 export const russianMessages = {
+  ...russianNavigationMessages,
   "chatgpt.auth_failed": "Не удалось завершить авторизацию ChatGPT. Попробуйте войти снова.",
   "chatgpt.sign_in_required": "У этого подключения нет активного сеанса ChatGPT. Войдите в ChatGPT в разделе «Библиотеки → Подключения».",
   "chatgpt.signed_in": "Вход выполнен. Можно вернуться в ORE.",
@@ -497,9 +506,6 @@ export const russianMessages = {
   "app.select_a_connection_to_inspect_input": "Выберите подключение для просмотра входа.",
   "app.ore": "ORE",
   "app.workspace": "Рабочая область",
-  "app.story": "История",
-  "app.libraries": "Библиотека",
-  "app.settings": "Настройки",
   "app.server_unreachable": "Сервер недоступен",
   "app.sign_out": "Выйти",
   "app.application_data_was_imported_or_wiped_in": "В другой вкладке данные приложения были импортированы или удалены. Старые правки сохранить нельзя. Скопируйте несохранённый текст, затем перезагрузите страницу для просмотра текущих данных. Черновики сообщений в браузере можно восстановить.",
@@ -1151,7 +1157,6 @@ export const russianMessages = {
   "libraries.persona": "Персона",
   "libraries.context_preset": "Пресет памяти",
   "libraries.lorebook": "Лорбук",
-  "libraries.new_chat": "Новый чат",
   "libraries.new_short": "Создать",
   "libraries.import_short": "Импорт",
   "libraries.search_short": "Поиск",
