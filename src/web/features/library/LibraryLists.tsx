@@ -9,7 +9,7 @@ import { t, message as msg, useLocale, locale, currentPack } from '../../localiz
 import { libraryLabel } from '../../localization/localization-labels';
 import { sortLibraryItems } from '../../workspace/library/library-sorting';
 import { chatGroupId, preferredBranch } from '../../workspace/chat-selection';
-import { ChatCardActivity } from './ChatCardActivity';
+import { ChatCardActivity } from '../../ui/ChatCardActivity';
 import { newId } from '../../platform/uuid';
 import { Icon } from '../../ui/Icon';
 import type { ChatDefaultsStatus, ChatDefaultKind } from '../../../shared/chat-defaults';

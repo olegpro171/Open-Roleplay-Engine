@@ -1,8 +1,6 @@
 .branch-manager-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .branch-manager-controls { padding: 16px 24px; flex-shrink: 0; }
 .branch-manager-controls form { display: grid; gap: 10px; margin-bottom: 16px; }
-.branch-manager-actions { display: flex; align-items: center; gap: 8px; }
-.branch-manager-actions > button { min-height: 44px; }
 .branch-manager-results {
   flex: 1;
   min-height: 0;
@@ -24,10 +22,162 @@
 .pinned-row-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pinned-row-header > .turn-action { position: relative; z-index: 2; }
 .pinned-row [aria-disabled="true"] { opacity: .55; cursor: default; }
-.branch-row-details { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.branch-list [aria-current="true"] { font-weight: 700; }
 
 @media (max-width: 800px) {
   .branch-manager-controls { padding: 12px 16px; }
   .branch-manager-results { padding: 0 16px 16px; }
+}
+
+.branch-selector {
+  height: fit-content;
+  max-height: min(760px,calc(100dvh - 24px));
+  width: min(640px,calc(100vw - 20px));
+  border-radius: 18px;
+}
+.branch-selector .branch-manager-content { container: branches / inline-size; flex: auto; }
+.branch-selector .catalog-dialog-heading {
+  padding: 16px 18px 0 24px;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-start;
+}
+.branch-selector h2 { margin: 0; overflow-wrap: anywhere; }
+.branch-selector .catalog-dialog-heading h2 { font-size: 22px; font-weight: 650; line-height: 1.25; letter-spacing: -.5px; }
+.branch-count {
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 7px;
+}
+.branch-selector .catalog-dialog-heading > button {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+  padding: 0 8px;
+}
+.branch-selector .catalog-dialog-heading .branch-import {
+  margin-inline-start: auto;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+.branch-divider { width: 1px; height: 20px; background: var(--line); }
+.branch-selector .branch-manager-controls { padding: 12px 20px 16px; }
+.branch-selector .library-search { --search-radius: 10px; }
+.branch-selector .library-search input::placeholder { color: var(--muted); opacity: 1; }
+.branch-selector .branch-manager-results { flex: auto; padding: 0 20px 14px; }
+.branch-selector .branch-manager-results > p { text-align: center; margin: 24px 0; color: var(--muted); }
+.branch-rows { display: grid; gap: 6px; }
+.branch-row {
+  grid-template-areas: "avatar text activity actions" "avatar turns activity actions";
+  gap: 4px 12px;
+  padding: 15px 6px 15px 16px;
+  border-radius: 12px;
+  border-color: transparent;
+  line-height: 1.4;
+}
+.branch-row:not(:has([aria-current])) + .branch-row:not(:has([aria-current]))::before {
+  content: "";
+  position: absolute;
+  inset: -4px 12px auto 52px;
+  border-top: 1px solid var(--line);
+}
+.branch-symbol {
+  grid-area: avatar;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.branch-heading { grid-area: text; display: flex; align-items: flex-start; gap: 10px; }
+.branch-heading h2 { font-size: 16px; min-width: 0; font-weight: 600; }
+.branch-current {
+  flex: none;
+  max-inline-size: 50%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-selected);
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+.branch-row:has([aria-current]) { background: var(--accent-tint); }
+.branch-row:has([aria-current]) .branch-symbol { background: var(--accent); color: var(--on-accent); }
+.branch-row:has([aria-current]) .branch-symbol svg { width: 16px; height: 16px; }
+.branch-meta { display: contents; color: var(--muted); font-size: 13px; }
+.branch-turns { grid-area: turns; display: flex; gap: 2px 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.branch-row button.chat-card-activity {
+  position: relative;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  max-width: 13em;
+}
+.branch-row button.chat-card-activity::after { content: ""; position: absolute; inset: -12px -4px; }
+.branch-row:has([aria-current]) :is(.branch-meta,.action-menu-trigger) { color: var(--text-secondary); }
+.activity-detail {
+  padding: 8px 12px;
+  max-width: calc(100vw - 24px);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  background: var(--tooltip-bg);
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  color: var(--text);
+  box-shadow: 0 4px 16px var(--shadow);
+}
+@supports (position-area: top) {
+  .activity-detail { inset: auto; margin: 6px; position-area: top; position-try-fallbacks: flip-block; }
+}
+.branch-selector :is(button,input):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.branch-row .chat-card-open:focus-visible { outline: none; }
+.branch-row .chat-card-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover:hover) {
+  .branch-row:not(:has([aria-current])):has(.chat-card-open:enabled:hover) { background: var(--surface-raised); }
+  .branch-selector :is(.catalog-dialog-heading,.chat-card-actions) button.quiet:enabled:hover {
+    background: var(--surface-raised);
+    color: var(--text);
+    filter: none;
+  }
+  .branch-row button.chat-card-activity:hover { text-decoration: underline; text-underline-offset: 3px; filter: none; }
+}
+@container branches (max-width: 570px) {
+  .branch-selector .catalog-dialog-heading { padding: 10px 8px 0 16px; gap: 6px; }
+  .branch-selector .catalog-dialog-heading h2 { font-size: 19px; }
+  .branch-selector .branch-manager-controls { padding: 8px 12px 12px; }
+  .branch-selector .branch-manager-results { padding: 0 12px 10px; }
+  .branch-row {
+    grid-template-columns: auto minmax(0,1fr) auto;
+    grid-template-areas: "avatar text actions" "avatar meta actions";
+    padding: 12px 2px 12px 8px;
+    column-gap: 8px;
+  }
+  .branch-symbol { align-self: start; width: 21px; height: 21px; }
+  .branch-heading h2 { font-size: 15px; }
+  .branch-current { display: none; }
+  .branch-meta { grid-area: meta; display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; }
+  .branch-row button.chat-card-activity { text-align: start; max-width: 100%; }
+  .branch-row button.chat-card-activity::after { inset: -2px -4px -12px; }
+  .branch-row button.chat-card-activity::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: -9px;
+    top: .65em;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+}
+@container branches (max-width: 364px) {
+  .branch-import span { display: none; }
 }
