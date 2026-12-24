@@ -1,6 +1,7 @@
 import { MessageError, message, diagnosticMessage, type MessageKey } from '../shared/localization.js';
 import { z } from 'zod';
 import { parseImported } from './import-validation.js';
+import { parseLoreDirectives } from './lorebook-directives.js';
 import {
   LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorebookSchema, newLoreEntry, requiresSecondaryMatch,
   type Lorebook, type LoreDiagnostic, type LoreEntry, type LoreImportPreview,
@@ -358,7 +359,7 @@ export function markLoreEdits(previous: Lorebook, next: Lorebook): Lorebook {
     const updated = old?.source ? { ...entry, source: { ...old.source, edited } } : entry;
     const controls = new Set((['role', 'depth', 'scanDepth', 'placement'] as const).filter(field => changed.includes(field)));
     if (controls.size === 0) return updated;
-    const content = exportedContent(updated, false, previous.source?.format === 'world_info', controls);
+    const content = exportedContent(updated, previous.source?.format === 'world_info', controls);
     if (content === updated.content) return updated;
     if (updated.source) return { ...updated, content, source: { ...updated.source, edited: [...new Set([...edited, 'content'])] } };
     return { ...updated, content };
@@ -394,7 +395,7 @@ function removeControl(content: string, directive: string) {
   }).join('\n');
 }
 
-function exportedContent(entry: LoreEntry, encodeRawControls = false, worldRawControls = false, forced?: Set<keyof Controls>): string {
+function exportedContent(entry: LoreEntry, worldRawControls = false, forced?: Set<keyof Controls>): string {
   const original = entry.source?.raw;
   const importedControls = typeof original?.content === 'string' ? simpleControls(original.content) : {};
   const edited = entry.source?.edited ?? [];
@@ -408,16 +409,16 @@ function exportedContent(entry: LoreEntry, encodeRawControls = false, worldRawCo
   let content = entry.content;
   const controls: string[] = [];
   const rawRole = !worldRawControls ? null : original?.role === 0 ? 'system' : original?.role === 1 ? 'user' : original?.role === 2 ? 'assistant' : original?.role ?? null;
-  if (write('role', encodeRawControls ? null : rawRole)) {
+  if (write('role', rawRole)) {
     content = removeControl(content, 'role');
     if (entry.role) controls.push(`@@role ${entry.role}`);
   }
-  if (write('scanDepth', !worldRawControls || encodeRawControls ? null : original?.scanDepth ?? null)) {
+  if (write('scanDepth', worldRawControls ? original?.scanDepth ?? null : null)) {
     content = removeControl(content, 'scan_depth');
     if (entry.scanDepth !== null) controls.push(`@@scan_depth ${entry.scanDepth}`);
   }
   const rawPosition = original?.position;
-  const fallbackPlacement = rawPosition === 'before_char' || (worldRawControls && !encodeRawControls && rawPosition === 0) ? 'before_char' : worldRawControls && !encodeRawControls && rawPosition === 4 ? 'history' : 'after_char';
+  const fallbackPlacement = rawPosition === 'before_char' || (worldRawControls && rawPosition === 0) ? 'before_char' : worldRawControls && rawPosition === 4 ? 'history' : 'after_char';
   if (write('placement', fallbackPlacement)) {
     content = removeControl(removeControl(content, 'position'), 'depth');
     if (entry.placement === 'history') controls.push(`@@depth ${entry.depth}`);
@@ -429,6 +430,20 @@ function exportedContent(entry: LoreEntry, encodeRawControls = false, worldRawCo
   return controls.length > 0 ? `${controls.join('\n')}\n${content}` : content;
 }
 
+/** Standard books need decorators for World Info controls that have no equivalent field.
+ * Preserve authored directives and fallback chains, including later edits to the prose. */
+function standardWorldContent(entry: LoreEntry) {
+  const { values } = parseLoreDirectives(entry.content, entry.id, () => true);
+  const controls: string[] = [];
+  if (values.role === undefined && entry.role) controls.push(`@@role ${entry.role}`);
+  if (values.scanDepth === undefined && entry.scanDepth !== null) controls.push(`@@scan_depth ${entry.scanDepth}`);
+  if (values.position === undefined && values.depth === undefined) {
+    if (entry.placement === 'history') controls.push(`@@depth ${entry.depth}`);
+    else if (entry.placement !== 'before_char' && entry.placement !== 'after_char') controls.push(`@@position ${entry.placement}`);
+  }
+  return [...controls, entry.content].join('\n');
+}
+
 function standardEntry(entry: LoreEntry, index: number, format: 'v2' | 'v3', importedFormat?: Format): JsonObject {
   const raw = entry.source?.raw ?? {}, edited = entry.source?.edited ?? [];
   const output: JsonObject = { ...raw };
@@ -437,7 +452,7 @@ function standardEntry(entry: LoreEntry, index: number, format: 'v2' | 'v3', imp
     for (const field of ['key', 'keysecondary', 'uid', 'disable', 'order', 'caseSensitive', 'scanDepth', 'depth', 'role', 'useRegex']) delete output[field];
   }
   output.keys = entry.keys;
-  output.content = exportedContent(entry, importedFormat === 'world_info', importedFormat === 'world_info');
+  output.content = importedFormat === 'world_info' ? standardWorldContent(entry) : exportedContent(entry);
   output.enabled = entry.enabled;
   output.insertion_order = entry.insertionOrder;
   output.extensions = raw.extensions ?? {};
@@ -460,7 +475,7 @@ function standardEntry(entry: LoreEntry, index: number, format: 'v2' | 'v3', imp
 
 function worldEntry(entry: LoreEntry, index: number, importedFormat?: Format): JsonObject {
   const raw = entry.source?.raw ?? {}, edited = entry.source?.edited ?? [];
-  const output: JsonObject = { ...raw, key: entry.keys, content: exportedContent(entry, false, importedFormat === 'world_info') };
+  const output: JsonObject = { ...raw, key: entry.keys, content: exportedContent(entry, importedFormat === 'world_info') };
   const fresh = !entry.source || importedFormat !== 'world_info';
   const contentControls = typeof raw.content === 'string' ? simpleControls(raw.content) : {};
   if (importedFormat && importedFormat !== 'world_info') {

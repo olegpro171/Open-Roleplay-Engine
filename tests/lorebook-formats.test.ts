@@ -367,6 +367,23 @@ describe('World Info compatibility', () => {
     expect(first(converted.book)).toMatchObject({ placement: 'history', depth: 5, role: 'assistant', scanDepth: 0 });
   });
 
+  it.each(['v2', 'v3'] as const)('preserves World Info controls when converting edited prose to %s', format => {
+    const raw = { key: ['bell'], content: 'The bell is brass.', role: 2, position: 4, depth: 1, scanDepth: 0 };
+    const original = imported({ entries: { bell: raw } }).book;
+    const content = 'The bell is silver.';
+    const edited = markLoreEdits(original, { ...original, entries: [{ ...first(original), content }] });
+    expect(exportLorebook(edited)).toEqual({ entries: { bell: { ...raw, content } } });
+    const converted = first(imported(exportLorebook(edited, format)).book);
+    expect(converted).toMatchObject({ role: 'assistant', placement: 'history', depth: 1, scanDepth: 0 });
+    expect(converted.content).toContain(content);
+
+    const override = '@@role user\n@@depth 3\n@@foreign x\nThe bell is silent.';
+    const changed = markLoreEdits(edited, { ...edited, entries: [{ ...first(edited), content: override }] });
+    const next = first(imported(exportLorebook(changed, format)).book);
+    expect(next).toMatchObject({ role: 'user', placement: 'history', depth: 3, scanDepth: 0 });
+    expect(next.content).toContain(override);
+  });
+
   it('preserves raw World Info controls overridden by content decorators', () => {
     const source = { entries: { a: { key: [], content: '@@position scenario\n@@role user\n@@scan_depth 2\n@@depth 3\nProse', position: 0, role: 2, scanDepth: 4, depth: 5 } } };
     const result = imported(source);
