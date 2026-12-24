@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { MergeView, goToNextChunk, goToPreviousChunk, unifiedMergeView } from '@codemirror/merge';
+import { MergeView, getChunks, goToNextChunk, goToPreviousChunk, unifiedMergeView } from '@codemirror/merge';
 import type { Theme } from '../../shared/appearance';
 import { EditorTokenEstimates, EditorTokenLabel } from './editors/EditorTokenEstimate';
 
@@ -35,9 +35,36 @@ const proseThemes: Record<Theme, typeof darkProseTheme> = {
 };
 const nonce = () => EditorView.cspNonce.of(document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content ?? '');
 
+// EditorView.scrollIntoView also moves the enclosing dialog, hiding the
+// comparison header. Only scroll the editor (or the split view's shared pane).
+function revealChange(view: EditorView, pane = view.scrollDOM) {
+  const chunk = getChunks(view.state)?.chunks[0];
+  if (!chunk) return;
+  const position = chunk.fromB + (chunk.changes[0]?.fromB ?? 0);
+  if (!position) return;
+  const doc = view.state.doc;
+  function locate(estimate: boolean) {
+    view.requestMeasure({
+      read: current => {
+        if (current.state.doc !== doc) return;
+        const line = current.coordsAtPos(position);
+        const top = line?.top ?? current.documentTop + current.lineBlockAt(position).top;
+        return top - pane.getBoundingClientRect().top - current.defaultLineHeight - 6;
+      },
+      write: offset => {
+        if (offset === undefined) return;
+        pane.scrollTop += offset;
+        // Recheck after CodeMirror measures wrapped lines in the new viewport.
+        if (estimate) locate(false);
+      },
+    });
+  }
+  locate(true);
+}
+
 /** Plain text only: both panes use the same editor, typography and wrapping. */
-export function TextComparison({ original, value, onChange, disabled = false, initiallyCollapsed = false, originalLabel = t("text_comparison.previous_summary"), modifiedLabel = t("text_comparison.proposed_summary") }: {
-  original: string; value: string; onChange?: (value: string) => void; disabled?: boolean; initiallyCollapsed?: boolean; originalLabel?: string; modifiedLabel?: string;
+export function TextComparison({ original, value, onChange, disabled = false, initiallyCollapsed = false, revealFirstChange = false, originalLabel = t("text_comparison.previous_summary"), modifiedLabel = t("text_comparison.proposed_summary") }: {
+  original: string; value: string; onChange?: (value: string) => void; disabled?: boolean; initiallyCollapsed?: boolean; revealFirstChange?: boolean; originalLabel?: string; modifiedLabel?: string;
 }) {
   useLocale();
   const estimateId = useId();
@@ -76,8 +103,9 @@ export function TextComparison({ original, value, onChange, disabled = false, in
         b: { doc: initial.current, extensions }, highlightChanges: true, gutter: true, diffConfig, collapseUnchanged });
       editors.current = { modified: merge.b, merge, editable, comparison, palette };
     }
+    if (revealFirstChange) revealChange(editors.current.modified, editors.current.merge?.dom);
     return () => { const view = editors.current; if (view?.merge) view.merge.destroy(); else view?.modified.destroy(); editors.current = null; };
-  }, [original, compact, originalLabel, modifiedLabel, unchangedLines, hasDraft, estimateId]);
+  }, [original, compact, originalLabel, modifiedLabel, unchangedLines, hasDraft, estimateId, revealFirstChange]);
   useEffect(() => {
     const view = editors.current;
     if (!view) return;

@@ -52,6 +52,8 @@ export function MemoryLayerPlot({ summariesEnabled, clear, setZoom, children, ..
 }) {
   useLocale();
   const heading = useId();
+  const deleting = Boolean(timeline.deleting?.size);
+  const restoring = timeline.restoring?.size ?? 0;
   // Saved frames record selection and cutoff, but do not capture the source freshness at that time.
   const selectionLabel = !timeline.stale ? t('memory.history_selected') : !summariesEnabled ? t('memory.saved_selection_disabled') : undefined;
   return <section className="memory-chart" aria-labelledby={heading} onClick={event => {
@@ -70,11 +72,13 @@ export function MemoryLayerPlot({ summariesEnabled, clear, setZoom, children, ..
     <div className="memory-plot">
       <MemoryTimeline {...timeline} selectedLabel={selectionLabel} />
       <div className="memory-legend">
+        {deleting && <span className="deleting"><i className="memory-legend-swatch" aria-hidden="true" />{t('memory.legend_delete')}</span>}
+        {restoring > 0 && <span className="restoring"><i className="memory-legend-swatch" aria-hidden="true" />{t('memory.legend_restore', { count: restoring })}</span>}
         <span className="active"><i className="memory-legend-swatch" aria-hidden="true" />{selectionLabel ?? t('memory.active_in_input')}</span>
-        <span className="preparing"><i className="memory-legend-swatch" aria-hidden="true" />{legendText(t('memory.next_batch'))}</span>
+        {(!deleting || timeline.operation) && <span className="preparing"><i className="memory-legend-swatch" aria-hidden="true" />{legendText(t('memory.next_batch'))}</span>}
         <span className="retained"><i className="memory-legend-swatch" aria-hidden="true" />{legendText(t('memory.retained_alternatives'))}</span>
-        {timeline.stale && <span className="stale"><i className="memory-legend-swatch" aria-hidden="true" />{legendText(t('memory.out_of_date'))}</span>}
-        <span className="manual"><Icon name="Edit" />{legendText(t('memory.manually_edited'))}</span>
+        {timeline.stale && (!deleting || timeline.stale.size > 0) && <span className="stale"><i className="memory-legend-swatch" aria-hidden="true" />{legendText(t('memory.out_of_date'))}</span>}
+        {(!deleting || timeline.nodes.some(item => item.manual)) && <span className="manual"><Icon name="Edit" />{legendText(t('memory.manually_edited'))}</span>}
       </div>
     </div>
   </section>;

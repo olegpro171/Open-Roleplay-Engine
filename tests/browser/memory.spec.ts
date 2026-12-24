@@ -271,7 +271,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(phone.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
   await expect(phone.locator('.memory-panel .budget strong')).toContainText('/ 3,500');
   await phone.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
+  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Created 0 summaries, reused');
   const restored = await state();
   expect(restored.context.archivedTurnIds.length).toBeLessThan(saved.context.archivedTurnIds.length);
   expect(restored.context.archivedTurnIds).toEqual(saved.turns.slice(0, restored.context.archivedTurnIds.length).map(turn => turn.id));
@@ -287,7 +287,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(phone.getByRole('meter', { name: 'Input budget' })).toHaveClass(/overflow/);
   await expect(phone.getByRole('button', { name: 'Save next summary', exact: true })).toBeEnabled();
   await phone.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
+  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Created 0 summaries, reused');
   expect((await state()).context.selected).toEqual(saved.context.selected);
   expect(await request.get('/__test/requests').then(response => response.json())).toEqual(callsBeforePrepare);
   const afterReuse: InspectorHistoryPage = await phone.request.get(`/api/chats/${chat.id}/requests?page=1&limit=50`).then(r => r.json());
@@ -302,7 +302,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await phone.reload();
   await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Inspect memory');
-  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
+  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Created 0 summaries, reused');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const editedId = saved.context.archivedTurnIds.at(-1)!;
   const edit = await page.request.patch(`/api/chats/${chat.id}/turns/${editedId}/user`, { headers: { Origin: 'http://127.0.0.1:4173' }, data: { revision: (await state()).revision, text: 'Mira kept her key after all.' } });
@@ -363,7 +363,11 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect(warningBounds!.y + warningBounds!.height).toBeLessThanOrEqual(coverageBounds!.y);
   const deletedIds = await page.locator('.summary-span.deleting').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-summary-id')));
   expect(deletedIds.length).toBeGreaterThan(1);
-  await expect(page.locator('.turn-tick.restoring').first()).toBeVisible();
+  const returning = page.locator('.turn-tick.restoring');
+  await expect(returning.first()).toBeVisible();
+  const legend = page.locator('.memory-legend');
+  await expect(legend).toContainText('Will be deleted');
+  await expect(legend).toContainText(`${await returning.count()} turns return verbatim`);
   await page.locator('.memory-chart').screenshot({ path: 'test-results/desktop-summary-deletion.png' });
   const otherSummary = beforeDelete.context.summaries.find(node => node.approved && node.id !== deleteTarget.id)!;
   await page.locator(`[data-summary-id="${otherSummary.id}"]`).click();
@@ -384,8 +388,8 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
       await cancel.scrollIntoViewIfNeeded();
       const primary = (await confirm.boundingBox())!;
       const secondary = (await cancel.boundingBox())!;
-      const gap = secondary.y >= primary.y + primary.height
-        ? secondary.y - (primary.y + primary.height) : secondary.x - (primary.x + primary.width);
+      const gap = primary.y >= secondary.y + secondary.height
+        ? primary.y - (secondary.y + secondary.height) : primary.x - (secondary.x + secondary.width);
       expect(gap).toBeGreaterThanOrEqual(8);
       await client.screenshot({ path: testInfo.outputPath(`summary-deletion-${theme}-${client.viewportSize()?.width}.png`) });
     }

@@ -19,8 +19,7 @@
 .memory-coverage-reader:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .summary-inspection .summary-reader-heading{display:flex;align-items:start;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
 .summary-inspection .summary-reader-heading h2,.summary-inspection .summary-reader-heading h3{margin:0}
-.summary-reader-heading h3{font-size:13px;font-weight:500;color:var(--muted)}
-.summary-inspection .summary-text{margin:12px 0;background:var(--surface);border:0;padding:0 8px 0 0;height:auto;max-height:min(360px,42dvh)}
+.summary-inspection .summary-text{font-size:16px;line-height:1.7;margin:12px 0;background:var(--surface);border:0;padding:0 8px 0 0;height:auto;max-height:min(360px,42dvh)}
 .summary-inspection .summary-text:focus-visible{outline-offset:2px}
 .summary-inspection .summary-source-links{display:grid;gap:4px;justify-items:start;margin-block:8px}
 .summary-inspection details,.memory-verbatim-reader details{margin:4px 0}
@@ -37,3 +36,16 @@ button.memory-search-return{display:inline-flex;align-items:center;min-block-siz
 .summary-edit-form .actions button{min-block-size:44px;padding:8px 14px;font-size:14px}
 .summary-inspection-footer{display:flex;align-items:center;min-block-size:44px}
 .summary-inspection-footer button{min-block-size:44px}
+
+.memory-coverage[data-split=false] .memory-coverage-row { position: relative; padding-inline-end: 36px; }
+.memory-coverage[data-split=false] .memory-coverage-row strong { color: var(--text); }
+.memory-coverage-row > .ui-icon { position: absolute; inset-inline-end: 10px; top: 50%; transform: translateY(-50%); }
+.memory-coverage-reader,.memory-history-reader { scroll-margin-block-start: 8px; }
+.memory-history-reader .summary-inspection { margin-top: 0; }
+@container chat-panel (width >= 640px) {
+  .memory-history-reader > .memory-coverage-back { display: none; }
+}
+.summary-inspection .summary-reader-heading h3 { font-size: 13px; color: var(--muted); font-weight: 500; }
+.summary-freshness { display: flex; gap: 4px 12px; flex-wrap: wrap; margin-top: 3px; }
+.summary-freshness .stale { color: var(--danger-text); font-weight: 600; }
+.summary-inspection .summary-authority { margin-block: 4px 12px; }

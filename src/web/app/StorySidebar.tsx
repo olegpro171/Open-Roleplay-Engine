@@ -47,7 +47,7 @@ export function StorySidebar({
         })}</dd>
       </div>
       <div className="sidebar-request">
-        <dt>{t('app.current_request')}</dt>
+        <dt>{inspection.estimateTitle}</dt>
         <dd className={nextRequestEstimate && sidebarLimit && nextRequestEstimate.budget.inputTokens > sidebarLimit.limit ? 'over-limit' : undefined}>
           {nextRequestEstimate ? <><strong>≈ {nextRequestEstimate.budget.inputTokens.toLocaleString(locale())}</strong>{' '}
             {t('prompt_peek.token_unit', { count: nextRequestEstimate.budget.inputTokens })}</> : <strong>—</strong>}

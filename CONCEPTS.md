@@ -266,7 +266,7 @@ Targeted library edits preserve unrelated fields. Changing a lorebook entry chec
 
 <!-- ore:fact inspection.preview -->
 
-Prompt and lore inspection can preview a draft without changing the branch or contacting a model. Historical comparisons use the evidence saved with each attempt, including any limits on retained response text. Only live previews can identify the precise keyword source. Comparisons include reasoning only on request.
+Prompt and lore inspection can preview a draft without changing the branch or contacting a model. Memory measures the saved history. When a budget warning opens Memory, the browser can also show the difference for the pending request while the branch and its input remain unchanged. The operator can preview explicitly supplied text. Unsaved browser input and the local comparison are private to that browser. Historical comparisons use the evidence saved with each attempt, including any limits on retained response text. Only live previews can identify the precise keyword source. Comparisons include reasoning only on request.
 
 <!-- ore:end -->
 

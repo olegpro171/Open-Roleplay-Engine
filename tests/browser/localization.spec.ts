@@ -39,7 +39,7 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
   await review.click();
   await expect(report.locator('li')).toHaveCount(4);
   await expect(report.getByText(key, { exact: true })).toBeVisible();
-  await expect(report).toContainText('Expected: {{value}}, {{value2}}, {{value3}}, {{value4}}. Found: {{value}}, {{value2}}, {{value3}}, {{value4}}, {{value5}}.');
+  await expect(report).toContainText('Expected: {{value}}, {{value2}}, {{value3}}. Found: {{value}}, {{value2}}, {{value3}}, {{value4}}, {{value5}}.');
   await expect(report).toContainText('counts.turns_few, counts.turns_many');
   await page.keyboard.press('Escape');
   await expect(review).not.toBeFocused();

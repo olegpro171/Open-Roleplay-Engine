@@ -2,6 +2,7 @@ import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { InlineNotice, ReadFailure } from '../../ui/InlineNotice';
 import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { dismissModalWithEscape, openModal } from '../../ui/dialogs/dialog-focus';
+import { DialogActions } from '../../ui/dialogs/DialogActions';
 import { ModalDialog, type ModalDismissReason } from '../../ui/dialogs/ModalDialog';
 import { useTextState, errorText, t, message as msg, useLocale, type MessageText } from '../../localization/localization';
 import { newId } from '../../platform/uuid';
@@ -18,6 +19,7 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   const retry = useRef<{ key: string; requestId: string } | null>(null);
   const [readAttempt, setReadAttempt] = useState(0);
@@ -58,6 +60,7 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
   const candidate = snapshot.context.summaries.find(node => step?.result && refKey(node) === refKey(step.result));
   const previous = snapshot.context.summaries.find(node => step?.operation.repair && refKey(node) === refKey(step.operation.repair));
   const key = step?.id ?? '';
+  useLayoutEffect(() => { body.current?.scrollTo(0, 0); }, [key]);
   useEffect(() => { setSourcesOpen(false); setPriorOpen(false); }, [key]);
   const text = draft.key === key ? draft.text : candidate?.text ?? '';
   const running = job.status === 'running', locked = busy || running;
@@ -87,14 +90,28 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
   }
 
   return <ModalDialog ref={dialog} className="repair-dialog" aria-labelledby="repair-title" onDismiss={close}>
-    <div className="repair-heading"><div><p className="eyebrow">{t("repair_review.repair_review")}</p><h2 id="repair-title">{t("repair_review.review_the_proposed_replacement")}</h2><p className="small muted" role="status">{t("repair_review.approved_unchanged_after_model_check_reused_without", { value: job.reviewedCount ?? 0, value2: job.unchangedCount ?? 0, value3: job.revalidatedCount ?? 0, value4: remaining !== undefined ? t("repair_review.remaining", { count: remaining }) : '' })}</p></div></div>
-    <div className="repair-body">
-      {candidate && previous && <><p className="small muted">{t("repair_review.level_approve_this_replacement_before_its_dependents", { level: candidate.level, value: positions.length ? t("interface.turns", { value: String(Math.min(...positions)), value2: String(Math.max(...positions)) }) : t("interface.all_covered_turns_deleted"), value2: previous.manual ? t("interface.previous_summary_includes_manual_corrections") : '' })}</p>
+    <div className="repair-heading">
+      <div>
+        <p className="eyebrow">{t("repair_review.repair_review")}</p>
+        <h2 id="repair-title">{t("repair_review.review_the_proposed_replacement")}</h2>
+      </div>
+      <span className="small muted" aria-live="polite">{remaining !== undefined && t("repair_review.remaining", { count: remaining })}</span>
+    </div>
+    <div className="repair-body" ref={body}>
+      {candidate && previous && <>
+        <p className="repair-range small muted">{t("repair_review.level_range", {
+          level: candidate.level,
+          range: positions.length ? t("memory.turns", { value: String(Math.min(...positions)), value2: String(Math.max(...positions)) }) : t("interface.all_covered_turns_deleted"),
+        })}{previous.manual && <strong>{t("repair_review.previous_manually_edited")}</strong>}</p>
+        {!candidate.turns.length && <p>{t("repair_review.all_source_turns_were_deleted_approval_removes")}</p>}
+        <TextComparison key={key} revealFirstChange original={previous.text} value={text}
+          onChange={candidate.turns.length ? value => setDraft({ key, text: value }) : undefined} disabled={locked} />
+        <p className="small muted" role="status">{t("repair_review.approved_unchanged_after_model_check_reused_without", {
+          value: job.reviewedCount ?? 0, value2: job.unchangedCount ?? 0, value3: job.revalidatedCount ?? 0,
+        })}</p>
+        <p className="small muted">{t("repair_review.approve_before_dependents")}</p>
         {!snapshot.context.selected.some(ref => ref.id === candidate.id) && <p className="small muted">{t("repair_review.this_summary_is_retained_approval_saves_the")}</p>}
         {Boolean(step?.operation.reconcile?.length) && <p className="small muted">{t("repair_review.this_proposal_reconciles_overlapping_manual_corrections_compare")}</p>}
-        {!candidate.turns.length && <p>{t("repair_review.all_source_turns_were_deleted_approval_removes")}</p>}
-        <TextComparison key={key} original={previous.text} value={text}
-          onChange={candidate.turns.length ? value => setDraft({ key, text: value }) : undefined} disabled={locked} />
         {details?.repair && <details className="repair-sources" open={sourcesOpen} onToggle={e => setSourcesOpen(e.currentTarget.open)}><DisclosureSummary>{t("repair_review.why_this_needs_repair_compare_sources")}</DisclosureSummary><p className="small muted">{t("repair_review.compare_the_sources_used_previously_with_those")}</p>
           {details.repair.previousSources === null && <p>{t("repair_review.previous_source_text_is_unavailable_in_the")}</p>}
           {sourcesOpen && <TextComparison original={details.repair.previousSources ?? ''} value={details.repair.currentSources} originalLabel={t("repair_review.previous_sources")} modifiedLabel={t("repair_review.current_sources")} />}
@@ -110,17 +127,18 @@ export function RepairReview({ snapshot, job, busy, run, dismissed }: {
       {obsolete && !running && <p role="status">{t("repair_review.the_chat_or_settings_changed_regenerate_this")}</p>}
     </div>
     <div className="repair-footer">
-      <div className="actions">
+      <DialogActions cancel={
+        <button className="secondary" disabled={busy} title={t('reasoning.close')} onClick={() => close()}>
+          <Icon name="Close" /><span className="sr-only">{t('reasoning.close')}</span>
+        </button>
+      }>
+        <button className="secondary" disabled={locked || !current} onClick={() => void act('regenerate')}>{t('repair_review.regenerate')}</button>
         <button className="repair-approve" disabled={locked || !current || obsolete || !candidate || Boolean(candidate.turns.length && !text.trim())}
           onClick={() => void act('approve')}>
           <span aria-hidden={remaining === 1}>{t('repair_review.approve_next')}</span>
           <span aria-hidden={remaining !== 1}>{t('repair_review.approve_finish')}</span>
         </button>
-        <button className="secondary" disabled={locked || !current} onClick={() => void act('regenerate')}>{t('repair_review.regenerate')}</button>
-        <button className="secondary" disabled={busy} title={t('reasoning.close')} onClick={() => close()}>
-          <Icon name="Close" /><span className="sr-only">{t('reasoning.close')}</span>
-        </button>
-      </div>
+      </DialogActions>
       <small className="muted">{t('repair_review.close_discards_this_candidate_and_your_unapproved')}</small>
     </div>
   </ModalDialog>;

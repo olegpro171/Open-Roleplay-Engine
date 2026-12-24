@@ -37,6 +37,14 @@ export function useStoryPreview({ snapshot, library, navigation, branchReads, sy
       : openingPreview ? { kind: 'opening' }
       : continuationPreview ? { kind: 'continuation', turnId: continuationPreview } : undefined);
   const currentRequest = snapshot?.connection && (tab !== 'settings' || preview.estimateCurrent) ? preview.estimate : null;
+  // Label the measurement actually on screen, including a retained one
+  // while the next edit is being counted.
+  const allocations = currentRequest?.allocations;
+  const extraInput: 'continuation' | 'opening' | 'draft' | null = allocations?.continuation !== undefined ? 'continuation'
+    : allocations?.opening !== undefined ? 'opening' : allocations?.draft !== undefined ? 'draft' : null;
+  const estimateTitle = t(extraInput === 'continuation' ? 'inspector.continuation'
+    : extraInput === 'opening' ? 'inspector.opening' : extraInput === 'draft' ? 'inspector.with_draft'
+    : tab === 'memory' || tab === 'settings' ? 'memory.saved_history' : 'app.current_request');
   const awaitingDraft = drafts.awaitingRevision && usesComposerDraft && !pending;
   const inspectionCurrent = preview.current && !awaitingDraft;
   const liveError = awaitingDraft ? (drafts.syncError ? msg('composer_draft.sync_failed') : '') : preview.error;
@@ -68,7 +76,7 @@ export function useStoryPreview({ snapshot, library, navigation, branchReads, sy
   const nextRequestEstimate = preparing || (preparation && !preview.estimateAtRevision) ? null : currentRequest;
 
   return {
-    currentRequest, inspectionCurrent, live: inspectionCurrent ? preview.request : null, liveError, retryLive, previewError,
+    currentRequest, estimateTitle, extraInput, nextInput, inspectionCurrent, live: inspectionCurrent ? preview.request : null, liveError, retryLive, previewError,
     countingInput, inspectionError, sidebarBudget, sidebarLimit, nextRequestEstimate, pinsIncluded,
     inspectionBudgetWarning: inspectionBudgetWarning && msg(inspectionBudgetWarning),
     summariesEnabled, memoryStale: actions.memoryStale,

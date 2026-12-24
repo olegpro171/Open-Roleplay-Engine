@@ -4,6 +4,7 @@ import { refKey, type SummaryNode } from '../../../shared/context';
 import { Icon } from '../../ui/Icon';
 import { t, useLocale } from '../../localization/localization';
 import { SummarySource, coverageLabel } from './SummaryInspection';
+import { splitReaderWidth, type useTimelineReader } from './useTimelineReader';
 import './memory-reader.css';
 
 type Props = {
@@ -11,6 +12,7 @@ type Props = {
   stale: Set<string>;
   inspected?: SummaryNode;
   previewFirst: boolean;
+  timelineReader: ReturnType<typeof useTimelineReader>;
   inspect: (node: SummaryNode | null, after?: () => void) => void;
   verbatimTurnIds?: string[];
   renderSummary: (node: SummaryNode) => ReactNode;
@@ -18,11 +20,10 @@ type Props = {
 
 const pageSize = 20;
 
-export function MemoryCoverage({ snapshot, stale, inspected, previewFirst, inspect, verbatimTurnIds, renderSummary }: Props) {
+export function MemoryCoverage({ snapshot, stale, inspected, previewFirst, timelineReader, inspect, verbatimTurnIds, renderSummary }: Props) {
   useLocale();
   const region = useRef<HTMLElement>(null);
-  const reader = useRef<HTMLDivElement>(null);
-  const returnTarget = useRef<HTMLElement | null>(null);
+  const { reader, activation } = timelineReader;
   const returning = useRef(false);
   const inspectedRow = useRef(-1);
   const [split, setSplit] = useState(false);
@@ -47,7 +48,6 @@ export function MemoryCoverage({ snapshot, stale, inspected, previewFirst, inspe
   const node = inspected ?? (previewFirst && split && !showVerbatim ? listNodes[0] : undefined);
   const detail = Boolean(node || showVerbatim);
   const explicitKey = inspected ? refKey(inspected) : showVerbatim ? 'verbatim' : null;
-  const focusRowDetail = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   const selectedIndex = inspected ? summaries.findIndex(summary => summary.id === inspected.id) : -1;
   useLayoutEffect(() => {
@@ -58,7 +58,7 @@ export function MemoryCoverage({ snapshot, stale, inspected, previewFirst, inspe
 
   useLayoutEffect(() => {
     const panel = region.current!;
-    const measure = () => setSplit(panel.clientWidth >= 640);
+    const measure = () => setSplit(panel.clientWidth >= splitReaderWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
@@ -68,17 +68,12 @@ export function MemoryCoverage({ snapshot, stale, inspected, previewFirst, inspe
   useLayoutEffect(() => {
     if (returning.current && !explicitKey) {
       returning.current = false;
-      const target = returnTarget.current;
+      const target = activation?.target;
       const fallback = region.current?.querySelector<HTMLElement>(`[data-coverage-index="${inspectedRow.current}"]`) ??
         region.current?.querySelector<HTMLElement>('.memory-coverage-list button') ?? region.current?.querySelector<HTMLElement>('h2');
       (target?.isConnected && target.getClientRects().length ? target : fallback)?.focus();
-    } else if (explicitKey && focusRowDetail.current) {
-      focusRowDetail.current = false;
-      if (!split) reader.current?.focus();
-    } else if (explicitKey && document.activeElement instanceof HTMLElement && document.activeElement.closest('.memory-chart')) {
-      returnTarget.current = document.activeElement;
     }
-  }, [explicitKey, split]);
+  }, [explicitKey, activation]);
 
   useLayoutEffect(() => {
     const container = list.current;
@@ -95,8 +90,7 @@ export function MemoryCoverage({ snapshot, stale, inspected, previewFirst, inspe
   function selectFromRow(target: HTMLButtonElement, next: SummaryNode | null) {
     if ((next && inspected && refKey(next) === refKey(inspected)) || (!next && showVerbatim)) return;
     inspect(next, () => {
-      returnTarget.current = target;
-      focusRowDetail.current = true;
+      timelineReader.open(target, 'coverage');
       setVerbatim(!next);
       setSourcePage(0);
     });
@@ -111,6 +105,7 @@ export function MemoryCoverage({ snapshot, stale, inspected, previewFirst, inspe
           const first = positions.get(item.turns[0]?.turnId), last = positions.get(item.turns.at(-1)?.turnId ?? '');
           return <button type="button" key={refKey(item)} className="quiet memory-coverage-row" data-coverage-index={page * pageSize + i} aria-pressed={node !== undefined && refKey(item) === refKey(node)}
             onClick={event => selectFromRow(event.currentTarget, item)}>
+            {!split && <Icon name="ArrowShortForward" />}
             <strong>{coverageLabel(first, last)}</strong>
             <small>{t(snapshot.summariesEnabled ? 'memory_coverage.level' : 'memory_coverage.saved_level', { level: item.level })}
               {item.manual && t('interface.manually_edited')}{stale.has(refKey(item)) && t('memory_timeline.stale')}</small>
@@ -119,6 +114,7 @@ export function MemoryCoverage({ snapshot, stale, inspected, previewFirst, inspe
         })}
         {hasOriginals && page === pageCount - 1 && <button type="button" className="quiet memory-coverage-row"
           aria-pressed={showVerbatim} onClick={event => selectFromRow(event.currentTarget, null)}>
+          {!split && <Icon name="ArrowShortForward" />}
           <strong>{originalRange}</strong><small>{t('memory.verbatim_count')}</small>
         </button>}
       </div>
@@ -133,7 +129,7 @@ export function MemoryCoverage({ snapshot, stale, inspected, previewFirst, inspe
     {detail && <div className="memory-coverage-reader" ref={reader} tabIndex={-1} aria-label={t('memory_coverage.reader')} role="region">
       {!split && <button type="button" className="quiet memory-coverage-back" onClick={() => inspect(null, () => {
         returning.current = true; setVerbatim(false);
-      })}><Icon name="ArrowShortBack" />{t('memory_coverage.back')}</button>}
+      })}><Icon name="ArrowShortBack" />{t(activation?.origin === 'timeline' ? 'memory.back_to_timeline' : 'memory_coverage.back')}</button>}
       {node ? renderSummary(node) : <section className="memory-verbatim-reader">
         <h2>{originalRange}</h2><p className="small muted">{t('memory_coverage.verbatim_description')}</p>
         {originals.slice(originalPage * pageSize, (originalPage + 1) * pageSize).map(id => <SummarySource key={id}

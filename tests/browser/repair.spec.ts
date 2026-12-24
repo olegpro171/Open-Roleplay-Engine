@@ -164,13 +164,25 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await expect(dialog.getByText('Opening repair review…')).toBeVisible();
   const reviewBounds = async (loading: boolean) => {
     const bounds = [];
-    for (const [width, height] of [[1280, 844], [390, 844], [320, 568], [844, 390]]) {
+    for (const [width, height] of [[1280, 844], [390, 844], [320, 568], [844, 390], [568, 320]]) {
       await page.setViewportSize({ width, height });
       if (loading) await expectCenteredProgress();
       const buttons = await dialog.locator('.repair-footer button').all();
       expect(buttons).toHaveLength(3);
       const actions = await Promise.all(buttons.map(button => button.boundingBox()));
       expect(new Set(actions.map(button => button?.y)).size).toBe(1);
+      if (!loading) {
+        await expect(dialog.getByLabel('Proposed summary', { exact: true })).toBeVisible();
+        const visibleLines = await dialog.evaluate(node => {
+          const body = node.querySelector('.repair-body')!.getBoundingClientRect();
+          const editor = node.querySelector('.comparison-editors')!.getBoundingClientRect();
+          return Math.min(editor.bottom, body.bottom) - Math.max(editor.top, body.top);
+        });
+        expect(visibleLines, 'read the proposed correction before approving at ' + width).toBeGreaterThan(90);
+        const close = (await dialog.getByRole('button', { name: 'Close', exact: true }).boundingBox())!;
+        const approve = (await dialog.getByRole('button', { name: /^Approve &/ }).boundingBox())!;
+        expect(approve.x).toBeGreaterThan(close.x + close.width);
+      }
       bounds.push(await dialog.boundingBox(), ...actions);
     }
     return bounds;

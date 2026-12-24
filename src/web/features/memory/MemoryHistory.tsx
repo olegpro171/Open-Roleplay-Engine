@@ -1,3 +1,5 @@
+import { Icon } from '../../ui/Icon';
+import { useTimelineReader } from './useTimelineReader';
 import { useState } from 'react';
 import type { MemorySnapshot } from '../../../shared/contracts';
 import { refKey, type ContextHistory, type ContextRefresh, type SummaryNode } from '../../../shared/context';
@@ -68,6 +70,7 @@ function SavedPreparation({ details, snapshot, inspectRequest }: Pick<HistoryPro
   const selected = new Set(view?.selected.map(refKey));
   const nodes = layerSummaries(snapshot.context.summaries, selected, through);
   const inspected = inspectedKey && snapshot.context.summaries.find(node => refKey(node) === inspectedKey);
+  const timeline = useTimelineReader();
   const inspect = (node: SummaryNode) => setInspected(refKey(node));
   const operation = frame === 0 || !step?.after ? step?.operation : null;
   const reusable = step && 'reused' in step && step.reused ? step.result : null;
@@ -86,7 +89,7 @@ function SavedPreparation({ details, snapshot, inspectRequest }: Pick<HistoryPro
     <section className="settings-section" aria-label={t('memory.saved_run_summary')}>
       <h2>{t('memory.saved_run_summary')}</h2>
       <p>{t('memory.saved_run_counts', {
-        generated: job.generatedCount ?? steps.filter(item => item.requestAvailable && item.result).length,
+        count: job.generatedCount ?? steps.filter(item => item.requestAvailable && item.result).length,
         reused: job.reusedCount ?? steps.filter(item => item.reused).length,
       })}</p>
       {inputBefore !== undefined && inputAfter != null && <p>{t('memory.saved_run_input', {
@@ -98,7 +101,7 @@ function SavedPreparation({ details, snapshot, inspectRequest }: Pick<HistoryPro
       <MemoryLayerPlot summariesEnabled nodes={nodes} selected={selected} archived={new Set(view.archivedTurnIds)}
         turnIds={job.historyTurnIds} operation={operation} reusable={reusable}
         levels={nodes.reduce((max, node) => Math.max(max, node.level), Math.max(1, operation?.level ?? 0))}
-        zoom={zoom} inspectedId={inspected ? inspected.id : null} inspect={inspect} clear={() => setInspected(null)} setZoom={setZoom}>
+        zoom={zoom} inspectedId={inspected ? inspected.id : null} inspect={(node, marker) => { inspect(node); timeline.open(marker, 'timeline'); }} clear={() => setInspected(null)} setZoom={setZoom}>
         <label className="snapshot-slider">{t('memory.saved_step', { frame, frameCount: frames.length })}
           <RangeSlider aria-label={t('memory.saved_preparation_step')} min={0} max={frames.length} value={frame}
             onChange={event => { setChosenStep(Number(event.target.value)); setInspected(null); }} />
@@ -111,7 +114,11 @@ function SavedPreparation({ details, snapshot, inspectRequest }: Pick<HistoryPro
       {request && <button type="button" className="secondary" onClick={() => inspectRequest(inspectorKey('memory', request.id))}>
         {t(stepRequest ? 'memory.open_in_request_inspector' : 'memory.history_last_request')}
       </button>}
-      {inspected && <div role="region" aria-label={t('memory.inspect_saved_summary')}>
+      {inspected && <div role="region" ref={timeline.reader} tabIndex={-1} className="memory-history-reader" aria-label={t('memory.inspect_saved_summary')}>
+        <button type="button" className="quiet memory-coverage-back" onClick={() => {
+          setInspected(null);
+          timeline.activation?.target.focus();
+        }}><Icon name="ArrowShortBack" />{t('memory.back_to_timeline')}</button>
         <SummaryInspection historical snapshot={snapshot} node={inspected} selected={selected} inspect={inspect} turnIds={job.historyTurnIds} />
       </div>}
     </> : <p className="small muted">{t('memory.history_no_steps')}</p>}

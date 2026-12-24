@@ -1,10 +1,16 @@
-.summary-span.deleting {
+.memory-legend :is(.deleting,.restoring) .memory-legend-swatch {
+  width: 24px;
+  height: 13px;
+  border-radius: 3px;
+}
+.summary-span.deleting,
+.memory-legend .deleting .memory-legend-swatch {
   background: repeating-linear-gradient(135deg,var(--danger-surface-strong),var(--danger-surface-strong) 6px,var(--danger-surface) 6px,var(--danger-surface) 12px);
   color: var(--danger-text-strong);
   border: 2px solid var(--danger-text-strong);
   box-shadow: none;
 }
-.turn-tick.restoring { background: var(--info); color: var(--on-info); border-color: var(--info-text); }
+.turn-tick.restoring, .memory-legend .restoring .memory-legend-swatch { background: var(--info); color: var(--on-info); border-color: var(--info-text); }
 .summary-deletion {
   margin-top: 20px;
   padding: 16px;
@@ -12,4 +18,5 @@
   border-radius: 8px;
   overflow-wrap: anywhere;
 }
+.summary-deletion .dialog-actions { container: dialog-actions / inline-size; }
 .summary-deletion ul { max-height: 180px; overflow: auto; padding-left: 22px; }

@@ -81,15 +81,25 @@ test('discovers saved refusals, keeps false positives, regenerates without refus
   const cancelDeletion = deletion.getByRole('button', { name: 'Cancel deletion', exact: true });
   for (const theme of themeSchema.options) {
     await setAppearance({ theme });
-    for (const width of [1280, 390]) {
+    for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await cancelDeletion.scrollIntoViewIfNeeded();
       const confirm = (await confirmDeletion.boundingBox())!;
       const cancel = (await cancelDeletion.boundingBox())!;
-      const gap = cancel.y >= confirm.y + confirm.height ? cancel.y - (confirm.y + confirm.height) : cancel.x - (confirm.x + confirm.width);
+      const gap = confirm.y >= cancel.y + cancel.height
+        ? confirm.y - (cancel.y + cancel.height) : confirm.x - (cancel.x + cancel.width);
       expect(gap).toBeGreaterThanOrEqual(8);
+      const danger = await confirmDeletion.evaluate(element => {
+        const sample = document.createElement('span');
+        sample.style.color = 'var(--danger-button)';
+        element.append(sample);
+        const background = getComputedStyle(sample).color;
+        sample.remove();
+        return background;
+      });
+      await expect(confirmDeletion).toHaveCSS('background-color', danger);
       await confirmDeletion.press('Tab');
-      await expect(cancelDeletion).toBeFocused();
+      await expect(confirmDeletion).toBeFocused();
       await page.screenshot({ path: testInfo.outputPath(`refusal-actions-${theme}-${width}.png`) });
     }
   }

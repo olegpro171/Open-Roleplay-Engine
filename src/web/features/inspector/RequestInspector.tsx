@@ -60,11 +60,11 @@ function RequestParameters({ request }: { request: RequestPreview }) {
 type InspectorProps = {
   chatId: string; historyChange: string; selectedId: string; select: (id: string) => void;
   view: InspectorView | null; setView: (view: InspectorView | null) => void;
-  live: RequestPreview | null; liveError: MessageText; hasConnection: boolean; retryLive: () => void; openSettings: () => void;
+  estimateTitle: string; live: RequestPreview | null; liveError: MessageText; hasConnection: boolean; retryLive: () => void; openSettings: () => void;
   liveWarnings: MessageText[]; budgetNotice: ReactNode;
 };
 
-export function RequestInspector({ chatId, historyChange, selectedId, select, view, setView, live, liveError, hasConnection, retryLive, openSettings, liveWarnings, budgetNotice }: InspectorProps) {
+export function RequestInspector({ chatId, historyChange, selectedId, select, view, setView, estimateTitle, live, liveError, hasConnection, retryLive, openSettings, liveWarnings, budgetNotice }: InspectorProps) {
   useLocale();
   const { history, selected, saved } = useRequestSource(chatId, historyChange, selectedId);
   const scrollPanel = useRef<HTMLElement>(null);
@@ -102,7 +102,7 @@ export function RequestInspector({ chatId, historyChange, selectedId, select, vi
     {request && <div className="inspector-overview">
       <div className="inspector-identity"><span className="eyebrow">{t(historical ? 'inspector.saved' : 'inspector.preview')}</span>
         <strong>{request.body.model}</strong><span className="small muted">{t('transcript_import.messages', { count: request.body.messages.length })}</span></div>
-      <div className="inspector-budget"><RequestInputGauge budget={request.budget} />{!historical && budgetNotice}</div>
+      <div className="inspector-budget">{!historical && <span className="estimate-purpose">{estimateTitle}</span>}<RequestInputGauge budget={request.budget} />{!historical && budgetNotice}</div>
     </div>}
     <WarningMessages key={selectedId} messages={[...(historical ? [] : liveWarnings), ...requestWarnings(request)]} />
     {!historical && !live && liveStatus}

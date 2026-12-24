@@ -3,7 +3,7 @@ import { revealSettingsFailure } from '../../workspace/sync/useSettingsAutosave'
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import type { OutcomeReceipts } from '../../workspace/sync/useAcknowledgedOutcomes';
 import { type MemoryBehavior, MemorySettings, useMemorySettings } from './MemorySettings';
-import { MemoryOverview, useMemoryPlan } from './MemoryOverview';
+import { MemoryOverview, useMemoryPlan, type ComparedInput } from './MemoryOverview';
 import { SummaryDeletionReview, useSummaryDeletion } from './SummaryDeletionReview';
 import { InlineNotice, NoticeDismiss } from '../../ui/InlineNotice';
 import { useConfirmEditorLeave, useWarnOnEditorLeave, type useEditorLeaveGuard } from '../../ui/editors/EditorLeaveGuard';
@@ -23,6 +23,7 @@ import { api } from '../../platform/api';
 import { Icon } from '../../ui/Icon';
 import { SummaryInspection, type SummarySearchTarget } from './SummaryInspection';
 import { MemoryLayerPlot, layerSummaries, summaryDeletionRows } from './MemoryLayerPlot';
+import { useTimelineReader } from './useTimelineReader';
 import { MemoryCoverage } from './MemoryCoverage';
 import { MemoryHistory } from './MemoryHistory';
 import { RefusalReview } from './RefusalReview';
@@ -40,6 +41,7 @@ type Props = {
   leaveGuard: ReturnType<typeof useEditorLeaveGuard>;
   refreshId: number;
   snapshot: MemorySnapshot;
+  comparedInput: ComparedInput | null;
   library: LibrarySnapshot;
   busy: boolean;
   run: RunCommand;
@@ -56,7 +58,7 @@ type Props = {
 
 export function Memory({
   sidebar, returnToChat, initialSearch, reopenSearch, leaveGuard, refreshId, snapshot, library, busy, run, editPreset,
-  editPricing, behavior, outcomes, hasConnection, openSettings, openPins, preparation, inspectRequest,
+  editPricing, behavior, comparedInput, outcomes, hasConnection, openSettings, openPins, preparation, inspectRequest,
 }: Props) {
   useLocale();
   const confirmAction = useConfirmation(snapshot.id);
@@ -83,6 +85,7 @@ export function Memory({
   const [searchOrigin, setSearchOrigin] = useState(initialSearch ? (inspectedKey ? 'results' : 'stale') : null);
   const deletionReview = useSummaryDeletion(snapshot, preparation, setTab);
   const { deletion, setDeletionTarget, reviewToken, deletionHeading, restoring } = deletionReview;
+  const timelineReader = useTimelineReader();
   const inspectSummary = (node: SummaryNode | null, after?: () => void) => {
     if (!after && (node ? refKey(node) : null) === inspectedKey) return;
     leaveSummary(() => {
@@ -138,7 +141,7 @@ export function Memory({
           <button type="button" className="secondary" onClick={reopenSearch}>{t('search.title')}</button>
         </InlineNotice>}
         <RefusalReview snapshot={snapshot} locked={locked || Boolean(awaiting)} run={run} />
-        <MemoryOverview snapshot={snapshot} library={library} measurement={measurement} stoppedMessage={stoppedMessage}
+        <MemoryOverview comparedInput={comparedInput} snapshot={snapshot} library={library} measurement={measurement} stoppedMessage={stoppedMessage}
           pricingDisabled={locked || unsavedSettings || summaryDirty} editPricing={editPricing} openPins={openPins} openSettings={openSettings} />
         {failedPreparation && stoppedMessage && <InlineNotice key={latestJob.id} role="status"
           title={t('app.memory_preparation_stopped')} message={stoppedMessage}
@@ -175,15 +178,21 @@ export function Memory({
           document.getElementById('memory-view-settings-tab')?.focus();
         }}>{t(retryFailure ? 'memory.settings_save_failed' : 'memory.settings_unsaved')}</button>}
         {summariesEnabled && prepared && <p role="status" data-testid="memory-prepare-result">
-          {t("memory.saved_summaries_reused_new_summaries_generated", { value: prepared.mode === 'step' ? t("interface.summary_step_saved") : t("interface.memory_prepared"), value2: prepared.reusedCount ?? 0, value3: prepared.generatedCount ?? 0 })}
+          {t(prepared.mode === 'step' ? 'interface.summary_step_saved' : 'interface.memory_prepared')}{' '}
+          {t('memory.saved_run_counts', { count: prepared.generatedCount ?? 0, reused: prepared.reusedCount ?? 0 })}
           {selectionReport?.limitation && <> {formatMessage(selectionReport.limitationMessage ?? selectionReport.limitation)}</>}
         </p>}
         {latestJob?.mode === 'repair' && latestJob.status === 'succeeded' && latestJob.sourceRevision === snapshot.revision && <p role="status" data-testid="memory-repair-result">{t("memory.repair_complete_approved_unchanged_after_model_check", { value: latestJob.reviewedCount ?? 0, value2: latestJob.unchangedCount ?? 0, value3: latestJob.revalidatedCount ?? 0 })}</p>}
         <MemoryLayerPlot nodes={nodes} selected={selected} stale={stale} archived={archived} turnIds={viewTurnIds} operation={operation} reusable={currentPlan?.reusable}
-            levels={levels} zoom={zoom} setZoom={setZoom} inspectedId={inspected?.id ?? null} deleting={deletion?.deletedIds} restoring={restoring} inspect={inspectSummary} clear={() => inspectSummary(null)} summariesEnabled={summariesEnabled} />
+            levels={levels} zoom={zoom} setZoom={setZoom} inspectedId={inspected?.id ?? null} deleting={deletion?.deletedIds} restoring={restoring}
+            inspect={(node, marker) => {
+              const open = () => timelineReader.open(marker, 'timeline');
+              if (refKey(node) === inspectedKey) open();
+              else inspectSummary(node, open);
+            }} clear={() => inspectSummary(null)} summariesEnabled={summariesEnabled} />
         <SummaryDeletionReview model={deletionReview} rows={deletionRows} busy={busy} locked={locked} awaiting={Boolean(awaiting)}
           run={run} deleted={() => setInspected(undefined)} />
-        <MemoryCoverage snapshot={snapshot} stale={stale} inspected={inspected} previewFirst={inspectedKey === undefined} inspect={inspectSummary}
+        <MemoryCoverage timelineReader={timelineReader} snapshot={snapshot} stale={stale} inspected={inspected} previewFirst={inspectedKey === undefined} inspect={inspectSummary}
           verbatimTurnIds={currentPlan?.verbatimTurnIds} renderSummary={node => <SummaryInspection
             initialSearch={searchOrigin === 'results' && inspected && initialSearch && refKey(initialSearch.hit) === refKey(node) ? initialSearch : null}
             reportDirty={setEditedSummary} snapshot={snapshot} node={node} historical={false} selected={selected} locked={locked}

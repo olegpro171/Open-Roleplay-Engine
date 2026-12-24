@@ -823,8 +823,9 @@ test('keeps the Memory view in place when switching summaries and localizes auth
       await panel.evaluate(node => { node.scrollTop = 0; });
       expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       if (width === 390) {
+        const exitReader = page.getByRole('button', { name: /^Back to (coverage|timeline)$/ });
+        if (await exitReader.isVisible()) await exitReader.click();
         const back = page.getByRole('button', { name: 'Back to coverage', exact: true });
-        if (await back.isVisible()) await back.click();
         await second.click();
         await expect(page.getByRole('region', { name: 'Summary text', exact: true })).toHaveText(selectedText[1]);
         await back.click();
@@ -1346,8 +1347,8 @@ test('pages chronological coverage and reads older or newer verbatim sources on 
     await lastSummary.click();
     await expect(lastSummary).toHaveAttribute('aria-pressed', 'true');
     await expect(detail).toContainText('Mira reached checkpoint 20.');
-    expect(await panel.evaluate(element => element.scrollTop)).toBe(before);
     if (width === 1280) {
+      expect(await panel.evaluate(element => element.scrollTop)).toBe(before);
       expect(await list.evaluate(element => element.scrollTop > 0)).toBe(true);
       await detail.getByRole('button', { name: 'Edit summary' }).click();
       const draft = detail.getByRole('textbox', { name: 'Summary text' });
@@ -1364,6 +1365,10 @@ test('pages chronological coverage and reads older or newer verbatim sources on 
       await lastSummary.focus();
       await lastSummary.press('Escape');
     } else {
+      // A single-column reader replaces the index and follows an explicit selection.
+      await expect(detail).toBeFocused();
+      await expect(detail.getByRole('button', { name: 'Back to timeline' })).toBeInViewport({ ratio: 1 });
+      await expect(detail.getByRole('region', { name: 'Summary text' })).toBeInViewport({ ratio: 1 });
       await layers.locator('.memory-plot').click({ position: { x: 3, y: 3 } });
     }
     await expect(lastSummary).toHaveAttribute('aria-pressed', 'false');
@@ -1410,6 +1415,86 @@ test('uses the saved input target when maximum compression has no memory preset'
   await expect(current.getByRole('button', { name: 'Prepare chat', exact: true })).toBeDisabled();
   await expect(current.getByRole('region', { name: 'Branch coverage' })).toContainText('Turns 1–2');
   expect(await read('/__test/requests')).toEqual([]);
+});
+
+test('distinguishes continuation and draft estimates from saved history without calling the model', async ({ page, browserApp }) => {
+  const { path, state, read, write } = await memoryStory(page, browserApp.url, 'Continuation at the limit', 4);
+  const plan = await read<ContextPlan>(path + '/context/plan');
+  const initial = await state();
+  const { title, connectionId, promptId, characterId, personaId, contextPresetId, lorebookId } = initial.settings;
+  await write('PUT', path + '/selections', {
+    revision: initial.revision,
+    settings: { title, connectionId, promptId, characterId, personaId, contextPresetId, lorebookId, targetInputTokens: plan.inputTokens },
+  });
+  await page.reload();
+  for (const [draft, purpose] of [['', 'Continue reply'], ['A knock at the door. '.repeat(10), 'With draft']]) {
+    const composer = page.getByLabel('Your next turn');
+    await composer.fill(draft);
+    await openChatTool(page, 'Request inspector');
+    const inspector = page.getByRole('region', { name: 'Request inspector' });
+    const jump = inspector.getByRole('button', { name: 'Inspect memory' });
+    await expect(jump).toBeVisible();
+    await expect(inspector.getByText(purpose, { exact: true })).toBeVisible();
+    await expect(page.locator('.sidebar-request dt')).toHaveText(purpose);
+    const estimate = await inspector.getByRole('meter').first().getAttribute('aria-valuetext');
+    const live = Number(/([0-9,]+) of /.exec(estimate ?? '')?.[1].replaceAll(',', ''));
+    expect(live).toBeGreaterThan(plan.inputTokens);
+    await jump.click();
+    const overview = page.locator('.memory-overview');
+    await expect(overview).toContainText('Saved history');
+    await expect(overview).toContainText(live.toLocaleString('en'));
+    await expect(overview).toContainText('+' + (live - plan.inputTokens).toLocaleString('en'));
+    await expect(overview.getByRole('meter')).toHaveAttribute('aria-valuenow', String(plan.inputTokens));
+    await page.keyboard.press('Escape');
+    await expect(composer).toHaveValue(draft);
+  }
+  expect(await read<unknown[]>('/__test/requests')).toEqual([]);
+});
+
+test('opens a timeline summary at the reading position and returns to its marker on a narrow panel', async ({ page, browserApp }) => {
+  const { state } = await memoryStory(page, browserApp.url, 'Timeline focus', 12);
+  await openChatTool(page, 'Inspect memory');
+  for (const length of [1, 2]) {
+    await page.getByRole('button', { name: 'Save next summary' }).click();
+    await expect.poll(async () => (await state()).context.selected.length).toBe(length);
+  }
+  await page.setViewportSize({ width: 320, height: 480 });
+  const marks = page.getByLabel('Layered memory timeline', { exact: true }).getByRole('button');
+  const text = page.getByRole('region', { name: 'Summary text', exact: true });
+  const back = page.getByRole('button', { name: 'Back to timeline', exact: true });
+  await marks.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(marks.last()).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(marks.first()).toBeFocused();
+  for (const marker of [marks.first(), marks.last()]) {
+    await marker.click();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await marker.scrollIntoViewIfNeeded();
+    await marker.click();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await expect(text).toBeInViewport();
+    await expect(marker).toHaveAttribute('aria-pressed', 'true');
+    await back.click();
+    await expect(marker).toBeFocused();
+    await expect(marker).toBeInViewport();
+  }
+  const coverage = page.getByRole('region', { name: 'Branch coverage' });
+  const row = coverage.getByRole('button', { name: /^Turns 1–2/ });
+  await row.click();
+  const backToList = coverage.getByRole('button', { name: 'Back to coverage', exact: true });
+  await expect(backToList).toBeInViewport({ ratio: 1 });
+  await backToList.click();
+  await expect(row).toBeFocused();
+  await page.getByRole('tab', { name: 'Preparation history' }).click();
+  const savedMarker = page.getByRole('tabpanel', { name: 'Preparation history' })
+    .getByLabel('Layered memory timeline', { exact: true }).getByRole('button').last();
+  await savedMarker.click();
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await expect(text).toBeInViewport();
+  await back.click();
+  await expect(savedMarker).toBeFocused();
+  await expect(savedMarker).toBeInViewport();
 });
 
 test('recovers a failed memory retry setting in Memory and in the shared Chat behavior section', async ({ page, browserApp }) => {

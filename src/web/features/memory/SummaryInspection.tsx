@@ -132,7 +132,12 @@ export function SummaryInspection({ initialSearch, reportDirty, snapshot, node, 
     : t('summary_inspection.retained_for_inspection_this_summary_is_not');
   return <section className="summary-inspection" data-versions={versions.length > 1}>
     <div className="summary-reader-heading"><div>
-      <h2 ref={title} tabIndex={-1}>{rangeLabel(node)}</h2><h3>{t("summary_inspection.level_summary_revision", { level: node.level, revision: node.revision })}</h3>
+      <h2 ref={title} tabIndex={-1}>{rangeLabel(node)}</h2>
+      <h3>{t("summary_inspection.level_summary_revision", { level: node.level, revision: node.revision })}</h3>
+      {(!historical || node.manual) && <div className="summary-freshness small">
+        {!historical && <span className={stale ? 'stale' : 'muted'}>{t(stale ? 'interface.stale' : 'interface.fresh')}</span>}
+        {node.manual && <span>{t('interface.manually_corrected')}</span>}
+      </div>}
     </div>
     {!historical && latest && !edit && <button ref={editButton} type="button" className="quiet" disabled={locked} onClick={() => {
       inspect(node);
@@ -176,11 +181,8 @@ export function SummaryInspection({ initialSearch, reportDirty, snapshot, node, 
       : <p className="small muted">{t("summary_inspection.source_turns_and_tokens", {
         count: node.turns.length,
         tokens: count.value!.toLocaleString(locale()),
-        selection: selected.has(summaryKey) ? t("interface.selected_in_this_view") : t("interface.retained_in_this_view"),
-        freshness: stale ? t("interface.stale") : t("interface.fresh"),
-        correction: node.manual ? t("interface.manually_corrected_2") : '',
       })}</p>}
-    <p role="status" data-testid="summary-authority">{status}</p>
+    <p className="summary-authority small" role="status" data-testid="summary-authority">{status}</p>
     <details><DisclosureSummary>{t("summary_inspection.source_turns_and_dependencies")}</DisclosureSummary>
       {node.children.length > 0 && <div className="summary-source-links"><strong>{t('summary_inspection.child_summaries')}</strong>
         {node.children.map(ref => {

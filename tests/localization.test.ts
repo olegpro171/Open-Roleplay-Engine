@@ -69,7 +69,7 @@ it('preserves incompatible entries across import, discovery, export and restart 
   const expectPartial = (instance: Languages) => {
     expect(instance.status().issues).toEqual([]);
     expect(instance.status().languages.find(item => item.locale === 'ru')).toMatchObject({ translated: 1, custom: true, translationIssues: [
-      { key, message: { key: 'language.entryPlaceholders', params: { expected: '{{value}}, {{value2}}, {{value3}}, {{value4}}', actual: '{{value}}, {{value2}}, {{value3}}, {{value4}}, {{value5}}' } } },
+      { key, message: { key: 'language.entryPlaceholders', params: { expected: '{{value}}, {{value2}}, {{value3}}', actual: '{{value}}, {{value2}}, {{value3}}, {{value4}}, {{value5}}' } } },
       { key: 'language.coverage', message: { key: 'language.entryPlaceholders', params: { expected: '{{total}}, {{translated}}', actual: '{{translated}}' } } },
     ] });
     expect(instance.get('ru')).toEqual(before);

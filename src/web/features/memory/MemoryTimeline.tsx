@@ -11,7 +11,7 @@ type Props = {
   turnIds: string[]; operation: ContextOperation | null | undefined; levels: number; zoom: boolean;
   inspectedId: string | null;
   deleting?: Set<string>; restoring?: Set<string>;
-  inspect: (node: SummaryNode) => void;
+  inspect: (node: SummaryNode, marker: HTMLButtonElement) => void;
 };
 
 const compactSpanWidth = 5;
@@ -106,7 +106,16 @@ export function MemoryTimeline({ nodes, selected, stale, archived, selectedLabel
         const statusLabel = status === 'active' ? selectedLabel ?? t('labels.state.active') : t('labels.state.retained');
         const label = `${start + 1}–${end + 1}`, text = t("memory_timeline.l_turns_revision", { level: node.level, label: label, status: statusLabel, freshness: freshness, value: node.manual ? t("interface.manually_edited") : '', revision: node.revision });
         const fits = width >= label.length * 6 + 14 + (node.manual ? 17 : 0);
-        return <button key={refKey(node)} data-summary-id={node.id} className={`summary-span ${status}${banded ? ' over-summary-band' : ''}${stale?.has(refKey(node)) ? ' stale' : ''}${node.manual ? ' manual' : ''}${inspectedId === node.id ? ' inspected' : ''}${deleting?.has(node.id) ? ' deleting' : ''}`} style={{ ...span(start, end), bottom: row }} aria-pressed={inspectedId === node.id} aria-label={t("memory_timeline.level_summary_turns_to_revision", { level: node.level, value: start + 1, value2: end + 1, status: statusLabel, value3: deleting?.has(node.id) ? t("interface.will_be_deleted") : '', value4: node.manual ? t("interface.manually_edited_2") : '', freshness: freshness, revision: node.revision })} aria-describedby={hint?.text === text ? tooltipId : undefined} onPointerEnter={e => showHint(e.currentTarget, text)} onPointerLeave={() => setHint(null)} onFocus={e => showHint(e.currentTarget, text)} onBlur={() => setHint(null)} onClick={() => { setHint(null); inspect(node); }}>
+        return <button key={refKey(node)} data-summary-id={node.id} className={`summary-span ${status}${banded ? ' over-summary-band' : ''}${stale?.has(refKey(node)) ? ' stale' : ''}${node.manual ? ' manual' : ''}${inspectedId === node.id ? ' inspected' : ''}${deleting?.has(node.id) ? ' deleting' : ''}`} style={{ ...span(start, end), bottom: row }} aria-pressed={inspectedId === node.id} aria-label={t("memory_timeline.level_summary_turns_to_revision", { level: node.level, value: start + 1, value2: end + 1, status: statusLabel, value3: deleting?.has(node.id) ? t("interface.will_be_deleted") : '', value4: node.manual ? t("interface.manually_edited_2") : '', freshness: freshness, revision: node.revision })} aria-describedby={hint?.text === text ? tooltipId : undefined} onPointerEnter={e => showHint(e.currentTarget, text)} onPointerLeave={() => setHint(null)} onFocus={e => showHint(e.currentTarget, text)} onBlur={() => setHint(null)} onClick={event => { setHint(null); inspect(node, event.currentTarget); }}
+          onKeyDown={event => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            const neighbors = spans.filter(item => item.row === row).sort((a, b) => a.start - b.start);
+            const index = neighbors.findIndex(item => item.node === node);
+            const next = neighbors[index + (event.key === 'ArrowLeft' ? -1 : 1)];
+            if (!next) return;
+            event.preventDefault();
+            plot.current?.querySelector<HTMLButtonElement>(`[data-summary-id="${CSS.escape(next.node.id)}"]`)?.focus();
+          }}>
           {node.manual && (width >= 16 ? <Icon name="Edit" /> : <span className="compact-edit-mark" aria-hidden="true" />)}
           {fits && !banded ? label : ''}
         </button>;

@@ -11,6 +11,7 @@ import { Icon } from '../../ui/Icon';
 import { LibraryImport } from '../../ui/files/LibraryImport';
 import { errorText, LocalizedError, message, t, useLocale, type MessageText } from '../../localization/localization';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
+import { DialogActions } from '../../ui/dialogs/DialogActions';
 
 
 export function SummaryFiles({ branchId, revision, hasSelection, disabled, importLocked, run, replaced }: {
@@ -127,11 +128,10 @@ function SummaryImportReview({ file, path, revision, current, blocked, close, re
       {!current && !saving && !failure && <InlineNotice message={t('summary_file.review_changed')} />}
       {saving && <p role="status">{t('summary_file.replacing')}</p>}
     </div>
-    <div className="actions">
-      <button type="button" className="secondary" disabled={saving} onClick={close}>{t('character_import.cancel')}</button>
+    <DialogActions cancel={<button type="button" className="secondary" disabled={saving} onClick={close}>{t('character_import.cancel')}</button>}>
       {(review || !failure && current) && <button type="button" className="danger" disabled={!review || saving || !current || blocked || failure?.uncertain} onClick={() => void replace()}>
         {t('summary_file.replace')}
       </button>}
-    </div>
+    </DialogActions>
   </ModalDialog>, document.body);
 }

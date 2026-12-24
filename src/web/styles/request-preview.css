@@ -1,9 +1,11 @@
 /* Input inspection shares the same measurements as request assembly. */
 .budget { background: var(--surface); border-color: var(--line); }
 .budget small { color: var(--muted); }
+.estimate-purpose { display: block; font-size: 13px; color: var(--text-secondary); }
 .input-meter {
   display: block;
   height: 8px;
+  outline: 1px solid var(--control-border);
   flex-shrink: 0;
   background: var(--surface-raised);
   border-radius: 6px;

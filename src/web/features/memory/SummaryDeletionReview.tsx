@@ -1,3 +1,4 @@
+import { DialogActions } from '../../ui/dialogs/DialogActions';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { ReadFailure } from '../../ui/InlineNotice';
 import { type MessageText, errorText, t, useLocale } from '../../localization/localization';
@@ -75,15 +76,15 @@ export function SummaryDeletionReview({ model, rows, busy, locked, awaiting, run
         {reviewToken && node.manual && <p>{node.text}</p>}</li>)}</ul>
     </> : reviewError ? <ReadFailure message={reviewError} retry={retry} />
       : <p role="status">{t(reviewToken ? 'memory.loading_preparation_deletion' : 'memory.the_chat_or_view_changed_cancel_this')}</p>}
-    <div className="actions">
+    <DialogActions cancel={reviewJobId && preparation
+      ? <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => api(preparation.generationId ? `/generations/${preparation.generationId}/cancel` : `/context/jobs/${reviewJobId}/cancel`, 'POST', {}))}>{t('memory.decline_preparation_deletion')}</button>
+        : <button type="button" className="secondary" disabled={busy} onClick={() => setDeletionTarget(null)}>{t("memory.cancel_deletion")}</button>}>
       {deletion && (reviewJobId && review
-        ? <button type="button" disabled={busy} onClick={() => void run(() => api(`/context/jobs/${reviewJobId}/deletion`, 'POST', { token: review.token }))}>{t('memory.delete_and_continue_preparation')}</button>
-        : deletionTarget && <button type="button" disabled={locked || awaiting} onClick={() => void run(async () => {
+        ? <button type="button" className="danger" disabled={busy} onClick={() => void run(() => api(`/context/jobs/${reviewJobId}/deletion`, 'POST', { token: review.token }))}>{t('memory.delete_and_continue_preparation')}</button>
+        : deletionTarget && <button type="button" className="danger" disabled={locked || awaiting} onClick={() => void run(async () => {
           await api(`/chats/${branchId}/context/summaries/${deletionTarget.node.id}`, 'DELETE', { revision: deletionTarget.revision, summaryRevision: deletionTarget.node.revision });
           setDeletionTarget(null); deleted();
         })}>{t("memory.delete_summaries", { size: deletion.deletedIds.size })}</button>)}
-      {reviewJobId && preparation ? <button type="button" className="quiet" disabled={busy} onClick={() => void run(() => api(preparation.generationId ? `/generations/${preparation.generationId}/cancel` : `/context/jobs/${reviewJobId}/cancel`, 'POST', {}))}>{t('memory.decline_preparation_deletion')}</button>
-        : <button type="button" className="quiet" disabled={busy} onClick={() => setDeletionTarget(null)}>{t("memory.cancel_deletion")}</button>}
-    </div>
+    </DialogActions>
   </section>;
 }

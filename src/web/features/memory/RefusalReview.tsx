@@ -1,4 +1,5 @@
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
+import { DialogActions } from '../../ui/dialogs/DialogActions';
 import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../../../shared/contracts';
@@ -76,10 +77,12 @@ export function RefusalReview({ snapshot, locked, run }: {
         {deletion.deleted.some(node => node.manual) && <p><strong>{t('memory.this_includes_manually_corrected_summaries')}</strong></p>}
         <ul>{[...new Map(deletion.deleted.map(node => [node.id, node])).values()].map(node => <li key={node.id}>{t('refusals.range', { level: node.level, first: positions.get(node.turns[0]?.turnId) ?? '—', last: positions.get(node.turns.at(-1)?.turnId ?? '') ?? '—', state: node.manual ? t('interface.manually_corrected') : t('labels.state.retained') })}</li>)}</ul>
       </> : <p role="status">{t('refusals.obsolete')}</p>}
-      <div className="actions">
-        {deletion && <button type="button" disabled={locked} onClick={() => void resolve(preview.refs, 'delete', preview.revision)}>{t('refusals.delete_confirm')}</button>}
-        <button type="button" className="quiet" disabled={locked} onClick={() => setPreview(null)}>{t('refusals.cancel')}</button>
-      </div>
+      <DialogActions cancel={
+        <button type="button" className="secondary" disabled={locked} onClick={() => setPreview(null)}>{t('refusals.cancel')}</button>
+      }>
+        {deletion && <button type="button" className="danger" disabled={locked}
+          onClick={() => void resolve(preview.refs, 'delete', preview.revision)}>{t('refusals.delete_confirm')}</button>}
+      </DialogActions>
     </section>}
   </section>;
 }

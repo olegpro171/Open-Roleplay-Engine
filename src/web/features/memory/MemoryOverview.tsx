@@ -65,9 +65,12 @@ export function useMemoryPlan(snapshot: MemorySnapshot, hasConnection: boolean, 
   };
 }
 
+export type ComparedInput = { kind: 'opening' | 'continuation' | 'draft'; inputTokens: number };
+
 export function MemoryOverview({
-  snapshot, library, measurement, stoppedMessage, pricingDisabled, editPricing, openPins, openSettings,
+  comparedInput, snapshot, library, measurement, stoppedMessage, pricingDisabled, editPricing, openPins, openSettings,
 }: {
+  comparedInput: ComparedInput | null;
   snapshot: MemorySnapshot;
   library: LibrarySnapshot;
   measurement: ReturnType<typeof useMemoryPlan>;
@@ -80,14 +83,28 @@ export function MemoryOverview({
   useLocale();
   const { plan, active, activeMode, forecast, status, blocked, replayBlocked, error, retry, hasConnection } = measurement;
   const summariesEnabled = snapshot.summariesEnabled;
+  const comparison = measurement.currentPlan && !active && comparedInput && t(
+    comparedInput.kind === 'continuation' ? 'memory.live_continuation'
+      : comparedInput.kind === 'opening' ? 'memory.live_opening' : 'memory.live_draft', {
+      total: comparedInput.inputTokens.toLocaleString(locale()),
+      difference: (comparedInput.inputTokens - measurement.currentPlan.inputTokens).toLocaleString(locale(), { signDisplay: 'always' }),
+    });
+  const historyFits = activeMode === 'target' && !active && measurement.currentPlan?.ready && !blocked && !replayBlocked;
   const pricing = forecast && cacheSetup(library, snapshot.settings.connectionId, snapshot.settings.contextPresetId);
   return <>
     {plan ? <div className="budget memory-overview">
       <div className="memory-measurements">
-        {status && status !== stoppedMessage && <p role="status" data-testid="memory-status">{status}</p>}
+        {status && status !== stoppedMessage && <p role="status" data-testid="memory-status">
+          {comparison && historyFits ? t('memory.saved_history_fits') : status}
+        </p>}
         <div className="memory-estimate">
+          {!(comparison && historyFits) && <span className="estimate-purpose">{t('memory.saved_history')}</span>}
           <EstimatedInput input={plan.inputTokens} limit={plan.effectiveLimit} kind={plan.limitKind ?? 'target'} memoryMode={activeMode} />
         </div>
+        {comparison && <div className="memory-input-comparison" role="status">
+          {comparison}
+          {historyFits && !measurement.needsPreparation && !plan.stale.length && ' ' + t('memory.no_further_reduction')}
+        </div>}
         <div className="memory-facts">
           <span>{t(memoryModeLabels[activeMode])}</span>
           <dl className="memory-counts">

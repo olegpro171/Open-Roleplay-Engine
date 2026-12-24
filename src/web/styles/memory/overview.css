@@ -3,6 +3,7 @@
 .memory-overview.budget { margin: 0 0 8px; padding: 0; border: 0; border-radius: 0; background: none; }
 .memory-measurements { display: grid; gap: 6px; }
 .memory-measurements > p { margin: 0; font-size: 15px; font-weight: 600; }
+.memory-input-comparison { font-size: 14px; color: var(--text-secondary); }
 .memory-estimate { font-size: 14px; font-variant-numeric: tabular-nums; }
 .memory-estimate .input-meter { margin: 6px 0 0; }
 .memory-facts, .memory-counts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 14px; }
