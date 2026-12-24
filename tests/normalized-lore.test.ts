@@ -155,6 +155,35 @@ describe('SillyTavern placements and normalization', () => {
     expect(diagnostics.map(d => d.code)).toContain('tavern_literal');
   });
 
+  it('reads decimal scan settings from strings without coercing position, role or insertion depth', () => {
+    const value = { scan_depth: '40', token_budget: '4096', ...raw([
+      { position: '0', extensions: { scan_depth: '0' } },
+      { extensions: { position: 4, depth: '4', role: 0, scan_depth: '1000' } },
+    ]) };
+    const { book, diagnostics } = read(value);
+    expect(book).toMatchObject({ scanDepth: 40, tokenBudget: 4096, entries: [
+      { placement: 'after_char', scanDepth: 0 }, { placement: 'unplaced', enabled: false, scanDepth: 1000 },
+    ] });
+    expect(book.source?.raw).toEqual(value);
+    expect(diagnostics.map(d => d.code)).toEqual(expect.arrayContaining(['default_entry_position', 'invalid_history']));
+    expect(exportLorebook(book)).toMatchObject({ scan_depth: 40, token_budget: 4096, entries: { 0: { scanDepth: 0 }, 1: { scanDepth: 1000 } } });
+    expect(read({ entries: { a: { key: [], content: 'Scan', scanDepth: '004' } } }).book.entries[0].scanDepth).toBe(4);
+  });
+
+  it.each(['', ' 1', '1 ', '1.0', '+1', '-0', '0x10', '1e3', '1001', true])('rejects an ambiguous scan depth %j', scan_depth => {
+    expect(() => read({ entries: [], scan_depth })).toThrow();
+    expect(() => read({ entries: { a: { content: 'Scan', scanDepth: scan_depth } } })).toThrow();
+    const { diagnostics } = read(raw([{ extensions: { scan_depth } }]));
+    expect(diagnostics.map(d => d.code)).toContain('invalid_scan_depth');
+  });
+
+  it('never shows a guessed destination from a disabled imported control', async () => {
+    const { book } = read(raw([{ position: '10', content: '@@depth 1\nLore' }]));
+    const { lore, messages } = await run(book);
+    expect(lore.outcomes[0]).toMatchObject({ reason: 'disabled', destination: null });
+    expect(messages.some(message => message.content === 'Lore')).toBe(false);
+  });
+
   it.each(['', ' 1', '1 ', '1.0', '+1', '-0', '0x10', '1e3', '1000001', true])('rejects an ambiguous token budget %j', token_budget => {
     expect(() => read({ entries: [], token_budget })).toThrow();
   });

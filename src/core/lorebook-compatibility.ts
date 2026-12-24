@@ -9,7 +9,7 @@ type Group = { code: string; key: MessageKey; positions: number[]; field?: strin
 
 /** Summarize behavior changes ahead of optional metadata. Repeated defaults
  * in a large book must never hide a disabled entry or a placement conflict. */
-export class ImportNotices {
+export class CompatibilityNotices {
   private groups = new Map<string, Group>();
   private extras = new Map<string, LoreDiagnostic>();
   private omitted = 0;
@@ -36,12 +36,12 @@ export class ImportNotices {
     this.extras.set(field, { code, field, ...diagnosticMessage(message('importErrors.loreExtra')) });
   }
 
-  list(book: Lorebook): LoreDiagnostic[] {
+  list(book?: Lorebook): LoreDiagnostic[] {
     const diagnostics: LoreDiagnostic[] = [];
     for (const { code, key, field, positions } of this.groups.values()) {
       const params = { count: positions.length, positions: importPositions(positions),
         ...(code === 'string_position' && { examples: [...this.positionCodes].join(', ') }) };
-      const entryId = positions.length === 1 ? book.entries[positions[0] - 1].id : undefined;
+      const entryId = positions.length === 1 ? book?.entries[positions[0] - 1].id : undefined;
       diagnostics.push({ code, ...(field && { field }), ...(entryId && { entryId }), ...diagnosticMessage(message(key, params)) });
     }
     diagnostics.push(...this.extras.values());
@@ -102,7 +102,7 @@ function effect(key: string, raw: Json, entry: LoreEntry, recursive: boolean): '
   }
 }
 
-export function inspectEntryFields(notices: ImportNotices, index: number, entry: LoreEntry, raw: Json, known: Set<string>, recursive: boolean, prefix = '') {
+export function inspectEntryFields(notices: CompatibilityNotices, index: number, entry: LoreEntry, raw: Json, known: Set<string>, recursive: boolean, prefix = '') {
   for (const key of Object.keys(raw)) {
     if (known.has(key)) continue;
     const field = prefix + key;
@@ -115,7 +115,7 @@ export function inspectEntryFields(notices: ImportNotices, index: number, entry:
 
 /** Current policy only. Archived import metadata has no effect on requests. */
 export function loreCompatibility(book: Lorebook, importing = false): LoreDiagnostic[] {
-  const notices = new ImportNotices();
+  const notices = new CompatibilityNotices();
   for (const [index, entry] of book.entries.entries()) {
     if (entry.placement === 'unplaced') notices.entry(index, 'unsupported_position', 'importErrors.unplaced');
     if (!entry.useRegex && entry.keys.some(key => /^\/.*\/[a-z]*$/s.test(key))) {

@@ -121,6 +121,7 @@ export function loreDestinationResolver(sources: PromptSources, legacyDescriptio
 
 export function loreEntryLayout(entry: LoreEntry, destination: DestinationResolver) {
   const parsed = parseLoreDirectives(entry.content, entry.id, (placement, depth) => destination(placement, depth, entry.role) !== null);
+  if (entry.placement === 'unplaced') return { parsed, placement: entry.placement, destination: null };
   const directives = parsed.values;
   const placement = directives.position ?? (directives.depth !== undefined ? 'history' : entry.placement);
   const resolved = parsed.unavailablePlacement ? null : destination(placement, directives.depth ?? entry.depth, directives.role ?? entry.role);

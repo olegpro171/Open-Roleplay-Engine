@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { maxSavedJsonDepth } from './json-depth.js';
 import { parseImported } from './import-validation.js';
 import { normalizeLoreControls } from './lorebook-controls.js';
-import { inspectEntryFields, ImportNotices, loreCompatibility } from './lorebook-compatibility.js';
+import { inspectEntryFields, CompatibilityNotices, loreCompatibility } from './lorebook-compatibility.js';
 import { oreBook, oreControls, restoreDecorators, tavernPlacement, tavernRoles } from './lorebook-exchange.js';
 export { exportLorebook } from './lorebook-exchange.js';
 export { markLoreEdits } from './lorebook-controls.js';
@@ -20,6 +20,12 @@ const objectSchema = z.record(z.string(), z.unknown());
 const keysSchema = z.array(z.string().max(2000)).max(64);
 const externalIdSchema = z.union([z.string().max(2000), z.number().finite()]);
 const depthSchema = z.number().int().min(0).max(1000);
+// Limits may be decimal text in otherwise identical exports. Position and
+// role codes and history injection depth keep their own strict typed rules.
+function decimalLimit(value: unknown) {
+  return typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+}
+const scanLimit = z.preprocess(decimalLimit, depthSchema);
 const entryFields = {
   keys: keysSchema, content: z.string().max(100_000), extensions: objectSchema.default({}),
   enabled: z.boolean(), insertion_order: z.number().finite(), case_sensitive: z.boolean().optional(),
@@ -37,9 +43,8 @@ const standardEntrySchema = z.object({
 }).passthrough();
 const bookFields = {
   name: z.string().optional(), description: z.string().max(100_000).optional(),
-  scan_depth: depthSchema.optional(), token_budget: z.preprocess(value =>
-    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value,
-    z.number().int().min(0).max(1_000_000)).optional(),
+  scan_depth: scanLimit.optional(),
+  token_budget: z.preprocess(decimalLimit, z.number().int().min(0).max(1_000_000)).optional(),
   recursive_scanning: z.boolean().optional(), extensions: objectSchema.default({}),
 };
 const standardEntries = z.object({ entries: z.array(standardEntrySchema).max(LOREBOOK_ENTRY_LIMIT) });
@@ -51,7 +56,7 @@ const worldEntrySchema = z.object({
   comment: z.string().max(100_000).optional(), constant: z.boolean().optional(),
   selective: z.boolean().optional(), disable: z.boolean().optional(), order: z.number().finite().optional(),
   priority: z.number().finite().optional(), position: z.unknown().optional(),
-  caseSensitive: z.boolean().nullable().optional(), scanDepth: depthSchema.nullable().optional(),
+  caseSensitive: z.boolean().nullable().optional(), scanDepth: scanLimit.nullable().optional(),
   depth: z.unknown().optional(), role: z.unknown().optional(),
   use_regex: z.boolean().optional(), useRegex: z.boolean().optional(),
   selectiveLogic: z.number().int().min(0).max(3).nullish(),
@@ -129,7 +134,7 @@ function worldEntryPairs(entries: unknown): [string | undefined, unknown][] {
   return Object.entries(entries);
 }
 
-function standardPlacement(position: unknown, extension: unknown, notices: ImportNotices, index: number): LorePlacement {
+function standardPlacement(position: unknown, extension: unknown, notices: CompatibilityNotices, index: number): LorePlacement {
   if (extension != null) {
     const placement = tavernPlacement(extension);
     if (!placement) return 'unplaced';
@@ -158,7 +163,7 @@ function readRole(role: unknown) {
   return typeof role === 'number' ? tavernRoles[role] : loreRoleSchema.safeParse(role).data;
 }
 
-function adaptEntry(input: LoreEntry, raw: JsonObject, world: boolean, recursive: boolean, index: number, notices: ImportNotices): LoreEntry {
+function adaptEntry(input: LoreEntry, raw: JsonObject, world: boolean, recursive: boolean, index: number, notices: CompatibilityNotices): LoreEntry {
   const extensions = objectSchema.parse(raw.extensions ?? {});
   const controls = world ? raw : extensions;
   const entry = { ...input };
@@ -187,7 +192,7 @@ function adaptEntry(input: LoreEntry, raw: JsonObject, world: boolean, recursive
       } else notices.extra('extensions.case_sensitive');
     }
     if (extensions.scan_depth != null) {
-      const scan = depthSchema.safeParse(extensions.scan_depth);
+      const scan = scanLimit.safeParse(extensions.scan_depth);
       if (scan.success) entry.scanDepth = scan.data;
       else notices.entry(index, 'invalid_scan_depth', 'importErrors.simplifiedActivation', 'extensions.scan_depth');
     }
@@ -226,7 +231,7 @@ function adaptEntry(input: LoreEntry, raw: JsonObject, world: boolean, recursive
   return result;
 }
 
-function normalizeBook(raw: JsonObject, format: Format, createId: () => string, notices: ImportNotices, characterName?: string): Lorebook {
+function normalizeBook(raw: JsonObject, format: Format, createId: () => string, notices: CompatibilityNotices, characterName?: string): Lorebook {
   const world = format === 'world_info';
   const settings = parseImported(bookSettings, raw);
   const normalized = oreBook.safeParse(settings.extensions.ore).success;
@@ -288,7 +293,7 @@ export function importLorebook(value: unknown, createId: () => string, embeddedF
   if (present(raw, 'data') && objectSchema.safeParse(raw.data).success && present(object(raw.data), 'entries') && !present(raw, 'spec')) {
     throw new MessageError(message("importErrors.ambiguous_lorebook_contains_both_nested_and_root_book"));
   }
-  const notices = new ImportNotices();
+  const notices = new CompatibilityNotices();
   const parsed = normalizeBook(data, format, createId, notices, characterName);
   const book = lorebookSchema.parse({ ...parsed, source: { raw, format } });
   const diagnostics: LoreDiagnostic[] = [...loreCompatibility(book, true)];
