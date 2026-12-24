@@ -7,9 +7,8 @@ const phrase = searchQuery.refine(value => words(value).length > 0, 'No searchab
 const topic = z.string().regex(topicId);
 const catalog = z.strictObject({
   phrases: z.array(z.strictObject({
-    topic, audience: z.enum(['shared', 'operator']),
-    en: z.array(phrase).optional(), ru: z.array(phrase).optional(),
-  }).refine(row => row.en?.length || row.ru?.length, 'Supply at least one English or Russian phrase')),
+    topic, audience: z.enum(['shared', 'operator']), en: z.array(phrase).min(1),
+  })),
   checks: z.array(z.strictObject({
     query: searchQuery, topic, top: z.number().int().min(1).max(searchLimit), index: z.enum(['mcp', 'guide']).default('mcp'),
   })).default([]),
@@ -40,12 +39,12 @@ export function compileCatalog(sources: CatalogSource[], sharedTopics: Set<strin
         throw new Error(`${file.path}: unknown ${scope} topic ${id}`);
       }
     }
-    for (const { topic, audience, en = [], ru = [] } of data.phrases) {
+    for (const { topic, audience, en } of data.phrases) {
       requireTopic(topic, audience === 'shared' ? 'guide' : 'mcp');
       const key = `${audience}/${topic}`;
       if (seen.has(key)) throw new Error(`${file.path}: duplicate phrase group ${key}`);
       seen.add(key);
-      const row = { topic, terms: [...en, ...ru] };
+      const row = { topic, terms: en };
       if (audience === 'shared') shared.push(row);
       operator.push(row);
     }

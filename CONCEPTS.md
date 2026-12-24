@@ -247,7 +247,9 @@ Standard access allows creation and editing. Deletion, provider calls, Connectio
 
 <!-- ore:fact operator.reads -->
 
-`ore_help` reports current permissions and inputs. The local knowledge base provides topics and individual facts for the running version of ORE. It has one English edition. The agent explains results in the user's language. Search covers technical content, feature names and approved English and Russian phrases for goals and symptoms. Search matches identify material to read. They carry no authority to choose a feature or change saved data.
+`ore_help` reports current permissions and inputs. The local knowledge base provides English topics and facts for the running version of ORE. Search covers technical content, automatically indexed localized feature names and approved English phrases. Search matches identify material to read. They carry no authority to choose a feature or change saved data.
+
+Before advising on feature choice, setup or troubleshooting, the agent searches the knowledge base in English, whatever language the user speaks. It describes the goal, problem or observed behavior without assuming a solution. If needed, it tries other English wording or relevant feature names. It reads the relevant topics before making recommendations and explains the results in the user's language. Searches of messages, lorebooks and other user data use the original language of the content.
 
 Technical facts remain available independently of guide articles, operator instructions and search phrases. Looking up a topic lists related instructions without loading their contents. Factory definitions describe the shipped version. Saved settings remain authoritative for the current story.
 

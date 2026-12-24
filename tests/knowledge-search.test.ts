@@ -9,7 +9,7 @@ import { knowledgeReader } from '../src/server/knowledge/query.js';
 import { buildSearch, searchLimit } from '../src/server/knowledge/search.js';
 
 const documents = readContracts('.');
-const group = { topic: 'memory', audience: 'shared', en: ['zigzag triangles'], ru: ['пёстрые узоры'] };
+const group = { topic: 'memory', audience: 'shared', en: ['zigzag triangles', 'polychrome mosaics'] };
 const sample = { topic: 'sample', audience: 'shared', en: ['zigzag', 'triangles'] };
 const catalog = (data: unknown) => ({ path: 'approved.json', source: JSON.stringify(data) });
 
@@ -24,7 +24,7 @@ test('exact topic IDs stay discoverable even when tokenization would discard or 
   expect(search('demo-workflow').slice(0, 2)).toEqual(['demo-workflow', 'alternate']);
 });
 
-test('a technical topic accepts bilingual phrases without an article and ranks an exact phrase above scattered matches', () => {
+test('a technical topic accepts English phrases without an article and ranks an exact phrase above scattered matches', () => {
   const materials: ArticleSource[] = [
     { topic: 'sample', audience: 'articles', source: '# Example\n\nSample text.' },
     { topic: 'prose', audience: 'articles', source: '# Shapes\n\nZigzag triangles.' },
@@ -34,22 +34,22 @@ test('a technical topic accepts bilingual phrases without an article and ranks a
   for (const search of [buildSearch(index), buildSearch(guide)]) {
     expect(search('The ZIGZAG triangles!')).toEqual(['memory', 'sample', 'prose']);
     expect(search('more zigzag triangles here').slice(0, 3)).toEqual(['memory', 'sample', 'prose']);
-    expect(search('Как ПЕСТРЫЕ узоры?')).toEqual(['memory']);
-    expect(search('пёстрыми узорами')).toEqual(['memory']);
-    expect(search('ｚｉｇｚａｇ узоры')[0]).toBe('memory');
+    expect(search('The POLYCHROME mosaics?')).toEqual(['memory']);
+    expect(search('polychromatic mosaic')).toEqual(['memory']);
+    expect(search('ｚｉｇｚａｇ mosaics')[0]).toBe('memory');
     expect(search('?! why или')).toEqual([]);
   }
-  expect(read({ search: 'пёстрые узоры' })).toEqual(read({ search: 'ПЕСТРЫЕ УЗОРЫ' }));
+  expect(read({ search: 'polychrome mosaics' })).toEqual(read({ search: 'POLYCHROME MOSAICS' }));
   expect(read({ topic: 'memory' })).toMatchObject({ guide: undefined, agentInstructions: undefined });
-  expect(JSON.stringify(read({ topic: 'memory' }))).not.toContain('пёстрые узоры');
+  expect(JSON.stringify(read({ topic: 'memory' }))).not.toContain('polychrome mosaics');
 });
 
 test('one phrase can point to multiple topics, with stable ties and the same result limit as MCP', () => {
   const topics = Array.from({ length: searchLimit + 2 }, (_, i) => 'demo-' + String(i).padStart(2, '0'));
   const materials = topics.map(topic => ({ topic, audience: 'articles' as const, source: '# Synthetic\n\nBody' }));
-  const phrases = topics.map(topic => ({ topic, audience: 'shared', ru: ['синтетический маркер'] })).reverse();
+  const phrases = topics.map(topic => ({ topic, audience: 'shared', en: ['synthetic hexagon'] })).reverse();
   const { index } = compileKnowledge(documents, materials, [catalog({ phrases })]);
-  const search = 'синтетический маркер';
+  const search = 'synthetic hexagon';
   const expected = topics.slice(0, searchLimit);
   expect(buildSearch(index)(search)).toEqual(expected);
   expect(knowledgeReader(index)({ search })).toEqual({ results: expected.map(topic => ({ topic, title: 'Synthetic' })) });
@@ -62,15 +62,15 @@ test('operator phrases stay private for technical, combined, and operator-only t
     { topic: 'internal', audience: 'operator', source: '# Internal\n\nPrivate.' },
   ];
   const phrases = [sample, group,
-    { topic: 'sample', audience: 'operator', ru: ['сверхсекретный'] },
+    { topic: 'sample', audience: 'operator', en: ['icosahedral'] },
     { topic: 'internal', audience: 'operator', en: ['octahedral'] },
     { topic: 'memory', audience: 'operator', en: ['pentagonal'] },
   ];
   const { guide, index } = compileKnowledge(documents, materials, [catalog({ phrases })]);
   const shared = buildSearch(publicIndex.parse(JSON.parse(JSON.stringify(guide))));
   const local = buildSearch(operatorIndex.parse(JSON.parse(JSON.stringify(index))));
-  expect(JSON.stringify(guide)).not.toMatch(/сверхсекретный|octahedral|pentagonal|Supplement/);
-  for (const [query, topic] of [['сверхсекретный', 'sample'], ['octahedral', 'internal'], ['pentagonal', 'memory']]) {
+  expect(JSON.stringify(guide)).not.toMatch(/icosahedral|octahedral|pentagonal|Supplement/);
+  for (const [query, topic] of [['icosahedral', 'sample'], ['octahedral', 'internal'], ['pentagonal', 'memory']]) {
     expect(shared(query)).toEqual([]);
     expect(local(query)).toEqual([topic]);
   }
@@ -100,7 +100,7 @@ test('review is an opt-in, additive local preview, even when the review file is 
     expect(JSON.stringify(published[key])).not.toContain('tetragonal');
     expect(buildSearch(published[key])('tetragonal')).toEqual([]);
     expect(buildSearch(preview[key])('tetragonal')).toEqual(['memory']);
-    expect(buildSearch(preview[key])('пёстрые узоры')).toEqual(['memory']);
+    expect(buildSearch(preview[key])('polychrome mosaics')).toEqual(['memory']);
   }
   writeFileSync(pending, '{');
   expect(compileFrom(root)).toEqual(published);
@@ -129,8 +129,10 @@ test.each([
   { phrases: [{ ...group, audience: 'other' }] },
   { phrases: [{ ...group, en: ['  '] }] },
   { phrases: [{ ...group, en: ['???'] }] },
-  { phrases: [{ ...group, ru: ['как и что'] }] },
-  { phrases: [{ ...group, ru: [], en: [] }] },
+  { phrases: [{ ...group, en: ['the and of'] }] },
+  { phrases: [{ ...group, en: [] }] },
+  { phrases: [{ ...group, ru: ['пример'] }] },
+  { phrases: [{ topic: 'memory', audience: 'shared', ru: ['пример'] }] },
   { phrases: [{ ...group, fr: ['extra'] }] },
   { phrases: [group, group] },
   { phrases: [], checks: [{ query: 'xyz', topic: 'internal', index: 'guide', top: 2 }] },

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { summaryRequest } from '../src/core/context-plan.js';
 import { sourceOf } from '../src/core/context.js';
 import { defaultContextPreset, type SummaryNode, type SummaryRef } from '../src/shared/context.js';
+import { newLorebook, newLoreEntry } from '../src/shared/lorebook.js';
 import { operatorStatusSchema, standardOperatorPermissions } from '../src/shared/operator.js';
 import { connectOperator } from './support/operator.js';
 import { createStoryApp } from './support/story-fixture.js';
@@ -123,6 +124,21 @@ test('memory selects overlapping coverage and inspects approved versions with co
   expect(compared.value).toMatchObject({ text: { first: 'Original', second: 'Corrected', changed: true } });
   expect((await read('memory', { detail: 'full' })).value).toHaveProperty('context.summaries');
   expect((await read('memory', { fromTurn: 5, toTurn: 2 })).isError).toBe(true);
+});
+
+test('knowledge lookup leaves story and lorebook searches in the language of the stored text', async () => {
+  const { store } = runtime;
+  const query = 'Чёрный маяк';
+  seedTranscript(store, 0, 'main', [{ user: 'Где Чёрный маяк?', assistant: 'На скале.', complete: true }]);
+  const id = store.saveLibrary(store.libraryRevision(), 'lorebooks', {
+    ...newLorebook(), entries: [{ ...newLoreEntry('1'), keys: [query], content: 'На скале.' }],
+  });
+  const knowledge = await client.call('ore_help', { search: 'Lorebooks' });
+  expect(knowledge.value).toMatchObject({ results: expect.arrayContaining([expect.objectContaining({ topic: 'lorebooks' })]) });
+  expect((await read('search', { query })).value).toMatchObject({ total: 1, hits: [{ match: query, part: 'user' }] });
+  expect((await read('search_library', { query, kind: 'lorebooks' })).value).toMatchObject({
+    total: 1, hits: [{ id, field: 'keys.0', excerpt: query }],
+  });
 });
 
 test('a ranged search only returns summaries covering a surviving turn inside the range', async () => {

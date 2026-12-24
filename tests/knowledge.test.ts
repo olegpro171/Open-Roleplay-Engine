@@ -59,6 +59,10 @@ test('technical search indexes IDs, actions and shipped feature labels without e
   expect(search('create_lorebook_entry')[0]).toBe('lorebooks');
   const label = russianMessages['labels.library.lorebooks'];
   expect(buildSearch(technical.guide)(label)[0]).toBe('lorebooks');
+  const pins = russianMessages['pins.title'];
+  expect(search(pins.replaceAll('ё', 'е').toUpperCase())[0]).toBe('pins');
+  expect(search('закреплёнными ходами')[0]).toBe('pins');
+  expect(search('ｐｉｎｓ ' + pins)[0]).toBe('pins');
   expect(read({ search: label })).toEqual({
     results: expect.arrayContaining([{ topic: 'lorebooks', title: technicalTopics.lorebooks.title }]),
   });

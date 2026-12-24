@@ -1,6 +1,8 @@
 # Writing for the ORE knowledge base
 
-Read [guide ownership](AGENTS.md) first. Write each document once, in English. The agent explains it in the user's language. English and Russian search phrases are independent of the document language. Only the built-in application catalogs supply localized feature names.
+Read [guide ownership](AGENTS.md) first. Write all articles, instructions, editorial search phrases and relevance queries in English. ORE automatically indexes localized feature names from the built-in interface catalogs.
+
+The agent searches the knowledge base in English and explains results in the user's language. Write phrases and test queries that capture the goal, problem or observed behavior without assuming a solution. The agent can try alternative English wording or relevant feature names, then read the matching topics before making recommendations. Searches of messages, lorebooks and other user data use the original language of the content.
 
 ## Files and topic IDs
 
@@ -65,8 +67,7 @@ Use the same JSON format for both search files. This synthetic example assumes t
     {
       "topic": "sample-task",
       "audience": "shared",
-      "en": ["sample query", "example wording"],
-      "ru": ["пример запроса"]
+      "en": ["sample query", "example wording"]
     },
     {
       "topic": "sample-task",
@@ -75,7 +76,7 @@ Use the same JSON format for both search files. This synthetic example assumes t
     }
   ],
   "checks": [
-    { "query": "пример запроса", "topic": "sample-task", "top": 3, "index": "guide" },
+    { "query": "sample query", "topic": "sample-task", "top": 3, "index": "guide" },
     { "query": "sample operator query", "topic": "sample-task", "top": 1 }
   ]
 }
@@ -83,9 +84,9 @@ Use the same JSON format for both search files. This synthetic example assumes t
 
 - A phrase group targets an existing **topic ID**, never a fact ID or an action name. A technical topic accepts phrases even if it has no article. A phrase cannot create a topic.
 - `shared` adds phrases to both indexes. It requires a technical topic or an article. `operator` adds them to MCP only and can target any topic, including a standalone instruction.
-- Use one group per topic and audience in each file. Supply at least one phrase in `en`, `ru` or both. A phrase can appear under several topics. Include synonyms and alternative wording as separate strings. No translation pairs are required.
-- Queries and phrases are limited to 500 characters. Each phrase needs a searchable word. An exact topic ID comes first. Text matching ignores case, punctuation and common function words, treats `е` and `ё` alike and gives extra weight to matching multiword phrases. Prefix matches also count. Check the actual order before proposing a change.
-- `checks` is optional. Each example expects `topic` among the first `top` results, from 1 to 10. Use `index` to select `guide` or `mcp` (default). Examples never enter either search index. Validation checks their structure and references. Only the relevance command tests the expected rankings.
+- Use one group per topic and audience in each file. Supply at least one English phrase in `en`. A phrase can appear under several topics. Include synonyms and alternative wording as separate strings. The catalog rejects additional language fields.
+- Queries and phrases are limited to 500 characters. Each phrase needs a searchable word. An exact topic ID comes first. Text matching ignores case, punctuation and common function words and gives extra weight to matching multiword phrases. Prefix matches also count. Check the actual order before proposing a change.
+- `checks` is optional. Write each `query` in English. Each example expects `topic` among the first `top` results, from 1 to 10. Use `index` to select `guide` or `mcp` (default). Examples never enter either search index. Validation checks their structure and references. Authors verify the language. Only the relevance command tests the expected rankings.
 
 The owner reviews the exact phrases, bindings, audiences and checks. After approval for publication, move only the agreed entries from `review.json` into `approved.json`, merging with any existing group. Leave undecided entries in review. Run the normal checks again to verify the published combination.
 
@@ -99,7 +100,7 @@ Use the [ORE development setup](../../README.md#develop-locally) and run these c
 | `npm run knowledge:check` | Validate Markdown, links, facts, actions and approved catalog structure |
 | `npm run knowledge:check -- --review` | Also validate the candidates |
 | `npm run knowledge:search -- "Lorebooks"` | Show ranked MCP topic IDs using approved phrases |
-| `npm run knowledge:search -- --review "пример запроса"` | Preview MCP ranking with candidates added to approved phrases |
+| `npm run knowledge:search -- --review "sample query"` | Preview MCP ranking with candidates added to approved phrases |
 | `npm run knowledge:search -- --guide --review "sample query"` | Preview the public index. Omit `--review` for the published selection |
 | `npm run knowledge:relevance` | Run approved examples and show actual rankings. A missed expectation returns a nonzero exit status |
 | `npm run knowledge:relevance -- --review` | Run both sets of examples against the combined preview |

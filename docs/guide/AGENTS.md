@@ -2,7 +2,7 @@
 
 Follow the [project agreement](../../AGENTS.md) and [authoring reference](AUTHORING.md).
 
-- Write one English edition of every article and MCP instruction. Search phrases and example queries may be in English or Russian. The agent explains results in the user's language.
+- Write all articles, MCP instructions, editorial search phrases and relevance queries in English, including review candidates. ORE indexes localized interface labels automatically. The agent searches the knowledge base in English and explains results in the user's language. Keep searches of messages, lorebooks and other user data in the content's original language.
 - Guide authors work in a separate Codex project. They own `articles/`, `operator/` and `search/`. This includes all practical recommendations, examples, links, synonyms, query variants, topic associations, audiences and relevance checks, even for technical topics with no article.
 - Obtain the ORE owner's explicit approval for the exact editorial changes before creating, editing, renaming, moving, publishing, withdrawing or deleting them. This also covers changes to the review file. Show proposals and diffs separately from technical work. Changes to an approved revision require fresh agreement.
 - Keep unapproved article and instruction drafts outside the published directories. Every document in those directories ships. Entries in `search/review.json` are candidates for discussion only. Moving any of them into `search/approved.json` requires explicit approval for publication. File names and passing checks cannot establish consent.
