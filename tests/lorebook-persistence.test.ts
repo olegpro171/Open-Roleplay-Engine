@@ -161,7 +161,8 @@ describe('durable lorebook imports', () => {
       const fields = { ...cardFields, name: 'Ирис {{user}}', character_book: embedded };
       const source = spec === 'legacy' ? fields : { spec, data: fields };
       const before = store.libraries();
-      expect(store.previewCard(source).book).toEqual({ name: "Ирис {{user}}'s lorebook", entries: 0 });
+      expect(store.previewCard(source).book).toEqual({ name: "Ирис {{user}}'s lorebook", entries: 0, enabled: 0,
+        format: spec === 'chara_card_v3' ? 'v3' : 'v2', scanDepth: 4, tokenBudget: 2048, recursiveScanning: false });
       expect(store.libraries()).toEqual(before);
       const result = store.importCard(before.revision, randomUUID(), source);
       expect(required(result.books[0]).name).toBe("Ирис {{user}}'s lorebook");

@@ -113,12 +113,25 @@ export function inspectEntryFields(notices: CompatibilityNotices, index: number,
   }
 }
 
+// SillyTavern recognizes per-key slash syntax. ORE applies one explicit
+// matching mode to the entry and never executes patterns to classify them.
+export function looksDelimited(key: string) {
+  return /^\/.*\/[a-z]*$/s.test(key);
+}
+
+export function hasDelimitedKeys(entry: LoreEntry) {
+  return entry.keys.some(looksDelimited) || entry.secondaryKeys.some(looksDelimited);
+}
+
 /** Current policy only. Archived import metadata has no effect on requests. */
 export function loreCompatibility(book: Lorebook, importing = false): LoreDiagnostic[] {
   const notices = new CompatibilityNotices();
   for (const [index, entry] of book.entries.entries()) {
     if (entry.placement === 'unplaced') notices.entry(index, 'unsupported_position', 'importErrors.unplaced');
-    if (!entry.useRegex && entry.keys.some(key => /^\/.*\/[a-z]*$/s.test(key))) {
+    if (entry.useRegex && (entry.constant || (entry.selective && entry.secondaryKeys.length))) {
+      notices.entry(index, 'regex_activation', 'importErrors.regexActivation');
+    }
+    if (!entry.useRegex && hasDelimitedKeys(entry)) {
       notices.entry(index, 'literal_regex_text', 'importErrors.literalPattern');
     }
     if (entry.content.includes('@@')) {

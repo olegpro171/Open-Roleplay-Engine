@@ -1,4 +1,4 @@
-import { downloadJsonText } from '../../platform/downloads';
+import { useLibraryExport } from './useLibraryExport';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { cardShortcutProps, LibraryCard } from '../../workspace/library/LibraryCard';
 import type { LibraryBrowse } from './useLibraryBrowse';
@@ -54,10 +54,6 @@ function libraryCardDetails(item: LibraryRecord, promptTextTokens: number | unde
       { value: (item.minTailTokens ?? item.minTail).toLocaleString(locale()) })}</span>
     <span>{t('libraries.batch_count', { value: item.batchSize.toLocaleString(locale()) })}</span>
   </span>;
-}
-
-function download(value: unknown, name: string) {
-  downloadJsonText(JSON.stringify(value, null, 2), name, 1000);
 }
 
 function matchesSearch(value: string, query: string): boolean {
@@ -165,6 +161,7 @@ export function LibraryRecords({
 }: RecordsProps) {
   useLocale();
   const confirmAction = useConfirmation(section);
+  const exportItem = useLibraryExport(section, run);
   const pictureIndex = usePictures(library);
   const { sort, query, filters, setFilters } = browse;
   const displayLanguage = currentPack();
@@ -232,7 +229,7 @@ export function LibraryRecords({
             <button className="secondary" role="menuitem" tabIndex={-1} aria-label={section === 'characters' ? t("libraries.duplicate", { value: characterLabel(item) }) : undefined} disabled={busy} onClick={() => void run(() => duplicate(item))}><Icon name="CopyOutline" />{t("libraries.duplicate_2")}</button>
             {section === 'connections' ? <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={busy} aria-haspopup="dialog" onClick={() => {
               setConnectionFile({ kind: 'export', id: item.id, name: item.name, chatgpt: 'chatgptAccountId' in item });
-            }}><Icon name="Upload" />{t('connection_files.export_button')}</button> : <button className="secondary" role="menuitem" tabIndex={-1} aria-label={section === 'characters' ? t("libraries.export_json", { value: characterLabel(item) }) : undefined} onClick={() => void run(async () => download(await api(`/library/${section}/${item.id}/export`), `${item.name.replace(/[^a-z0-9_-]/gi, '_')}.json`))}><Icon name="Upload" />{section === 'characters' ? t("libraries.export_json_2") : t("libraries.export")}</button>}
+            }}><Icon name="Upload" />{t('connection_files.export_button')}</button> : <button className="secondary" role="menuitem" tabIndex={-1} aria-label={section === 'characters' ? t("libraries.export_json", { value: characterLabel(item) }) : undefined} onClick={() => void exportItem(item)}><Icon name="Upload" />{section === 'characters' ? t("libraries.export_json_2") : t("libraries.export")}</button>}
             <button type="button" className="secondary" role="menuitem" tabIndex={-1}
                 aria-label={section === 'characters' ? t('libraries.delete', { value: characterLabel(item) }) : undefined}
                 aria-haspopup="dialog" disabled={busy} onClick={() => setDeletion({ kind: section, id: item.id })}>

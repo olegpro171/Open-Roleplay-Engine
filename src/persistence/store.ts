@@ -1,4 +1,3 @@
-import { embeddedCharacterBook } from '../shared/character-metadata.js';
 import { chatGPTReasoningEfforts } from '../shared/chatgpt.js';
 import { providerBaseUrl, providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { standardPresets } from '../shared/standard-presets.js';
@@ -38,9 +37,9 @@ import { isOpeningTurn, requireOpeningMessages } from '../core/opening.js';
 import { assertRefusalSelection } from '../core/summary-refusals.js';
 import { hasPromptMarker } from '../shared/library.js';
 import { readCharacterAlternateGreetings, characterLabel, characterSchema, libraryCharacterSchema, libraryPersonaSchema, personaSchema, defaultPrompt, defaultInstructions, editSelectionsSchema, selectionsSchema, type Character, type LibraryCharacter, type LibraryPersona, type ChatSummary, type ImportedTurn, type LibraryKind, type LibrarySnapshot, type Persona, type PromptPreset, type Saved, type UnchangedLibrary, type PromptSources } from '../shared/library.js';
-import { lorebookSchema, loreDiagnosticSchema, type Lorebook, type LoreDiagnostic, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
+import { lorebookSchema, loreDiagnosticSchema, loreImportSummary, type ExtractionReview, type Lorebook, type LoreDiagnostic, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
 import { importCharacterLorebook, importLorebook, loreCompatibility, markLoreEdits } from '../core/lorebook-formats.js';
-import { assertCharacterSourceDepth, analyzeCharacter } from '../core/cards.js';
+import { assertCharacterSourceDepth, analyzeCharacter, readEmbeddedBook } from '../core/cards.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { semanticFingerprint, unchangedLoreEntries } from '../core/lorebook.js';
 import * as schema from './schema.js';
@@ -1103,17 +1102,16 @@ export class Store {
   }
   private analyzeCard(value: unknown) {
     assertCharacterSourceDepth(value);
-    const { card, notices } = parseImport('card', () => analyzeCharacter(value));
+    const { card, embedded, notices } = parseImport('card', () => analyzeCharacter(value));
     checkCharacterRecordSize(card);
     const raw = card.source ?? {};
-    const { book: embedded } = embeddedCharacterBook(raw);
     const book = embedded == null ? null : parseImport('lorebook', () => importCharacterLorebook(embedded, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
     return { card, book, tags: readEmbeddedTags(raw), notices };
   }
   previewCard(value: unknown, fileNotices: LoreDiagnostic[] = []): CharacterImportReview {
     const { card, book, tags, notices } = this.analyzeCard(value);
     return { revision: this.libraryRevision(), name: card.name, description: card.description,
-      book: book ? { name: book.book.name, entries: book.book.entries.length } : null,
+      book: book ? loreImportSummary(book) : null,
       diagnostics: [...fileNotices, ...notices, ...(book?.diagnostics ?? [])], tags: this.tags.review(tags) };
   }
   replayCard(requestId: string, value: unknown, policy: TagPolicy, artwork?: PictureImportIntent) {
@@ -1168,20 +1166,33 @@ export class Store {
       return id;
     })();
   }
+  private planExtraction(characterId: string) {
+    const row = this.db.select().from(schema.library).where(and(eq(schema.library.id, characterId), eq(schema.library.kind, 'characters'))).get();
+    if (!row) throw new AppError(404, 'item_not_found', message('errors.character_not_found'));
+    const card = libraryCharacterSchema.parse(row.data);
+    if (card.lorebookId) {
+      const linked = this.selected<Lorebook>(card.lorebookId, 'lorebooks');
+      return { linkedBookId: card.lorebookId, diagnostics: linked ? loreCompatibility(linked) : [] };
+    }
+    const raw = card.source ?? {};
+    const notices: LoreDiagnostic[] = [];
+    const book = readEmbeddedBook(raw, notices);
+    if (book == null) throw new AppError(422, 'no_embedded_book', message('errors.this_character_has_no_preserved_embedded_lorebook'));
+    const preview = parseImport('lorebook', () => importCharacterLorebook(book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
+    return { linkedBookId: null, card, preview: { ...preview, diagnostics: [...notices, ...preview.diagnostics] } };
+  }
+  previewExtraction(characterId: string): ExtractionReview {
+    const plan = this.planExtraction(characterId);
+    const revision = this.libraryRevision();
+    if (plan.linkedBookId !== null) return { revision, linkedBookId: plan.linkedBookId, book: null, diagnostics: plan.diagnostics };
+    return { revision, linkedBookId: null, book: loreImportSummary(plan.preview), diagnostics: plan.preview.diagnostics };
+  }
   extractBook(expected: number, requestId: string, characterId: string) {
     const resultSchema = z.object({ bookId: z.string(), diagnostics: z.array(loreDiagnosticSchema) });
     return this.loreCommand(expected, requestId, { kind: 'extract', characterId }, value => resultSchema.parse(value), () => {
-      const row = this.db.select().from(schema.library).where(and(eq(schema.library.id, characterId), eq(schema.library.kind, 'characters'))).get();
-      if (!row) throw new AppError(404, 'item_not_found', message("errors.character_not_found"));
-      const card = libraryCharacterSchema.parse(row.data);
-      if (card.lorebookId) {
-        const book = this.selected<Lorebook>(card.lorebookId, 'lorebooks');
-        return { bookId: card.lorebookId, diagnostics: book ? loreCompatibility(book) : [] };
-      }
-      const raw = card.source ?? {};
-      const { book } = embeddedCharacterBook(raw);
-      if (book == null) throw new AppError(422, 'no_embedded_book', message("errors.this_character_has_no_preserved_embedded_lorebook"));
-      const preview = parseImport('lorebook', () => importCharacterLorebook(book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
+      const plan = this.planExtraction(characterId);
+      if (plan.linkedBookId !== null) return { bookId: plan.linkedBookId, diagnostics: plan.diagnostics };
+      const { card, preview } = plan;
       const bookId = this.saveLibrary(this.libraryRevision(), 'lorebooks', preview.book);
       this.saveLibrary(this.libraryRevision(), 'characters', { ...card, lorebookId: bookId }, characterId);
       return { bookId, diagnostics: this.savedLoreDiagnostics(preview, bookId) };

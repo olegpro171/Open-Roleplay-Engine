@@ -317,6 +317,62 @@ test('MCP uses the reviewed binary card path for large files, permissions and ex
   expect((await call('ore_read', { action: 'preview_card', input: { base64: 'not base64' } })).isError).toBe(true);
 }, 30_000);
 
+test('MCP reviews normalized exports and requires a known placement before enabling imported entries', async () => {
+  const { call } = await connect({ edit: false });
+  const value = { entries: { '9': { content: 'Dusk.', key: ['bell'], position: 7, group: 'foreign' } } };
+  const review = await call('ore_read', { action: 'preview_lorebook', input: { value } });
+  expect(review.value).toMatchObject({ book: { entries: [{ placement: 'unplaced', enabled: false }] } });
+  const rev = revision.parse((await call('ore_read', { action: 'list_library' })).value).revision;
+  const commit = { action: 'import_lorebook', input: { value, revision: rev, requestId: randomUUID() } };
+  expect(await call('ore_edit', commit)).toMatchObject({ isError: true, value: { code: 'permission_denied' } });
+  await configure({ edit: true });
+  const { id } = identity.parse((await call('ore_edit', commit)).value);
+  const summary = await call('ore_read', { action: 'list_lorebook_entries', id });
+  expect(summary.value).toMatchObject({ entries: [{ enabled: false, placement: 'unplaced' }] });
+  const { entries: [{ id: entryId, revision: entryRevision }] } = z.object({ entries: z.array(identity.extend({ revision: z.string() })) })
+    .parse(summary.value);
+  const change = (changes: object) => call('ore_edit', { action: 'update_lorebook_entry', id, input: { entryId, revision: entryRevision, changes } });
+  expect((await change({ enabled: true })).isError).toBe(true);
+  expect((await change({ placement: 'after_note', enabled: true })).isError).toBe(false);
+  expect(await change({ placement: 'history' })).toMatchObject({ isError: true, value: { code: 'revision_conflict' } });
+  const result = await call('ore_read', { action: 'export_record', id, kind: 'lorebooks', input: { review: true } });
+  expect(result.value).toMatchObject({ format: 'world_info', diagnostics: expect.arrayContaining([expect.objectContaining({ code: 'archive_omitted' })]),
+    value: { entries: { 0: { content: 'Dusk.', key: ['bell'], position: 3, disable: false } } } });
+  expect(JSON.stringify(result.value)).not.toContain('foreign');
+  const description = await call('ore_help', { action: 'export_record' });
+  expect(description.value).toMatchObject({ input: { properties: { review: { type: 'boolean' } } } });
+});
+
+test('a read-only agent can review extraction from a saved card before an idempotent edit', async () => {
+  const { call } = await connect({ edit: false });
+  const rev = async () => revision.parse((await call('ore_read', { action: 'list_library' })).value).revision;
+  const source = { spec: 'chara_card_v3', data: { name: 'Original', character_book: { entries: [
+    { keys: ['dusk'], content: 'Inert content.', enabled: true, insertion_order: 2, position: '10' },
+  ] } } };
+  const data = { name: 'Current', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', source };
+  const saved = await app.inject({ method: 'POST', url: '/api/library', headers, payload: { kind: 'characters', revision: await rev(), data } });
+  const { id } = identity.parse(saved.json());
+  const before = await rev();
+  const read = { action: 'preview_lorebook_extraction', id };
+  const review = await call('ore_read', read);
+  expect(review.value).toMatchObject({ revision: before, linkedBookId: null,
+    book: { name: "Current's lorebook", entries: 1, enabled: 0, format: 'v3' },
+    diagnostics: expect.arrayContaining([expect.objectContaining({ code: 'unsupported_position' })]) });
+  expect(JSON.stringify(review.value)).not.toContain('Inert content');
+  expect(await rev()).toBe(before);
+  const commit = { action: 'extract_lorebook', id, input: { requestId: randomUUID(), revision: before } };
+  expect(await call('ore_edit', commit)).toMatchObject({ isError: true, value: { code: 'permission_denied' } });
+  await configure({ edit: true });
+  const result = await call('ore_edit', commit);
+  const { bookId } = z.object({ bookId: z.string() }).parse(result.value);
+  const after = await rev();
+  expect((await call('ore_edit', commit)).value).toEqual(result.value);
+  expect((await call('ore_read', read)).value).toMatchObject({ revision: after, book: null, linkedBookId: bookId });
+  expect(await call('ore_edit', { ...commit, input: { ...commit.input, requestId: randomUUID() } }))
+    .toMatchObject({ isError: true, value: { code: 'revision_conflict' } });
+  expect(await rev()).toBe(after);
+});
+
 test('large results page without another command, and a wipe invalidates old cursors and stale writes', async () => {
   const { call } = await connect({ delete: true });
   const text = 'An old lighthouse. '.repeat(2000);

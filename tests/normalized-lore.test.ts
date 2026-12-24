@@ -155,6 +155,17 @@ describe('SillyTavern placements and normalization', () => {
     expect(diagnostics.map(d => d.code)).toContain('tavern_literal');
   });
 
+  it('reports activation that changes under explicit regex precedence, including literal secondary patterns', () => {
+    const base = { use_regex: true, keys: ['key'], secondary_keys: ['other'], selective: true, constant: false };
+    const { book, diagnostics } = read(raw([base, { ...base, selective: false, constant: true },
+      { ...base, selective: false }, { ...base, use_regex: false, secondary_keys: ['/other/i'] }]));
+    expect(book.entries.every(e => e.enabled)).toBe(true);
+    expect(diagnostics.find(d => d.code === 'regex_activation')?.localized?.params).toMatchObject({ positions: '1–2' });
+    expect(diagnostics.find(d => d.code === 'literal_regex_text')?.localized?.params).toMatchObject({ positions: '4' });
+    const copy = read(exportLorebook(book));
+    expect(copy.diagnostics.map(d => d.code)).toEqual(diagnostics.map(d => d.code));
+  });
+
   it('reads decimal scan settings from strings without coercing position, role or insertion depth', () => {
     const value = { scan_depth: '40', token_budget: '4096', ...raw([
       { position: '0', extensions: { scan_depth: '0' } },

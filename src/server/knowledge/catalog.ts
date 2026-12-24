@@ -41,14 +41,15 @@ export const technicalTopics: Record<string, {
   },
   lorebooks: {
     title: 'Lorebooks, keyword matching and placement',
-    labels: ['labels.library.lorebooks', 'libraries.lorebook', 'lorebook_editor.lorebook_entries'],
+    labels: ['labels.library.lorebooks', 'libraries.lorebook', 'lorebook_editor.lorebook_entries',
+      'labels.placement.before_note', 'labels.placement.after_note', 'labels.placement.unplaced'],
     actions: ['inspect_lore', 'list_lorebook_entries', 'get_lorebook_entry', 'create_lorebook_entry', 'update_lorebook_entry',
-      'delete_lorebook_entry', 'preview_lorebook', 'import_lorebook', 'extract_lorebook', 'change_selections', 'prompt_diagnostics'],
+      'delete_lorebook_entry', 'preview_lorebook', 'import_lorebook', 'preview_lorebook_extraction', 'extract_lorebook', 'export_record', 'change_selections', 'prompt_diagnostics'],
   },
   characters: {
     title: 'Character cards and greetings',
     labels: ['labels.library.characters', 'app.character', 'character_editor.opening_messages'],
-    actions: ['preview_card', 'import_card', 'duplicate_character', 'list_alternate_greetings', 'append_alternate_greeting',
+    actions: ['preview_card', 'import_card', 'preview_lorebook_extraction', 'extract_lorebook', 'duplicate_character', 'list_alternate_greetings', 'append_alternate_greeting',
       'update_alternate_greeting', 'delete_alternate_greeting', 'library', 'patch_record', 'export_record'],
   },
   personas: {

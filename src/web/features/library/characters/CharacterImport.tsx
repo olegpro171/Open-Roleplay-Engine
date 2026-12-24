@@ -1,4 +1,5 @@
 import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
+import { BookImportDetails } from '../BookImportDetails';
 import { LoreDiagnostics } from '../../../workspace/context/LoreDiagnostics';
 import { WarningDialog } from '../../../ui/dialogs/WarningDialog';
 import { LibraryImport, LibraryImportError, StaleImportWarning, useLibraryImportSource } from '../../../ui/files/LibraryImport';
@@ -70,13 +71,13 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
     }} /></div>
     {!hidden && (pending || error) && <section className="character-import" aria-label={t("character_import.character_import")}>
     {pending && <div className="character-import-review"><h2>{t("character_import.review", { name: pending.review.name })}</h2>
-      {pending.review.book && <p>{t("character_import.embedded_lorebook_entries_an_independent_linked_book", { name: pending.review.book.name, entries: pending.review.book.entries })}</p>}
+      {pending.review.book && <BookImportDetails book={pending.review.book} />}
       <div className="import-picture">
         <div className="picture-editor-square">{pending.review.picture?.status === 'ready' ? <CroppedPicture image={pending.review.picture.image} /> : <PictureSquare />}</div>
         <p className="import-description small muted" aria-label={t("character_import.character_description_preview")}>{pending.review.description}</p>
       </div>
       {pending.review.picture?.status === 'error' && <p role="alert">{t("character_import.cancel_and_select_a_card_with_valid", { message: formatMessage(pending.review.picture.localized ?? pending.review.picture.message) })}</p>}
-      <LoreDiagnostics diagnostics={pending.review.diagnostics} />
+      <LoreDiagnostics diagnostics={pending.review.diagnostics} importing />
       <TagImportOptions review={pending.review.tags} policy={pending.policy} change={policy => setPending({ ...pending, policy, requestId: newId() })} disabled={working || pending.uncertain} />
       {stale && <StaleImportWarning id={staleReason} message={t("character_import.the_library_changed_cancel_and_select_the")} />}
       {pending.uncertain && <p className="small">{t("character_import.a_command_has_been_sent_closing_this")}</p>}

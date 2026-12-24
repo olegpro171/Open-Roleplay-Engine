@@ -39,8 +39,11 @@ test('the real contracts are usable without any guide, with factory values and l
   expect(JSON.stringify(technical.guide)).not.toMatch(/ore:fact|ore:end|Open decisions and scope/);
   const book = newLorebook();
   expect(read({ topic: 'lorebooks' })).toMatchObject({
-    actions: expect.arrayContaining(['inspect_lore']),
-    definitions: { lorebooks: { defaults: { tokenBudget: book.tokenBudget, scanDepth: book.scanDepth } } },
+    actions: expect.arrayContaining(['inspect_lore', 'preview_lorebook_extraction', 'export_record']),
+    definitions: { lorebooks: { defaults: { tokenBudget: book.tokenBudget, scanDepth: book.scanDepth },
+      worldInfoPositions: { 0: 'before_char', 1: 'after_char', 2: 'before_note', 3: 'after_note', 4: 'history' },
+      worldInfoHistoryRoles: { 0: 'system', 1: 'user', 2: 'assistant' },
+    } },
     facts: expect.arrayContaining([expect.objectContaining({ id: 'lorebooks.scan' })]),
   });
   expect(read({ topic: 'prompts' })).toMatchObject({ definitions: { prompts: { markers } } });

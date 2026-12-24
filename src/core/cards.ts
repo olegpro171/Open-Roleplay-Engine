@@ -48,6 +48,13 @@ function attribution(data: Record<string, unknown>, invalid: string[]): Characte
   return result;
 }
 
+export function readEmbeddedBook(source: Record<string, unknown>, notices: LoreDiagnostic[]) {
+  const embedded = embeddedCharacterBook(source);
+  if (embedded.rootOnly) notices.push({ code: 'root_character_book', ...diagnosticMessage(message('importErrors.rootBook')) });
+  if (embedded.ignoredRoot) notices.push({ code: 'ignored_root_character_book', ...diagnosticMessage(message('importErrors.ignoredRootBook')) });
+  return embedded.book;
+}
+
 export function analyzeCharacter(value: unknown) {
   const source = object(value);
   if (source.spec !== undefined && !modernCharacter(source)) throw new MessageError(message("importErrors.only_legacy_character_card_v2_and_v3_cards"));
@@ -84,10 +91,8 @@ export function analyzeCharacter(value: unknown) {
   for (const field of invalid) {
     notices.push({ code: 'invalid_card_field', field, ...diagnosticMessage(message('importErrors.inactiveCardField', { field })) });
   }
-  const embedded = embeddedCharacterBook(source);
-  if (embedded.rootOnly) notices.push({ code: 'root_character_book', ...diagnosticMessage(message('importErrors.rootBook')) });
-  if (embedded.ignoredRoot) notices.push({ code: 'ignored_root_character_book', ...diagnosticMessage(message('importErrors.ignoredRootBook')) });
-  if (embedded.book == null && isObject(data.extensions) && typeof data.extensions.world === 'string' && data.extensions.world.trim()) {
+  const embedded = readEmbeddedBook(source, notices);
+  if (embedded == null && isObject(data.extensions) && typeof data.extensions.world === 'string' && data.extensions.world.trim()) {
     notices.push({ code: 'external_world', ...diagnosticMessage(message('importErrors.externalWorld')) });
   }
   if (source !== data && [...basicFields, ...cardInstructionFields].some(key => source[key] != null && source[key] !== data[key])) {
@@ -113,7 +118,7 @@ export function analyzeCharacter(value: unknown) {
     || cardInstructionFields.some(field => hasOtherMacros(card[field] ?? '', true))) {
     notices.push({ code: 'unsupported_card_macros', ...diagnosticMessage(message('importErrors.cardMacros')) });
   }
-  return { card, notices };
+  return { card, embedded, notices };
 }
 
 export function importCharacter(value: unknown): LibraryCharacter {

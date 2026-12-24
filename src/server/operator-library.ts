@@ -193,8 +193,8 @@ export function executeLibrary(store: Store, name: string, args: Arguments) {
           entry => [entry.name, entry.comment, entry.content, ...entry.keys, ...entry.secondaryKeys],
           (entry, _index, full) => {
             const view = entryView(entry);
-            const { id, name, enabled, revision } = view;
-            return full ? view : { id, name, enabled, revision };
+            const { id, name, enabled, placement, revision } = view;
+            return full ? view : { id, name, enabled, placement, revision };
           });
         return { ...info, ...page, entries: items };
       }

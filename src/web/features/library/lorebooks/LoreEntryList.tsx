@@ -95,7 +95,8 @@ export function LoreEntryList({ ordered, selectedId, select, arrange, move, page
         {visible.map(({ entry, position }, index) => {
           const name = entry.name || t('lorebook_editor.unnamed_entry');
           const description = <><strong>{name}</strong><small>{t('lorebook_editor.order_priority', {
-            value: t(entry.enabled ? 'interface.enabled' : 'interface.disabled'), insertionOrder: position + 1, priority: entry.priority,
+            value: t(entry.placement === 'unplaced' ? 'lorebook_editor.needsPlacement' : entry.enabled ? 'interface.enabled' : 'interface.disabled'),
+            insertionOrder: position + 1, priority: entry.priority,
           })}</small></>;
           return <div key={entry.id} data-entry-id={entry.id} className={`lore-entry-row${reorder.rowClass(index, visible.length)}`}>
             {arrange ? <>

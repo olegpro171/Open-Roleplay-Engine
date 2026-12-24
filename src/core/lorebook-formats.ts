@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { maxSavedJsonDepth } from './json-depth.js';
 import { parseImported } from './import-validation.js';
 import { normalizeLoreControls } from './lorebook-controls.js';
-import { inspectEntryFields, CompatibilityNotices, loreCompatibility } from './lorebook-compatibility.js';
+import { inspectEntryFields, CompatibilityNotices, looksDelimited, loreCompatibility } from './lorebook-compatibility.js';
 import { oreBook, oreControls, restoreDecorators, tavernPlacement, tavernRoles } from './lorebook-exchange.js';
 export { exportLorebook } from './lorebook-exchange.js';
 export { markLoreEdits } from './lorebook-controls.js';
@@ -201,7 +201,7 @@ function adaptEntry(input: LoreEntry, raw: JsonObject, world: boolean, recursive
     if (entry.useRegex && typeof extensions.position === 'number'
       && (typeof extensions.display_index === 'number' || ('match_whole_words' in extensions && 'scan_depth' in extensions))
       && 'selectiveLogic' in extensions && 'useProbability' in extensions
-      && (entry.constant || !entry.keys.length || entry.keys.some(key => !/^\/.*\/[a-z]*$/s.test(key)))) {
+      && (entry.constant || !entry.keys.length || entry.keys.some(key => !looksDelimited(key)))) {
       entry.useRegex = false;
       notices.entry(index, 'tavern_literal', 'importErrors.tavernLiteral');
     }

@@ -38,6 +38,37 @@ async function fixture() {
 }
 
 describe('authenticated lorebook API', () => {
+  it('reviews the exact downloadable snapshot without restoring foreign controls or local identities', async () => {
+    const f = await fixture();
+    const source = { spec: 'chara_card_v3', data: { ...characterFields, extensions: { secret_extension: syntheticSecret },
+      character_book: { entries: [
+        { keys: ['tower'], enabled: true, insertion_order: 2, content: '@@activate_only_after 3\nA tower.', position: '10' },
+        { keys: ['gate'], enabled: true, insertion_order: 1, content: '@@position scenario\nThe gate.', extensions: { group: 'foreign' } },
+      ] },
+    } };
+    const base64 = cardPng(await quadrantPicture(), source).toString('base64');
+    const saved = await f.request('POST', '/api/library/import', {
+      kind: 'characters', revision: f.store.libraryRevision(), requestId: randomUUID(), base64,
+    });
+    const { ids: [characterId], books: [{ id: bookId }] } = z.object({ ids: z.array(z.string()), books: z.array(idResponse) }).parse(saved.json());
+    const before = f.store.libraryRevision();
+    for (const [kind, id] of [['characters', characterId], ['lorebooks', bookId]]) {
+      const url = `/api/library/${kind}/${id}/export`;
+      const response = await f.request('GET', url + '?review=true');
+      const review = z.object({ value: z.unknown(), diagnostics: z.array(z.object({ code: z.string() })) }).parse(response.json());
+      expect(review.value).toEqual((await f.request('GET', url)).json());
+      const codes = review.diagnostics.map(d => d.code);
+      expect(codes).toEqual(expect.arrayContaining(['archive_omitted', 'export_directives', 'export_placement', 'export_unplaced']));
+      expect(codes.includes('picture_omitted')).toBe(kind === 'characters');
+      expect(response.body).not.toContain(syntheticSecret);
+      expect(response.body).not.toContain('foreign');
+      expect(JSON.stringify(review.value)).not.toContain(bookId);
+      expect(JSON.stringify(review.value)).not.toContain(characterId);
+    }
+    expect(f.store.libraryRevision()).toBe(before);
+    expect(f.calls).toEqual([]);
+  });
+
   it('reviews, saves and replays only the first of two different embedded books', async () => {
     const f = await fixture();
     const entries = Array.from({ length: 212 }, (_, i) => ({

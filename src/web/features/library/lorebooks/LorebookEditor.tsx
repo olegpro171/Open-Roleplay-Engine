@@ -1,5 +1,6 @@
 import { NumberDraftContext, NumberInput, useNumberDraft } from '../../../ui/controls/NumberInput';
 import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
+import { BookImportDetails } from '../BookImportDetails';
 import { LoreDiagnostics } from '../../../workspace/context/LoreDiagnostics';
 import { lorePageSize as pageSize } from '../../../workspace/context/LorePagination';
 import { sameDraftValue } from '../../../ui/editors/same-draft-value';
@@ -11,7 +12,7 @@ import { compareInsertionOrder, rankLoreEntry } from '../../../../core/lore-entr
 import { moveListItem } from '../../../ui/editors/useListReorder';
 import { readLibraryJson } from '../library-import-json';
 import { LibraryImport, LibraryImportError, StaleImportWarning, useLibraryImportSource } from '../../../ui/files/LibraryImport';
-import { LocalizedError, formatMessage, type MessageText, errorText, t, message as msg, useLocale, locale } from '../../../localization/localization';
+import { LocalizedError, formatMessage, type MessageText, errorText, t, message as msg, useLocale } from '../../../localization/localization';
 import { validationMessage } from '../../../../shared/localization-validation';
 import type { z } from 'zod';
 import { entryNumberFields, entryNumberKey, LoreEntryFields } from './LoreEntryFields';
@@ -26,7 +27,7 @@ import { EditorNameField, revealInvalidField } from '../../../ui/editors/Library
 import { EditorTabs } from '../../../ui/editors/EditorTabs';
 import { LoreEntryList } from './LoreEntryList';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEventHandler, type ReactNode } from 'react';
-import { LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorebookSchema, newLoreEntry, type Lorebook, type LoreEntry, type LoreImportPreview } from '../../../../shared/lorebook';
+import { LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, loreImportSummary, lorebookSchema, newLoreEntry, type Lorebook, type LoreEntry, type LoreImportPreview } from '../../../../shared/lorebook';
 import { api, ApiError } from '../../../platform/api';
 import { loreCompatibility } from '../../../../core/lorebook-formats';
 
@@ -58,7 +59,9 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
       finally { if (attempt.current === current) setReading(false); }
     }} /></div>
     {error && <LibraryImportError message={error} source={source} disabled={busy || reading} />}
-    {review && <div className="lore-import-review"><h3>{t("character_import.review", { name: review.preview.book.name })}</h3><p className="small">{t("lorebook_editor.format_entries_enabled", { filename: review.filename, format: review.preview.format, length: review.preview.book.entries.length, length2: review.preview.book.entries.filter(entry => entry.enabled).length })}</p><p className="small">{t("lorebook_editor.scan_depth_messages_lore_cap_tokens_recursion", { scanDepth: review.preview.book.scanDepth, value: review.preview.book.tokenBudget.toLocaleString(locale()), value2: review.preview.book.recursiveScanning ? t("interface.on") : t("interface.off") })}</p><LoreDiagnostics diagnostics={review.preview.diagnostics} />
+    {review && <div className="lore-import-review"><h3>{t("character_import.review", { name: review.preview.book.name })}</h3>
+      <BookImportDetails book={loreImportSummary(review.preview)} filename={review.filename} />
+      <LoreDiagnostics diagnostics={review.preview.diagnostics} importing />
       {stale ? <StaleImportWarning id={staleReason} message={t("lorebook_editor.the_library_changed_select_the_file_again")} />
         : <p className="small muted">{t("lorebook_editor.import_creates_a_new_book_select_it")}</p>}
       <div className="actions"><button aria-describedby={stale ? staleReason : undefined} disabled={busy || stale} onClick={async () => {

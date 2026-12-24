@@ -5,6 +5,7 @@ import { dataCommandSchema } from '../shared/backups.js';
 import { analysisInput, compareInput, loreInput } from './operator-inspection.js';
 import { libraryFilter, detailInput } from './operator-output.js';
 import { previewCardCommand, operatorCardCommand } from './operator-cards.js';
+import { exportOptions } from './library-export.js';
 import { readActions } from './operator-reads.js';
 import { waitSchema } from './operator-wait.js';
 import { libraryActions } from './operator-library.js';
@@ -92,8 +93,9 @@ export const operatorGroups: Record<string, Group> = {
       character_picture: read(library + '/characters/:id/picture/:key/:kind', 'Use the character id and picture key from library with input {kind:"characterPictures"}. Pass kind thumbnail, preview or original.'),
       preview_picture: post('/pictures/preview', '{base64}'),
       preview_card: post(library + '/characters/preview', previewCardCommand),
+      preview_lorebook_extraction: read(library + '/characters/:id/extract'),
       preview_lorebook: post(library + '/lorebooks/preview', '{value} with parsed JSON'),
-      export_record: read(library + '/:kind/:id/export'),
+      export_record: read(library + '/:kind/:id/export', exportOptions),
       export_connection: post(library + '/connections/:id/export', protectedFilePasswordSchema),
       export_transcript: post(chat + '/export', revision),
       export_summaries: post(memory + '/summaries/export', '{revision,format?:"json"|"text"}'),

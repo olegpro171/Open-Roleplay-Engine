@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { LoreOutcome, LoreResolution } from '../../../shared/lorebook';
+import { atAuthorNote, type LoreOutcome, type LoreResolution } from '../../../shared/lorebook';
 import { locale, t, useLocale } from '../../localization/localization';
 import { loreReasonLabel, placementLabel, stateLabel } from '../../localization/localization-labels';
 import { DisclosureSummary } from '../../ui/DisclosureSummary';
@@ -24,7 +24,7 @@ function OutcomeRow({ outcome }: { outcome: LoreOutcome }) {
     </DisclosureSummary>
     <div className="lore-outcome-body">
       <p className="small">{loreReasonLabel(outcome.reason)}</p>
-      {destination && <p className="small">{placementLabel(destination.placement)}, {stateLabel(destination.role)}{destination.placement === 'history' && t('prompt_peek.depth', { depth: destination.depth })}</p>}
+      {destination && <p className="small">{placementLabel(destination.placement)}, {stateLabel(destination.role)}{(destination.placement === 'history' || atAuthorNote(destination.placement)) && t('prompt_peek.depth', { depth: destination.depth })}</p>}
       {outcome.text ? <div className="prose">{outcome.text}</div> : <p className="small muted">{t('prompt_peek.no_resolved_prose')}</p>}
     </div>
   </details>;

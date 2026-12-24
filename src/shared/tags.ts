@@ -1,7 +1,7 @@
 import type { PictureReview } from './pictures.js';
 import type { LocalizedMessage } from './localization.js';
 import { z } from 'zod';
-import { loreDiagnosticSchema, type LoreDiagnostic } from './lorebook.js';
+import { loreDiagnosticSchema, type LoreDiagnostic, type LoreImportSummary } from './lorebook.js';
 
 export const tagLimits = { name: 100, catalog: 2000, assignments: 128, candidates: 1024, metadataEntries: 4096, metadataCharacters: 500_000, diagnostics: 50, page: 50 } as const;
 export function normalizeTagName(value: string): string { return value.trim().normalize('NFC'); }
@@ -24,7 +24,7 @@ export type TagReview = {
 };
 export type CharacterImportReview = {
   picture?: PictureReview;
-  revision: number; name: string; description: string; book: { name: string; entries: number } | null;
+  revision: number; name: string; description: string; book: LoreImportSummary | null;
   diagnostics: LoreDiagnostic[];
   tags: TagReview;
 };

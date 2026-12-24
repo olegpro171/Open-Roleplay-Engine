@@ -12,7 +12,7 @@ import { SpeechColorSelector } from './SpeechColorSelector';
 import type { ChatPreviewAppearance } from '../../../ui/text/ChatTextPreview';
 import { newId } from '../../../platform/uuid';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../../../../shared/card-instructions';
-import { ConditionWarning, WarningDialog, WarningDetails, WarningMessages } from '../../../ui/dialogs/WarningDialog';
+import { ConditionWarning, WarningActions, WarningDialog, WarningDetails, WarningMessages } from '../../../ui/dialogs/WarningDialog';
 import type { CharacterSaveCommand } from '../../../../shared/library';
 import { PictureEditor, PictureSquare, pictureMutation, savedPictureDraft } from '../../../ui/files/Pictures';
 import { useContext, useEffect, useId, useMemo, useRef, useState, type InvalidEvent, type MouseEventHandler } from 'react';
@@ -28,6 +28,7 @@ import type { TagPolicy, TagReview } from '../../../../shared/tags';
 import { ApiError, api } from '../../../platform/api';
 import { Dropdown } from '../../../ui/controls/Dropdown';
 import { TagChooser, TagImportActions, TagImportOptions } from './Tags';
+import { useBookExtraction } from './useBookExtraction';
 import { TagManager, type TagCommit } from './TagManager';
 import { sortLibraryRecords } from '../../../workspace/library/library-sorting';
 
@@ -66,10 +67,11 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
   const [embedded, setEmbedded] = useState<{ revision: number; tags: TagReview } | null>(null), [policy, setPolicy] = useState<TagPolicy>('none');
   const [error, setError] = useTextState(''), [pending, setPending] = useState(false);
   const originalRevision = useRef(library.characters.find(character => character.id === initial.id)?.revision);
-  const alive = useRef(true), extractionId = useRef(newId());
+  const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const stale = revision !== library.revision;
-  const draftControlsDisabled = busy || pending || uncertain !== null;
+  const extraction = useBookExtraction(initial.id, revision, run, extracted);
+  const draftControlsDisabled = busy || pending || uncertain !== null || extraction.retry !== null;
   const greetings = readCharacterAlternateGreetings(data);
   const alternatives = greetings.success ? greetings.data : [];
   const characterChanged = (['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt', 'post_history_instructions'] as const).some(field => data[field] !== baselineData[field])
@@ -113,7 +115,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
   }
   const keepOpenOnRetry = useRef(false);
   async function save(frozen?: EditorSaveCommand, keepOpen = false) {
-    if (busy || submitting.current || processing || (!frozen && (stale || uncertain))) return;
+    if (busy || submitting.current || processing || extraction.retry || (!frozen && (stale || uncertain))) return;
     submitting.current = true; setPending(true); setError('');
     if (!frozen) keepOpenOnRetry.current = keepOpen;
     const command: EditorSaveCommand = frozen ?? { kind: 'characters', requestId: newId(), revision, data: structuredClone(data), tagIds: [...tagIds], expectedPicture: baselinePicture?.key ?? null, picture: pictureMutation(picture, baselinePicture) };
@@ -157,16 +159,6 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
       if (alive.current) { setEmbedded(preview); setPolicy('none'); }
     });
     if (alive.current) setPending(false);
-  }
-  async function extractBook() {
-    let bookId = '';
-    const ok = await run(async () => {
-      const result = await api<{ bookId: string }>(`/library/characters/${initial.id}/extract`, 'POST', {
-        revision, requestId: extractionId.current,
-      });
-      bookId = result.bookId;
-    });
-    if (ok && alive.current) extracted(bookId);
   }
   function panel(tab: CharacterTab) {
     return {
@@ -254,10 +246,10 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
               {t('character_editor.open_book')}
             </button>}
             {initial.id && !data.lorebookId && embeddedBook && <div className="full">
-              <button type="button" className="secondary" disabled={dirty || stale} onClick={() => void extractBook()}>
+              <button type="button" className="secondary" disabled={dirty || stale} onClick={() => void extraction.review()}>
                 {t('character_editor.extract_embedded_lorebook')}
               </button>
-              <p className="small muted">{t('character_editor.save_character_edits_first_extraction_creates_and')}</p>
+              <p className="small muted">{t(extraction.retry && !busy ? 'character_editor.extractionPending' : 'character_editor.save_character_edits_first_extraction_creates_and')}</p>
             </div>}
           </div>
           <div className="character-tags">
@@ -286,7 +278,10 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
         recovery={{ label: t('character_editor.retry_same_save'), run: () => void save(uncertain) }}>
         {error && <p>{error}</p>}
       </ConditionWarning>}
-      {stale && !uncertain && <CharacterReconciliation library={library} characterId={initial.id} disabled={busy || pending} reconcile={reconcile} />}
+      {extraction.retry && !busy && <WarningActions>
+        <button type="button" className="secondary" onClick={extraction.retry}>{t('character_editor.retryExtraction')}</button>
+      </WarningActions>}
+      {stale && !uncertain && !extraction.retry && <CharacterReconciliation library={library} characterId={initial.id} disabled={busy || pending} reconcile={reconcile} />}
       {stale && !busy && !pending && !uncertain && dirty && <CopyLibraryDraft editor={draft} />}
       <EditorActions formId={formId} disabled={draftControlsDisabled || processing || stale} cancelDisabled={busy || pending} close={close} />
     </form>

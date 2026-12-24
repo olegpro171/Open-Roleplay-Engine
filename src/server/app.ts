@@ -42,7 +42,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { ServerOptions } from 'node:https';
-import { importPersonas, exportCharacter, exportPersona } from '../core/cards.js';
+import { exportKind, exportQuery, libraryExport } from './library-export.js';
+import { importPersonas } from '../core/cards.js';
 import { catalogDeletionIdsSchema, tagIdsSchema, tagNameSchema, tagPolicySchema } from '../shared/tags.js';
 import { hasPromptMarker, librarySaveRequestLimit, libraryCommandSchema, libraryKindSchema, editSelectionsSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
 import { libraryDeletionCommandSchema, libraryDeletionQuerySchema } from '../shared/library-deletion.js';
@@ -78,7 +79,7 @@ import { isOperatorRequest } from './operator-tools.js';
 import { GenerationCoordinator } from './coordinator.js';
 import { contextPlan } from '../core/context-plan.js';
 import { inspectPreparation, replayChangesSelection } from '../core/context-replay.js';
-import { importLorebook, exportLorebook } from '../core/lorebook-formats.js';
+import { importLorebook } from '../core/lorebook-formats.js';
 import { resolveRequestLore } from './lore-resolution.js';
 import { LanAccess } from './lan.js';
 import type { PublishLanHostname } from './lan-publication.js';
@@ -869,25 +870,19 @@ export async function createApp(options: {
     const input = z.object({ revision: revisionSchema, requestId: z.string().uuid(), value: z.unknown() }).strict().parse(request.body);
     const result = store.importBook(input.revision, input.requestId, input.value); coordinator.changed({ kind: 'library' }); return result;
   });
+  app.get('/api/library/characters/:id/extract', async request => {
+    const { id } = z.object({ id: identity }).parse(request.params);
+    return store.previewExtraction(id);
+  });
   app.post('/api/library/characters/:id/extract', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
     const input = z.object({ revision: revisionSchema, requestId: z.string().uuid() }).strict().parse(request.body);
     const result = store.extractBook(input.revision, input.requestId, id); coordinator.changed({ kind: 'library' }); return result;
   });
   app.get('/api/library/:kind/:id/export', async request => {
-    const { kind, id } = z.object({ kind: z.enum(['personas', 'characters', 'prompts', 'contexts', 'lorebooks']), id: identity }).parse(request.params);
-    const item = store.libraries()[kind].find(item => item.id === id);
-    if (!item) throw new AppError(404, 'item_not_found', message("errors.library_item_not_found"));
-    const { id: _id, revision: _revision, ...data } = item;
-    if (kind === 'characters') {
-      const card = data as Parameters<typeof exportCharacter>[0];
-      const savedBook = store.libraries().lorebooks.find(book => book.id === card.lorebookId);
-      const linkedBook = card.lorebookId === undefined ? undefined : savedBook ? (({ id: _bookId, revision: _bookRevision, ...book }) => book)(savedBook) : null;
-      return exportCharacter(card, linkedBook);
-    }
-    if (kind === 'lorebooks') return exportLorebook(data as Parameters<typeof exportLorebook>[0]);
-    if (kind === 'personas') return exportPersona(data as Parameters<typeof exportPersona>[0]);
-    return data;
+    const { kind, id } = z.object({ kind: exportKind, id: identity }).parse(request.params);
+    const { review } = exportQuery.parse(request.query);
+    return libraryExport(store.libraries(), kind, id, review);
   });
   function newChatSettings({ interfaceLocale, ...input }: z.infer<typeof createChatSchema>) {
     const defaults = store.newChatDefaults(chatDefaults.status().settings, interfaceLocale);

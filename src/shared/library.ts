@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { factoryPrompt } from './default-prompt.js';
 import { chatSettingsSchema, connectionRecordSchema, revisionSchema, type ConnectionRecord } from './contracts.js';
 import { contextPresetSchema, type ContextPreset } from './context.js';
-import { lorebookSchema, type Lorebook } from './lorebook.js';
+import { lorebookSchema, type Lorebook, type LoreDiagnostic } from './lorebook.js';
 import { cardInstructionTextSchema, characterDepthPromptSchema } from './card-instructions.js';
 import { speechColorSchema } from './appearance.js';
 import { branchNameSchema } from './branches.js';
@@ -106,6 +106,7 @@ export function impersonateBlockIds(blocks: readonly PromptBlock[]): Set<string>
 
 export const libraryKindSchema = z.enum(['connections', 'prompts', 'contexts', 'lorebooks', 'characters', 'personas']);
 export type LibraryKind = z.infer<typeof libraryKindSchema>;
+export type ExchangeReview = { format: 'chara_card_v2' | 'world_info'; value: Record<string, unknown>; diagnostics: LoreDiagnostic[] };
 export type Saved<T> = T & { id: string; revision: number };
 export type PromptSources = { prompt: Saved<PromptPreset> | null; character: Saved<Character> | null; persona: Saved<Persona> | null; lorebook?: Saved<Lorebook> | null };
 export type LibraryDates = { createdAt: string | null; updatedAt: string | null };

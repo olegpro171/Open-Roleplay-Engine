@@ -43,6 +43,15 @@ export function atAuthorNote(placement: LorePlacement) {
 export const loreDiagnosticSchema = z.object({ code: z.string(), message: z.string(), localized: localizedMessageSchema.optional(), entryId: z.string().optional(), field: z.string().optional() });
 export type LoreDiagnostic = z.infer<typeof loreDiagnosticSchema>;
 export type LoreImportPreview = { format: 'v2' | 'v3' | 'world_info'; book: Lorebook; diagnostics: LoreDiagnostic[] };
+export function loreImportSummary({ format, book }: LoreImportPreview) {
+  const { name, scanDepth, tokenBudget, recursiveScanning, entries } = book;
+  return { format, name, scanDepth, tokenBudget, recursiveScanning, entries: entries.length, enabled: entries.filter(entry => entry.enabled).length };
+}
+export type LoreImportSummary = ReturnType<typeof loreImportSummary>;
+export type ExtractionReview = { revision: number; diagnostics: LoreDiagnostic[] } & (
+  | { linkedBookId: string; book: null }
+  | { linkedBookId: null; book: LoreImportSummary }
+);
 export const newLorebook = (): Lorebook => ({ name: 'New lorebook', description: '', scanDepth: 4, tokenBudget: 2048, recursiveScanning: false, entries: [] });
 export const newLoreEntry = (id: string): LoreEntry => ({ id, name: 'New entry', comment: '', keys: [], secondaryKeys: [], content: '', enabled: true, constant: false, selective: false, useRegex: false, caseSensitive: false, insertionOrder: 0, priority: 0, placement: 'after_char', role: null, depth: 0, scanDepth: null });
 

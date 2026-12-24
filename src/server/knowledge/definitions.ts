@@ -1,3 +1,4 @@
+import { tavernPositions, tavernRoles } from '../../core/lorebook-exchange.js';
 import { defaultAppearance, themeSchema } from '../../shared/appearance.js';
 import { authorNoteSettingsSchema, defaultAuthorNote } from '../../shared/author-note.js';
 import { characterCardLimits } from '../../shared/character-card-limits.js';
@@ -23,6 +24,8 @@ export function applicationDefinitions() {
     lorebooks: {
       defaults: { scanDepth: book.scanDepth, tokenBudget: book.tokenBudget, recursiveScanning: book.recursiveScanning },
       entryDefaults: { placement: entry.placement, depth: entry.depth, scanDepth: entry.scanDepth, role: entry.role },
+      worldInfoPositions: Object.fromEntries(tavernPositions.entries()),
+      worldInfoHistoryRoles: Object.fromEntries(tavernRoles.entries()),
       placements: [...lorePlacements], maxEntries: LOREBOOK_ENTRY_LIMIT, maxFileBytes: LOREBOOK_FILE_LIMIT,
     },
     prompts: { markers: [...markers], uniqueEnabledMarkers: [...singlePromptMarkers], factoryPresets: presets('prompts') },
