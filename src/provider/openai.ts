@@ -6,7 +6,7 @@ import { AppError } from '../core/errors.js';
 import { z } from 'zod';
 import { connectionSchema, discoveredModelSchema, modelDiscoveryLimit, type DiscoveredModel, type RequestPreview, type TokenUsage } from '../shared/contracts.js';
 import { compatibleFault, httpFailureMessage, networkFailure } from './compatible-errors.js';
-import { ModelCatalogTooLarge, providerFault, readModelCatalog, readProviderFault, streamResponse, type Provider, type ProviderActivity } from './stream.js';
+import { ModelCatalogTooLarge, providerFault, readModelCatalog, readProviderFault, streamResponse, type Provider, type ProviderActivity, type ProviderUsage } from './stream.js';
 
 export { ProviderResponseError, type Provider, type ProviderCompletion } from './stream.js';
 
@@ -124,13 +124,13 @@ export async function fetchModels(endpoint: string, apiKey: string): Promise<Dis
 
 export class OpenAICompatibleProvider implements Provider {
   async stream(request: RequestPreview, apiKey: string, signal: AbortSignal, onText: (text: string) => void,
-    onReasoning?: (text: string) => void, onActivity?: ProviderActivity) {
+    onReasoning?: (text: string) => void, onActivity?: ProviderActivity, onUsage?: ProviderUsage) {
     return streamResponse({
-      endpoint: request.endpoint, body: request.body, apiKey, signal, onText, onReasoning, onActivity,
+      endpoint: request.endpoint, body: request.body, apiKey, signal, onText, onReasoning, onActivity, onUsage,
       protocol: 'chat-completions',
       httpFailure: (status, fault) => ({ diagnostic: httpFailureMessage(status, Boolean(apiKey), 'generation', fault?.code) }),
       invalidStream: message('errors.the_endpoint_did_not_return_a_chat_completions'),
-    }, (data, { details, fail, unexpected, text, reasoning, encryptedReasoning }) => {
+    }, (data, { details, fail, unexpected, text, reasoning, encryptedReasoning, reportUsage }) => {
       if (data === '[DONE]') { details.streamDone = true; return; }
       let chunk: unknown;
       try { chunk = JSON.parse(data); } catch { throw unexpected('malformed_event'); }
@@ -139,14 +139,18 @@ export class OpenAICompatibleProvider implements Provider {
         details.providerCode = providerFault(chunk)?.code;
         throw unexpected('provider_event_error', compatibleFault(details.providerCode));
       }
-      if ('usage' in chunk && chunk.usage != null) details.usage = reportedUsage(chunk.usage) ?? details.usage;
+      if ('usage' in chunk && chunk.usage != null) reportUsage(reportedUsage(chunk.usage));
       const rawChoices = (chunk as { choices?: unknown }).choices;
       if (rawChoices == null) return;
       const choices = choicesSchema.safeParse(rawChoices);
       if (!choices.success) throw unexpected('malformed_event');
-      const choice = choices.data.find(item => item.index === 0);
+      const selected = choices.data.filter(item => item.index === 0);
+      if (selected.length > 1) throw unexpected('malformed_event');
+      const [choice] = selected;
       if (!choice) return;
       const reason = choice.finish_reason;
+      // Usage can follow a finish, but a later event cannot revise that choice's outcome.
+      if (reason != null && details.finishReason !== undefined && details.finishReason !== reason) throw unexpected('malformed_event');
       if (reason != null) details.finishReason = reason === 'stop' || reason === 'length' || reason === 'content_filter' ? reason : 'other';
       if (choice.delta?.refusal || choice.finish_reason === 'content_filter') {
         throw fail('provider_refusal', message("errors.the_model_refused_or_filtered_the_request_no"));

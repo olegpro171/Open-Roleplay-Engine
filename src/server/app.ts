@@ -153,10 +153,10 @@ export async function createApp(options: {
   const compatible = new OpenAICompatibleProvider();
   const plan = new ChatGPTProvider();
   const provider: Provider = options.provider ?? {
-    async stream(request, apiKey, signal, onText, onReasoning, onActivity) {
-      if (!request.chatgptAccountId) return compatible.stream(request, apiKey, signal, onText, onReasoning, onActivity);
+    async stream(request, apiKey, signal, ...callbacks) {
+      if (!request.chatgptAccountId) return compatible.stream(request, apiKey, signal, ...callbacks);
       if (apiKey || request.endpoint !== chatGPTResponsesUrl) throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
-      return withChatGPTToken(request.chatgptAccountId, signal, token => plan.stream(request, token, signal, onText, onReasoning, onActivity));
+      return withChatGPTToken(request.chatgptAccountId, signal, token => plan.stream(request, token, signal, ...callbacks));
     },
   };
   const chatBehavior = new ChatBehaviorSettings(`${options.database}.chat-behavior.json`);

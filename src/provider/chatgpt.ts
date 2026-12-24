@@ -3,7 +3,7 @@ import { AppError } from '../core/errors.js';
 import { chatGPTReasoningEfforts, chatGPTBody, chatGPTEndpoint, chatGPTResponsesUrl } from '../shared/chatgpt.js';
 import { connectionSchema, modelDiscoveryLimit, type DiscoveredModel, type RequestPreview, type TokenUsage } from '../shared/contracts.js';
 import { message, type MessageKey } from '../shared/localization.js';
-import { providerFault, readProviderFault, type ProviderFault, readModelCatalog, streamResponse, type Provider, type ProviderActivity, type ProviderStream } from './stream.js';
+import { providerFault, readProviderFault, type ProviderFault, readModelCatalog, streamResponse, type Provider, type ProviderActivity, type ProviderStream, type ProviderUsage } from './stream.js';
 
 const catalog = z.object({
   models: z.array(z.object({
@@ -134,7 +134,7 @@ function finishResponse(event: z.infer<typeof eventSchema>, stream: ProviderStre
   const { type } = event;
   const { details, fail, unexpected } = stream;
   const response = responseSchema.safeParse(event.response).data;
-  details.usage = reportedUsage(response?.usage);
+  stream.reportUsage(reportedUsage(response?.usage));
   if (type === 'error' || type === 'response.failed' || response?.error) {
     const fault = response?.error ? providerFault(response) : providerFault(event);
     details.providerCode = fault?.code;
@@ -169,7 +169,7 @@ function finishResponse(event: z.infer<typeof eventSchema>, stream: ProviderStre
 
 export class ChatGPTProvider implements Provider {
   async stream(request: RequestPreview, accessToken: string, signal: AbortSignal, onText: (text: string) => void,
-    onReasoning?: (text: string) => void, onActivity?: ProviderActivity) {
+    onReasoning?: (text: string) => void, onActivity?: ProviderActivity, onUsage?: ProviderUsage) {
     if (!accessToken) throw new AppError(409, 'provider_error', message('chatgpt.sign_in_required'));
     if (request.endpoint !== chatGPTResponsesUrl) throw new AppError(409, 'provider_error', message('chatgpt.invalid_settings'));
     const { model, reasoning_effort } = request.body;
@@ -180,7 +180,7 @@ export class ChatGPTProvider implements Provider {
     let refused = false;
     const commentary = new Set<number>();
     return streamResponse({
-      endpoint: chatGPTResponsesUrl, body: chatGPTBody(request.body), apiKey: accessToken, signal, onText, onReasoning, onActivity,
+      endpoint: chatGPTResponsesUrl, body: chatGPTBody(request.body), apiKey: accessToken, signal, onText, onReasoning, onActivity, onUsage,
       // Plan inference can omit Content-Type. Still require valid Responses events and a matching terminal answer.
       protocol: 'responses', httpFailure: planFailure, invalidStream: message('chatgpt.invalid_stream'),
     }, (data, stream) => {

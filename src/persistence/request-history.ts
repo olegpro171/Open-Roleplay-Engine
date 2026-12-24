@@ -17,6 +17,7 @@ export function attemptRecorder(db: Database, source: InspectorSource, chat: str
     : "status='running' AND chat_id=@chat AND request IS NOT NULL";
   const statement = (failed: boolean) => db.prepare(`UPDATE ${table} SET reasoning_text=@reasoning,
     ${story ? 'partial_text=@text, updated_at=@updatedAt,' : ''}
+    ${memory ? '' : "usage=COALESCE(json_extract(@response, '$.usage'),usage),"}
     ${column}=json_set(${column}, '${path}.response', json(@response), '${path}.responseReceived', json(@completed)
       ${failed ? `, '${path}.requestError', json(@diagnostic)` : ''})
     WHERE id=@id AND ${owner}`);

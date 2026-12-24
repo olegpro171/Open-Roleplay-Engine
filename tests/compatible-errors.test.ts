@@ -97,6 +97,25 @@ it.each([
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ['length', 'stop', false], ['stop', 'length', false], ['stop', 'length', true],
+] as const)('rejects contradictory finishes for the same choice (%s then %s, same event %s)', async (first, last, together) => {
+  const a = { index: 0, finish_reason: first, delta: { content: 'A key.' } };
+  const b = { index: 0, finish_reason: last };
+  const wire = together ? event({ choices: [a, b] }) : event({ choices: [a] }) + event({ choices: [b] });
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stream(wire + 'data: [DONE]\n\n'));
+  await expect(generate()).rejects.toMatchObject({ code: 'malformed_event' });
+  await expect(summarize()).rejects.toMatchObject({ code: 'summary_request_failed', localized: { key: 'diagnostics.provider_malformed_event' } });
+});
+
+it('accepts a consistent repeated finish and ignores other choices', async () => {
+  const stop = { index: 0, finish_reason: 'stop' };
+  const wire = event({ choices: [{ index: 1, finish_reason: 'length' }, { ...stop, delta: { content: 'A key.' } }] })
+    + event({ choices: [stop] }) + 'data: [DONE]\n\n';
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(stream(wire));
+  await expect(summarize()).resolves.toBe('A key.');
+});
+
 it('uses bounded error fields for model discovery and distinguishes oversized catalogs', async () => {
   const fetch = vi.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ error: { type: 'insufficient_quota', message: secret } }, { status: 429 }))

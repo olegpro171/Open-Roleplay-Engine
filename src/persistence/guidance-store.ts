@@ -119,7 +119,7 @@ export class GuidanceStore {
         }
       }
       const diagnostic = requestError ? JSON.stringify(requestError) : null;
-      this.db.prepare(`UPDATE guidance_operations SET status=@outcome,result_version=@version,usage=@usage,
+      this.db.prepare(`UPDATE guidance_operations SET status=@outcome,result_version=@version,usage=COALESCE(@usage,usage),
         request=CASE WHEN @diagnostic IS NULL THEN request ELSE json_insert(request,'$.requestError',json(@diagnostic)) END
         WHERE chat_id=@chat AND id=@id`)
         .run({ outcome, version, usage: usage ? JSON.stringify(usage) : null, diagnostic, chat, id });

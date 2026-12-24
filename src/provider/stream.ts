@@ -35,10 +35,11 @@ export class ProviderResponseError extends AppError {
 }
 
 export type ProviderActivity = (phase: 'processing' | 'reasoning') => void;
+export type ProviderUsage = (usage: TokenUsage) => void;
 
 export interface Provider {
   stream(request: RequestPreview, apiKey: string, signal: AbortSignal, onText: (text: string) => void,
-    onReasoning?: (text: string) => void, onActivity?: ProviderActivity): Promise<ProviderCompletion | void>;
+    onReasoning?: (text: string) => void, onActivity?: ProviderActivity, onUsage?: ProviderUsage): Promise<ProviderCompletion | void>;
 }
 
 const faultFields = z.object({ code: z.unknown().optional(), type: z.unknown().optional(), param: z.unknown().optional() });
@@ -133,6 +134,7 @@ type Exchange = {
   onText: (text: string) => void;
   onReasoning?: (text: string) => void;
   onActivity?: ProviderActivity;
+  onUsage?: ProviderUsage;
   httpFailure: (status: number, fault?: ProviderFault) => { diagnostic: LocalizedMessage; status?: number };
   invalidStream: LocalizedMessage;
   protocol: 'chat-completions' | 'responses';
@@ -140,6 +142,7 @@ type Exchange = {
 
 export type ProviderStream = {
   details: ResponseDetails;
+  reportUsage: (usage: TokenUsage | undefined) => void;
   fail: (code: ResponseFailure, diagnostic: LocalizedMessage, status?: number) => ProviderResponseError;
   unexpected: (code: keyof typeof unexpectedDiagnostics, diagnostic?: LocalizedMessage) => ProviderResponseError;
   text: (delta: string) => void;
@@ -206,6 +209,11 @@ export async function streamResponse(exchange: Exchange, consume: (data: string,
   let encryptedReasoning = false;
   const stream: ProviderStream = {
     details, fail, unexpected,
+    reportUsage(usage) {
+      if (!usage) return;
+      details.usage = usage;
+      exchange.onUsage?.(usage);
+    },
     text(delta) {
       outputLength += delta.length;
       if (outputLength > 4_000_000) throw unexpected('response_limit');

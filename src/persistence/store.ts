@@ -1991,7 +1991,9 @@ export class Store {
         status, partialText: discardOutput ? '' : text,
         ...(discardOutput && generation.request ? { request: { ...generation.request, response: undefined } } : {}),
         reasoningText: discardOutput ? '' : (reasoningText ?? generation.reasoningText),
-        error: outcome.error, errorMessage: outcome.errorMessage ?? null, usage, updatedAt: new Date().toISOString(),
+        // Cancellation can discard unfinished prose while the provider's usage remains final.
+        usage: usage ?? generation.usage,
+        error: outcome.error, errorMessage: outcome.errorMessage ?? null, updatedAt: new Date().toISOString(),
       }).where(eq(schema.generations.id, id)).run();
       if (status === 'cancelled' && generation.suggestionSession !== null && !this.hasSavedSuggestion(generation.chatId, generation.suggestionSession)) {
         this.dismissSuggestion(generation.chatId, id);

@@ -202,7 +202,7 @@ Repair does not rewrite later transcript contradictions. A higher-layer repair c
 
 <!-- ore:fact repair.filter -->
 
-The summary-output gate rejects obvious refusals/filter metadata, empty/non-text/placeholder output, repetition loops and incomplete/truncated streams. Text checks look for common English and Russian refusal phrasing at the start of the response so quoted dialogue inside the story can pass. These checks are heuristic. Late cancelled results cannot commit.
+The summary-output gate rejects obvious refusals/filter metadata, empty/non-text/placeholder output, repetition loops and incomplete/truncated streams. Check for usable text after removing display images. Conflicting completion reasons for the same response invalidate the stream. Text checks look for common English and Russian refusal phrasing at the start of the response so quoted dialogue inside the story can pass. These checks are heuristic. Late cancelled results cannot commit.
 
 <!-- ore:end -->
 

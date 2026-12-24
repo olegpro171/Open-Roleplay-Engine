@@ -1,6 +1,6 @@
 import { AppError } from '../core/errors.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
-import type { RequestPreview, StreamPhase } from '../shared/contracts.js';
+import type { RequestPreview, StreamPhase, TokenUsage } from '../shared/contracts.js';
 import { ProviderResponseError, type Provider, type ProviderCompletion } from '../provider/openai.js';
 import { responseTextLimit, type ResponseCheckpoint, type SavedResponse } from '../shared/request-response.js';
 
@@ -45,9 +45,13 @@ export class RecordedStream {
     this.reasoning = '';
     this.phase = 'connecting';
     let checkpointAt = 0;
+    let usage: TokenUsage | undefined;
     const record = (completed: boolean, outcome?: ProviderCompletion | ProviderResponseError | void, diagnostic?: LocalizedMessage) => {
       try {
-        save?.({ response: captureResponse(this.text, apiKey, outcome), reasoning: redactResponseText(this.reasoning, apiKey),
+        if (!save) return;
+        const response = captureResponse(this.text, apiKey, outcome);
+        response.usage ??= usage;
+        save({ response, reasoning: redactResponseText(this.reasoning, apiKey),
           text: this.text, completed, diagnostic });
       } catch {
         // A local write failure must never enter Memory's provider retry loop.
@@ -55,6 +59,12 @@ export class RecordedStream {
       }
     };
     const checkpoint = () => record(false);
+    // Usage can arrive alone after the last text checkpoint, before the terminal event.
+    const reportUsage = (value: TokenUsage) => {
+      if (signal.aborted) return;
+      usage = value;
+      this.pending = checkpoint;
+    };
     // Activity alone never creates text or a checkpoint. Once output starts,
     // later reasoning events cannot hide the answer in progress.
     const activity = (phase: 'processing' | 'reasoning') => {
@@ -75,7 +85,7 @@ export class RecordedStream {
     };
     let completion: ProviderCompletion | void;
     try {
-      completion = await provider.stream(request, apiKey, signal, delta => append('text', delta), delta => append('reasoning', delta), activity);
+      completion = await provider.stream(request, apiKey, signal, delta => append('text', delta), delta => append('reasoning', delta), activity, reportUsage);
     } catch (error) {
       if (error instanceof AppError && error.code === 'request_recording_failed') throw error;
       if (!signal.aborted) {
