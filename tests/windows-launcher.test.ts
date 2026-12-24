@@ -56,6 +56,7 @@ appendFileSync(${JSON.stringify(join(root,'server-calls'))},process.env.ROLEPLAY
 if(existsSync(${JSON.stringify(join(root,'fail-live'))})&&process.env.ROLEPLAY_PORT==='0')throw Error('SYNTHETIC LIVE FAILURE');
 console.error('SYNTHETIC SERVER WARNING');${releaseServer}
 server.once('listening',()=>{if(process.env.ROLEPLAY_PORT==='0')appendFileSync(${JSON.stringify(join(root,'live-ready'))},String(process.pid));});`;
+  const knowledgeInputs = ['CONCEPTS.md', 'docs/COMPATIBILITY.md', 'docs/CONTEXT.md', 'docs/DATA.md', 'docs/guide/example.md'];
   writeFileSync(join(runtimeRoot,'node_modules/npm/bin/npm-cli.js'),`
 const {mkdirSync,writeFileSync,appendFileSync,existsSync}=require('node:fs');
 appendFileSync(${JSON.stringify(join(root,'build-calls'))},process.argv.slice(2).join(' ')+'\\n');
@@ -70,6 +71,13 @@ if(process.argv.includes('ci')||process.argv.includes('build')){
  }
  writeFileSync('dist/server/server/main.js',${JSON.stringify(server)});writeFileSync('dist/server/server/picture-worker.js','');
  writeFileSync('dist/server/shared/build-info.js','export const databaseSchemaVersion=15;');writeFileSync('dist/client/index.html','<title>ORE</title>');
+ if (process.argv.includes('build')) {
+  for (const file of ${JSON.stringify(knowledgeInputs)}) require('node:fs').accessSync(file);
+  for (const directory of ['dist/guide', 'dist/server/knowledge']) {
+   mkdirSync(directory, {recursive:true});
+   writeFileSync(directory+'/index.json','{}');
+  }
+ }
 }`);
   zip(join(root,'toolkit'),join(root,'toolkit.zip'));
   const digest = createHash('sha256').update(readFileSync(join(root,'toolkit.zip'))).digest('hex');
@@ -80,7 +88,8 @@ if(process.argv.includes('ci')||process.argv.includes('build')){
     writeFileSync(join(source,'scripts/release/build-windows.mjs'),`import {createRequire} from 'node:module';process.argv.push('build');createRequire(import.meta.url)(${JSON.stringify(join(runtimeRoot,'node_modules/npm/bin/npm-cli.js'))});`);
     writeFileSync(join(source,'scripts/release/runtime.conf'),`ORE_NODE_VERSION=${process.versions.node}\n`);
     writeFileSync(join(source,'scripts/release/node-SHASUMS256.txt'),`${digest}  node-v${process.versions.node}-win-x64.zip\n`);
-    for(const path of ['src','public','migrations','docs'])mkdirSync(join(source,path));
+    for(const path of ['src','public','migrations','docs/guide'])mkdirSync(join(source,path),{recursive:true});
+    for(const path of knowledgeInputs)writeFileSync(join(source,path),'Synthetic topic');
     cpSync(resolve('tests/support/starter-chat-storage.ts'), join(source, 'tests/support/starter-chat-storage.ts'));
     for(const path of ['tsconfig.json','tsconfig.server.json','vite.config.ts','vitest.config.ts','playwright.config.ts','index.html','LICENSE','docs/RELEASES.md','package-lock.json','migrations/0014_library_sorting.sql'])writeFileSync(join(source,path),'');
     writeFileSync(join(source,'package.json'),'{"type":"module"}');

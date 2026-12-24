@@ -93,11 +93,17 @@ The pinned [Node 24 platform contract](https://github.com/nodejs/node/blob/v24.1
 2. Read the sharing notice, review **Agent permissions** and enable **Enable ChatGPT access**. The [local operator contract](../CONCEPTS.md#chatgpt-as-a-local-operator) covers provider charges and what happens when you disable access.
 3. Choose **Connect to ChatGPT** and install **ORE** in the desktop app. Start a new local conversation and ask `@ORE list my chats`. Keep the ORE server running. You can close the browser.
 
+<!-- ore:fact operator.reconnect -->
+
 If ORE restarts while the conversation stays open, the next request reconnects once ORE is running with access enabled. Requests made while offline are never queued for later execution. If a call lost its reply, check the saved branch or operation before retrying. A generation may already have started. If the desktop client has already lost its stdio transport (`Transport closed`), it must launch the updated bridge once. Restarting ORE alone cannot revive a terminated bridge.
+
+<!-- ore:end -->
 
 The link uses the desktop app’s [local plugin link format](https://learn.chatgpt.com/docs/app/commands). If the link does not open the plugin, expand **Manual setup**. In a desktop client with [local MCP support](https://learn.chatgpt.com/docs/extend/mcp?surface=app), add a STDIO server named `ore`, copy the command and argument into their separate fields, save and restart the client. Repeat setup if moving the installation changes those paths. Client policies and confirmation prompts still apply. No public URL or tunnel is needed.
 
 ## Phone access over HTTPS
+
+<!-- ore:fact phone.access -->
 
 1. On the desktop, sign in to ORE at its local address. Open **Settings → Access → Phone access** and select **Turn on phone access**. To prepare the phone before enabling access, open **Prepare a phone while access is off** and choose **Create certificate**.
 2. Under **Set up a new phone**, download the ORE root certificate and transfer it directly to the phone, for example over USB. On iPhone, install the certificate profile and enable full trust for the ORE root under **Settings → General → About → Certificate Trust Settings**. On Android, search Settings for **Install a certificate**, choose the **CA certificate** option and select the file. [Apple certificate trust instructions](https://support.apple.com/en-us/102390)
@@ -105,7 +111,15 @@ The link uses the desktop app’s [local plugin link format](https://learn.chatg
 
 The desktop generates a dedicated CA for each installation. Ordinary server certificate renewals and IP changes use that same root. Upgrading from a plaintext-LAN release requires signing in again on both the desktop and phone. Replace any old HTTP bookmark with the HTTPS address.
 
-The directory `<database>.lan.json.tls` contains the private issuing identity. When moving a stopped installation, keep it with the LAN settings, the bookmark file and any `<database>.lan.json.rotation` recovery file, under the owner's filesystem permissions. Portable content backups omit it. Only the downloaded public `.crt` belongs on a phone. Use **Certificate details** on the desktop to replace the authority. Remove the old root from each paired phone and install the replacement. Deleting the authority also turns off LAN access across restarts. Create a new certificate before enabling it again. The desktop loopback listener remains available for recovery.
+<!-- ore:end -->
+
+The directory `<database>.lan.json.tls` contains the private issuing identity. When moving a stopped installation, keep it with the LAN settings, the bookmark file and any `<database>.lan.json.rotation` recovery file, under the owner's filesystem permissions.
+
+<!-- ore:fact phone.certificate -->
+
+Portable content backups omit the private issuing identity. Only the downloaded public `.crt` belongs on a phone. Use **Certificate details** on the desktop to replace the authority. Remove the old root from each paired phone and install the replacement. Deleting the authority also turns off LAN access across restarts. Create a new certificate before enabling it again. The desktop loopback listener remains available for recovery.
+
+<!-- ore:end -->
 
 On Windows, **Can’t connect? → Windows firewall troubleshooting** shows the current address and TCP port to check in the inbound rule for ORE’s runtime. Scope the rule to the phone’s Wi-Fi address on the trusted Private network. [Windows network profiles](https://support.microsoft.com/en-gb/windows/experience/connectivity-networking/essential-network-settings-and-tasks-in-windows), [Windows Firewall rules](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure)
 

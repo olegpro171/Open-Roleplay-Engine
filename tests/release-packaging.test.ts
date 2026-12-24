@@ -8,18 +8,22 @@ import { createInterface } from 'node:readline';
 import { createHistoricalStory, releaseServer } from './support/release-server.js';
 
 const directories: string[] = [];
+const knowledgeArtifacts = ['dist/guide/index.json', 'dist/server/knowledge/index.json'];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
 function fixture(homeName = 'home', includeSqlite = false) {
   const root = mkdtempSync(join(tmpdir(), 'ORE artifact-история-')); directories.push(root);
   const work = join(root, 'work'), home = join(root, homeName), notices = join(root, 'notices');
   mkdirSync(home); mkdirSync(join(home, 'cache')); mkdirSync(join(home, 'app')); mkdirSync(notices); writeFileSync(join(notices, 'LICENSE'), 'Synthetic notice');
-  for (const directory of ['dist/client/assets', 'dist/server/server', 'dist/server/shared', 'migrations', 'node_modules/.bin', 'node_modules/pkg', 'docs', 'scripts']) mkdirSync(join(work, directory), { recursive: true });
+  for (const directory of ['dist/client/assets', 'dist/server/server', 'dist/server/shared', 'dist/guide', 'dist/server/knowledge', 'migrations', 'node_modules/.bin', 'node_modules/pkg', 'docs/guide', 'scripts']) mkdirSync(join(work, directory), { recursive: true });
   cpSync(resolve('scripts/release'), join(work, 'scripts/release'), { recursive: true });
   writeFileSync(join(work, 'scripts/release/native-smoke.mjs'), '// Native loading is covered by the real packaged smoke; this isolates staging.');
   writeFileSync(join(work, 'package.json'), JSON.stringify({ type: 'module', version: '0.1.0' })); writeFileSync(join(work, 'package-lock.json'), '{}');
   writeFileSync(join(work, 'dist/server/shared/build-info.js'), 'export const databaseSchemaVersion = 13;');
   writeFileSync(join(work, 'dist/server/server/main.js'), releaseServer); writeFileSync(join(work, 'dist/server/server/picture-worker.js'), '');
   writeFileSync(join(work, 'dist/client/index.html'), '<title>ORE</title>'); writeFileSync(join(work, 'dist/client/assets/app.js'), 'Synthetic asset');
+  writeFileSync(join(work, 'dist/guide/index.json'), JSON.stringify({ title: 'Lorebooks' }));
+  writeFileSync(join(work, 'dist/server/knowledge/index.json'), JSON.stringify({ title: 'Lorebooks', actions: ['inspect_lore'] }));
+  writeFileSync(join(work, 'docs/guide/AGENTS.md'), 'Source-only authoring rules');
   writeFileSync(join(work, 'migrations/0014_library_sorting.sql'), '-- Synthetic migration');
   writeFileSync(join(work, 'docs/RELEASES.md'), 'Synthetic current startup and recovery instructions');
   writeFileSync(join(work, 'LICENSE'), 'Synthetic project license');
@@ -39,6 +43,16 @@ function fixture(homeName = 'home', includeSqlite = false) {
   const application = join(home, 'app', id);
   return { root, work, home, application, install };
 }
+
+it.each(knowledgeArtifacts)('keeps the selected build if a new release lacks %s', path => {
+  const f = fixture(), previous = readFileSync(join(f.home, 'current'), 'utf8');
+  rmSync(join(f.work, path));
+  const result = f.install('c'.repeat(40), '--release');
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain(path);
+  expect(readFileSync(join(f.home, 'current'), 'utf8')).toBe(previous);
+  expect(readFileSync(join(f.application, path), 'utf8')).toContain('Lorebooks');
+});
 
 it('lists the staged build through the installed recovery command', () => {
   const windows = process.platform === 'win32';
@@ -240,6 +254,11 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     const extracted = join(f.root, 'extracted'); mkdirSync(extracted);
     expect(spawnSync('tar', ['-xzf', join(output, archive), '-C', extracted]).status).toBe(0);
     const payload = join(extracted, readdirSync(extracted)[0]);
+    const app = join(payload, 'app', readFileSync(join(payload, 'current'), 'utf8').split('\n')[0]);
+    for (const file of knowledgeArtifacts) {
+      expect(readFileSync(join(app, file))).toEqual(readFileSync(join(f.work, file)));
+    }
+    expect(existsSync(join(app, 'docs/guide'))).toBe(false);
     expect(readFileSync(join(payload, 'README.md'), 'utf8')).toBe('Synthetic current startup and recovery instructions');
     expect(readFileSync(join(payload, 'LICENSE'), 'utf8')).toBe('Synthetic project license');
     expect(readFileSync(join(f.application, 'LICENSE'), 'utf8')).toBe('Synthetic project license');
@@ -249,7 +268,7 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
       expect(statSync(join(payload, directory)).mode & 0o777).toBe(0o700);
     }
     expect(readFileSync(join(f.application, 'node_modules/.bin/example'), 'utf8')).toBe('');
-    expect(readFileSync(join(payload, 'app', readFileSync(join(f.home, 'current'), 'utf8').split('\n')[0], 'node_modules/.bin/example'), 'utf8')).toBe('');
+    expect(readFileSync(join(app, 'node_modules/.bin/example'), 'utf8')).toBe('');
   });
   it('packages an installation without a root supervisor and recovers using its exported toolkit', () => {
     const f = fixture();
@@ -296,8 +315,8 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
     expect(output).toContain(`Starting ORE (commit ${'a'.repeat(40)})`);
     expect(output).not.toContain('roleplay-engine@');
   });
-  it('refuses modified assets during startup and artifact export, before starting a database', () => {
-    const f = fixture(); writeFileSync(join(f.application, 'dist/client/assets/app.js'), 'unexpected modification');
+  it.each(['dist/client/assets/app.js', ...knowledgeArtifacts])('refuses modified %s during startup and artifact export, before starting a database', path => {
+    const f = fixture(); writeFileSync(join(f.application, path), 'unexpected modification');
     const start = spawnSync(process.execPath, [join(f.application, 'scripts/release/portable-launch.mjs'), f.home], { encoding: 'utf8' });
     expect(start.status).toBe(1); expect(start.stderr).toContain('Application asset differs from its manifest');
     expect(readdirSync(join(f.home, 'data'))).toEqual(['PRIVATE']);

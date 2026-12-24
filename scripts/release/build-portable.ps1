@@ -66,7 +66,8 @@ try {
     $env:npm_config_ignore_scripts = 'true'
     $env:SHARP_IGNORE_GLOBAL_LIBVIPS = '1'
     $work = Join-Path $stage 'source'
-    $inputs = @('package.json','package-lock.json','tsconfig.json','tsconfig.server.json','vite.config.ts','vitest.config.ts','playwright.config.ts','tests/support/starter-chat-storage.ts','index.html','src','public','migrations','scripts/release','LICENSE','docs/RELEASES.md')
+    $inputs = @('package.json','package-lock.json','tsconfig.json','tsconfig.server.json','vite.config.ts','vitest.config.ts','playwright.config.ts','tests/support/starter-chat-storage.ts','index.html','src','public','migrations','scripts/release','LICENSE',
+        'CONCEPTS.md','docs/COMPATIBILITY.md','docs/CONTEXT.md','docs/DATA.md','docs/RELEASES.md','docs/guide')
     $phaseStarted = $buildClock.ElapsedMilliseconds
     if ($Mode -eq 'Release') {
         $export = Join-Path $stage 'source.zip'

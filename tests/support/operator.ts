@@ -44,12 +44,13 @@ export async function connectOperator(setup: NonNullable<OperatorStatus['setup']
       write(method, params, id);
     });
   }
+  let initialization: unknown;
   try {
-    await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'ore-test', version: '1' } });
+    initialization = await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'ore-test', version: '1' } });
     write('notifications/initialized', {});
   } catch (error) { child.kill(); throw error; }
   return {
-    rpc,
+    rpc, initialization,
     async call(name: string, args: Record<string, unknown>) {
       const { content, isError } = result.parse(await rpc('tools/call', { name, arguments: args }));
       const text = content[0].text;

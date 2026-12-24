@@ -1,0 +1,659 @@
+{
+  "phrases": [
+    {
+      "topic": "overview",
+      "audience": "shared",
+      "en": [
+        "roleplay",
+        "story writing",
+        "getting started",
+        "where to put information",
+        "what is shared"
+      ],
+      "ru": [
+        "ролевая история",
+        "с чего начать",
+        "куда записывать различные виды информации",
+        "что общее для чатов"
+      ]
+    },
+    {
+      "topic": "chats",
+      "audience": "shared",
+      "en": [
+        "start a story",
+        "new roleplay",
+        "participants",
+        "change character",
+        "selected presets"
+      ],
+      "ru": [
+        "начать историю",
+        "создать продолжительную ролевую историю",
+        "участники",
+        "сменить персонажа",
+        "выбор пресетов"
+      ]
+    },
+    {
+      "topic": "branches",
+      "audience": "shared",
+      "en": [
+        "duplicate",
+        "alternate timeline",
+        "split story",
+        "different ending",
+        "find old messages",
+        "regular expression"
+      ],
+      "ru": [
+        "копия чата",
+        "развилка сюжета",
+        "другая концовка",
+        "найти старое сообщение",
+        "регулярное выражение"
+      ]
+    },
+    {
+      "topic": "turns",
+      "audience": "shared",
+      "en": [
+        "manual writing",
+        "write my own reply",
+        "swipes",
+        "undo",
+        "pending turn",
+        "unsent text",
+        "lost draft",
+        "edit message",
+        "delete last message"
+      ],
+      "ru": [
+        "ручной ввод",
+        "написать ответ за персонажа",
+        "свайпы",
+        "отмена правки",
+        "ожидает ответа",
+        "пропал черновик",
+        "изменить сообщение",
+        "удалить последнее сообщение"
+      ]
+    },
+    {
+      "topic": "generation",
+      "audience": "shared",
+      "en": [
+        "opening scene",
+        "continue reply",
+        "impersonate player",
+        "regenerate",
+        "repetitive responses",
+        "model repeats itself",
+        "previous swipes",
+        "interrupted",
+        "cancel"
+      ],
+      "ru": [
+        "начальная сцена",
+        "продолжить ответ",
+        "предложить ход игрока",
+        "перегенерация",
+        "повторяющиеся ответы модели",
+        "модель повторяется",
+        "одни и те же фразы",
+        "предыдущие варианты",
+        "отвечает одно и то же",
+        "зациклился",
+        "повторяет фразы",
+        "прервано",
+        "остановить"
+      ]
+    },
+    {
+      "topic": "prompts",
+      "audience": "shared",
+      "en": [
+        "model instructions",
+        "system prompt",
+        "writing style",
+        "marker",
+        "prompt order",
+        "macros",
+        "ignored instructions",
+        "repetitive answers",
+        "model speaks for me"
+      ],
+      "ru": [
+        "инструкции модели",
+        "системный промпт",
+        "стиль повествования",
+        "маркер",
+        "порядок блоков",
+        "макросы",
+        "модель игнорирует указания",
+        "модель пишет за меня",
+        "персонаж отвечает за меня",
+        "повторяющиеся ответы"
+      ]
+    },
+    {
+      "topic": "lorebooks",
+      "audience": "shared",
+      "en": [
+        "worldbuilding",
+        "world info",
+        "world facts",
+        "lore missing",
+        "entry not triggered",
+        "scan depth",
+        "recursion",
+        "token cap",
+        "regex"
+      ],
+      "ru": [
+        "книга мира",
+        "куда записать сведения о мире",
+        "правила мира",
+        "факты о мире",
+        "лор не срабатывает",
+        "запись не активируется",
+        "глубина сканирования",
+        "ключевые слова",
+        "ключи не работают",
+        "рекурсия",
+        "приоритет",
+        "лимит токенов"
+      ]
+    },
+    {
+      "topic": "characters",
+      "audience": "shared",
+      "en": [
+        "character personality",
+        "behavior",
+        "character sheet",
+        "scenario",
+        "first message",
+        "alternate openings"
+      ],
+      "ru": [
+        "описание персонажа",
+        "новый герой",
+        "характер героя",
+        "персонаж ведёт себя странно",
+        "сценарий",
+        "первое сообщение",
+        "варианты приветствия"
+      ]
+    },
+    {
+      "topic": "personas",
+      "audience": "shared",
+      "en": [
+        "my character",
+        "player identity",
+        "user name",
+        "who am I",
+        "SillyTavern personas"
+      ],
+      "ru": [
+        "мой персонаж",
+        "роль игрока",
+        "от чьего лица я играю",
+        "сыграть за другого героя",
+        "имя пользователя",
+        "описание игрока"
+      ]
+    },
+    {
+      "topic": "tags",
+      "audience": "shared",
+      "en": [
+        "organize characters",
+        "filter cards",
+        "embedded tags"
+      ],
+      "ru": [
+        "каталог персонажей",
+        "фильтры карточек",
+        "встроенные теги"
+      ]
+    },
+    {
+      "topic": "pictures",
+      "audience": "shared",
+      "en": [
+        "portrait",
+        "avatar",
+        "thumbnail",
+        "crop",
+        "PNG"
+      ],
+      "ru": [
+        "портрет",
+        "аватар",
+        "миниатюра",
+        "кадрирование",
+        "обложка карточки"
+      ]
+    },
+    {
+      "topic": "pins",
+      "audience": "shared",
+      "en": [
+        "keep exact dialogue",
+        "remember a promise",
+        "forgotten event",
+        "verbatim text",
+        "pinned messages"
+      ],
+      "ru": [
+        "запомнить обещание",
+        "персонаж забывает события",
+        "важное событие",
+        "сохранить диалог дословно",
+        "закрепить сообщение"
+      ]
+    },
+    {
+      "topic": "author-note",
+      "audience": "shared",
+      "en": [
+        "author note",
+        "scene direction",
+        "story pacing",
+        "plot stalled",
+        "plot stuck",
+        "scene tone",
+        "branch instructions"
+      ],
+      "ru": [
+        "указания для сцены",
+        "сюжет перестал развиваться",
+        "сюжет стоит на месте",
+        "история застряла",
+        "тон сцены",
+        "сценарное сопровождение истории"
+      ]
+    },
+    {
+      "topic": "guidance",
+      "audience": "shared",
+      "en": [
+        "learn from edits",
+        "style preferences",
+        "recurring mistakes",
+        "repeated corrections"
+      ],
+      "ru": [
+        "учитывать мои правки",
+        "предпочтения в стиле",
+        "одни и те же ошибки",
+        "постоянно исправляю ответы"
+      ]
+    },
+    {
+      "topic": "memory",
+      "audience": "shared",
+      "en": [
+        "long roleplay",
+        "long conversation",
+        "continuity",
+        "character forgets events",
+        "character forgot",
+        "lost context",
+        "recent history",
+        "maximum compression",
+        "fit input target",
+        "memory preset"
+      ],
+      "ru": [
+        "продолжительная ролевая история",
+        "длинный чат",
+        "персонаж забывает события",
+        "забыл прошлые события",
+        "модель забыла",
+        "не помнит",
+        "потерял нить",
+        "теряет контекст",
+        "сжатие истории",
+        "пресет памяти",
+        "подготовить память"
+      ]
+    },
+    {
+      "topic": "summaries",
+      "audience": "shared",
+      "en": [
+        "missing details",
+        "lost facts",
+        "archived turns",
+        "selected summary",
+        "manual corrections",
+        "extraction",
+        "promotion"
+      ],
+      "ru": [
+        "пропали детали",
+        "персонаж забыл событие",
+        "архивные ходы",
+        "активная сводка",
+        "исправление фактов",
+        "уровни памяти",
+        "саммари"
+      ]
+    },
+    {
+      "topic": "repair",
+      "audience": "shared",
+      "en": [
+        "changed message",
+        "outdated facts",
+        "contradiction",
+        "memory blocked",
+        "refusal filter"
+      ],
+      "ru": [
+        "изменил старое сообщение",
+        "противоречие",
+        "устаревшие факты",
+        "восстановить память",
+        "фильтр отказов",
+        "ремонт сводок"
+      ]
+    },
+    {
+      "topic": "budgets",
+      "audience": "shared",
+      "en": [
+        "context window",
+        "overflow",
+        "too many tokens",
+        "input target",
+        "output reservation",
+        "prompt too long"
+      ],
+      "ru": [
+        "окно контекста",
+        "переполнение",
+        "слишком много токенов",
+        "целевой размер входа",
+        "резерв ответа",
+        "запрос не помещается"
+      ]
+    },
+    {
+      "topic": "cache",
+      "audience": "shared",
+      "en": [
+        "cost",
+        "token prices",
+        "discount",
+        "cache misses",
+        "billing",
+        "expensive generation"
+      ],
+      "ru": [
+        "стоимость",
+        "цены на токены",
+        "скидка",
+        "кеширование",
+        "расходы",
+        "дорогие запросы",
+        "экономия токенов"
+      ]
+    },
+    {
+      "topic": "connections",
+      "audience": "shared",
+      "en": [
+        "API key",
+        "endpoint",
+        "base URL",
+        "ChatGPT plan",
+        "sign in",
+        "model list",
+        "change model",
+        "parameters",
+        "usage limit"
+      ],
+      "ru": [
+        "ключ API",
+        "адрес сервера",
+        "тариф ChatGPT",
+        "вход в аккаунт",
+        "список моделей",
+        "выбрать другую модель",
+        "параметры генерации",
+        "лимит запросов"
+      ]
+    },
+    {
+      "topic": "inspection",
+      "audience": "shared",
+      "en": [
+        "what the model sees",
+        "prompt peek",
+        "unexpected model behavior",
+        "debug",
+        "reasoning",
+        "compare responses"
+      ],
+      "ru": [
+        "что видит модель",
+        "нежелательное поведение модели",
+        "диагностика",
+        "рассуждения",
+        "сравнить ответы",
+        "почему модель отвечает так"
+      ]
+    },
+    {
+      "topic": "library",
+      "audience": "shared",
+      "en": [
+        "shared settings",
+        "restore defaults",
+        "update builtins",
+        "duplicate",
+        "delete record",
+        "affected chats"
+      ],
+      "ru": [
+        "общие настройки",
+        "восстановить шаблоны",
+        "обновление пресетов",
+        "дубликат",
+        "удаление записи",
+        "затронутые чаты"
+      ]
+    },
+    {
+      "topic": "transcripts",
+      "audience": "shared",
+      "en": [
+        "JSONL",
+        "SillyTavern",
+        "transfer chat",
+        "saved conversation"
+      ],
+      "ru": [
+        "перенести чат",
+        "загрузить историю",
+        "выгрузить диалог"
+      ]
+    },
+    {
+      "topic": "appearance",
+      "audience": "shared",
+      "en": [
+        "theme",
+        "text size",
+        "highlight dialogue",
+        "speaker names",
+        "inline images",
+        "usage display"
+      ],
+      "ru": [
+        "тема оформления",
+        "размер шрифта",
+        "подсветка диалогов",
+        "имена собеседников",
+        "картинки в тексте",
+        "счётчик токенов"
+      ]
+    },
+    {
+      "topic": "settings",
+      "audience": "shared",
+      "en": [
+        "bookmark",
+        "default model",
+        "preset language",
+        "keyboard shortcut",
+        "send with Enter"
+      ],
+      "ru": [
+        "закладка",
+        "модель по умолчанию",
+        "язык шаблона",
+        "горячие клавиши",
+        "отправка по Enter"
+      ]
+    },
+    {
+      "topic": "operator",
+      "audience": "shared",
+      "en": [
+        "MCP",
+        "ChatGPT Desktop",
+        "agent access",
+        "manage story",
+        "paid calls",
+        "reconnect",
+        "privacy"
+      ],
+      "ru": [
+        "агент",
+        "поручить агенту сценарное сопровождение истории",
+        "доступ ChatGPT",
+        "права",
+        "платные запросы",
+        "переподключение"
+      ]
+    },
+    {
+      "topic": "data",
+      "audience": "shared",
+      "en": [
+        "restore backup",
+        "password",
+        "export all",
+        "erase data",
+        "overwrites",
+        "sessions"
+      ],
+      "ru": [
+        "восстановить данные",
+        "пароль",
+        "бэкап",
+        "сохранить всё",
+        "удалить всё",
+        "перезапись",
+        "сеансы"
+      ]
+    },
+    {
+      "topic": "phone",
+      "audience": "shared",
+      "en": [
+        "LAN",
+        "Wi-Fi",
+        "iPhone",
+        "Android",
+        "QR code",
+        "untrusted certificate",
+        "cannot connect"
+      ],
+      "ru": [
+        "локальная сеть",
+        "смартфон",
+        "QR-код",
+        "недоверенный сертификат",
+        "телефон не подключается"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "query": "Как создать продолжительную ролевую историю?",
+      "topic": "memory",
+      "top": 3
+    },
+    {
+      "query": "Как поручить агенту сценарное сопровождение истории?",
+      "topic": "operator",
+      "top": 3
+    },
+    {
+      "query": "Куда записывать различные виды информации?",
+      "topic": "overview",
+      "top": 3
+    },
+    {
+      "query": "Почему персонаж забывает события?",
+      "topic": "memory",
+      "top": 3
+    },
+    {
+      "query": "Модель забыла, о чём мы говорили",
+      "topic": "memory",
+      "top": 3
+    },
+    {
+      "query": "Собеседник не помнит нашу встречу",
+      "topic": "memory",
+      "top": 3
+    },
+    {
+      "query": "Почему сюжет перестал развиваться?",
+      "topic": "author-note",
+      "top": 3
+    },
+    {
+      "query": "Как бороться с повторяющимися ответами модели?",
+      "topic": "prompts",
+      "top": 3
+    },
+    {
+      "query": "Как диагностировать нежелательное поведение модели?",
+      "topic": "inspection",
+      "top": 3
+    },
+    {
+      "query": "Как закрепить сообщение?",
+      "topic": "pins",
+      "top": 3
+    },
+    {
+      "query": "Why does the character forget things?",
+      "topic": "memory",
+      "top": 3
+    },
+    {
+      "query": "The model keeps repeating itself",
+      "topic": "generation",
+      "top": 3
+    },
+    {
+      "query": "What does the model see?",
+      "topic": "inspection",
+      "top": 3
+    },
+    {
+      "query": "Почему лор не срабатывает?",
+      "topic": "lorebooks",
+      "top": 1
+    }
+  ]
+}

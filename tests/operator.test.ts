@@ -59,6 +59,45 @@ async function connect(permissions?: Partial<OperatorPermissions>) {
   return client;
 }
 
+test('a read-only desktop agent discovers knowledge, follows search results to facts and gets live action schemas', async () => {
+  const client = await connect({ edit: false });
+  expect(client.initialization).toMatchObject({ instructions: expect.stringMatching(/ore_help.*search.*topic.*fact/i) });
+  expect(await client.rpc('tools/list', {})).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({
+    name: 'ore_help', description: expect.stringMatching(/search.*topic.*fact/i),
+    inputSchema: expect.objectContaining({ properties: {
+      action: expect.anything(), kind: expect.anything(), list: expect.anything(),
+      search: expect.anything(), topic: expect.anything(), fact: expect.anything(),
+    } }),
+  })]) });
+  const help = async (args: Record<string, unknown>) => client.call('ore_help', args);
+  const original = await help({});
+  expect(original.value).toMatchObject({ epoch: 'initial', permissions: { edit: false },
+    tools: { ore_read: expect.arrayContaining(['inspect_lore']), ore_edit: expect.arrayContaining(['create_record']) } });
+  expect(original.value).not.toHaveProperty('facts');
+  const results = await help({ search: 'lorebooks' });
+  const { topic, title } = z.object({ results: z.array(z.object({ topic: z.string(), title: z.string().min(1) })) })
+    .parse(results.value).results[0];
+  expect(topic).toBe('lorebooks');
+  expect((await help({ list: 'topics' })).value).toMatchObject({ topics: expect.arrayContaining([expect.objectContaining({ topic, title })]) });
+  const details = await help({ topic });
+  expect(details.value).not.toHaveProperty('language');
+  expect(details.value).toMatchObject({ topic, title, actions: expect.arrayContaining(['inspect_lore']),
+    facts: expect.arrayContaining([expect.objectContaining({ id: 'lorebooks.scan' })]) });
+  expect((await help({ fact: 'lorebooks.scan' })).value).toMatchObject({
+    fact: { id: 'lorebooks.scan', source: 'docs/COMPATIBILITY.md', content: expect.any(String) },
+  });
+  expect((await help({ action: 'inspect_lore' })).value).toMatchObject({
+    tool: 'ore_read', requiredArguments: ['chatId'], input: { properties: { draft: { type: 'string' } } },
+  });
+  expect((await help({ action: 'create_record', kind: 'lorebooks' })).value).toMatchObject({
+    tool: 'ore_edit', requiredPermissions: ['edit'], input: { properties: { kind: { const: 'lorebooks' } } },
+  });
+  expect(await help({ topic, action: 'send' })).toMatchObject({ isError: true, value: { code: 'ambiguous_help' } });
+  expect(await help({ fact: 'no.such.fact' })).toMatchObject({ isError: true, value: { code: 'unknown_fact' } });
+  expect(await help({ action: 'unknown' })).toMatchObject({ isError: true, value: { code: 'unknown_action' } });
+  expect((await status()).history).toEqual([]);
+});
+
 test('only local owners can enable the connector, and revocation blocks existing and newly launched clients', async () => {
   const initial = await status();
   expect(initial).toEqual({ settings: { enabled: false, permissions: standardOperatorPermissions }, revision: 0, setup: null, history: [] });

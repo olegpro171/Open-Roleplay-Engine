@@ -116,6 +116,16 @@ The final report should state the outcome, relevant checks actually run and thei
 
 ## What belongs in documentation
 
+### Shared documentation and MCP knowledge
+
+Write ORE knowledge documents in English only. The MCP agent answers in the user's language. Maintain the application's separate interface localization contract.
+
+Development agents own technical contracts, their published fact boundaries, feature and action names, the MCP protocol, indexing, ranking, catalog validation and builds. Keep each fact in its owning contract. When behavior changes, update the marked passage, check related actions and factory definitions, run `npm run knowledge:check` and review `npm run knowledge:impact` against the starting revision. Report affected editorial material and search bindings to the owner for review. Technical tests may check actual identifiers and feature labels. Test ranking and multilingual phrase matching with isolated fixtures.
+
+Guide authors own practical articles, additional MCP instructions and the complete editorial search catalog, including English and Russian queries, synonyms, problem-to-topic mappings, search recommendations and relevance checks. This includes bindings to technical topics without articles. Obtain the project owner's explicit approval for the exact changes before creating, editing, moving, publishing, withdrawing or deleting any of these materials, including review entries, examples and links. A development task alone grants no editorial authority. Keep practical associations out of code, technical facts and technical test expectations. Follow [guide ownership](docs/guide/AGENTS.md) and the [authoring reference](docs/guide/AUTHORING.md). Developer instructions, authoring documentation, unapproved mappings and relevance checks stay outside both published indexes.
+
+### Maintaining the contracts
+
 Document a fact when a future maintainer needs it to make a product decision, preserve a user-visible or safety guarantee, or perform an installation, release or recovery procedure. Record the rationale when the implementation alone leaves it unclear. For example, “restart requires explicit retry before another paid model call” should survive a different implementation. The coordinator and its tests can answer how interruption is detected. A feature change can be complete with code and tests alone when the documented contract still holds.
 
 Give each rule one home. Use CONCEPTS.md for accepted behavior and open decisions, IMPLEMENTATION.md for module ownership and cross-module workflows, README.md for contributor setup, and the existing focused contract for detailed policy. If one module, schema or test answers the question, inspect it directly. Link to it when it would be hard to find. Keep current defaults, preset names, field inventories and screen layouts in their owning sources. Include an exact value or UI step when someone needs it for compatibility or to carry out a procedure.
