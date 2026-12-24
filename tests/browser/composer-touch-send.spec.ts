@@ -211,7 +211,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
 
     // Explicit keyboard focus and native button activation remain available.
     await page.request.post('/__test/mode', { data: { mode: 'normal' } });
-    // Story reserves plain Tab for the composer. Space activates the explicitly focused Send button.
+    // Tab stays in place. Space activates the explicitly focused Send button.
     await input.press('Tab');
     await expect(input).toBeFocused();
     await send.focus();

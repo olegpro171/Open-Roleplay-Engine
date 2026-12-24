@@ -66,7 +66,7 @@ test('memory opens again without duplicate reads and guards unsaved settings on 
   await expect(target).toHaveValue('20000');
   expect(reads).toHaveLength(2);
   await target.fill('19000');
-  await target.press('Tab');
+  await target.blur();
   await page.keyboard.press('Escape');
   const warning = page.getByRole('dialog', { name: 'Leave editor?' });
   await warning.getByRole('button', { name: 'Go back' }).click();

@@ -72,6 +72,7 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', pl
       ? document.activeElement : null;
     if (!editor) initialFocus.focus({ preventScroll: true });
     const editorKey = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -154,8 +155,6 @@ export function ActionMenu({ label, disabled, revision = null, align = 'end', pl
           event.stopPropagation();
           restorePopupFocusAfterEscape(trigger.current, openedWith.current);
           close();
-        } else if (event.key === 'Tab') {
-          close(true);
         } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
           event.preventDefault();
           const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));

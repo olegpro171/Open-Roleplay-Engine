@@ -14,4 +14,10 @@ trackPopupInput();
 trackPressedControls();
 trackTextUndo();
 
+// Let editors handle text commands such as JSON indentation before suppressing
+// the browser's forward and reverse focus traversal. Leave OS shortcuts alone.
+window.addEventListener('keydown', event => {
+  if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) event.preventDefault();
+});
+
 createRoot(document.getElementById('root')!).render(<React.StrictMode><LocalizationStartup /><RequiredFieldPrompts><ConfirmationProvider><App /></ConfirmationProvider></RequiredFieldPrompts></React.StrictMode>);

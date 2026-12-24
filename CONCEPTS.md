@@ -42,6 +42,7 @@ A turn has a stable identity, a player part and an assistant part. Completion is
 
 <!-- ore:fact settings.keyboard -->
 
+- ORE disables Tab and Shift+Tab focus navigation, including on sign-in, in Story and in dialogs. The custom request JSON editor can still use Tab for indentation. Browser focus, local drafts, popup state and visual layout are outside the saved-state operator's scope.
 - When modified Enter is selected in Chat behavior, Cmd/Ctrl+Enter sends the draft or selected Impersonate suggestion from Story without composer focus. Plain Enter follows the focused control. The keyboard shortcuts for Continue and Save edit apply in the composer.
 
 <!-- ore:end -->

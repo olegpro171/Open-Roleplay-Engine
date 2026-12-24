@@ -1,13 +1,14 @@
 import { Icon } from '../Icon';
 import { openModal } from './dialog-focus';
 import { ModalDialog } from './ModalDialog';
+import { DialogActions } from './DialogActions';
 import { formatMessage, LocalizedError, t, message as msg, useLocale } from '../../localization/localization';
 import type { LocalizedMessage } from '../../../shared/localization';
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 type ConfirmationText = string | LocalizedMessage;
-export type ConfirmationCopy = { title: ConfirmationText; message: ConfirmationText; actionLabel: ConfirmationText; confirmOnEnter?: true };
+export type ConfirmationCopy = { title: ConfirmationText; message: ConfirmationText; actionLabel: ConfirmationText; confirmOnEnter?: true; preview?: ReactNode };
 type Confirmation = ConfirmationCopy & { tone?: 'warning'; cancelLabel?: ConfirmationText; details?: ReactNode; returnFocus?: HTMLElement; onConfirm: () => void };
 type Request = Confirmation & { owner: symbol };
 type ConfirmationControl = { open: (request: Request) => void; dismiss: (owner: symbol) => void };
@@ -59,29 +60,23 @@ export function ConfirmationDialog({ request, cancel, confirm }: { request: Omit
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const confirmButton = useRef<HTMLButtonElement>(null);
   const title = useId(), description = useId();
   useLayoutEffect(() => openModal(dialog.current, request.returnFocus), []);
-  return createPortal(<ModalDialog ref={dialog} className="confirmation-dialog" data-tone={request.tone} aria-labelledby={title} aria-describedby={description} onDismiss={cancel} onKeyDown={event => {
+  return createPortal(<ModalDialog ref={dialog} className="confirmation-dialog decision-dialog" data-tone={request.tone} aria-labelledby={title} aria-describedby={description} onDismiss={cancel} onKeyDown={event => {
     if (request.confirmOnEnter && event.key === 'Enter' && event.target !== cancelButton.current) {
       event.preventDefault();
       if (!event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229
         && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) confirm();
-      return;
     }
-    if (event.key !== 'Tab') return;
-    // Keep keyboard traversal on the two choices, including at the modal boundaries.
-    event.preventDefault();
-    const active = document.activeElement;
-    let next: HTMLButtonElement | null;
-    if (active === cancelButton.current) next = confirmButton.current;
-    else if (active === confirmButton.current) next = cancelButton.current;
-    else next = event.shiftKey ? confirmButton.current : cancelButton.current;
-    next?.focus();
   }}>
     <h2 id={title} className="dialog-notice-title"><Icon name="ErrorOutline" />{formatMessage(request.title)}</h2>
-    <p id={description}>{formatMessage(request.message)}</p>
-    {request.details}
-    <div className="actions"><button type="button" ref={cancelButton} className="secondary" onClick={cancel}>{request.cancelLabel ? formatMessage(request.cancelLabel) : t("character_import.cancel")}</button><button type="button" ref={confirmButton} className={request.tone ?? 'danger'} onClick={confirm} aria-keyshortcuts={request.confirmOnEnter ? 'Enter' : undefined}>{formatMessage(request.actionLabel)}</button></div>
+    <div className="dialog-scroll">
+      {request.preview}
+      <p id={description}>{formatMessage(request.message)}</p>
+      {request.details}
+    </div>
+    <DialogActions cancel={<button type="button" ref={cancelButton} className="secondary" onClick={cancel}>{request.cancelLabel ? formatMessage(request.cancelLabel) : t("character_import.cancel")}</button>}>
+      <button type="button" className={request.tone ?? 'danger'} onClick={confirm} aria-keyshortcuts={request.confirmOnEnter ? 'Enter' : undefined}>{formatMessage(request.actionLabel)}</button>
+    </DialogActions>
   </ModalDialog>, document.body);
 }

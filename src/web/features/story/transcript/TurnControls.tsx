@@ -7,6 +7,7 @@ import { ActionMenu } from '../../../ui/controls/ActionMenu';
 import { Icon } from '../../../ui/Icon';
 import { ReasoningDialog, type ReasoningProps } from './Reasoning';
 import { ResponseVariants } from './ResponseVariants';
+import { useTurnLayout } from './useTurnLayout';
 import { TurnActionButton } from './TurnActionButton';
 
 export function TurnControls({ latest, turn, revision, transcriptFrame, locked, editing, inputVisible, action, regenerateShortcut, continuing, reasoning, select, edit, remove, fork, pin, write }: {
@@ -42,7 +43,9 @@ export function TurnControls({ latest, turn, revision, transcriptFrame, locked, 
   const input = inputVisible && !locked && !editing ? () => edit('user') : undefined;
   const response = turn.complete && !locked && !editing ? () => edit('assistant') : undefined;
   useStoryCommands(latest, { regenerate: regenerateShortcut && regenerate, guided, input, response, remove: locked ? undefined : remove }, 'turn');
-  return <div className="turn-controls" role="group" aria-label={t("turn_controls.turn_controls")}>
+  const { controls, labels, pinInMenu } = useTurnLayout(Boolean(action), inputVisible, Boolean(pin));
+  const pinLabel = t(turn.pinned ? 'pins.unpin' : 'pins.pin');
+  return <div ref={controls} className="turn-controls" data-labels={labels} role="group" aria-label={t("turn_controls.turn_controls")}>
     <ResponseVariants turn={turn} locked={locked || editing} select={select}
       generatingVersion={action?.kind === 'cancel' && !continuing}
       regenerate={regenerate} regenerateShortcut={regenerateShortcut} />
@@ -52,12 +55,14 @@ export function TurnControls({ latest, turn, revision, transcriptFrame, locked, 
         onClick={action.options ? guided : action.run} />}
       {inputVisible && <TurnActionButton {...storyShortcutProps(latest ? 'input' : undefined)} action="input" label={t("turn_controls.edit_input")} disabled={!input} onClick={input} />}
       <TurnActionButton {...storyShortcutProps(latest ? 'response' : undefined)} action="response" label={t("turn_controls.edit_response")} disabled={!response} onClick={response} />
-      {pin && <TurnActionButton action={turn.pinned ? 'unpin' : 'pin'} label={t(turn.pinned ? 'pins.unpin' : 'pins.pin')}
+      {pin && !pinInMenu && <TurnActionButton action={turn.pinned ? 'unpin' : 'pin'} label={pinLabel}
         disabled={locked || editing || pin.disabled} onClick={pin.toggle} />}
       <ActionMenu label={t('turn_controls.more_actions')} disabled={locked && !reasoning} revision={revision} focusMode="panel"
         bottomBoundaryRef={transcriptFrame}>
         {reasoning && <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
           onClick={() => setInspectedGeneration(reasoning.generationId)}><Icon name="LightBulb" />{t('reasoning.show_reasoning')}</button>}
+        {pin && pinInMenu && <button type="button" className="secondary" role="menuitem" tabIndex={-1}
+          disabled={locked || editing || pin.disabled} onClick={pin.toggle}><Icon name={turn.pinned ? 'Bookmark' : 'BookmarkOutline'} />{pinLabel}</button>}
         {fork && <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
           disabled={locked || editing || fork.disabled} onClick={fork.open}><Icon name="GitBranch" />{t('branches.fork')}</button>}
         <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"

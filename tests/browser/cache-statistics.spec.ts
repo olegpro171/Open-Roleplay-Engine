@@ -106,7 +106,7 @@ test('reviews cache accuracy and resets only the confirmed Connection history, p
       await expect(dialog).toContainText('“Lantern” (synthetic-roleplay)');
       await expect(dialog.getByRole('heading')).toBeFocused();
       await page.keyboard.press('Tab');
-      await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+      await expect(dialog.getByRole('heading')).toBeFocused();
       await expect(accept).toBeInViewport();
       await dialog.screenshot({ path: testInfo.outputPath(`confirm-${theme}-${width}.png`), animations: 'disabled' });
       await page.keyboard.press('Escape');

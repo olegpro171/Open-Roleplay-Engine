@@ -100,8 +100,8 @@ test('searches every library, preserves the query through editing, and combines 
   await expect(filters.getByText('No tags match your search.')).toBeVisible();
   await tagSearch.press('Tab');
   const clearTags = filters.getByRole('button', { name: 'Clear search', exact: true });
-  await expect(clearTags).toBeFocused();
-  await page.keyboard.press('Enter');
+  await expect(tagSearch).toBeFocused();
+  await clearTags.press('Enter');
   await expect(tagSearch).toBeFocused();
   await expect(tagSearch).toHaveValue('');
   await page.getByRole('checkbox', { name: /Library search tag/ }).check();

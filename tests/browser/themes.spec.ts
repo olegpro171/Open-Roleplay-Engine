@@ -60,7 +60,7 @@ test('pins the offered app icon across live theme changes and reloads, and resum
   await page.route(`**${path}`, route => route.request().method() === 'PUT' && fail
     ? route.fulfill({ status: 503, json: { message: 'Synthetic icon preference save failure' } }) : route.continue());
   await theme.press('Tab');
-  await expect(follow).toBeFocused();
+  await expect(theme).toBeFocused();
   await follow.press('Space');
   const saveFailure = page.getByRole('alert').filter({ hasText: 'Synthetic icon preference save failure' });
   await expect(saveFailure).toBeVisible();

@@ -47,6 +47,10 @@ test('keeps branch order when switching and shows the last message of each branc
   await expect(fork.getByLabel('Название ветки')).toHaveValue('От хода 2');
   await fork.getByRole('button', { name: 'Создать ветку', exact: true }).click();
   await expect(fork).toHaveCount(0);
+  const selected = page.getByRole('status').filter({ hasText: 'Выбрана ветка «От хода 2»' });
+  await expect(selected).toBeInViewport();
+  await page.clock.fastForward(5000);
+  await expect(selected).toHaveCount(0);
   await expect(page.getByText('Tower', { exact: true })).toHaveCount(0);
   const open = page.getByRole('button', { name: 'Ветки чата', exact: true });
   await open.click();
@@ -69,6 +73,7 @@ test('keeps branch order when switching and shows the last message of each branc
   await expect(manager).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 850 });
   await titles.first().click();
+  await expect(page.getByRole('status').filter({ hasText: 'Выбрана ветка' })).toHaveCount(0);
   await expect(page.getByText('Tower', { exact: true })).toBeVisible();
   await open.click();
   await expect(titles).toHaveText(['Основная', oldName, 'От хода 2']);
@@ -301,7 +306,7 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
       await expect(warning.getByText('Copy of lighthouse', { exact: false })).toBeVisible();
       await expect(confirmDelete).toBeInViewport();
       await page.keyboard.press('Tab');
-      await expect(cancelDelete).toBeFocused();
+      await expect(warning.getByRole('heading')).toBeFocused();
       await warning.screenshot({ path: testInfo.outputPath(`delete-branch-${theme}-${width}.png`) });
       if (width === 1280) await page.keyboard.press('Escape');
       else await cancelDelete.click();

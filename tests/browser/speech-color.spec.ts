@@ -274,13 +274,11 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   const apply = picker.getByRole('button', { name: 'Apply color', exact: true });
   await expect(picker.getByRole('heading', { level: 2 })).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(hue).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(saturation).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(lightness).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(hex).toBeFocused();
+  await expect(picker.getByRole('heading', { level: 2 })).toBeFocused();
+  for (const control of [hue, saturation, lightness, hex]) {
+    await control.press('Tab');
+    await expect(control).toBeFocused();
+  }
   await expect(page.locator('input[type=color]')).toHaveCount(0);
   await expect(hex).toHaveValue('#a8c9f0');
   await expect(personaSpeech).toHaveCSS('color', 'rgb(168, 201, 240)');
@@ -302,7 +300,7 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await expect(picker.getByRole('alert')).toHaveText('Use a six-digit hex color.');
   await picker.getByRole('button', { name: 'Cancel', exact: true }).focus();
   await picker.getByRole('button', { name: 'Cancel', exact: true }).press('Tab');
-  await expect(hue).toBeFocused();
+  await expect(picker.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await hex.press('Enter');
   await expect(picker).toBeVisible();
   await page.mouse.click(2, 2);
@@ -313,7 +311,7 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await trigger.press('Enter');
   await expect(picker.getByRole('heading', { level: 2 })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(apply).toBeFocused();
+  await expect(picker.getByRole('heading', { level: 2 })).toBeFocused();
   await expect(hex).toHaveValue('#a8c9f0');
   await hex.fill('#ff0000');
   await hue.focus();
@@ -340,9 +338,9 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await expect(hex).toHaveValue('#ffff00');
   await apply.focus();
   await apply.press('Tab');
-  await expect(hue).toBeFocused();
-  await hue.press('Shift+Tab');
   await expect(apply).toBeFocused();
+  await hue.press('Shift+Tab');
+  await expect(hue).toBeFocused();
   await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(trigger).toContainText('Default');
   await trigger.click();

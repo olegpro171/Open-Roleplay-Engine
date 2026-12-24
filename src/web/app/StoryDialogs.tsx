@@ -11,6 +11,7 @@ import { BranchSearch } from '../features/search/BranchSearch';
 import { ChatBranches } from '../features/story/ChatBranches';
 import { chatGroupId } from '../workspace/chat-selection';
 import { useEffect, useState } from 'react';
+import { t } from '../localization/localization';
 import { api } from '../platform/api';
 import { PromptPeek } from '../workspace/context/PromptPeek';
 import { ManualTurnDialog, type ManualTarget } from '../features/story/composer/ManualTurnDialog';
@@ -61,15 +62,31 @@ export function StoryDialogs({
   const { moveTranscript, openSearchResult, closeSearch } = locations;
   const { refresh, commands: { busy, branchCommand } } = sync;
   const { working, preparing, learning } = generationState(snapshot);
+  const [createdBranch, setCreatedBranch] = useState<string | null>(null);
+  const branchReady = createdBranch !== null && snapshot?.id === createdBranch;
+  useEffect(() => {
+    if (!createdBranch) return;
+    if (tab !== 'story' || chatId !== createdBranch) {
+      setCreatedBranch(null);
+      return;
+    }
+    // Start the notice only once the new transcript is actually visible.
+    if (!branchReady) return;
+    const timer = window.setTimeout(() => setCreatedBranch(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [createdBranch, chatId, tab, branchReady]);
   const activeBranch = branchDialog && library.chats.find(branch => branch.id === snapshot?.id);
   const chatBranches = activeBranch ? library.chats.filter(branch => chatGroupId(branch) === chatGroupId(activeBranch)) : [];
 
   return <>
+    {branchReady && view === 'story' && chatId === createdBranch && <div role="status" className="branch-notice">
+      {t('branches.selected', { name: snapshot.branchName ?? t('branches.main') })}
+    </div>}
     {manualTarget && manualTarget.chatId === chatId && view === 'story' &&
       <ManualTurnDialog target={manualTarget} disabled={!canWriteManual} save={branchCommand} close={() => setManualTarget(null)} />}
     {branchDialog && activeBranch?.id === chatId && tab === 'story' && <ChatBranches key={activeBranch.id} current={{ ...activeBranch, revision: snapshot?.revision ?? activeBranch.revision }}
       branches={chatBranches} fork={branchDialog.through} locked={authorNote.pending} close={() => setBranchDialog(null)}
-      open={id => openChat(id)} refresh={refresh} />}
+      open={openChat} created={id => { setCreatedBranch(id); openChat(id); }} refresh={refresh} />}
     {snapshot && locations.searching && view === 'story' && !dataChanged && <BranchSearch key={snapshot.id} branch={snapshot.id}
       revision={snapshot.revision} locked={working || busy || editing || snapshot.memory.awaitingReview} close={closeSearch}
       refresh={() => refresh({ story: true })} openResult={openSearchResult} />}

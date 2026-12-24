@@ -75,7 +75,8 @@ test('keeps the Library usable while a rejected import has many errors', async (
   await expect(issues.filter({ hasText: 'position' })).toContainText('1–150');
   await expect(issues.last()).not.toBeInViewport();
   await page.keyboard.press('Tab');
-  await page.keyboard.press('End');
+  await expect(dialog.getByRole('heading')).toBeFocused();
+  await dialog.locator('.warning-dialog-body').press('End');
   await expect(issues.last()).toBeInViewport();
   await expect(dialog.getByRole('button', { name: 'Dismiss' })).toBeInViewport();
   await page.keyboard.press('Escape');

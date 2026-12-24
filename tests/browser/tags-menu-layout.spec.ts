@@ -179,10 +179,8 @@ for (const theme of themeSchema.options) {
       await expect(trigger).toBeFocused();
       await trigger.click();
       await page.keyboard.press('Tab');
-      await expect(filter.getByRole('searchbox')).toBeFocused();
-      await page.keyboard.press('Shift+Tab');
       await expect(trigger).toBeFocused();
-      await page.keyboard.press('Tab');
+      await filter.getByRole('searchbox').press('Shift+Tab');
       await expect(filter.getByRole('searchbox')).toBeFocused();
       await filter.getByRole('searchbox').fill('Layout tag 053');
       await expect(filter.getByRole('checkbox')).toHaveCount(1);

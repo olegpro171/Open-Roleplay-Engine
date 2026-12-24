@@ -8,6 +8,7 @@ import { api, ApiError, datasetChanged } from '../platform/api';
 import { ChatParticipants, type ChatParticipantsValue } from './ChatParticipants';
 import { openModal } from '../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../ui/dialogs/ModalDialog';
+import { DialogActions } from '../ui/dialogs/DialogActions';
 import { LibraryImport } from '../ui/files/LibraryImport';
 import { errorText, locale, message, t, useLocale, type MessageText } from '../localization/localization';
 import { newId } from '../platform/uuid';
@@ -181,12 +182,11 @@ function ImportReview({ destination, file, initialRequestId, close, returnFocus,
         {saving && <p role="status">{t('transcript_import.saving')}</p>}
         {error && <div className="transcript-import-feedback" ref={feedback}><InlineNotice message={error} /></div>}
       </div>
-      <div className="actions">
-        <button type="button" className="secondary" disabled={saving} onClick={close}>{t('character_import.cancel')}</button>
+      <DialogActions cancel={<button type="button" className="secondary" disabled={saving} onClick={close}>{t('character_import.cancel')}</button>}>
         {(preview || !error) && <button type="submit" disabled={!preview || saving || !confirmedName.trim()}>
           {t(uncertainName === null ? 'character_import.import' : 'transcript_import.retry')}
         </button>}
-      </div>
+      </DialogActions>
     </form>
   </ModalDialog>, document.body);
 }

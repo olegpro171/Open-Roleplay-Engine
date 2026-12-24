@@ -30,10 +30,10 @@ for (const width of [320, 390, 800]) {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(await content.boundingBox()).toEqual(before);
     await toggle.press('Tab');
-    await expect(sidebar.locator('.context-dropdown summary')).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
     await expect(toggle).toBeFocused();
-    await toggle.press('Tab');
+    const summary = sidebar.locator('.context-dropdown summary');
+    await summary.press('Shift+Tab');
+    await expect(summary).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(toggle).not.toBeFocused();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');

@@ -93,11 +93,12 @@ test('preserves the composer draft, sends guided regeneration and round-trips th
       const closeBounds = (await close.boundingBox())!;
       expect(includeBounds.y).toBeGreaterThanOrEqual(fieldBounds.y + fieldBounds.height);
       expect(submitBounds.y).toBe(closeBounds.y);
-      expect(closeBounds.x + closeBounds.width).toBeCloseTo(fieldBounds.x + fieldBounds.width, 0);
+      expect(closeBounds.x + closeBounds.width).toBeLessThan(submitBounds.x);
+      expect(submitBounds.x + submitBounds.width).toBeCloseTo(fieldBounds.x + fieldBounds.width, 0);
       await expect(field).toHaveAttribute('placeholder', 'What should this version keep or change?');
       await expect(include).toHaveAccessibleDescription(/shows the model earlier replies for this turn/i);
       await page.keyboard.press('Tab');
-      await expect(field).toBeFocused();
+      await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
       await field.fill('Temporary directions');
       await expect(field).toHaveAccessibleDescription('≈ 2 tok.');
       await dialog.screenshot({ path: testInfo.outputPath(`guidance-${theme}-${width}.png`) });
@@ -343,7 +344,7 @@ test('shares guidance across browsers until a new turn is accepted, even if the 
   await expect.poll(readText).toBe('A different direction.');
   await second.getByRole('button', { name: 'More turn actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete turn', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Delete turn?', exact: true }).getByRole('button', { name: 'Delete turn', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete turn 2?', exact: true }).getByRole('button', { name: 'Delete turn', exact: true }).click();
   await expect(second).toHaveCount(0);
   await options.click();
   await expect(field).toBeEditable();
@@ -415,6 +416,12 @@ for (const action of ['Use saved guidance', 'Save my edits']) {
     await expect(field).toBeFocused();
     await expect(field).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    if (!landscape) {
+      await page.setViewportSize({ width: 568, height: 320 });
+      await expect(field).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport({ ratio: 1 });
+    }
     await expect(dialog.getByRole('button', { name: 'Regenerate', exact: true })).toBeDisabled();
     expect((await read()).text).toBe(remote);
     await resolve.click();

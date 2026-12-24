@@ -253,7 +253,7 @@ for (const width of [1280, 820, 800, 390, 320]) {
       await page.screenshot({ path: testInfo.outputPath(`scrolled-${fixture.kind}.png`), animations: 'disabled' });
       await save.focus();
       await page.keyboard.press('Tab');
-      await expect(close).toBeFocused();
+      await expect(save).toBeFocused();
       const nameInput = content.getByLabel(fixture.kind === 'lorebooks' ? 'Book name' : 'Name', { exact: true });
       // Save retains native required-field validation.
       await nameInput.fill('');

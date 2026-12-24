@@ -49,7 +49,7 @@ for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
     await composer.press(mod + '+x');
     await expect(page.getByRole('dialog')).toBeHidden();
     await composer.press(mod + '+Shift+d');
-    await expect(page.getByRole('dialog', { name: 'Delete turn?' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Delete turn 2?' })).toBeVisible();
   });
 
   test(`quick regenerate targets the visible suggestion session on ${platform}`, async ({ page }) => {
@@ -195,8 +195,9 @@ for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
       return !item.dispatchEvent(event);
     }, alt);
     expect(handledDelete).toBe(true);
-    const confirm = page.getByRole('dialog', { name: 'Delete turn?' });
-    await expect(confirm).toBeVisible();
+    const confirm = page.getByRole('dialog', { name: 'Delete turn 2?' });
+    await expect(confirm).toContainText('Latest question');
+    await expect(confirm).not.toContainText('Earlier question');
     await page.keyboard.press('Escape');
     expect((await f.state()).turns).toHaveLength(2);
     await press('Shift+D');
@@ -239,27 +240,30 @@ test('Ctrl+X stays available for Cut in the Linux composer during generation', a
   await expect(page.getByRole('region', { name: 'Suggested turn' })).toBeHidden();
 });
 
-test('plain Tab focuses the Story composer after clicks and keeps the current selection', async ({ page }) => {
+test('Tab and Shift+Tab leave focus and the composer selection alone', async ({ page }) => {
   await setupScene(page, 'Mira waits.');
   const draft = page.getByLabel('Your next turn');
   await draft.fill('Meet at the old bridge.');
   await draft.evaluate(field => (field as HTMLTextAreaElement).setSelectionRange(12, 15));
   await page.getByText('Mira waits.', { exact: true }).click();
   await page.keyboard.press('Tab');
-  await expect(draft).toBeFocused();
+  await expect(draft).not.toBeFocused();
+  await draft.focus();
   await page.keyboard.press('Tab');
   await expect(draft).toBeFocused();
   await page.keyboard.type('new');
   await expect(draft).toHaveValue('Meet at the new bridge.');
   await page.keyboard.press('Shift+Tab');
-  await expect(draft).not.toBeFocused();
-  const nav = page.getByRole('navigation', { name: 'Workspace' });
-  await nav.getByRole('button', { name: 'Story' }).click();
-  await page.keyboard.press('Tab');
   await expect(draft).toBeFocused();
+  const nav = page.getByRole('navigation', { name: 'Workspace' });
+  const story = nav.getByRole('button', { name: 'Story' });
+  await story.click();
+  await page.keyboard.press('Tab');
+  await expect(story).toBeFocused();
+  await expect(draft).not.toBeFocused();
 });
 
-test('returning from each chat tool keeps the composer unfocused until Tab', async ({ page }) => {
+test('returning from each chat tool keeps the composer unfocused even after Tab', async ({ page }) => {
   await setupScene(page, 'Mira waits.');
   const draft = page.getByLabel('Your next turn');
   await draft.fill('Meet at the old bridge.');
@@ -271,7 +275,8 @@ test('returning from each chat tool keeps the composer unfocused until Tab', asy
     await expect(draft).toBeVisible();
     await expect(draft).not.toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(draft).toBeFocused();
+    await expect(draft).not.toBeFocused();
+    await draft.focus();
     expect(await draft.evaluate((field: HTMLTextAreaElement) => field.value.slice(field.selectionStart, field.selectionEnd))).toBe('old');
   }
 });
@@ -371,6 +376,10 @@ test('Linux Story hints stay aligned in every theme on desktop and compact layou
       const latest = page.getByRole('article', { name: 'Turn 2', exact: true });
       const edit = latest.getByRole('button', { name: 'Edit response' });
       await expect(edit).toBeVisible();
+      // The button stays visible across resizes. Measure Alt's effect only
+      // once the previous viewport's pin placement and captions have changed.
+      await expect(latest.getByRole('button', { name: 'Pin', exact: true })).toBeVisible({ visible: width === 1280 });
+      await expect.poll(() => edit.evaluate(button => button.clientWidth > button.clientHeight)).toBe(width === 1280);
       const bounds = await edit.boundingBox();
       await page.keyboard.down('Alt');
       expect(await hint(edit)).toContain('A');
@@ -391,4 +400,56 @@ test('Linux Story hints stay aligned in every theme on desktop and compact layou
       expect(await hint(edit)).toBe('');
     }
   }
+});
+
+test('turn actions use available space, keep pinning available and identify the exact turn to delete', async ({ page }) => {
+  const scene = await setupScene(page);
+  await scene.write('/api/__test/transcripts/' + scene.chatId, { revision: (await scene.state()).revision, turns }, 'PUT');
+  await page.setViewportSize({ width: 800, height: 810 });
+  const earlier = page.getByRole('article', { name: 'Turn 1', exact: true });
+  const edit = earlier.getByRole('button', { name: 'Edit response' });
+  await expect(edit).toBeVisible();
+  await expect.poll(async () => (await edit.boundingBox())?.width).toBeGreaterThan(90);
+  const more = earlier.getByRole('button', { name: 'More turn actions' });
+  await page.setViewportSize({ width: 375, height: 700 });
+  await expect(earlier.getByRole('button', { name: 'Pin', exact: true })).toBeHidden();
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Pin', exact: true }).click();
+  await expect.poll(async () => (await scene.state()).turns[0].pinned).toBe(true);
+  await more.click();
+  await expect(page.getByRole('menuitem', { name: 'Unpin', exact: true })).toBeEnabled();
+  await page.getByRole('menuitem', { name: 'Delete turn' }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Delete turn 1?' });
+  await expect(confirmation).toContainText('Earlier question');
+  await expect(confirmation).not.toContainText('Latest question');
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
+  await page.setViewportSize({ width: 800, height: 810 });
+  await expect(earlier.getByRole('button', { name: 'Unpin', exact: true })).toBeEnabled();
+  expect((await scene.state()).turns).toHaveLength(2);
+});
+
+test('two-digit version counts keep turn actions on one line as pinning and labels return', async ({ page }) => {
+  const scene = await setupScene(page);
+  await scene.write('/api/__test/transcripts/' + scene.chatId, { revision: (await scene.state()).revision, turns }, 'PUT');
+  const snapshot = await scene.state();
+  let revision = snapshot.revision;
+  for (let i = 2; i <= 10; i++) {
+    const saved = await scene.write(`/api/chats/${scene.chatId}/turns/${snapshot.turns[1].id}/variants`, {
+      revision, requestId: crypto.randomUUID(), text: `Answer ${i}`, select: true,
+    });
+    revision = saved.revision;
+  }
+  const turn = page.getByRole('article', { name: 'Turn 2', exact: true });
+  const version = turn.getByRole('textbox', { name: 'Response version', exact: true });
+  const more = turn.getByRole('button', { name: 'More turn actions' });
+  await expect(version).toHaveValue('10');
+  for (const width of [320, 390, 461, 475, 600, 610, 615, 620, 625, 735, 745, 755, 800]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect.poll(async () => {
+      const [number, menu] = await Promise.all([version.boundingBox(), more.boundingBox()]);
+      if (!number || !menu) return Infinity;
+      return Math.abs(number.y + number.height / 2 - menu.y - menu.height / 2);
+    }, { message: `Alignment of the last turn at ${width}px` }).toBeLessThan(2);
+  }
+  await expect.poll(async () => (await turn.getByRole('button', { name: 'Edit response' }).boundingBox())?.width).toBeGreaterThan(90);
 });

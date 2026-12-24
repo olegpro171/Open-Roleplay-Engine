@@ -43,7 +43,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
       const threshold = region.getByLabel('Overshoot threshold (tokens)', { exact: true });
       await expect(threshold).toHaveValue('100');
       await threshold.fill('-1');
-      await threshold.press('Tab');
+      await threshold.blur();
       await expect(region.getByRole('alert')).toBeVisible();
       expect((await preferences(page)).settings.maximumOvershootTokens).toBe(100);
       await threshold.fill('200');

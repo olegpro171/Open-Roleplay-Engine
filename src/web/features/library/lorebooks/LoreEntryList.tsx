@@ -5,6 +5,7 @@ import type { LoreEntry } from '../../../../shared/lorebook';
 import { Icon } from '../../../ui/Icon';
 import { LibrarySearchField } from '../../../ui/controls/LibrarySearchField';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
+import { DialogActions } from '../../../ui/dialogs/DialogActions';
 import { openModal } from '../../../ui/dialogs/dialog-focus';
 import { t, useLocale } from '../../../localization/localization';
 import { useListReorder } from '../../../ui/editors/useListReorder';
@@ -32,8 +33,9 @@ function MoveEntryDialog({ ordered, from, move, close }: {
       </label>
       {neighbor && to !== from && <p className="small muted">{t(to < from ? 'lorebook_editor.before_entry' : 'lorebook_editor.after_entry',
         { name: neighbor.name || t('lorebook_editor.unnamed_entry') })}</p>}
-      <div className="actions"><button type="submit">{t('lorebook_editor.move')}</button>
-        <button type="button" className="secondary" onClick={close}>{t('character_import.cancel')}</button></div>
+      <DialogActions cancel={<button type="button" className="secondary" onClick={close}>{t('character_import.cancel')}</button>}>
+        <button type="submit">{t('lorebook_editor.move')}</button>
+      </DialogActions>
     </form>
   </ModalDialog>, document.body);
 }

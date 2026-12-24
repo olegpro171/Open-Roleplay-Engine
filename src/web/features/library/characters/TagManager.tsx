@@ -10,6 +10,7 @@ import { Icon } from '../../../ui/Icon';
 import { LibrarySearchField } from '../../../ui/controls/LibrarySearchField';
 import { errorText, locale, message, t, useLocale, useTextState } from '../../../localization/localization';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
+import { DialogActions } from '../../../ui/dialogs/DialogActions';
 import { popupInput } from '../../../platform/input/popup-input';
 import { TagPagination } from '../../../workspace/library/TagPagination';
 
@@ -165,8 +166,9 @@ export function TagManager({ library, busy, run, committed, close }: Props) {
       {draft && <form className="tag-name-form" onSubmit={event => { event.preventDefault(); void saveName(); }}>
         <label>{t(draft.target ? 'tags.rename_tag' : 'tags.new_tag_name')}
           <input ref={nameInput} required disabled={pending} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
-        <div className="actions"><button disabled={locked || staleName}>{t(draft.target ? 'tags.save_tag_name' : 'tags.create_tag')}</button>
-          <button type="button" className="quiet" disabled={pending} onClick={() => { setDraft(null); setError(''); }}>{t('character_import.cancel')}</button></div>
+        <DialogActions cancel={<button type="button" className="quiet" disabled={pending} onClick={() => { setDraft(null); setError(''); }}>{t('character_import.cancel')}</button>}>
+          <button disabled={locked || staleName}>{t(draft.target ? 'tags.save_tag_name' : 'tags.create_tag')}</button>
+        </DialogActions>
         {staleName && <p role="status">{t('tags.the_catalog_changed_your_draft_remains_here')}</p>}
       </form>}
       {error && <p role="alert">{error}</p>}

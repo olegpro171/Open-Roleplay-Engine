@@ -130,9 +130,6 @@ export function TagFilterMenu({ library, busy, run, selected, change }: { librar
         trigger.current?.focus({ preventScroll: true });
       }
     };
-    const dismissAfterTab = (event: KeyboardEvent) => {
-      if (event.key === 'Tab' && !root.current?.contains(document.activeElement) && !panel.current?.contains(document.activeElement)) setOpen(false);
-    };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       event.preventDefault();
@@ -143,27 +140,14 @@ export function TagFilterMenu({ library, busy, run, selected, change }: { librar
     document.addEventListener('pointerup', interceptOutside, true);
     document.addEventListener('click', interceptOutside, true);
     document.addEventListener('keydown', escape);
-    document.addEventListener('keyup', dismissAfterTab);
     return () => {
       document.removeEventListener('pointerdown', interceptOutside, true);
       document.removeEventListener('pointerup', interceptOutside, true);
       document.removeEventListener('click', interceptOutside, true);
       document.removeEventListener('keydown', escape);
-      document.removeEventListener('keyup', dismissAfterTab);
     };
   }, [open, manager]);
-  return <div className="tag-filter-menu" ref={root} onKeyDown={event => {
-    // The panel stays in one portal across viewport changes. Connect its first
-    // control to the trigger in both directions without trapping keyboard focus.
-    if (event.key === 'Tab' && open && !manager) {
-      const first = panel.current?.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)');
-      if (!event.shiftKey && event.target === trigger.current && first) {
-        event.preventDefault(); first.focus({ preventScroll: true });
-      } else if (event.shiftKey && event.target === first) {
-        event.preventDefault(); trigger.current?.focus({ preventScroll: true });
-      }
-    }
-  }}>
+  return <div className="tag-filter-menu" ref={root}>
     <button type="button" className="tag-filter-trigger" ref={trigger} aria-expanded={open} aria-controls={panelId} onClick={() => {
       if (!open) openedWith.current = popupInput();
       setOpen(!open);

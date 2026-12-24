@@ -8,6 +8,7 @@ import { api } from '../../../platform/api';
 import { startDownload } from '../../../platform/downloads';
 import { openModal } from '../../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
+import { DialogActions } from '../../../ui/dialogs/DialogActions';
 import { WarningDialog } from '../../../ui/dialogs/WarningDialog';
 import { errorText, LocalizedError, message, t, useLocale, useTextState } from '../../../localization/localization';
 
@@ -88,10 +89,9 @@ export function ConnectionFileDialog({ desktop, action, cancel, complete }: {
       {warnAboutKey && <WarningDialog message={message('connection_files.key_warning')} returnFocus={keyOption.current}
         close={() => setWarnAboutKey(false)} />}
       {busy && <small role="status" className="muted">{t('connection_files.working')}</small>}
-      <div className="actions">
-        <button type="button" className="secondary" disabled={busy} onClick={cancel}>{t('character_import.cancel')}</button>
+      <DialogActions cancel={<button type="button" className="secondary" disabled={busy} onClick={cancel}>{t('character_import.cancel')}</button>}>
         <button type="submit" disabled={busy}>{t(exporting ? 'application_settings.save_backup_file' : 'application_settings.import_backup_file')}</button>
-      </div>
+      </DialogActions>
     </form>
   </ModalDialog>, document.body);
 }

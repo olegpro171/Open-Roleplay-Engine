@@ -109,7 +109,7 @@ test('requires choosing the replacement by name before deleting a linked prompt'
   expect((await f.story(chatId)).settings.promptId).toBe('default');
 });
 
-test('keeps a Character’s Lorebook by default and supports deleting both', async ({ page, browserApp, browserName }, testInfo) => {
+test('keeps a Character’s Lorebook by default and supports deleting both', async ({ page, browserApp }, testInfo) => {
   const f = await fixture(page, browserApp.url);
   const card = { description: '', personality: '', scenario: '', first_mes: '', mes_example: '' };
   const keepBook = await f.save('lorebooks', { ...newLorebook(), name: 'Lore to keep' });
@@ -187,8 +187,7 @@ test('keeps a Character’s Lorebook by default and supports deleting both', asy
 
       const choiceRead = reviews + 1;
       hold();
-      // macOS WebKit uses Option+Tab to include checkboxes and buttons.
-      await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+      await option.press('Tab');
       await expect(option).toBeFocused();
       await option.press('Space');
       await expect(option).toBeChecked();
@@ -251,7 +250,7 @@ test('shows both deletion choices and the clear consequence before scrolling on 
   }
 });
 
-test('reviews all 300 saved Connection users with bounded search, visible actions and bilingual theme coverage', async ({ page, browserApp, browserName }, testInfo) => {
+test('reviews all 300 saved Connection users with bounded search, visible actions and bilingual theme coverage', async ({ page, browserApp }, testInfo) => {
   test.setTimeout(75_000);
   const f = await fixture(page, browserApp.url);
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
@@ -272,7 +271,6 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   const dialog = page.getByRole('dialog', { name: 'Delete library item?' });
   const query = dialog.getByRole('searchbox', { name: 'Search linked items' });
   const clear = dialog.getByRole('radio', { name: 'Clear selections' });
-  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
   const open = async () => {
     await (await openLibraryActions(page, card)).getByRole('menuitem', { name: 'Delete', exact: true }).click();
     await expect(dialog.getByRole('heading', { name: 'Chats (300)', exact: true })).toBeVisible();
@@ -285,9 +283,11 @@ test('reviews all 300 saved Connection users with bounded search, visible action
       await page.setViewportSize({ width, height: width === 390 ? 730 : 900 });
       await open();
       await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
-      await page.keyboard.press(tab);
-      await expect(clear).toBeFocused();
       await page.keyboard.press('Tab');
+      await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
+      await clear.press('Tab');
+      await expect(clear).toBeFocused();
+      await query.press('Shift+Tab');
       await expect(query).toBeFocused();
       await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport();
       await expect(dialog.getByRole('button', { name: 'Unlink and delete', exact: true })).toBeInViewport();
@@ -304,8 +304,8 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   await open();
   const more = dialog.getByRole('button', { name: 'Show more', exact: true });
   await query.focus();
-  await page.keyboard.press(tab);
-  await expect(more).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(query).toBeFocused();
   await more.press('Enter');
   await expect(dialog.getByRole('listitem')).toHaveCount(61);
   await query.fill('Identical linked name');
@@ -316,16 +316,14 @@ test('reviews all 300 saved Connection users with bounded search, visible action
   await query.fill('Linked story 299');
   await expect(dialog.getByRole('listitem')).toHaveCount(1);
   const clearSearch = dialog.getByRole('button', { name: 'Clear search', exact: true });
-  await query.press(tab);
-  await expect(clearSearch).toBeFocused();
-  await page.keyboard.press(tab);
-  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
-  await page.keyboard.press(`Shift+${tab}`);
+  await query.press('Tab');
+  await expect(query).toBeFocused();
+  await clearSearch.press('Shift+Tab');
   await expect(clearSearch).toBeFocused();
   await clearSearch.press('Enter');
   await expect(query).toBeFocused();
-  await page.keyboard.press(`Shift+${tab}`);
-  await expect(clear).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(query).toBeFocused();
   await expect(query).toHaveValue('');
   await expect(dialog.getByRole('listitem')).toHaveCount(31);
   await dialog.getByRole('radio', { name: 'Replace with another item' }).check();

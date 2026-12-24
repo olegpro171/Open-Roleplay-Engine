@@ -122,9 +122,8 @@
 }
 .color-picker-preset[aria-pressed=true] { border-color: var(--accent); background: var(--highlight-soft); }
 .color-picker-preset[aria-pressed=true]>span { box-shadow: 0 0 0 2px var(--surface); }
+.color-picker-footer .dialog-actions { margin: 0; }
 .color-picker-footer {
-  justify-content: flex-end;
-  gap: 10px;
   margin-top: 22px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
@@ -153,4 +152,46 @@
 @media (forced-colors:active) {
   .color-picker-swatch,.color-picker-preset>span,.range-slider[data-color-track] { forced-color-adjust: none; }
   .color-picker-preset[aria-pressed=true] { outline: 2px solid Highlight; }
+}
+
+.color-picker-footer > .settings-failure { max-height: min(130px,22dvh); overflow: auto; }
+.color-picker-footer > .settings-saving { margin: 0 0 4px; }
+.color-picker-comparison .picker-preview-toggle { display: none; }
+
+@media (max-height: 640px) {
+  .color-picker-dialog { padding: 12px 16px; }
+  .color-picker-heading h2 { font-size: 18px; }
+  .color-picker-heading p { margin: 0 0 10px; }
+  .color-picker-body { display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto; }
+  .color-picker-comparison { flex: none; max-height: 34dvh; overflow: auto; margin-bottom: 10px; scrollbar-width: thin; }
+  .color-picker-controls { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px; margin: -4px; scrollbar-width: thin; }
+  .color-picker-comparison .chat-text-preview { padding: 8px; }
+  .color-picker-comparison .picker-preview-toggle {
+    display: inline-flex;
+    min-height: 44px;
+    padding: 4px;
+    font-size: 12px;
+    margin-inline-start: auto;
+    align-items: center;
+  }
+  .color-picker-swatches { gap: 2px 8px; margin-bottom: 2px; }
+  .color-picker-comparison[data-both=false][data-speaker=character] .part.user,
+  .color-picker-comparison[data-both=false][data-speaker=persona] .part.assistant { display: none; }
+  .color-picker-comparison[data-both=false] .part.user { padding-bottom: 0; }
+  .color-picker-comparison[data-both=false] .chat-markdown:has(.direct-speech) p:not(:has(.direct-speech)) { display: none; }
+  .color-picker-channels { gap: 6px; }
+  .color-picker-footer { padding-top: 8px; margin-top: 10px; }
+}
+@media (max-height: 640px) and (min-width: 560px) {
+  .color-picker-dialog { width: min(800px, calc(100vw - 20px)); }
+  .color-picker-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; margin-bottom: 8px; }
+  .color-picker-heading p { margin: 0; }
+  .color-picker-body { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 18px; grid-template-rows: minmax(0,1fr); }
+  .color-picker-comparison { max-height: none; margin-bottom: 0; }
+  .color-picker-footer { display: flex; gap: 12px; justify-content: flex-end; align-items: center; }
+  .color-picker-footer .dialog-actions { flex: none; width: max-content; container-type: normal; }
+  .color-picker-footer > :is(.settings-failure,.settings-saving) { margin-inline-end: auto; }
+}
+@media (max-height: 640px) and (min-width: 560px) and (max-width: 720px) {
+  .color-picker-palette { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }

@@ -1,7 +1,8 @@
 import { RangeSlider } from './RangeSlider';
 import { openModal } from '../dialogs/dialog-focus';
 import { ModalDialog } from '../dialogs/ModalDialog';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { DialogActions } from '../dialogs/DialogActions';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { speechColorSchema } from '../../../shared/appearance';
 import { type MessageKey } from '../../../shared/localization';
@@ -30,9 +31,9 @@ const presetGroups: { label: MessageKey; colors: { name: MessageKey; hex: string
   ] },
 ];
 
-type PreviewProps = { speaker: 'character' | 'persona'; appearance: ChatPreviewAppearance };
+type PreviewProps = { speaker: 'character' | 'persona'; appearance: ChatPreviewAppearance; feedback?: ReactNode };
 
-export function ColorPicker({ label, value, valueLabel, onChange, speaker, appearance, disabled = false, instant = false, triggerRef, describedBy }: PreviewProps & {
+export function ColorPicker({ label, value, valueLabel, onChange, speaker, appearance, disabled = false, instant = false, feedback, triggerRef, describedBy }: PreviewProps & {
   label: string; value: string; valueLabel?: string; onChange: (value: string) => void; disabled?: boolean; instant?: boolean;
   triggerRef?: Ref<HTMLButtonElement>; describedBy?: string;
 }) {
@@ -48,17 +49,19 @@ export function ColorPicker({ label, value, valueLabel, onChange, speaker, appea
       <span className="color-picker-value" id={valueLabel !== undefined ? valueLabelId : undefined}
         dir={valueLabel === undefined ? 'ltr' : undefined}>{valueLabel ?? value.toUpperCase()}</span>
     </button>
-    {open && !disabled && <ColorPickerDialog label={label} value={value} speaker={speaker} appearance={appearance}
+    {!open && feedback}
+    {open && !disabled && <ColorPickerDialog feedback={feedback} label={label} value={value} speaker={speaker} appearance={appearance}
       instant={instant} change={onChange} cancel={() => setOpen(false)} apply={color => { onChange(color); setOpen(false); }} />}
   </>;
 }
 
-function ColorPickerDialog({ label, value, speaker, appearance, instant, change, cancel, apply }: PreviewProps & {
+function ColorPickerDialog({ label, value, speaker, appearance, instant, feedback, change, cancel, apply }: PreviewProps & {
   label: string; value: string; instant: boolean; change: (color: string) => void; cancel: () => void; apply: (color: string) => void;
 }) {
   useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId(), descriptionId = useId(), errorId = useId();
+  const [both, setBoth] = useState(false);
   const [hsl, setHsl] = useState(() => hexToHsl(value));
   const [color, setColor] = useState(value);
   const [hexDraft, setHexDraft] = useState(value);
@@ -93,26 +96,16 @@ function ColorPickerDialog({ label, value, speaker, appearance, instant, change,
   ];
 
   return createPortal(<ModalDialog ref={dialog} className="color-picker-dialog" aria-labelledby={titleId} aria-describedby={descriptionId}
-    onDismiss={cancel}
-    onKeyDown={event => {
-      if (event.key !== 'Tab') return;
-      const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)'));
-      const first = controls[0], last = controls.at(-1);
-      const onControl = controls.some(control => control === document.activeElement);
-      if (event.shiftKey && (!onControl || document.activeElement === first)) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && (!onControl || document.activeElement === last)) {
-        event.preventDefault();
-        first?.focus();
-      }
-    }}>
+    onDismiss={cancel}>
     <header className="color-picker-heading"><h2 id={titleId}>{t('color_picker.title')}</h2><p id={descriptionId}>{label}</p></header>
     <div className="color-picker-body">
-      <div className="color-picker-comparison">
+      <div className="color-picker-comparison" data-speaker={speaker} data-both={both}>
         <div className="color-picker-swatches">
           {!instant && <div><span className="color-picker-swatch" style={{ backgroundColor: value }} aria-hidden="true" /><small>{t('color_picker.current')}</small></div>}
-          <div><span className="color-picker-swatch" style={{ backgroundColor: color }} aria-hidden="true" /><small>{t(instant ? 'color_picker.current' : 'color_picker.new')}</small></div>
+          <div><span className="color-picker-swatch" style={{ backgroundColor: color }} aria-hidden="true" /><small>{t(instant ? 'color_picker.selected' : 'color_picker.new')}</small></div>
+          <button type="button" className="quiet picker-preview-toggle" aria-expanded={both} onClick={() => setBoth(!both)}>
+            {t(both ? 'color_picker.show_one' : 'color_picker.show_both')}
+          </button>
         </div>
         <ChatTextPreview chatTextScale={appearance.chatTextScale}
           characterSpeechColor={speaker === 'character' ? color : appearance.characterSpeechColor}
@@ -139,11 +132,13 @@ function ColorPickerDialog({ label, value, speaker, appearance, instant, change,
         </div>)}</div>
       </div>
     </div>
-    <footer className="actions color-picker-footer">
-      {instant ? <button type="button" className="secondary" onClick={cancel}>{t('reasoning.close')}</button> : <>
-        <button type="button" className="secondary" onClick={cancel}>{t('character_import.cancel')}</button>
-        <button type="button" disabled={!valid} onClick={() => apply(color)}>{t('color_picker.apply')}</button>
-      </>}
-    </footer>
+    <div className="color-picker-footer">
+      {feedback}
+      <DialogActions cancel={<button type="button" className="secondary" onClick={cancel}>
+        {t(instant ? 'reasoning.close' : 'character_import.cancel')}
+      </button>}>
+        {!instant && <button type="button" disabled={!valid} onClick={() => apply(color)}>{t('color_picker.apply')}</button>}
+      </DialogActions>
+    </div>
   </ModalDialog>, document.body);
 }

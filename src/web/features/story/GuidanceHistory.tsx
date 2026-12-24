@@ -8,6 +8,7 @@ import { ActivityTime, useActivityFormats } from '../../ui/ActivityTime';
 import { Icon } from '../../ui/Icon';
 import { InlineNotice, ReadFailure } from '../../ui/InlineNotice';
 import { dismissModalFromAction, openModal } from '../../ui/dialogs/dialog-focus';
+import { DialogActions } from '../../ui/dialogs/DialogActions';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 import { PickerHeading, PickerSymbol } from '../../ui/dialogs/PickerParts';
 import { useBranchReads } from '../../workspace/sync/retained-reads';
@@ -144,8 +145,9 @@ export function GuidanceHistory({ chat, revision, version, select, locked, resto
       {ready && (selected === current ? <span role="status">{t('guidance.current_version', { version: current })}</span>
         : confirming ? <>
           <span>{t('guidance.restore_prompt', { version: selected })}</span>
-          <button ref={cancel} type="button" className="quiet" onClick={dismiss}>{t('character_import.cancel')}</button>
-          <button type="button" disabled={locked || restoring} onClick={() => void apply()}>{t('guidance.confirm_restore')}</button>
+          <DialogActions cancel={<button ref={cancel} type="button" className="secondary" onClick={dismiss}>{t('character_import.cancel')}</button>}>
+            <button type="button" disabled={locked || restoring} onClick={() => void apply()}>{t('guidance.confirm_restore')}</button>
+          </DialogActions>
         </> : <button ref={action} type="button" disabled={locked || restoring} onClick={() => setConfirmRevision(revision)}>
           <Icon name="Refresh" />{t('guidance.restore', { version: selected })}
         </button>)}

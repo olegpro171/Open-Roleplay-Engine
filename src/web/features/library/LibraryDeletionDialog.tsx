@@ -15,6 +15,7 @@ import type { LibrarySnapshot } from '../../../shared/library';
 import { sortLibraryRecords } from '../../workspace/library/library-sorting';
 import { errorText, formatMessage, locale, message, t, useLocale, type MessageText } from '../../localization/localization';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
+import { DialogActions } from '../../ui/dialogs/DialogActions';
 import { newId } from '../../platform/uuid';
 
 export type LibraryDeletionTarget = { id: string; kind: LibraryDeletionCommand['kind'] };
@@ -144,7 +145,6 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
   const { id, kind } = target;
   const interfaceLocale = locale();
   const dialog = useRef<HTMLDialogElement>(null), cancelButton = useRef<HTMLButtonElement>(null);
-  const confirmButton = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const title = useId(), description = useId(), choiceGroup = useId(), consequence = useId();
   const [staged, setStaged] = useState(() => {
@@ -296,13 +296,6 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
     aria-labelledby={title} aria-describedby={!waiting && nameForReview ? description : undefined}
     onDismiss={() => { if (!locked) cancel(); }}
     onKeyDown={event => {
-      if (event.key === 'Tab' && simpleConfirmation && canConfirm && !feedback) {
-        event.preventDefault();
-        const active = document.activeElement;
-        const next = active === cancelButton.current ? confirmButton.current
-          : active === confirmButton.current || !event.shiftKey ? cancelButton.current : confirmButton.current;
-        next?.focus();
-      }
       if (event.key === 'Enter' && simpleConfirmation && canConfirm &&
         event.target !== cancelButton.current && event.target !== body.current &&
         !event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229 &&
@@ -373,17 +366,16 @@ export function LibraryDeletionDialog({ target, name, dates, busy, run, cancel, 
         {linked && review && (!preset || review.dependencies.chats.length > 0) &&
           <DependencyList key={review.version} dependencies={review.dependencies} kind={kind} />}
       </div>
-      <div className="actions library-deletion-footer">
-        {!staged && <button type="button" className="secondary" ref={cancelButton} disabled={locked}
-          onClick={dismissFromAction}>{t('character_import.cancel')}</button>}
+      <DialogActions className="library-deletion-footer" cancel={!staged && <button type="button" className="secondary" ref={cancelButton} disabled={locked}
+          onClick={dismissFromAction}>{t('character_import.cancel')}</button>}>
         {phase === 'uncertain' && staged
           ? <button type="button" className="secondary" disabled={busy} onClick={() => void submit(staged)}>{t('library_delete.retry')}</button>
           : phase === 'failed' || phase === 'ready' && blockers.some(blocker => blocker.reason === 'busy' || blocker.reason === 'repair')
             ? <button type="button" className="secondary" disabled={busy} onClick={() => reload()}>{t('library_delete.retry')}</button>
-            : <button type="button" className="danger" ref={confirmButton} disabled={!canConfirm} onClick={confirm}>
+            : <button type="button" className="danger" disabled={!canConfirm} onClick={confirm}>
               {t(phase === 'submitting' ? 'library_delete.submitting' : confirmLabel)}
             </button>}
-      </div>
+      </DialogActions>
     </>}
   </ModalDialog>, document.body);
 }

@@ -193,9 +193,10 @@ test('opens chat cards by pointer and keyboard, keeps deletion separate and show
     const open = row(page, titles[0]).getByRole('button', { name: titles[0], exact: true });
     await open.focus();
     await page.keyboard.press('Tab');
-    await expect(row(page, titles[0]).getByRole('button', { name: `Actions for ${titles[0]}`, exact: true })).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
     await expect(open).toBeFocused();
+    const actions = row(page, titles[0]).getByRole('button', { name: `Actions for ${titles[0]}`, exact: true });
+    await actions.press('Shift+Tab');
+    await expect(actions).toBeFocused();
     await open.press(key);
     await expect(page.getByLabel('Your next turn')).toBeVisible();
     await expect(page.locator('.story-meta h1')).toHaveText(titles[0]);

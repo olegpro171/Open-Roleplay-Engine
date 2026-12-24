@@ -144,20 +144,38 @@ details { margin: 24px 0; }
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 25px;
+  grid-template-columns: minmax(0,1fr);
+  padding: clamp(14px,4vw,25px);
   background: radial-gradient(ellipse at top,var(--login-glow),var(--page) 65%);
 }
 .login-card {
   width: min(100%,440px);
-  padding: 35px;
+  padding: clamp(18px,6vw,35px);
+  container-type: inline-size;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
 }
 .login-card .brand-mark { display: block; width: 96px; height: 96px; margin: 0 auto 25px; }
-.login-card h1 { font-family: Georgia,serif; font-weight: 400; font-size: 34px; }
-.login-card>p { color: var(--muted); font-size: 14px; }
-.login-card form { display: grid; gap: 12px; margin: 28px 0; }
+.login-card h1 {
+  font-family: Georgia,serif;
+  font-weight: 400;
+  font-size: clamp(23px,10cqi,34px);
+  text-wrap: balance;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.login-card form { display: grid; gap: 12px; margin: 24px 0 0; }
+@media (max-height: 640px) {
+  .login-card .brand-mark { width: 68px; height: 68px; margin-bottom: 14px; }
+  .login-card form { margin-top: 16px; }
+}
+@media (max-height: 420px) {
+  .login { padding-block: 10px; }
+  .login-card { padding-block: 14px; }
+  .login-card .brand-mark { display: none; }
+  .login-card h1 { margin-bottom: 0; font-size: 23px; }
+}
 .login-card [role=alert] { color: var(--danger-text); font-size: 13px; }
 
 @media (max-width:800px) {
@@ -171,7 +189,6 @@ details { margin: 24px 0; }
   .form-grid { grid-template-columns: 1fr; gap: 18px; }
   fieldset { padding: 16px; }
   input,select,textarea { font-size: 16px; }
-  .login-card { padding: 27px; }
   .turn-heading { font-size: 9px; }
 }
 

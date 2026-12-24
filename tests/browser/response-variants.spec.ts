@@ -81,7 +81,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await version.press('Enter');
   await expect.poll(async () => (await state()).turns[0].assistant.variantId).toBe(generated.turns[0].assistant.variantId);
   await expect(version).toHaveValue('2');
-  await version.fill('1'); await version.press('Tab');
+  await version.fill('1'); await version.blur();
   await expect.poll(async () => (await state()).turns[0].assistant.variantId).toBe(originalId);
   await expect(version).toHaveValue('1');
   const unchangedRevision = (await state()).revision;

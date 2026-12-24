@@ -63,7 +63,8 @@ export const TranscriptTurns = memo(function TranscriptTurns(props: Props) {
       path: `${path}/deletion-impact`, body: { revision }, alwaysConfirm: true,
       showRestoredTurns: false,
       copy: {
-        confirmOnEnter: true, title: msg('app.delete_turn'), actionLabel: msg('app.delete_turn_2'),
+        confirmOnEnter: true, title: msg('app.delete_turn', { ordinal: turn.ordinal }),
+        preview: <TurnPreview turn={turn} transcript={props} />, actionLabel: msg('app.delete_turn_2'),
         message: msg(snapshot.settings.lorebookId ? 'app.delete_turn_with_lore' : 'app.delete_this_entire_turn_including_its_saved'),
       },
       commit: memoryImpactToken => api(path, 'DELETE', { revision, memoryImpactToken }),
@@ -77,6 +78,17 @@ export const TranscriptTurns = memo(function TranscriptTurns(props: Props) {
       summariesEnabled={summariesEnabled} transcript={props} remove={() => remove(turn)} swipePreference={swipePreference} />;
   });
 });
+
+function TurnPreview({ turn, transcript }: { turn: TranscriptTurn; transcript: Props }) {
+  const { snapshot, personaName, characterName } = transcript;
+  const input = turn.user.text.trim();
+  const text = (input || turn.assistant.text.trim()).replace(/\s+/gu, ' ');
+  if (!text) return <p className="turn-preview">{t(turn.complete ? 'app.blank' : 'interface.pending')}</p>;
+  const name = input ? personaName ?? snapshot.sources.persona?.name ?? t('app.you')
+    : characterName ?? snapshot.sources.character?.name ?? t('app.character');
+  const excerpt = Array.from(text.slice(0, 200)).slice(0, 100).join('');
+  return <p className="turn-preview"><strong>{name}</strong> {excerpt}{text.length > excerpt.length && '…'}</p>;
+}
 
 function StoryTurn({ turn, selectedGeneration, state, summariesEnabled, transcript, remove, swipePreference }: {
   turn: TranscriptTurn;

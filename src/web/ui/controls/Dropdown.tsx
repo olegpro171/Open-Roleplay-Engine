@@ -9,10 +9,10 @@ type Option = { value: string; label: string; disabled?: boolean; description?: 
 type DropdownProps = {
   value: string; onChange: (value: string) => void; options: Option[];
   'aria-label'?: string; 'aria-describedby'?: string; disabled?: boolean; editable?: boolean; required?: boolean; minMenuWidth?: number;
-  presentation?: 'heading'; triggerRef?: RefObject<HTMLButtonElement | null>; fitOptionLabels?: boolean; compactIcon?: IconName;
+  placeholder?: string; presentation?: 'heading'; triggerRef?: RefObject<HTMLButtonElement | null>; fitOptionLabels?: boolean; compactIcon?: IconName;
 };
 
-export function Dropdown({ value, onChange, options, disabled, editable, required, minMenuWidth, presentation, triggerRef, fitOptionLabels, compactIcon, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
+export function Dropdown({ value, onChange, options, placeholder, disabled, editable, required, minMenuWidth, presentation, triggerRef, fitOptionLabels, compactIcon, 'aria-label': label, 'aria-describedby': describedBy }: DropdownProps) {
   useLocale();
   const heading = presentation === 'heading';
   const fitMenu = fitOptionLabels && !heading;
@@ -26,7 +26,7 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
   const expanded = open && visible.length > 0 && !disabled;
   const activeIndex = Math.min(active, Math.max(0, visible.length - 1));
   const selected = options.find(option => option.value === value);
-  const selectedLabel = selected?.label ?? t("character_editor.none_selected");
+  const selectedLabel = selected?.label ?? placeholder ?? t("character_editor.none_selected");
   // A modal makes outside content inert, so its options must share the dialog.
   const portalTarget = anchor.current?.closest('dialog[open]') ?? document.body;
   function show() {
@@ -130,7 +130,6 @@ export function Dropdown({ value, onChange, options, disabled, editable, require
         }
         setOpen(false);
       }
-      else if (event.key === 'Tab') setOpen(false);
       else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         if (!expanded) show();

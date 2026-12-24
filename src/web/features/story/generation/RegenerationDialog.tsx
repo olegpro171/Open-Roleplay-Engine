@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
+import { DialogActions } from '../../../ui/dialogs/DialogActions';
 import { openModal, topModal } from '../../../ui/dialogs/dialog-focus';
 import { t, useLocale } from '../../../localization/localization';
 import { EditorTokenEstimates, LiveEditorTokenCount } from '../../../ui/editors/EditorTokenEstimate';
@@ -67,37 +68,38 @@ export function RegenerationDialog({ editor, isSendKey, disabled, missingMessage
       } finally { setSubmitting(false); }
     }}>
       <div className="peek-heading"><h2 id={title}>{t('turn_controls.regenerate')}</h2></div>
-      <div className="regeneration-field">
-        <div style={{ visibility: editor.loaded ? 'visible' : 'hidden' }}>
-          <LiveEditorTokenCount id={estimateId} value={editor.text} options={{ omitBlank: true }} />
-          <textarea ref={field} rows={5} maxLength={100_000} value={editor.text} disabled={locked || !editor.ready || missingMessages}
-            aria-label={fieldLabel} aria-describedby={estimateId} placeholder={fieldLabel} onChange={event => editor.change(event.target.value)} />
-          <button className="quiet" type="button" disabled={locked || !editor.ready || !editor.text || missingMessages} onClick={clear}>{t('regenerate.clear')}</button>
+      <div className="dialog-scroll">
+        <div className="regeneration-field">
+          <div style={{ visibility: editor.loaded ? 'visible' : 'hidden' }}>
+            <LiveEditorTokenCount id={estimateId} value={editor.text} options={{ omitBlank: true }} />
+            <textarea ref={field} rows={5} maxLength={100_000} value={editor.text} disabled={locked || !editor.ready || missingMessages}
+              aria-label={fieldLabel} aria-describedby={estimateId} placeholder={fieldLabel} onChange={event => editor.change(event.target.value)} />
+            <button className="quiet" type="button" disabled={locked || !editor.ready || !editor.text || missingMessages} onClick={clear}>{t('regenerate.clear')}</button>
+          </div>
+          {!editor.loaded && <span className="muted" role="status">{t('regenerate.loading')}</span>}
         </div>
-        {!editor.loaded && <span className="muted" role="status">{t('regenerate.loading')}</span>}
+        {(conflict || error) && <div ref={feedback} className="regeneration-feedback">
+          {error && <ReadFailure message={t(editor.unsaved ? 'composer_draft.sync_failed' : 'regenerate.read_failed')}
+            label={t('settings.retry')} retry={() => editor.refresh()} />}
+          {conflict && <InlineNotice title={t('regenerate.conflict')}>
+            <div className="regeneration-saved" tabIndex={0}>{editor.savedText || t('regenerate.saved_empty')}</div>
+            <button type="button" className="secondary" onClick={() => editor.resolve(false)}>{t('regenerate.use_saved')}</button>
+            <button type="button" className="secondary" onClick={() => editor.resolve(true)}>{t('regenerate.keep_mine')}</button>
+          </InlineNotice>}
+        </div>}
+        <div className="regeneration-swipes">
+          <label className="checkbox">
+            <input type="checkbox" checked={includePreviousSwipes} disabled={locked} aria-describedby={swipeHelp}
+              onChange={event => setIncludePreviousSwipes(event.target.checked)} />
+            {t('regenerate.include_swipes')}
+          </label>
+          <small id={swipeHelp} className="muted">{t('regenerate.include_swipes_help')}</small>
+        </div>
+        {missingMessages && <p className="small muted">{t('regenerate.messages_missing')}</p>}
       </div>
-      {(conflict || error) && <div ref={feedback} className="regeneration-feedback">
-        {error && <ReadFailure message={t(editor.unsaved ? 'composer_draft.sync_failed' : 'regenerate.read_failed')}
-          label={t('settings.retry')} retry={() => editor.refresh()} />}
-        {conflict && <InlineNotice title={t('regenerate.conflict')}>
-          <div className="regeneration-saved" tabIndex={0}>{editor.savedText || t('regenerate.saved_empty')}</div>
-          <button type="button" className="secondary" onClick={() => editor.resolve(false)}>{t('regenerate.use_saved')}</button>
-          <button type="button" className="secondary" onClick={() => editor.resolve(true)}>{t('regenerate.keep_mine')}</button>
-        </InlineNotice>}
-      </div>}
-      <div className="regeneration-swipes">
-        <label className="checkbox">
-          <input type="checkbox" checked={includePreviousSwipes} disabled={locked} aria-describedby={swipeHelp}
-            onChange={event => setIncludePreviousSwipes(event.target.checked)} />
-          {t('regenerate.include_swipes')}
-        </label>
-        <small id={swipeHelp} className="muted">{t('regenerate.include_swipes_help')}</small>
-      </div>
-      {missingMessages && <p className="small muted">{t('regenerate.messages_missing')}</p>}
-      <div className="actions">
+      <DialogActions cancel={<button type="button" className="secondary" onClick={close}>{t('reasoning.close')}</button>}>
         <button type="submit" disabled={!canSubmit}>{t('turn_controls.regenerate')}</button>
-        <button type="button" className="secondary" onClick={close}>{t('reasoning.close')}</button>
-      </div>
+      </DialogActions>
     </form></EditorTokenEstimates>
   </ModalDialog>, document.body);
 }

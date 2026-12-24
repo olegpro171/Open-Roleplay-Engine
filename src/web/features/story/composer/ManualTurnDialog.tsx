@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { transcriptPartLimit } from '../../../../shared/library';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
+import { DialogActions } from '../../../ui/dialogs/DialogActions';
 import { openModal } from '../../../ui/dialogs/dialog-focus';
 import { useEditorLeaveGuard, useWarnOnEditorLeave } from '../../../ui/editors/EditorLeaveGuard';
 import { t, useLocale } from '../../../localization/localization';
@@ -56,20 +57,21 @@ export function ManualTurnDialog({ target, disabled, save, close }: {
     <form className="peek-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <div className="peek-heading"><h2 id={title}>{t(target.kind === 'variant' ? 'manual.variant'
         : target.kind === 'pending' ? 'manual.pending' : 'manual.turn')}</h2></div>
-      {target.kind === 'turn' && <label>{t('manual.user')}
-        <textarea rows={3} maxLength={transcriptPartLimit} value={user} disabled={saving} onChange={event => setUser(event.target.value)} />
-      </label>}
-      <label>{t('manual.response')}
-        <textarea rows={8} maxLength={transcriptPartLimit} value={text} disabled={saving} onChange={event => setText(event.target.value)} />
-      </label>
-      {target.kind === 'variant' && <label className="checkbox">
-        <input type="checkbox" checked={select} disabled={saving} onChange={event => setSelect(event.target.checked)} />
-        {t('manual.select')}
-      </label>}
-      <div className="actions">
-        <button type="submit" disabled={!canSave}>{t('editor_actions.save')}</button>
-        <button type="button" className="secondary" disabled={saving} onClick={cancel}>{t('character_import.cancel')}</button>
+      <div className="dialog-scroll">
+        {target.kind === 'turn' && <label>{t('manual.user')}
+          <textarea rows={3} maxLength={transcriptPartLimit} value={user} disabled={saving} onChange={event => setUser(event.target.value)} />
+        </label>}
+        <label>{t('manual.response')}
+          <textarea rows={8} maxLength={transcriptPartLimit} value={text} disabled={saving} onChange={event => setText(event.target.value)} />
+        </label>
+        {target.kind === 'variant' && <label className="checkbox">
+          <input type="checkbox" checked={select} disabled={saving} onChange={event => setSelect(event.target.checked)} />
+          {t('manual.select')}
+        </label>}
       </div>
+      <DialogActions cancel={<button type="button" className="secondary" disabled={saving} onClick={cancel}>{t('character_import.cancel')}</button>}>
+        <button type="submit" disabled={!canSave}>{t('editor_actions.save')}</button>
+      </DialogActions>
     </form>
   </ModalDialog>;
 }

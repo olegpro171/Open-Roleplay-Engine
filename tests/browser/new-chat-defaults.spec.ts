@@ -79,7 +79,7 @@ for (const width of [1440, 390]) {
     await expect(mode).toHaveText('Maximum compression');
     for (const invalid of ['0', '1.5', '']) {
       await target.fill(invalid);
-      await target.press('Tab');
+      await mode.focus();
       await expect(mode).toBeFocused();
       await expect(defaults.getByRole('alert')).toContainText('Enter a whole number');
       await expect(target).toHaveAccessibleDescription(/Enter a whole number/);

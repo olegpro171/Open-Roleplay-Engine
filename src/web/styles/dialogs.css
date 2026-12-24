@@ -32,7 +32,6 @@
   border-color: var(--warning-border);
   color: var(--warning-text);
 }
-.warning-dialog .actions { flex-wrap: wrap; }
 .warning-dialog>.actions { margin-block: 20px 0; }
 .warning-dialog-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .warning-dialog-body>.picture-square { width: 88px; }
@@ -95,12 +94,56 @@
 .memory-cleanup-branches>li+li { margin-top: 16px; }
 .memory-cleanup-branches ul { padding-inline-start: 20px; }
 .confirmation-dialog .memory-cleanup-branches p { margin: 4px 0 8px; }
-.confirmation-dialog .actions { justify-content: flex-end; gap: 10px; }
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.dialog-actions > button {
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Let translated labels choose between a row and a full-width stack.
+   Embedded tools (tag name, history) keep their natural inline width. */
+:where(.confirmation-dialog, .prompt-peek, .branch-selector, .color-picker-dialog) .dialog-actions {
+  container: dialog-actions / inline-size;
+}
+@container dialog-actions (width < 360px) {
+  .dialog-actions > button {
+    flex: 1 1 max-content;
+    font-size: 14px;
+    padding-inline: 12px;
+  }
+}
+.decision-dialog[open],
+:is(.manual-turn-dialog,.regeneration-dialog)[open],
+:is(.manual-turn-dialog,.regeneration-dialog)[open] .peek-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dialog-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: -4px;
+  scroll-padding: 4px;
+}
+.dialog-scroll > :last-child { margin-block-end: 0; }
+.decision-dialog .dialog-actions { margin-top: 22px; }
+@media (max-height: 480px) {
+  .decision-dialog[open] { padding: 16px; }
+  .decision-dialog .dialog-actions { margin-top: 12px; }
+}
 .confirmation-dialog button { min-height: 44px; }
 button.danger { background: var(--danger-button); color: var(--on-danger-button); border-color: var(--danger); }
 
 @media (max-width:480px) {
   .confirmation-dialog { padding: 22px; }
-  .confirmation-dialog .actions > button { flex: 1; }
-  .warning-dialog > .actions > button { flex: 1 1 auto; }
 }

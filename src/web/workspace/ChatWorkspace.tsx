@@ -38,6 +38,21 @@ type ChatWorkspaceProps = {
   | { storySidebarVisible?: never; returnToChat: () => void; actions?: never }
 );
 
+// The desktop sidebar and phone disclosure clip the same end marker.
+// Intersection also accounts for changing statistics, fonts and viewport height.
+function SidebarEnd() {
+  const marker = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!marker.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      entry.target.toggleAttribute('data-more', !entry.isIntersecting);
+    });
+    observer.observe(marker.current);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={marker} className="sidebar-end" aria-hidden="true" />;
+}
+
 export function ChatWorkspace({ chatTitle, sidebar, actions, storySidebarVisible, dismissDetails = false, returnToChat, children }: ChatWorkspaceProps) {
   useLocale();
   useEscapeAction(returnToChat);
@@ -92,11 +107,6 @@ export function ChatWorkspace({ chatTitle, sidebar, actions, storySidebarVisible
     {target && createPortal(<button ref={toggle} type="button" className="quiet chat-details-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={() => {
       if (!expanded) openedWith.current = popupInput();
       setExpanded(!expanded);
-    }} onKeyDown={event => {
-      if (expanded && event.key === 'Tab' && !event.shiftKey) {
-        const first = details.current?.querySelector<HTMLElement>('summary, button:not(:disabled)');
-        if (first) { event.preventDefault(); first.focus(); }
-      }
     }}><FadingLabel className="chat-title" label={chatTitle} /><span className="sr-only"> — {t('chat_workspace.chat_details')}</span>
       <Icon name={expanded ? 'ArrowShortTop' : 'ArrowShortBottom'} /></button>, target)}
     {expanded && <div ref={backdrop} className="chat-details-backdrop" aria-hidden="true" onClick={() => {
@@ -104,12 +114,7 @@ export function ChatWorkspace({ chatTitle, sidebar, actions, storySidebarVisible
       toggle.current?.focus({ preventScroll: true });
     }} />}
     <aside id={navigation ? 'story-sidebar' : undefined} className={`story-meta${navigation ? ' story-navigation' : ''}`} aria-label={t("chat_workspace.current_chat")}>
-      <div ref={details} id={detailsId} className={`chat-details${expanded ? ' expanded' : ''}`} onKeyDown={event => {
-        const first = details.current?.querySelector<HTMLElement>('summary, button:not(:disabled)');
-        if (expanded && event.key === 'Tab' && event.shiftKey && event.target === first) {
-          event.preventDefault(); toggle.current?.focus();
-        }
-      }}>{sidebar}{navigation && pageActions}</div>
+      <div ref={details} id={detailsId} className={`chat-details${expanded ? ' expanded' : ''}`}>{sidebar}{navigation && <>{pageActions}<SidebarEnd /></>}</div>
       {!navigation && pageActions}
     </aside>
     {children}

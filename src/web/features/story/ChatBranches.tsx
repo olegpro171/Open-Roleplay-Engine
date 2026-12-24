@@ -6,6 +6,7 @@ import { api, ApiError } from '../../platform/api';
 import { useConfirmation } from '../../ui/dialogs/Confirmation';
 import { openModal } from '../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
+import { DialogActions } from '../../ui/dialogs/DialogActions';
 import { startDownload } from '../../platform/downloads';
 import { Icon } from '../../ui/Icon';
 import { ActivityTime, useActivityFormats } from '../../ui/ActivityTime';
@@ -24,9 +25,9 @@ type Edit =
 
 const branchName = (branch: ChatSummary) => branch.branchName ?? t('branches.main');
 
-export function ChatBranches({ current, branches, fork, locked, close, open, refresh }: {
+export function ChatBranches({ current, branches, fork, locked, close, open, created, refresh }: {
   current: ChatSummary; branches: ChatSummary[]; fork?: Fork; locked: boolean; close: () => void;
-  open: (id: string) => void; refresh: () => Promise<void>;
+  open: (id: string) => void; created: (id: string) => void; refresh: () => Promise<void>;
 }) {
   useLocale();
   const confirmAction = useConfirmation(current.id);
@@ -66,7 +67,7 @@ export function ChatBranches({ current, branches, fork, locked, close, open, ref
       const result = await api<{ id: string }>(`${route}/branches`, 'POST', {
         revision, requestId: edit.requestId, name: edit.name, through: edit.through,
       });
-      open(result.id);
+      if (dialog.current) created(result.id);
       return;
     }
     await api(`${route}/branch`, 'PATCH', { revision, name: edit.name });
@@ -98,7 +99,7 @@ export function ChatBranches({ current, branches, fork, locked, close, open, ref
         <button type="button" className="secondary" aria-label={t('reasoning.close')} disabled={pending} onClick={dismiss}><Icon name="Close" /></button>
       </header> : <PickerHeading id={title} title={t('branches.title')} count={branches.length}
         closeLabel={t('reasoning.close')} disabled={pending} close={dismiss}>
-        <TranscriptImport destination={{ kind: 'branch', groupId: chatGroupId(current), title: current.title }} disabled={pending} created={open}
+        <TranscriptImport destination={{ kind: 'branch', groupId: chatGroupId(current), title: current.title }} disabled={pending} created={created}
           renderTrigger={(choose, ref) => <button ref={ref} type="button" className="quiet picker-action" disabled={pending}
             aria-label={t('branches.import')} title={t('branches.import')} onClick={choose}>
             <Icon name="Import" /><span>{t('branches.import')}</span>
@@ -111,12 +112,11 @@ export function ChatBranches({ current, branches, fork, locked, close, open, ref
             const name = event.target.value;
             setEdit(edit.kind === 'copy' ? { ...edit, name, requestId: newId() } : { ...edit, name });
           }} /></label>
-          <div className="actions">
+          <DialogActions cancel={<button type="button" className="secondary" disabled={pending} onClick={() => { if (fork) dismiss(); else setEdit(null); }}>{t('character_import.cancel')}</button>}>
             <button type="submit" disabled={pending || !edit.name.trim()}>
               {t(edit.kind === 'copy' ? 'branches.create' : 'branches.rename')}
             </button>
-            <button type="button" className="secondary" disabled={pending} onClick={() => { if (fork) dismiss(); else setEdit(null); }}>{t('character_import.cancel')}</button>
-          </div>
+          </DialogActions>
         </form>}
         {!fork && <LibrarySearchField label={t('branches.search')} value={search.text} change={text => {
           // Keep the centered search field still while the filtered list shrinks.

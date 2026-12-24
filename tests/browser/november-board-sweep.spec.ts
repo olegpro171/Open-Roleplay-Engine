@@ -175,8 +175,13 @@ test('shows the empty example dialogue directly after Scenario on the Character 
   await page.getByRole('button', { name: 'New character', exact: true }).click();
   const profile = page.getByRole('tabpanel', { name: 'Profile', exact: true });
   const example = profile.getByRole('textbox', { name: 'Example dialogue', exact: true });
-  await profile.getByRole('textbox', { name: 'Scenario', exact: true }).press('Tab');
-  await expect(example).toBeFocused();
+  const scenario = profile.getByRole('textbox', { name: 'Scenario', exact: true });
+  await scenario.press('Tab');
+  await expect(scenario).toBeFocused();
+  const top = (await example.boundingBox())!.y;
+  const preceding = (await scenario.boundingBox())!;
+  expect(top).toBeGreaterThanOrEqual(preceding.y + preceding.height);
+  await example.focus();
   await expect(example).toHaveValue('');
   await expect(example).toHaveAttribute('placeholder', '<START>\n{{user}}: \n{{char}}:');
   await expect(example).toHaveAccessibleDescription('Show how the character sounds in a short exchange. Start each new example with <START>. ≈ 0 tok.');

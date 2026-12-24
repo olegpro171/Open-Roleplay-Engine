@@ -54,26 +54,12 @@ export function useComposerShortcuts({ storyShortcutActive, actions, editor, ent
   useStoryCommands(storyShortcutActive, { cancel: cancelGenerationAvailable ? cancelGeneration : undefined }, 'turn');
   useEffect(() => {
     if (!storyShortcutActive) return;
-    const focusOnTab = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Tab' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey
-        || event.isComposing || event.keyCode === 229) return;
-      if (compactChatDetailsOpen() || shortcutPopupOpen()) return;
-      const field = composerForm.current?.elements.namedItem('turn-input');
-      if (!(field instanceof HTMLTextAreaElement)) return;
-      event.preventDefault();
-      field.focus({ preventScroll: true });
-    };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       handleStorySendShortcut(event);
       handleImpersonateShortcut(event);
     };
-    // Check for open popups before their own Tab handler can dismiss them.
-    window.addEventListener('keydown', focusOnTab, true);
     window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', focusOnTab, true);
-      window.removeEventListener('keydown', onKeyDown);
-    };
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [storyShortcutActive]);
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {

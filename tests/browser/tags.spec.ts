@@ -486,7 +486,7 @@ test('keeps tag tools optional, dismisses the picker, and retains visible remova
     await openFilters(page);
     await expect(page.getByRole('button', { name: /^Tags/ })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(filters(page).getByRole('searchbox')).toBeFocused();
+    await expect(page.getByRole('button', { name: /^Tags/ })).toBeFocused();
     await filters(page).getByRole('searchbox').fill('quiet-ui');
     await filters(page).getByRole('checkbox', { name: /quiet-ui-tag/ }).check();
     await expect(row(page, 'Quiet untagged card')).toHaveCount(0);

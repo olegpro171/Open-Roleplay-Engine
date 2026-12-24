@@ -4,6 +4,7 @@ import { openModal } from './dialog-focus';
 import { Icon } from '../Icon';
 import { formatMessage, t, useLocale, type MessageText } from '../../localization/localization';
 import { ModalDialog } from './ModalDialog';
+import { DialogActions } from './DialogActions';
 
 type WarningContent = {
   title?: string;
@@ -29,10 +30,9 @@ export function WarningDialog({ title, message, children, actions, close, return
       {message && <p id={messageId} role="alert">{formatMessage(message)}</p>}
       {typeof children === 'function' ? children(close) : children}
     </div>
-    <div className="actions">
+    <DialogActions cancel={<button type="button" className="secondary" onClick={close}>{t('app.dismiss')}</button>}>
       {actions?.(close)}
-      <button type="button" className="secondary" onClick={close}>{t('app.dismiss')}</button>
-    </div>
+    </DialogActions>
   </ModalDialog>, document.body);
 }
 

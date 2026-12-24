@@ -117,18 +117,38 @@ button.turn-action, .turn-actions > .action-menu-trigger {
 .variant-selector .variant-number[aria-invalid=true] { border-color: var(--danger-border); }
 .variant-total { padding-right: .2rem; white-space: nowrap; font-size: 15px; }
 
+/* A 44px icon button grows by the natural label width. Keep the hidden
+   labels measurable so a resize or locale change can restore them. */
+.turn-actions button.turn-action { position: relative; padding-inline: 7px; gap: 8px; }
+.turn-actions button.turn-action > .ui-icon { width: 20px; height: 20px; }
+.turn-controls[data-labels=none] .turn-action-label,
+.turn-controls[data-labels=edits] :not(.turn-action-input,.turn-action-response) > .turn-action-label {
+  position: absolute;
+  inset-inline-end: 0;
+  width: max-content;
+  visibility: hidden;
+}
+
 @container (max-width: 820px) {
   .turn-controls { column-gap: 8px; }
-  .turn-action-label { display: none; }
+  :not(.turn-actions) > .turn-action > .turn-action-label { display: none; }
 }
 
 @container (max-width: 420px) {
   .turn-controls { column-gap: 4px; }
   .variant-selector { gap: 2px; }
   .variant-selector .variant-arrow { width: 36px; }
-  .variant-selector .variant-number { width: 32px; height: 44px; font-size: 16px; padding-inline: 2px; }
+  .variant-selector .variant-number { width: 34px; height: 44px; font-size: 16px; padding-inline: 1px; }
   .variant-total { font-size: 13px; padding: 0; }
   .turn-actions { padding-inline: 2px; }
+}
+
+/* Borrow only the prose margin needed for the counter and four actions.
+   Keep the same hit areas when the number of variants reaches two digits. */
+@container (max-width: 332px) {
+  .turn-controls { margin-inline: max(-16px, 50cqi - 166px); column-gap: 2px; }
+  .turn-controls .variant-selector { gap: 1px; }
+  .turn-actions { padding-inline: 0; }
 }
 
 .speech-color-label { font-size: 14px; font-weight: 550; }
@@ -210,3 +230,12 @@ button.turn-action, .turn-actions > .action-menu-trigger {
   margin: .5em 0;
   border-radius: 6px;
 }
+
+.confirmation-dialog p.turn-preview {
+  margin-block: 4px 12px;
+  padding: 10px 12px;
+  background: var(--input-bg);
+  border-radius: 8px;
+  color: var(--text);
+}
+.turn-preview strong { display: block; }

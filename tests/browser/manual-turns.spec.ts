@@ -21,7 +21,21 @@ test('writes turns and variants without a connection, preserves the draft and ke
   const save = dialog.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeDisabled();
   await dialog.getByLabel('Player message (optional)').fill('I knock.');
-  await dialog.getByLabel('Response').fill('Footsteps.');
+  const response = dialog.getByLabel('Response');
+  await response.fill('Footsteps.');
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  for (const [width, height] of [[1280, 840], [390, 740], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    const left = await cancel.boundingBox(), right = await save.boundingBox();
+    if (!left || !right) throw new Error('Missing manual turn actions');
+    expect(left.x + left.width).toBeLessThan(right.x);
+    expect(left.y).toBe(right.y);
+    expect(await dialog.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true);
+    await expect(response).toHaveValue('Footsteps.');
+  }
+  await page.setViewportSize({ width: 1280, height: 840 });
   await save.click();
   const turn = page.getByRole('article', { name: 'Turn 1' });
   await expect(turn).toContainText('MANUAL');

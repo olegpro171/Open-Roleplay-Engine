@@ -41,7 +41,7 @@
 .transcript-import-dialog p { margin: 0 0 12px; }
 .transcript-import-dialog .form-grid { margin-top: 14px; }
 .transcript-import-dialog .form-grid>label { min-width: 0; }
-.transcript-import-dialog .actions { flex-shrink: 0; margin-top: 0; padding-top: 18px; justify-content: space-between; }
+.transcript-import-dialog .actions { flex-shrink: 0; margin-top: 0; padding-top: 18px; }
 .transcript-import-counts { margin: 0 0 14px; padding: 10px 14px; gap: 4px; }
 .transcript-import-feedback { scroll-margin-block: 4px; }
 .transcript-import-feedback > .inline-notice { margin: 14px 0 0; border-color: var(--warning-border); }

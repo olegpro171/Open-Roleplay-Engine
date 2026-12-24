@@ -504,7 +504,7 @@ test('keeps inactive summaries when Story deletes an unrelated latest turn', asy
   const last = page.getByRole('article', { name: 'Turn 7', exact: true });
   await last.getByRole('button', { name: 'More turn actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete turn', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Delete turn?', exact: true }).getByRole('button', { name: 'Delete turn', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete turn 7?', exact: true }).getByRole('button', { name: 'Delete turn', exact: true }).click();
   await expect(last).toHaveCount(0);
   const after = await state();
   expect(after.turns).toEqual(before.turns.slice(0, -1));
@@ -526,13 +526,13 @@ test('latest-turn deletion restores older turns and keeps the edited summary', a
   const edited = await state();
   const turn = page.getByRole('article', { name: 'Turn 4', exact: true });
   const menuButton = turn.getByRole('button', { name: 'More turn actions', exact: true });
-  const review = page.getByRole('dialog', { name: 'Delete turn?', exact: true });
+  const review = page.getByRole('dialog', { name: 'Delete turn 4?', exact: true });
   const openReview = async () => {
     await menuButton.press('Enter');
     await page.keyboard.press('End');
     await expect(page.getByRole('menuitem', { name: 'Delete turn', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(review).toHaveAccessibleDescription('Delete this entire turn, including its saved request records?');
+    await expect(review).toHaveAccessibleDescription('The entire turn and its saved request records will be deleted.');
     await expect(review).not.toContainText('will return to verbatim history');
     await expect(review).not.toContainText('will be discarded');
     await expect(review).not.toContainText(correction);
