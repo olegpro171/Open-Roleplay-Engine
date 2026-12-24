@@ -10,7 +10,7 @@ export function LibrarySearchField({ label, placeholder = label, value, change, 
   change: (value: string) => void;
   disabled?: boolean;
   showLabel?: boolean;
-} & Pick<InputHTMLAttributes<HTMLInputElement>, 'autoComplete' | 'autoCapitalize' | 'spellCheck' | 'maxLength'>) {
+} & Pick<InputHTMLAttributes<HTMLInputElement>, 'autoComplete' | 'autoCapitalize' | 'spellCheck' | 'maxLength' | 'aria-describedby' | 'aria-invalid'>) {
   useLocale();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);

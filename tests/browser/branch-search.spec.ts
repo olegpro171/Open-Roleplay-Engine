@@ -85,10 +85,12 @@ test('filters literal matches across branch memory and navigates to results beyo
   const firstMark = turnLane.getByRole('button', { name: /^Turn 1 —/ });
   await firstMark.hover();
   const track = (await turnLane.boundingBox())!;
-  const mark = (await firstMark.boundingBox())!;
+  const mark = (await firstMark.locator('span').boundingBox())!;
+  const target = (await firstMark.boundingBox())!;
   expect(Math.abs(mark.width - track.width / 90)).toBeLessThan(1);
+  expect(target.width).toBeGreaterThanOrEqual(44);
   expect(await firstMark.evaluate(el => el.matches(':hover'))).toBe(true);
-  await page.mouse.move(track.x + track.width * 1.5 / 90, track.y + track.height / 2);
+  await page.mouse.move(target.x + target.width + 2, track.y + track.height / 2);
   expect(await firstMark.evaluate(el => el.matches(':hover'))).toBe(false);
   await dialog.getByRole('button', { name: 'Whole word', exact: true }).click();
   await history.check();
@@ -160,6 +162,13 @@ test('filters literal matches across branch memory and navigates to results beyo
   if (!tailRange) throw new Error('Expected the final marker to cover a range ending at turn 90');
   expect(Number(tailRange[1])).toBeGreaterThan(20);
   await tail.press('Enter');
+  const sectionChoice = map.getByRole('group', { name: 'Choose a turn' }).getByRole('button').first();
+  await expect(sectionChoice).toBeFocused();
+  await expect(sectionChoice).toHaveAccessibleName(new RegExp('^Turns ' + tailRange[1] + '–'));
+  await sectionChoice.press('Enter');
+  const turnChoice = map.getByRole('button', { name: 'Turn ' + tailRange[1], exact: true });
+  await expect(turnChoice).toBeFocused();
+  await turnChoice.press('Enter');
   const current = dialog.locator('li[aria-current="true"]');
   await expect(current).toContainText(`Checkpoint ${tailRange[1]}.`);
   await current.getByRole('button', { name: 'Jump to', exact: true }).click();
@@ -187,6 +196,9 @@ test('combines match options, reports invalid patterns and retains the query on 
   await expect(dialog.getByRole('alert')).toHaveText('Enter a valid regular expression.');
   await expect(rows).toHaveCount(0);
   await expect(field).toHaveValue('[');
+  await expect(field).toHaveAccessibleDescription('Enter a valid regular expression.');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog.getByRole('region', { name: 'Match map' }).getByRole('button')).toHaveCount(0);
   const pattern = 'lantern\\[\\d+\\]';
   await field.fill(pattern);
   await expect(rows).toHaveCount(7);
@@ -360,6 +372,13 @@ test('opens Russian search by keyboard and clears an empty filtered result at ph
   await field.fill(needle);
   const hits = dialog.getByRole('list', { name: 'Результаты поиска' }).getByRole('listitem');
   await expect(hits).toHaveCount(7);
+  await page.setViewportSize({ width: 320, height: 568 });
+  const commands = hits.first().getByRole('button');
+  await expect(commands).toHaveCount(3);
+  await expect.poll(() => commands.evaluateAll(items => {
+    const buttons = items.map(item => item.getBoundingClientRect());
+    return buttons.length === 3 && buttons.every(button => button.height >= 44 && button.top === buttons[0].top);
+  })).toBe(true);
   await page.setViewportSize({ width: 667, height: 375 });
   await dialog.locator('summary').filter({ hasText: 'Фильтры' }).click();
   await dialog.getByRole('checkbox', { name: 'Включать прошлые редакции' }).check();
@@ -450,5 +469,84 @@ test('can dismiss a slow jump and ignores its late transcript response', async (
     await expect(page.getByRole('article', { name: 'Turn 1', exact: true })).toHaveCount(0);
     await expect(page.getByRole('article', { name: 'Turn 90', exact: true })).toBeInViewport();
     await expect(draft).toHaveValue('Mira checks the tide table.');
+  }
+});
+
+test('selects adjacent and separated hits in the same small area on a long branch', async ({ page, browserApp }) => {
+  const store = browserApp.store;
+  seedTranscript(store, store.chatHeader('main').revision, 'main', Array.from({ length: 320 }, (_, index) => ({
+    user: 'At the quay ' + (index + 1), assistant: index === 2 ? 'Beacon. '.repeat(22)
+      : [3, 5, 7, 311].includes(index) ? 'Beacon ' + (index + 1) : 'Fog.', complete: true,
+  })));
+  await page.goto('/');
+  await page.getByLabel('Owner password').fill('browser-synthetic-password');
+  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Your next turn' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 640 });
+  const { dialog, field } = await openSearch(page);
+  await field.fill('Beacon');
+  const map = dialog.getByRole('region', { name: 'Match map' });
+  const first = map.getByRole('group', { name: 'Turns', exact: true }).getByRole('button').first();
+  await expect(first).toBeVisible();
+  expect((await first.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  for (const turn of [6, 3, 4, 8]) {
+    await first.click();
+    const choice = map.getByRole('button', { name: 'Turn ' + turn, exact: true });
+    await expect(choice).toBeInViewport({ ratio: 1 });
+    await choice.click();
+    const hit = dialog.locator('li[aria-current="true"]');
+    await expect(hit).toBeFocused();
+    await expect(hit.getByRole('heading').last()).toContainText('Turn ' + turn);
+    await hit.getByRole('button', { name: 'Show on map' }).click();
+    await expect(first).toBeFocused();
+  }
+  await first.press('Enter');
+  await page.keyboard.press('ArrowRight');
+  await expect(map.getByRole('button', { name: 'Turn 4', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await map.getByRole('group', { name: 'Turns', exact: true }).getByRole('button').last().click();
+  await expect(dialog.locator('li[aria-current="true"]')).toContainText('Beacon 312');
+  await expect(field).toHaveValue('Beacon');
+
+  // A catch-all query needs more than one level of ranges on a small screen.
+  await field.fill('quay');
+  await expect(first).toHaveAccessibleName(/Turns 1–.* matches/);
+  await expect(dialog.getByRole('status').filter({ hasText: '320 matches' })).toBeVisible();
+  await first.click();
+  const choices = map.getByRole('group', { name: 'Choose a turn' });
+  const secondRange = choices.getByRole('button', { name: /^Turns / }).nth(1);
+  const label = await secondRange.innerText();
+  await secondRange.click();
+  const back = choices.getByRole('button', { name: 'Back to ranges' });
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await back.click();
+  await expect(secondRange).toBeFocused();
+  await expect(secondRange).toHaveText(label);
+  await secondRange.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(secondRange).toBeFocused();
+  await choices.getByRole('button', { name: /^Turns 1–/ }).click();
+  await choices.getByRole('button', { name: 'Turn 4', exact: true }).click();
+  await expect(dialog.locator('li[aria-current="true"]')).toContainText('At the quay 4');
+  expect(await page.request.get('/__test/requests').then(response => response.json())).toEqual([]);
+});
+
+test('scrolls past expanded filters to the first match in short windows', async ({ page, browserApp }) => {
+  await openStory(page, browserApp.store);
+  const { dialog, field, rows } = await openSearch(page);
+  await field.fill(needle);
+  await dialog.locator('summary').filter({ hasText: 'Filters' }).click();
+  for (const [width, height] of [[320, 568], [390, 490], [599, 360], [600, 360]]) {
+    await page.setViewportSize({ width, height });
+    const checkbox = dialog.getByRole('checkbox');
+    await checkbox.scrollIntoViewIfNeeded();
+    await expect(checkbox).toBeInViewport();
+    const mark = rows.first().locator('mark');
+    await mark.scrollIntoViewIfNeeded();
+    await expect(mark).toBeInViewport({ ratio: 1 });
+    if (width < 600) await expect(field).not.toBeInViewport();
+    await rows.first().getByRole('button', { name: 'Edit', exact: true }).scrollIntoViewIfNeeded();
+    await expect(rows.first().getByRole('button', { name: 'Edit', exact: true })).toBeInViewport({ ratio: 1 });
   }
 });

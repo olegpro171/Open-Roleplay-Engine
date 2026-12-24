@@ -208,6 +208,10 @@ test('the operator imports a story, finds and edits a turn, forks it and exports
   const chats = await call('ore_read', { action: 'list_chats' });
   expect(chats.value).toMatchObject({ chats: [{ id: chatId, title: 'Cove', turnCount: 2 }] });
   const search = await call('ore_read', { action: 'search', chatId, input: { query: 'fog' } });
+  expect(search.value).not.toHaveProperty('map');
+  const dense = await call('ore_read', { action: 'search', chatId, input: { query: 'a', detail: 'full', mapBins: 1 } });
+  // “A lantern.” and “Fog gathers.” have three hits before the second turn.
+  expect(dense.value).toMatchObject({ total: 5, map: [{ runs: [{ first: 1, last: 2, firstResult: 0, nextResults: [3] }] }] });
   const { hits: [hit], revision: before } = revision.extend({ hits: z.array(identity) }).parse(search.value);
   const edit = { action: 'edit_turn', chatId, id: hit.id, part: 'assistant', input: { revision: before, requestId: randomUUID(), text: 'Rain.' } };
   const updated = await call('ore_edit', edit);

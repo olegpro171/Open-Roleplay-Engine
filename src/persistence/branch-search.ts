@@ -165,6 +165,7 @@ function addMapBins(bins: Map<string, BranchSearchBin>, group: MatchGroup, first
   bin.lastTurn = turn;
   const last = bin.runs[bin.runs.length - 1];
   if (turn <= last.last + 1) {
+    if (turn > last.last) (last.nextResults ??= []).push(firstResult);
     last.last = turn;
     last.count += count;
   }

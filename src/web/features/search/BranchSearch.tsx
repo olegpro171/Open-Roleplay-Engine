@@ -2,14 +2,15 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { branchSearchPageSize, branchSearchQueryLimit, type BranchSearchHit, type BranchSearchPage } from '../../../shared/branch-search';
 import { api, ApiError, datasetChanged } from '../../platform/api';
-import { BranchSearchMap, searchTurnRange } from './BranchSearchMap';
+import { BranchSearchMap } from './BranchSearchMap';
+import { searchTurnRange } from './TurnMap';
 import { Dropdown } from '../../ui/controls/Dropdown';
 import { DisclosureSummary } from '../../ui/DisclosureSummary';
 import { dismissModalFromAction, openModal } from '../../ui/dialogs/dialog-focus';
 import { Icon } from '../../ui/Icon';
-import { InlineNotice, ReadFailure } from '../../ui/InlineNotice';
+import { ReadFailure } from '../../ui/InlineNotice';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
-import { locale, message, errorText, t, useLocale, type MessageText } from '../../localization/localization';
+import { formatMessage, locale, message, errorText, t, useLocale, type MessageText } from '../../localization/localization';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 import { PageSelector } from '../../ui/controls/PageSelector';
 import { type BranchSearchView, useBranchReads } from '../../workspace/sync/retained-reads';
@@ -34,7 +35,9 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
   const retained = useBranchReads();
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const title = useId();
+  const errorId = useId();
   const [view, setView] = useState(retained.search);
   const [mapBins, setMapBins] = useState(0);
   const [read, setRead] = useState<Read>();
@@ -59,15 +62,15 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
 
   useLayoutEffect(() => {
     const node = dialog.current;
-    const results = body.current;
-    if (!node || !results) return;
+    const column = results.current;
+    if (!node || !column) return;
     alive.current = true;
     const dismiss = openModal(node);
     if (window.matchMedia('(pointer: fine)').matches) node.querySelector<HTMLInputElement>('input[type=search]')?.focus({ preventScroll: true });
-    const resize = () => setMapBins(Math.max(1, Math.min(24, Math.floor((results.clientWidth - 120) / 32))));
+    const resize = () => setMapBins(Math.max(1, Math.min(24, Math.floor((column.clientWidth - 88) / 56))));
     resize();
     const observer = new ResizeObserver(resize);
-    observer.observe(results);
+    observer.observe(column);
     return () => { alive.current = false; observer.disconnect(); dismiss?.(); };
   }, []);
 
@@ -99,7 +102,13 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
       reveal.current = null;
       const target = body.current.querySelector<HTMLElement>(onMap ? '[data-current-location]' : `[data-hit="${selected}"]`);
       target?.focus({ preventScroll: true });
-      (onMap ? target?.closest('section') : target)?.scrollIntoView({ block: 'nearest' });
+      const section = onMap ? target?.closest('section') : null;
+      const scroller = body.current;
+      if (section && section.getBoundingClientRect().bottom + scroller.scrollTop <= scroller.getBoundingClientRect().bottom) {
+        scroller.scrollTop = 0;
+      } else {
+        (section && section.clientHeight <= scroller.clientHeight ? section : target)?.scrollIntoView({ block: 'nearest' });
+      }
     } else {
       body.current.scrollTop = view.revision === revision ? retained.searchScrollTop : 0;
     }
@@ -162,92 +171,97 @@ export function BranchSearch({ branch, revision, locked, close, refresh, openRes
   const pages = page ? Math.ceil(page.total / branchSearchPageSize) : 0;
   const activeHit = ready && selected !== null ? ready.hits[selected - ready.offset] : undefined;
   const navigationOffset = ready?.offset ?? offset;
-  const failure = openError || failedRead?.error;
+  const failure = openError || (failedRead?.queryError ? null : failedRead?.error);
+  const queryError = query.length > branchSearchQueryLimit ? t('search.over_limit', { limit: branchSearchQueryLimit })
+    : failedRead?.queryError ? formatMessage(failedRead.error) : '';
   return createPortal(<ModalDialog ref={dialog} className="catalog-dialog branch-search-dialog" aria-labelledby={title} onDismiss={close}>
     <header className="catalog-dialog-heading">
       <h2 id={title}>{t('search.title')}</h2>
       <button type="button" className="quiet" aria-label={t('reasoning.close')}
         onClick={() => dismissModalFromAction(dialog.current, close)}><Icon name="Close" /></button>
     </header>
-    <div className="branch-search-controls">
-      <div className="branch-search-bar">
-        <LibrarySearchField label={t('search.field')} placeholder={t('search.placeholder')} value={query} disabled={opening}
-          change={value => filter({ query: value })} />
-        <div className="branch-search-modes" role="group" aria-label={t('search.match_options')}>
-          {matchModes.map(({ key, label, short, symbol }) =>
-            <button key={key} type="button" className="quiet" aria-pressed={view[key]} disabled={opening}
-              title={t(label)} onClick={() => filter({ [key]: !view[key] })}>
-              <span className={key === 'wholeWord' ? 'whole-word-symbol' : undefined} aria-hidden="true">{symbol}</span>
-              {t(short)}
-            </button>)}
-        </div>
-      </div>
-      <details className="branch-search-filter-panel">
-        <DisclosureSummary>
-          <span>{t('search.filters')}</span>
-          {scopeLabels.length > 0 && <small>{scopeLabels.join(', ')}</small>}
-        </DisclosureSummary>
-        <div className="branch-search-filters">
-          <Dropdown aria-label={t('search.scope')} value={scope} disabled={opening}
-            options={Object.entries(scopes).map(([value, name]) => ({ value, label: t(name) }))}
-            onChange={value => {
-              if (value === 'all' || value === 'turns' || value === 'summaries') filter({ scope: value, status: value === 'turns' && status === 'retained' ? 'all' : status });
-            }} />
-          <Dropdown aria-label={t('search.status')} value={status} disabled={opening}
-            options={Object.entries(statuses).map(([value, name]) => ({ value, label: t(name), disabled: value === 'retained' && scope === 'turns' }))}
-            onChange={value => {
-              if (value === 'all' || value === 'active' || value === 'archived' || value === 'retained') filter({ status: value });
-            }} />
-          <label className="checkbox"><input type="checkbox" checked={includeHistorical} disabled={opening || scope === 'turns'}
-            onChange={event => filter({ includeHistorical: event.target.checked })} />{t('search.include_historical')}</label>
-        </div>
-      </details>
-    </div>
     <div className="branch-search-body" ref={body} onScroll={event => { if (ready) retained.searchScrollTop = event.currentTarget.scrollTop; }}>
-      {failure && (failedRead?.queryError ? <InlineNotice message={failure} /> : <ReadFailure message={failure} retry={retry} />)}
-      {page && page.total > 0 && <>
-          <button type="button" className="quiet branch-search-skip" disabled={!ready || opening}
-            onClick={() => goTo(page.offset, true)}>{t('search.skip_map')}</button>
+      <div className="branch-search-controls">
+        <div className="branch-search-bar">
+          <div className="branch-search-query">
+            <LibrarySearchField label={t('search.field')} placeholder={t('search.placeholder')} value={query} disabled={opening}
+              aria-invalid={queryError ? true : undefined} aria-describedby={queryError ? errorId : undefined}
+              change={value => filter({ query: value })} />
+            {queryError && <p className="search-query-error" role="alert" id={errorId}>{queryError}</p>}
+          </div>
+          <div className="branch-search-modes" role="group" aria-label={t('search.match_options')}>
+            {matchModes.map(({ key, label, short, symbol }) =>
+              <button key={key} type="button" className="quiet" aria-pressed={view[key]} disabled={opening}
+                title={t(label)} onClick={() => filter({ [key]: !view[key] })}>
+                <span className={key === 'wholeWord' ? 'whole-word-symbol' : undefined} aria-hidden="true">{symbol}</span>
+                {t(short)}
+              </button>)}
+          </div>
+        </div>
+        <details className="branch-search-filter-panel">
+          <DisclosureSummary>
+            <span>{t('search.filters')}</span>
+            {scopeLabels.length > 0 && <small>{scopeLabels.join(', ')}</small>}
+          </DisclosureSummary>
+          <div className="branch-search-filters">
+            <Dropdown aria-label={t('search.scope')} value={scope} disabled={opening}
+              options={Object.entries(scopes).map(([value, name]) => ({ value, label: t(name) }))}
+              onChange={value => {
+                if (value === 'all' || value === 'turns' || value === 'summaries') filter({ scope: value, status: value === 'turns' && status === 'retained' ? 'all' : status });
+              }} />
+            <Dropdown aria-label={t('search.status')} value={status} disabled={opening}
+              options={Object.entries(statuses).map(([value, name]) => ({ value, label: t(name), disabled: value === 'retained' && scope === 'turns' }))}
+              onChange={value => {
+                if (value === 'all' || value === 'active' || value === 'archived' || value === 'retained') filter({ status: value });
+              }} />
+            <label className="checkbox"><input type="checkbox" checked={includeHistorical} disabled={opening || scope === 'turns'}
+              onChange={event => filter({ includeHistorical: event.target.checked })} />{t('search.include_historical')}</label>
+          </div>
+        </details>
+      </div>
+      <div className="branch-search-content" ref={results}>
+        {failure && <ReadFailure message={failure} retry={retry} />}
+        {page && page.total > 0 && <button type="button" className="quiet branch-search-skip" disabled={!ready || opening}
+          onClick={() => goTo(page.offset, true)}>{t('search.skip_map')}</button>}
+        {mapPage && <BranchSearchMap page={mapPage} showMatches={Boolean(page?.total)} selected={activeHit} disabled={opening} choose={index => goTo(index, true)} />}
+        {!failedRead && !queryError && <>
+          {ready && ready.total > 0 ? <ol className="branch-search-results" aria-label={t('search.results')} start={ready.offset + 1}>
+            {ready.hits.map((hit, localIndex) => {
+              const index = ready.offset + localIndex;
+              const label = hit.kind === 'summary' ? t('search.summary', { level: hit.level, revision: hit.revision })
+                : t(hit.part === 'user' ? 'search.turn_user' : 'search.turn_assistant', { turn: hit.firstTurn });
+              const previous = ready.hits[localIndex - 1];
+              const startsGroup = previous?.kind !== hit.kind || (hit.kind === 'summary' && previous?.kind === 'summary' && previous.level !== hit.level);
+              return <li key={index} data-hit={index} tabIndex={-1} aria-current={selected === index || undefined}>
+                {startsGroup && <h3 className="branch-search-group">{hit.kind === 'turn' ? t('memory_timeline.turns') : t('search.level_group', { level: hit.level })}</h3>}
+                <div className="branch-search-hit-heading">
+                  <h4>{label}</h4>
+                  <span className="branch-search-status" data-status={hit.status}>{t(statusLabels[hit.status])}</span>
+                  {hit.kind === 'summary' && <>
+                    <span>{searchTurnRange(hit.firstTurn, hit.lastTurn)}</span>
+                    {!hit.latest && <span>{t('search.historical')}</span>}
+                  </>}
+                </div>
+                <p className="branch-search-excerpt">{hit.before}<mark>{hit.match}</mark>{hit.after}</p>
+                <div className="branch-search-actions">
+                  <button className="quiet" type="button" disabled={opening} onClick={() => void open(hit, index, 'jump')}>
+                    <Icon name="ArrowShortForward" />{t('search.jump')}
+                  </button>
+                  {(hit.kind === 'turn' || hit.latest) && <button className="quiet" type="button" disabled={locked || opening}
+                    onClick={() => void open(hit, index, 'edit')}><Icon name="Edit" />{t('search.edit')}</button>}
+                  <button className="quiet" type="button" disabled={opening}
+                    onClick={() => { reveal.current = 'map'; updateView({ selected: index }); }}>{t('search.locate')}</button>
+                </div>
+              </li>;
+            })}
+          </ol> : <div className="branch-search-state">
+            <p role="status">{!query ? t('search.initial') : ready ? t('search.empty', { query }) : t('search.loading')}</p>
+            {ready?.total === 0 && hasFilters && <button type="button" className="quiet" onClick={() => filter({ scope: 'all', status: 'all', matchCase: false, wholeWord: false, regex: false, includeHistorical: false })}>
+              {t('libraries.clear_filters')}
+            </button>}
+          </div>}
         </>}
-      {mapPage && <BranchSearchMap page={mapPage} showMatches={Boolean(page)} selected={activeHit} disabled={opening} choose={index => goTo(index, true)} />}
-      {!failedRead && <>
-        {ready && ready.total > 0 ? <ol className="branch-search-results" aria-label={t('search.results')} start={ready.offset + 1}>
-          {ready.hits.map((hit, localIndex) => {
-            const index = ready.offset + localIndex;
-            const label = hit.kind === 'summary' ? t('search.summary', { level: hit.level, revision: hit.revision })
-              : t(hit.part === 'user' ? 'search.turn_user' : 'search.turn_assistant', { turn: hit.firstTurn });
-            const previous = ready.hits[localIndex - 1];
-            const startsGroup = previous?.kind !== hit.kind || (hit.kind === 'summary' && previous?.kind === 'summary' && previous.level !== hit.level);
-            return <li key={index} data-hit={index} tabIndex={-1} aria-current={selected === index || undefined}>
-              {startsGroup && <h3 className="branch-search-group">{hit.kind === 'turn' ? t('memory_timeline.turns') : t('search.level_group', { level: hit.level })}</h3>}
-              <div className="branch-search-hit-heading">
-                <h4>{label}</h4>
-                <span className="branch-search-status" data-status={hit.status}>{t(statusLabels[hit.status])}</span>
-                {hit.kind === 'summary' && <>
-                  <span>{searchTurnRange(hit.firstTurn, hit.lastTurn)}</span>
-                  {!hit.latest && <span>{t('search.historical')}</span>}
-                </>}
-              </div>
-              <p className="branch-search-excerpt">{hit.before}<mark>{hit.match}</mark>{hit.after}</p>
-              <div className="branch-search-actions">
-                <button className="quiet" type="button" disabled={opening} onClick={() => void open(hit, index, 'jump')}>
-                  <Icon name="ArrowShortForward" />{t('search.jump')}
-                </button>
-                {(hit.kind === 'turn' || hit.latest) && <button className="quiet" type="button" disabled={locked || opening}
-                  onClick={() => void open(hit, index, 'edit')}><Icon name="Edit" />{t('search.edit')}</button>}
-                <button className="quiet branch-search-locate" type="button" disabled={opening}
-                  onClick={() => { reveal.current = 'map'; updateView({ selected: index }); }}>{t('search.locate')}</button>
-              </div>
-            </li>;
-          })}
-        </ol> : <div className="branch-search-state">
-          <p role="status">{!query ? t('search.initial') : !validQuery ? t('search.over_limit', { limit: branchSearchQueryLimit })
-            : ready ? t('search.empty', { query }) : t('search.loading')}</p>
-          {ready?.total === 0 && hasFilters && <button type="button" className="quiet" onClick={() => filter({ scope: 'all', status: 'all', matchCase: false, wholeWord: false, regex: false, includeHistorical: false })}>
-            {t('libraries.clear_filters')}
-          </button>}
-        </div>}
-      </>}
+      </div>
     </div>
     <footer className="branch-search-footer">
       {page && page.total > 0 && <div role="status">{t('search.matches', { count: page.total })}

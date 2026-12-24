@@ -47,7 +47,9 @@ export type BranchSearchBin = {
   lastTurn: number;
   count: number;
   firstResult: number;
-  runs: { first: number; last: number; count: number; firstResult: number }[];
+  // Additional first-hit offsets for consecutive matching turns in this run.
+  // A turn may have several matches across both its input and reply.
+  runs: { first: number; last: number; count: number; firstResult: number; nextResults?: number[] }[];
 };
 export type SummarySpan = { id: string; level: number; firstTurn: number; lastTurn: number; count: number; firstResult: number };
 export type BranchSearchPage = {

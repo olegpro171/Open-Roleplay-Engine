@@ -1,11 +1,7 @@
 import { useId } from 'react';
+import { TurnMap, searchTurnRange } from './TurnMap';
 import { type SummarySpan, type BranchSearchHit, type BranchSearchPage } from '../../../shared/branch-search';
 import { t } from '../../localization/localization';
-
-export function searchTurnRange(first: number, last: number) {
-  if (!first) return t('search.no_source');
-  return first === last ? t('app.turn', { ordinal: first }) : t('search.turn_range', { first, last });
-}
 
 // Keep overlapping retained alternatives independently visible on the same level.
 function summaryRows(spans: SummarySpan[]) {
@@ -39,7 +35,7 @@ export function BranchSearchMap({ page, showMatches, selected, disabled, choose 
   return <section className="branch-search-map" aria-labelledby={title}>
     <div className="branch-search-map-heading">
       <h3 id={title}>{t('search.map')}</h3>
-      <span>{t('search.map_help')}</span>
+      {showMatches && <span>{t('search.map_help')}</span>}
     </div>
     <div className="branch-search-map-grid">
       {[...levels.keys()].sort((a, b) => b - a).map(level => {
@@ -60,23 +56,8 @@ export function BranchSearchMap({ page, showMatches, selected, disabled, choose 
             </div>)}</div>
         </div>;
       })}
-      <div className="branch-search-lane"><span>{t('memory_timeline.turns')}</span>
-        <div className="branch-search-track" data-dense={page.totalTurns > 300 || undefined} role="group" aria-label={t('memory_timeline.turns')} data-layer="turn">
-          {page.totalTurns > 0 && <span className="search-turn-base" style={{ backgroundSize: `${100 / page.totalTurns}% 100%` }} />}
-          {showMatches && page.map.flatMap(bin => bin.runs.map(run => {
-            const text = t('search.turn_map_area', { range: searchTurnRange(run.first, run.last), matches: t('search.matches', { count: run.count }) });
-            return <button key={run.first} type="button" className="branch-search-marker" disabled={disabled} aria-label={text} title={text}
-              data-current-location={selected?.kind === 'turn' && selected.firstTurn >= run.first && selected.firstTurn <= run.last || undefined}
-              style={{ ...position(run.first, run.last), backgroundSize: `${100 / (run.last - run.first + 1)}% 100%` }}
-              onClick={() => choose(run.firstResult)} />;
-          }))}
-          {selected?.kind === 'turn' && <span className="branch-search-position" style={position(selected.firstTurn, selected.lastTurn)} />}
-        </div>
-      </div>
-      {page.totalTurns > 0 && <div className="branch-search-axis" aria-hidden="true">
-        <span>{t('app.turn', { ordinal: 1 })}</span>
-        {page.totalTurns > 1 && <span>{t('app.turn', { ordinal: page.totalTurns })}</span>}
-      </div>}
+      <TurnMap total={page.totalTurns} bins={showMatches ? page.map : []} disabled={disabled}
+        selected={selected?.kind === 'turn' ? selected.firstTurn : undefined} choose={choose} />
     </div>
   </section>;
 }
