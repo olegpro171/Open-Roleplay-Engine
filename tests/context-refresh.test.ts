@@ -114,6 +114,30 @@ describe('separate continuity summary requests', () => {
 });
 
 describe('manual memory refresh using the saved tree', () => {
+  it.each(['target', 'cache'] as const)('applies the current retention floor to saved parents on an earlier %s fork', memoryMode => {
+    const snapshot = fixture();
+    snapshot.settings.memoryMode = memoryMode;
+    snapshot.settings.contextPresetId = snapshot.context.preset!.id;
+    snapshot.turns = snapshot.turns.slice(0, 6);
+    snapshot.context = contextAtFork({ ...snapshot.context, selected: [], archivedTurnIds: [] }, snapshot.turns);
+    const parent = snapshot.context.summaries.find(node => node.level === 2)!;
+    const archivedTurnIds = snapshot.turns.slice(0, 4).map(turn => turn.id);
+    const limit = measure(apply(snapshot, { ...snapshot.context, archivedTurnIds, selected: [{ id: parent.id, revision: parent.revision }] }));
+    snapshot.settings.targetInputTokens = limit;
+    snapshot.settings.cacheInputLimit = limit;
+
+    const fork = () => refreshContext(snapshot, { allowOverflowFallback: true });
+    const retained = fork();
+    expect(retained.report.limited).toBe(true);
+    expect(retained.state.archivedTurnIds).toEqual(archivedTurnIds);
+    expect(selectedContext(snapshot.turns, retained.state).summaries.map(node => node.level)).toEqual([1, 1]);
+    expect(retained.state.summaries).toContain(parent);
+    snapshot.context.preset!.retainedPerLevel = 0;
+    const promoted = fork();
+    expect(promoted.report).toMatchObject({ limited: false, inputAfter: limit });
+    expect(promoted.state.selected).toEqual([{ id: parent.id, revision: parent.revision }]);
+  });
+
   it('selects compatible saved batches and promotions for a fork under maximum compression', () => {
     const snapshot = fixture();
     snapshot.settings.memoryMode = 'maximum';
@@ -261,6 +285,9 @@ describe('manual memory refresh using the saved tree', () => {
     snapshot.context = selection([grandparent]);
     snapshot.settings.targetInputTokens = Math.max(measure(apply(snapshot, levelOnePromotion)), measure(apply(snapshot, levelTwoPromotion)));
 
+    // Neither pressure ranking may consume the last four summaries on a level.
+    expect(() => refreshContext(snapshot)).toThrow('Memory is unchanged');
+    snapshot.context.preset!.retainedPerLevel = 0;
     const expected = largerLevelTwo ? levelTwoPromotion : levelOnePromotion;
     const result = refreshContext(snapshot);
     expect(result.state.selected).toEqual(expected.selected);
@@ -322,6 +349,9 @@ describe('manual memory refresh using the saved tree', () => {
     snapshot.settings.targetInputTokens = measure(apply(snapshot, fitting));
     expect(measure(snapshot)).toBeGreaterThan(snapshot.settings.targetInputTokens);
 
+    // The alternative covering leaves room for exactly one fine summary.
+    expect(() => refreshContext(snapshot)).toThrow('Memory is unchanged');
+    snapshot.context.preset!.retainedPerLevel = 1;
     const result = refreshContext(snapshot);
     expect(result.state.selected).toEqual([ref(parent), ref(leaf)]);
     expect(result.state.summaries).toBe(snapshot.context.summaries);

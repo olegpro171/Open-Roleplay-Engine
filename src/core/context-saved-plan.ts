@@ -21,7 +21,7 @@ function savedSpans(turns: Turn[], available: SummaryNode[], lastCutoff: number)
 
 /** Rebuild from fine saved coverage and promote the most pressured eligible level. */
 export function replaySavedPressure(
-  turns: Turn[], available: SummaryNode[], baseline: SummaryNode[],
+  turns: Turn[], available: SummaryNode[], baseline: SummaryNode[], retainedPerLevel: number,
   lastCutoff: number, tailInput: number[], summaryFrame: number, limit: number,
 ): SummaryNode[] | null {
   const spans = savedSpans(turns, available, lastCutoff);
@@ -79,7 +79,7 @@ export function replaySavedPressure(
       for (const parent of byStart.get(active[layer.first].start) ?? []) {
         if (parent.node.level !== level + 1) continue;
         const last = ends.get(parent.end);
-        if (last === undefined || last > layer.last) continue;
+        if (last === undefined || last > layer.last - retainedPerLevel) continue;
         const replacementTokens = joined - (cumulative[last + 1] - cumulative[layer.first]) + parent.joinedTokens;
         const replacementInput = measure(cutoff, replacementTokens, last === active.length - 1 ? parent : active.at(-1));
         if (replacementInput >= input) continue;
@@ -98,7 +98,7 @@ export function replaySavedPressure(
 
 /** Find chronological tilings without enumerating combinations of overlapping alternatives. */
 export function planSavedSelection(
-  turns: Turn[], available: SummaryNode[], selected: SummaryRef[],
+  turns: Turn[], available: SummaryNode[], selected: SummaryRef[], retainedPerLevel: number,
   firstCutoff: number, lastCutoff: number, tailInput: number[], summaryFrame: number, limit: number, preferredCutoff = firstCutoff,
 ): SummaryNode[] | null {
   if (preferredCutoff === 0 && firstCutoff === 0 && tailInput[0] <= limit) return [];
@@ -163,6 +163,19 @@ export function planSavedSelection(
     nodes.push(span.node);
     cutoff = span.start;
     level = span.node.level;
+  }
+  // This alternative path can skip the incremental promotions above. In
+  // chronological order every promoted level must leave its finer layers intact.
+  if (retainedPerLevel > 0) {
+    let finer = 1, count = 0;
+    for (const node of nodes) {
+      if (node.level !== finer) {
+        if (node.level !== finer + 1 || count < retainedPerLevel) return null;
+        finer = node.level;
+        count = 0;
+      }
+      count++;
+    }
   }
   return nodes.reverse();
 }
