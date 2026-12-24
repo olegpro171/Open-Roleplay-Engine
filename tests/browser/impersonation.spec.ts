@@ -699,6 +699,37 @@ test('reconciles a lost acknowledgement and keeps the last successful draft afte
   expect((await f.state()).turns).toHaveLength(1);
 });
 
+test('fits suggestion actions beside the version selector using the translated label widths', async ({ page }) => {
+  await setupScene(page, 'Mira waits.');
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+
+  async function checkLayout(title: string, actions: string[], width: number, showLabels: boolean) {
+    await page.setViewportSize({ width, height: 844 });
+    const panel = page.getByRole('region', { name: title, exact: true });
+    const version = panel.getByRole('textbox');
+    await expect(version).toHaveValue('1');
+    for (const name of actions) {
+      const button = panel.getByRole('button', { name, exact: true });
+      await expect(button).toBeEnabled();
+      await expect(button.getByText(name, { exact: true })).toBeVisible({ visible: showLabels });
+      const number = (await version.boundingBox())!;
+      const action = (await button.boundingBox())!;
+      expect(Math.abs(number.y + number.height / 2 - action.y - action.height / 2)).toBeLessThan(2);
+    }
+  }
+
+  const english = ['Send', 'Edit', 'Dismiss'];
+  await checkLayout('Suggested turn', english, 500, false);
+  await checkLayout('Suggested turn', english, 650, true);
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.reload();
+  const russian = ['Отправить', 'Редактировать', 'Закрыть'];
+  await checkLayout('Предложенный ход', russian, 650, false);
+  await checkLayout('Предложенный ход', russian, 390, false);
+  await checkLayout('Предложенный ход', russian, 800, true);
+});
+
 for (const width of [1440, 390]) test(`keeps suggestion controls anchored through reasoning, streaming and cancellation at ${width}px`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 844 });
   const f = await setupScene(page, 'Mira waits.');

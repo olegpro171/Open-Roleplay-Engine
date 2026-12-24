@@ -12,6 +12,7 @@ import { GenerationProgress, ReasoningPreview } from '../transcript/Reasoning';
 import { storyShortcutProps, useStoryCommands } from '../../../platform/input/story-shortcuts';
 import { VariantSelector } from '../transcript/ResponseVariants';
 import { TurnActionButton } from '../transcript/TurnActionButton';
+import { useTurnLayout } from '../transcript/useTurnLayout';
 import { TurnUsage } from '../transcript/TurnUsage';
 import { ScrollFollow } from '../transcript/scroll-follow';
 import { stagedCommand } from '../../../workspace/sync/staged-command';
@@ -35,6 +36,7 @@ export function SuggestionPanel({ retained, chatId, attempt, generation, showRea
   retry: () => void; stop?: () => void; dismiss: () => void; preparing: boolean; actionsBlocked: boolean;
 }) {
   useLocale();
+  const { controls, labels } = useTurnLayout();
   const session = attempt.sessionId;
   const [selected, select] = useState(retained.selection);
   const [version, reload] = useState(0);
@@ -124,7 +126,7 @@ export function SuggestionPanel({ retained, chatId, attempt, generation, showRea
         {loadingText && <span className="muted" role="status">{t('impersonate.loading')}</span>}
       </div>
     </div>
-    <div className="turn-controls suggestion-controls">
+    <div ref={controls} className="turn-controls suggestion-controls" data-labels={labels}>
       <VariantSelector kind="suggestion" number={activeNumber} total={total} selectionIdentity={request}
         locked={running || (!ready && !error)} nextAction={nextAction}
         choose={number => {

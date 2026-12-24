@@ -43,7 +43,9 @@ export function TurnControls({ latest, turn, revision, transcriptFrame, locked, 
   const input = inputVisible && !locked && !editing ? () => edit('user') : undefined;
   const response = turn.complete && !locked && !editing ? () => edit('assistant') : undefined;
   useStoryCommands(latest, { regenerate: regenerateShortcut && regenerate, guided, input, response, remove: locked ? undefined : remove }, 'turn');
-  const { controls, labels, pinInMenu } = useTurnLayout(Boolean(action), inputVisible, Boolean(pin));
+  const { controls, labels, pinInMenu } = useTurnLayout({
+    hasAction: Boolean(action), hasInput: inputVisible, hasPin: Boolean(pin),
+  });
   const pinLabel = t(turn.pinned ? 'pins.unpin' : 'pins.pin');
   return <div ref={controls} className="turn-controls" data-labels={labels} role="group" aria-label={t("turn_controls.turn_controls")}>
     <ResponseVariants turn={turn} locked={locked || editing} select={select}
