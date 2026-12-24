@@ -129,6 +129,8 @@ Standard presets support explicit updates and restoration. Replacing locally mod
 
 <!-- ore:end -->
 
+Import creates editable Characters and Lorebooks. JSON exports use their current fields and the Character’s current book link. The source archive supports comparison and recovery. Keep the original file for exact interchange metadata and an ORE backup for the full saved library. See [interchange](docs/COMPATIBILITY.md#cards-personas-and-transcript-interchange) and [lorebook compatibility](docs/COMPATIBILITY.md#lorebooks).
+
 ### New-chat defaults
 
 <!-- ore:fact chats.creation -->

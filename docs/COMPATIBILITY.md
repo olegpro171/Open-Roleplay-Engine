@@ -1,20 +1,26 @@
 # Imports, prompt content and presentation contracts
 
-Agent reference for supported interchange and input transformations. Preserve supported round trips and inactive metadata without claiming full external-engine compliance. Use core/shared parsers at trust boundaries; do not make behavior depend on UI language. Memory rules are in [CONTEXT.md](CONTEXT.md); persistence/portable files are in [DATA.md](DATA.md).
+ORE uses a working character and lorebook model for editing, prompt assembly and interchange. A separate archive retains the selected parsed source for comparison, explicit extraction and recovery. Ordinary exports contain current supported data. The [data contract](DATA.md) covers backups and [the memory contract](CONTEXT.md) covers context selection. The same boundary parsers apply in every interface language.
 
 ## Cards, personas and transcript interchange
 
 <!-- ore:fact characters.fields -->
 
-ORE imports basic V1/V2/V3 character JSON or PNG metadata. It reads the first `ccv3` record, or the first `chara` record if there is no `ccv3`. Records are never merged. Review and import report a single warning if records with the same keyword differ in chunk type or encoded payload. A single record of each kind is normal. ORE compares bytes so only the selected record requires bounded decompression and parsing. It preserves original unsupported fields and V3 export format without executing assets, scripts, remote includes or arbitrary macros. Editable fields include name, description, personality, scenario, example dialogue, primary/alternate greetings and separately authorized instruction fields. Supported linked lorebook edits overlay exported metadata. Export is JSON; updated artwork-bearing PNG export and CHARX are not implemented.
+ORE accepts basic V1, V2 and V3 character JSON and PNG files. It selects the first `ccv3` record if present, otherwise the first `chara`, matching keywords case-insensitively in tEXt, zTXt and iTXt. Only the selected record is decoded. A malformed selected record fails without switching versions or merging fields. Different chunk types or encoded payloads under the same keyword produce one warning. A single record of each kind is normal.
+
+V2/V3 use nested `data`. When compatibility copies differ, review lists the conflicting root fields without merging them. A root `character_book` is a reported fallback only when the nested field is absent. Explicit nested null suppresses it. A reference to an external world requires separate import and linking. Legacy V1 uses root fields. New V1 imports translate case-insensitive `<BOT>` and `<USER>` to `{{char}}` and `{{user}}` in description, personality, scenario, greeting and example dialogue. The angle-bracket aliases stay literal in existing saves and V2/V3 text. ORE never executes arbitrary macros, assets, scripts or remote includes.
+
+Character export writes Character Card V2 JSON with current profile, greetings, examples, instructions, author metadata and any currently linked book. The export retains valid embedded tag strings, attribution, author notes, version and supported descriptive V3 metadata. Nickname, localized creator notes and group-only greetings are inert. Foreign options, local settings, archive data and portraits are excluded. Keep the original file for exact recovery. ORE does not export PNG cards or CHARX packages.
+
+MCP `preview_card` and character `import_card` accept base64 and use the same binary pipeline. Pass the preview digest to reject a changed file. Earlier callers omitting the digest bind it to the submitted bytes. The MCP message bound limits each character PNG or JSON file to 20 MB. The browser accepts up to 100 MB for PNG and 20 MB for JSON. PNG metadata and standalone lorebooks have separate limits of 2 MB and 5 MB. Large MCP responses require `ore_read_more`. For ordinary JSON downloads, see [export review](#bounds-inspection-and-verification).
 
 <!-- ore:end -->
 
-CHARX export and opaque preservation of unsupported package contents are outside the accepted scope. Any later CHARX import needs separately authorized bounded extraction of ORE-compatible fields with an import report, not activation/preservation of an arbitrary asset package.
+See the [V1 field definitions](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v1.md#fields), [V2 specification](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md), [V3 specification](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md) and [SillyTavern PNG reader](https://github.com/SillyTavern/SillyTavern/blob/591f1ebe607ef8939317be695b4c6235b98ae4fc/src/character-card-parser.js#L50-L74). Any future CHARX import needs separately authorized, bounded extraction of supported fields with an import report.
 
 <!-- ore:fact characters.greetings -->
 
-Primary and alternate greetings resolve names once at chat creation, skip blanks and preserve duplicates/order as variants of one completed opening turn. A missing or null imported `alternate_greetings` means no alternatives. A non-null value must be an array of strings. Optional normalized `alternate_greetings` takes precedence over preserved source metadata, including explicit empty arrays. Omitted old-client edits preserve existing alternatives. Up to 1,000 strings of 100,000 characters each are accepted. Malformed preserved values survive unrelated edits/exports but require explicit clearing/replacement before new-chat use. Exposing unchanged legacy fields is not a prompt-bearing edit.
+Primary and alternate greetings resolve names once at chat creation. ORE skips blanks and keeps duplicates in order as variants of one completed opening turn. Missing or null `alternate_greetings` means no alternatives. New imports convert a single string to one alternative with a notice. Mixed arrays and other types fail. The bounds are 1,000 strings of 100,000 characters each. Explicit empty arrays clear the field. Older clients omitting it preserve current edits. Invalid legacy alternatives require correction or clearing before opening a new chat or exporting. Unchanged legacy values exposed in the editor leave prompt revisions intact.
 
 <!-- ore:end -->
 
@@ -63,11 +69,11 @@ Factory presets keep their own text blocks active when a card supplies a system 
 
 <!-- ore:fact characters.depth -->
 
-Messages exposes **Allow character depth prompt injection**. Injection requires an enabled Messages marker with this option checked. The selected card supplies note text, depth and role from the SillyTavern `extensions.depth_prompt` object (`prompt`, `depth`, `role`). V2/V3 read nested `data.extensions`; legacy cards read root `extensions`. Missing depth defaults to 2; missing role defaults to system. Supported roles are system/user/assistant; depth is an integer from 0 through 1,000. Note text and each instruction field are limited to 100,000 characters when consumed or edited.
+Messages exposes **Allow character depth prompt injection**. Injection requires an enabled Messages marker with this option checked. The selected card supplies note text, depth and role from SillyTavern's `extensions.depth_prompt` object. V2/V3 read `data.extensions` and legacy cards use root `extensions`. Missing `prompt` means an empty note, missing depth defaults to 2 and missing role defaults to system. Supported roles are system, user and assistant. Depth is an integer from 0 through 1,000. The note and each instruction field have a 100,000-character limit.
 
 Depth counts outgoing nonblank original history messages, including a pending user message or unsent preview input. Summaries, lore entries and the note itself do not count. Depth 0 follows the newest eligible message; depth 1 precedes it; excessive depth clamps before the oldest included eligible message. An enabled but empty Messages expansion still provides an insertion point. Missing/disabled Messages provides none.
 
-Lore and character notes use the same history insertion helper. At a shared insertion point, admitted lore retains its established order and the character note follows. All instruction/injection framing and content are counted before selecting a recent whole-turn suffix with Summary disabled. Managed mode uses the committed verbatim tail. Complete assembled input remains subject to target and physical limits; notes are never dropped to make it fit.
+History lore and character notes use the same insertion helper. At a shared insertion point, regular history lore precedes the character note. See [lore placement](#activation-and-placement) for Author’s note anchors. Count all injection framing and content before selecting a recent whole-turn suffix with Summary disabled. Managed mode uses the committed verbatim tail. The assembled input must fit the applicable target and physical limits. ORE never drops a note to make it fit.
 
 Injection creates no stored turn, changes no coverage/cutoff, and never becomes a summary source. Extraction, promotion and repair continue to use their separate prompts. Editing card instructions changes future story input without making existing narrative memories stale. Existing generation/preparation ownership and shared-library revision guards apply.
 
@@ -77,11 +83,11 @@ Injection creates no stored turn, changes no coverage/cutoff, and never becomes 
 
 Character editor's **Card instructions** disclosure exposes both instruction fields plus note text/depth/role. Shared contracts keep edited fields optional. Readers use explicit normalized values first, falling back to preserved import metadata for older cards; explicit empty values clear the effective field. No reimport or schema migration is required.
 
-Card imports continue retaining their exact source metadata. Unrelated extensions and extra properties in a valid depth-note object survive export. Edited note fields are overlaid into `extensions.depth_prompt`, never exported as an ORE-only top-level depth field. Omitted older-client writes preserve already edited instruction fields. Materializing identical preserved values does not advance character/chat source revisions. Duplication copies instructions through the existing atomic character command.
+Import materializes working fields separately from the selected source. Export writes the current note to `data.extensions.depth_prompt` and excludes unrelated properties. Omitted older-client writes preserve edited instruction fields. Materializing identical archived values leaves character and chat source revisions intact. Duplication copies instructions through the atomic character command.
 
 <!-- ore:fact characters.malformed -->
 
-Import review flags malformed card instructions. Malformed preserved fields remain intact on unrelated saves and exports. The editor identifies invalid values and offers explicit clearing. Replacing a note also repairs a malformed extensions container on export; the editor identifies that consequence before clearing. Unrelated exports keep the malformed container intact. A malformed field consumed by an enabled marker or permitted note fails before a provider call. Disabling its insertion preserves the metadata without consuming it. Failed or uncertain saves retain the draft/frozen command and use the existing Retry same save workflow. Saved request bodies and earlier summaries remain immutable.
+On new imports, malformed optional instructions and depth notes produce notices and inactive empty working values. The selected JSON remains available in the archive. Older records with invalid effective fields retain the editor’s explicit repair and clearing actions. A malformed legacy field blocks export and fails before dispatch if an enabled marker consumes it. Disabling its insertion leaves the archived value alone. Failed or uncertain saves retain the draft or frozen command for **Retry same save**. Earlier requests and summaries remain immutable.
 
 <!-- ore:end -->
 
@@ -103,29 +109,33 @@ Keep field, fallback and placement attribution available in inspection and outsi
 
 <!-- ore:fact lorebooks.selection -->
 
-A book is an independent library record with stable entry identities. Book revisions include entry edits and reordering. A character may select one default book. A new chat resolves an omitted selection from that default; explicit null means None. Existing chats with no field resolve to None. Omitted update fields preserve the saved selection, including through the legacy settings API. Changing an existing chat's character preserves its book selection. Duplicating a character shares its default; duplicating/importing a book creates independent identities. Names never identify or merge records.
+A book has stable entry IDs. Edits and moves advance its revision. New chats inherit the Character’s default book unless explicitly overridden or set to None. Older chats without a selection use None. Omitting a selection on update or changing Character keeps the current chat selection. Duplicating a Character shares the book. Book copies and imports get fresh IDs regardless of name.
 
-Character JSON/PNG import validates the embedded book and saves character, independent book and link in one transaction. Newly imported embedded books use `<character name>'s lorebook` in preview and storage, reserving room for the suffix within the 100-character book-name limit; preserved source metadata retains its original name. Explicit extraction from older cards uses the same naming rule. Existing linked books and standalone imports keep their names. An absent or explicitly null `character_book` creates no book or link; an empty valid book does. Other malformed book values reject the import without partial records. Older saved cards expose explicit extraction only when a non-null embedded book exists; repeated extraction while linked returns the existing book. Stale commands fail before writes. Standalone preview is read-only, then an explicit import command commits the reviewed data. Durable identities make lost-acknowledgement retries idempotent; a new identity intentionally imports another copy.
+Character import commits the card, book and link together. Missing or null `character_book` skips the book, an empty book is valid and malformed input aborts the import. Foreign embedded books use `<character name>'s lorebook` within 100 characters. The archive keeps the original name. Standalone and ORE books retain their working names. Long titles fit the 100-character limit with a notice.
 
-The linked library book is authoritative. Character export receives that book explicitly and embeds current supported edits plus preserved metadata. Choosing None on a character suppresses its preserved raw embedded book in future exports. A chat override does not affect character export. Deleting a linked book requires reviewing its direct Character defaults and chat selections, then clearing them or replacing them with one other book. Unlinking a character keeps the book.
+`preview_lorebook_extraction` reports the saved link or the archived book’s summary, notices and revision. Review notices before `extract_lorebook` creates and links a copy. An existing link is returned unchanged. A library change invalidates the review. Stale writes fail. Retry an uncertain command with its original identity.
+
+Export follows the Character link. None omits the book regardless of chat selection. Unlinking keeps the book. Deletion requires reviewing and clearing or replacing references.
 
 <!-- ore:end -->
 
 <!-- ore:fact lorebooks.interchange -->
 
-Formats are detected structurally: standard V2 array books, V3 `lorebook_v3` envelopes, World Info entry maps and unambiguous legacy arrays. Conflicting standard/legacy shapes fail. Original external IDs, source order, optional-field absence, unknown fields, envelopes and extensions are retained separately from normalized policy. Edited supported fields overlay that metadata. Normalized local IDs, revisions, relation IDs, commands, requests and state are never exported as external fields. New books export a V3 envelope; imported books retain their format. Explicit conversion is supported by the core adapter; the interface exports the retained format.
+Use the same validator for standalone, embedded and extracted books. Accept V2 arrays, V3 `lorebook_v3` envelopes, World Info maps and unambiguous legacy arrays. Reject mixed formats. Entry numbers in notices start at 1 in source order. Missing V3 `extensions` and `use_regex` default to empty objects and literal matching with notices. A wrong type for either field fails validation. Scan limits and token budgets also accept bounded decimal digit strings.
 
-Embedded books, standalone imports and extraction from older cards use the same validation rules. Missing V3 book or entry `extensions` default to empty objects. An omitted `use_regex` means literal matching. Review reports these V3 defaults, the stored source retains the omissions and V3 export writes explicit values. Supplied null or mistyped values for these fields fail validation. Entry errors use one-based positions in source order.
+Export current working fields as standalone World Info JSON or an embedded V2 array with numeric SillyTavern extensions. Dense numeric IDs preserve source order and ties. Omit local IDs, revisions, runtime state and archived foreign options. Versioned `extensions.ore` preserves working labels and ORE-only controls. Other applications can ignore or remove them.
 
-In V2 and V3 books, the legacy position strings `""`, `"0"` and `"1"` default to after-character placement. Review reports the affected count once. Same-format exports preserve those strings until placement is edited. Conversion uses the target format’s placement controls. World Info’s numeric `0` still means before-character placement.
+In a standard array, non-null `extensions.position` wins. Report conflicts. V2 `after_char` can represent advanced placements, including history. Without the extension, use `before_char` or `after_char`. Missing positions default to after. Bare numeric 0 goes after with a warning, as in SillyTavern. Bare 1 also means after. ORE reads bare numbers 2–4 as World Info positions with a notice and adds the required extension on export. Strings `""`, `"0"` and `"1"` default to after with a separate warning. Numeric 0 in World Info or the extension means before. `in_chat` with extension 4 uses history. An unsupported value such as `"10"` leaves the entry disabled and unplaced, even if a depth is present.
 
 <!-- ore:end -->
+
+The archive preserves the original including omitted fields and external identities. Embedded World Info triggers a conversion notice. Scan and budget digit strings exclude signs, fractions, exponents and whitespace. Imports validate before writing.
 
 Standard books and World Info use different fields for activation and ordering. Reject mixed fields even when the enclosing format is known. For example, treating `enabled: false` as inactive metadata in a World Info map could put disabled lore in a prompt. World Info accepts both regex spellings when they agree.
 
 ### Activation and placement
 
-New local books use scan depth 4, cap 2,048 and recursion off. Optional absent source settings use those effective defaults without fabricating source fields on export.
+New books use scan depth 4, a 2,048-token cap and recursion off. Absent source settings use those defaults. Export writes the effective settings explicitly.
 
 <!-- ore:fact lorebooks.scan -->
 
@@ -147,23 +157,29 @@ Admission order is descending priority, constant-first among ties, ascending ins
 
 <!-- ore:fact lorebooks.placement -->
 
-| Lore destination | Automatic anchor |
+Selecting a book enables eligible insertions without extra lore markers. None disables them. Missing anchors exclude entries before budgeting or recursion, with diagnostics. Explicit decorator fallbacks can choose another enabled anchor.
+
+| Placement | Anchor |
 | --- | --- |
-| Before/after Character | Before the first / after the last enabled nonempty character source in preset order. |
-| Before/after description, after personality/scenario | The first included nonempty corresponding field, separate or checked within Character. |
-| In history | Depth insertion inside the enabled Messages expansion. |
+| Before/after Character | First/last enabled nonempty character source in preset order |
+| Before/after description, after personality/scenario | First included nonblank instance of that field |
+| History | Enabled Messages, including empty history |
+| Before/after Author’s note | Separate messages in Messages at the note’s depth and role, even without note text |
+| Unplaced | Disabled until corrected |
 
-Selecting a book authorizes its eligible insertions; None disables lore. The preset controls base sources and the book places conditional entries relative to them. Lore defaults to system; supported entry/decorator roles override it. The [Character profile](../CONCEPTS.md#prompt-authority) splits only where admitted lore falls between fields. Each segment retains the marker role and each lore entry retains its own role. A field can anchor lore only when selected and nonblank after name substitution and display-image filtering. Prompt peek shows the resulting messages in provider order, using the Lore color for inserted entries. Its separate Lore inspection disclosure remembers its open/closed state in this browser. No extra lore markers are needed. Card-specific depth notes use the same history placement helper when permitted under Messages; lore precedes the character note at a shared depth. Chat Settings reports enabled nonempty entries whose destinations are structurally unavailable. See [card instructions](#card-instructions).
+Roles default to system. Entry or decorator roles apply except at Author’s note anchors. At a shared depth, insert history lore, the character depth note, automatic guidance, before-note lore, the handwritten note and after-note lore in that order. Skip absent messages. Preserve order within each group.
 
-History depth counts outgoing eligible nonblank original messages: zero follows the newest, one precedes it, and excessive depth clamps before the oldest. Whitespace-only historical parts contribute no message or framing tokens and retain their original turn coverage. Whole stored turns remain the unit of history budgeting and coverage. Depth never creates a stored turn, cuts text or changes the saved cutoff. There is no assistant-prefill feature. Missing destinations exclude entries with diagnostics before cap admission/recursion. In this profile, missing Messages does not implicitly redirect depth entries to character placement. Explicit decorator fallback chains may still choose another available supported destination; they cannot restore an unchecked/missing source.
+Depth counts nonblank outgoing originals. Zero follows the newest, one precedes it and excessive depth clamps before the oldest. Evaluate fields after name substitution and image filtering. Split Character only where lore intervenes, retaining the marker role. Prompt peek shows actual provider order. Chat Settings flags unavailable destinations.
 
 <!-- ore:end -->
+
+Prompt peek uses the Lore color for inserted entries and remembers the disclosure state per browser. Whole stored turns retain their coverage, including whitespace-only parts, which consume no history message or framing. Placement never creates a turn, cuts text, changes the saved cutoff or produces an assistant prefill. Missing Messages never implicitly redirects a depth entry to Character. See [prompt authority](../CONCEPTS.md#prompt-authority) and [card instructions](#card-instructions).
 
 ### V3 decorator matrix
 
 <!-- ore:fact lorebooks.decorators -->
 
-Control lines and decorator-adjacent newlines are removed from model-facing prose, including invalid/unknown directives and fallback lines. They remain in saved/exported content. Fallback chains are processed in order; the first supported, valid and applicable directive wins. First occurrence of each directive wins except repeatable additional-key groups.
+Strip directives and adjacent blank lines from prompts. Simple position, depth, role and scan-depth controls become editable fields. Explicit edits replace their chains. Preserve conditional fallbacks. The first valid applicable directive wins except repeated additional-key groups. Export stores remaining control lines in `extensions.ore` outside SillyTavern prose. ORE restores them on import.
 
 | Directive | Behavior |
 | --- | --- |
@@ -191,19 +207,19 @@ The upstream prose/type conflict for secondary keys is resolved using its typed 
 
 | Fields | Treatment |
 | --- | --- |
-| entries array/map, UID/map key | Adapt source order, preserve external identity, create fresh local IDs. |
-| key/keysecondary, content, name/comment, constant, selective, disable, order, priority | Map to normalized fields; names/comments remain human-only. The standard primary and selective matching rules apply. |
-| position 0/1/4, role, depth, caseSensitive, scanDepth, explicit useRegex/use_regex | Map bounded before/after/history placement and matching settings. |
-| Other selectiveLogic or positions | Preserve unsupported behavior with notices. Unsupported selective logic uses the standard secondary condition; unsupported positions use after-character placement. These mappings are shown in compatibility notices. |
-| Probability/useProbability, groups/weights, sticky/cooldown/delay, vectorized/whole-word matching, recursion overrides, outlets, author-note/example-message behavior | Preserve inactive and report, including explicit null placeholders. ORE does not execute these features. |
-| Unknown fields/extensions | Preserve inactive and report unless they are recognized harmless metadata as described below. |
-| Invalid supported types/limits, conflicting aliases or ambiguous shapes | Reject; never truncate or silently replace malformed values. |
+| Keys, secondary keys, content, constant, selective, disable, order, priority | Map to working fields. Names and comments stay out of prompts. |
+| Numeric positions 0–4 | Before Character, after Character, before Author’s note, after Author’s note, history. Missing position defaults to after Character. |
+| History depth and role | Integer 0–1,000, default 4. Roles 0–2 or system, user, assistant. Default system. Ignore history roles elsewhere. |
+| Unsupported placement or invalid history control | Warn and disable as `unplaced`. Choose a placement before enabling. SillyTavern gets a disabled after-character placeholder. ORE field anchors also map to after-character. |
+| Case and scan | World Info uses `caseSensitive` and `scanDepth`. Arrays use `extensions.scan_depth` and prefer `extensions.case_sensitive` on conflicts. |
+| Probability, groups, whole words, timers, vectorization, recursion overrides and other selective logic | Keep the enabled state. Warn when simplified matching can change activation. |
+| Unknown data | Archive inactive. Report significant settings. |
+
+SillyTavern recognizes slash-delimited patterns and can write `use_regex: true` even for ordinary keys. In a recognizable World Info conversion, ORE uses literal mode for constants, missing keys or lists containing ordinary keys and reports the decision. A mixed list cannot reproduce per-key regex behavior in one ORE entry. Review secondary conditions, ordering and budgets in the target application. SillyTavern can apply its own global scan, recursion and budget settings.
 
 <!-- ore:end -->
 
-Compatibility notices identify potentially meaningful unsupported behavior, rather than every preserved property. Across standard and World Info entries, omit recognized neutral values (100% probability, disabled probability gating, zero timers, empty groups and disabled optional matching), inapplicable controls (secondary logic without selective matching; recursion exclusions with book recursion off; extension depth outside history placement), and recognized editor bookkeeping (`displayIndex`, `addMemo`, `embedded`, false `linked`, null `characterFilter`). A preserved `weight` matching normalized priority is redundant for reporting. Keep unknown fields, malformed metadata and nonneutral unsupported settings visible. These rules affect notices only: source metadata stays preserved and no unsupported behavior is activated. Recompute notices from current normalized settings so edits can make a previously irrelevant control worth reporting.
-
-This is interoperability with explicit supported mappings, not complete SillyTavern engine compatibility. The per-format adapter preserves unsupported source values while normalized supported behavior remains inspectable/editable.
+Import notices group changes by field and source position. Recognized neutral controls, inapplicable options and harmless editor bookkeeping may be omitted. Later inspection uses current working settings and never reactivates archived metadata. See [entry classification](../src/core/lorebook-compatibility.ts), [SillyTavern positions](https://github.com/SillyTavern/SillyTavern/blob/591f1ebe607ef8939317be695b4c6235b98ae4fc/public/scripts/world-info.js#L865-L874), [embedded book conversion](https://github.com/SillyTavern/SillyTavern/blob/591f1ebe607ef8939317be695b4c6235b98ae4fc/public/scripts/world-info.js#L5860-L5915) and [World Info conversion](https://github.com/SillyTavern/SillyTavern/blob/591f1ebe607ef8939317be695b4c6235b98ae4fc/src/endpoints/characters.js#L671-L727).
 
 ### Budgets and operation state
 
@@ -235,9 +251,11 @@ Reject inputs and resolutions that exceed a work bound before dispatch. Preserve
 
 <!-- ore:fact lorebooks.inspection -->
 
-Compatibility previews bound detailed notices and report omitted counts. Lore inspection pages outcomes. Routine chat refreshes omit full books/state and detailed historical lore reports; selecting a saved request fetches immutable details on demand. Current previews include hypothetical drafts and are guarded against stale completion. Provider messages are the final authority; provenance stays outside the provider body. Credentials are excluded from all ordinary inspection/export paths.
+Import groups notices and reports omitted details. The editor and `list_lorebook_entries` show disabled entries and placement. Inspect paged outcomes in Prompt peek. Routine refreshes omit books, state and historical details. Select a request for immutable details. Draft previews guard against stale completion. Keep credentials out of inspection and provenance out of provider messages.
 
-Literal key editors split commas and line breaks together, trimming/ignoring empty separators. Regex mode keeps one pattern per line so pattern commas remain literal. Saved/imported arrays retain boundaries until explicitly edited.
+`export_record` returns JSON. With `input: {"review":true}` for a character or book, review omissions, approximations and size warnings in `{format, diagnostics, value}`. Save only `value`. The browser downloads the reviewed snapshot including the then-current linked book. Review distinguishes included embedded tags from local assignments, labels and colors that stay in ORE.
+
+Literal key edits split on commas and newlines, trimming blanks. Regex uses one pattern per line. Existing key boundaries survive until edited.
 
 <!-- ore:end -->
 
@@ -263,19 +281,19 @@ Each branch owns an independent note, separate from character cards and reusable
 
 <!-- ore:fact author-note.marker -->
 
-An enabled Messages marker supplies the insertion boundary, including when no history is included. Missing/disabled Messages omits the note and produces a configuration/preview warning. Character depth permission does not govern this chat-owned note. Empty/whitespace-only text sends nothing and preserves the selected depth and role.
+An enabled Messages marker supplies the insertion boundary even with empty history. Missing or disabled Messages omits the note and produces a warning for unavailable content. Character depth permission does not govern this chat-owned note. Empty or whitespace-only text omits the note itself. Its depth and role still apply to before-note and after-note lore, defaulting to depth 0 and system when no settings exist.
 
 <!-- ore:end -->
 
 <!-- ore:fact guidance.placement -->
 
-Enabled Automatic guidance uses the Author’s note placement and role inside Messages for character replies and Impersonate. When present, it enters as a separate writing-preferences message immediately before the handwritten note and tells the model to give handwritten direction precedence. Display-image filtering applies to both. Guidance retains literal wording and does not expand name macros. The learning request uses the chat Connection and applies display-image filtering to the before, after and current-guide fields before JSON encoding.
+Enabled Automatic guidance uses the Author’s note placement and role inside Messages for character replies and Impersonate. It enters as a separate writing-preferences message before any before-note lore and the handwritten note. It tells the model to give handwritten direction precedence. Display-image filtering applies to both. Guidance retains literal wording without expanding name macros. The learning request uses the chat Connection and applies display-image filtering to the before, after and current-guide fields before JSON encoding.
 
 <!-- ore:end -->
 
 <!-- ore:fact author-note.depth -->
 
-For the Author’s note, depth 0 follows the newest eligible outgoing history message; depth 1 precedes it; depth 2 precedes the last two. Only nonblank original outgoing history messages count, including pending user input or unsent preview input. Summaries, character instructions, lore and notes do not count. Excessive depth clamps before the oldest eligible included history message. At a shared insertion point, all other injections precede the Author’s note. Depth 0 remains inside Messages, before blocks following that marker. No final-prompt placement is implemented.
+For the Author’s note, depth 0 follows the newest eligible outgoing history message, depth 1 precedes it and depth 2 precedes the last two. Count only nonblank original outgoing history messages, including pending user input or unsent preview input. Excessive depth clamps before the oldest eligible included message. At a shared boundary, regular history lore and character notes precede the [Author’s note group](#activation-and-placement). Depth 0 remains inside Messages, before blocks following that marker. No final-prompt placement is implemented.
 
 <!-- ore:end -->
 
@@ -321,7 +339,7 @@ Explicit unsaved field changes, including reversions, are stored synchronously i
 
 Tags are an owner-wide catalog independent of embedded card tags. Identity is trimmed NFC plus locale-independent Unicode lowercase; preserve internal spaces, punctuation, accents/width differences. Existing catalog spelling wins on import, otherwise first source spelling wins. Case-only renames are allowed; collisions fail rather than merge. Stable IDs survive rename; deleting a tag removes assignments after usage confirmation, not characters. Character deletion retains unused catalog entries.
 
-Embedded analysis uses authoritative nested V2/V3 data, otherwise legacy root arrays. Preserve malformed/unsupported metadata with notices; a comma inside a valid tag string is part of one name. Import review defaults to All in the UI; omitted API policy means None. All creates every eligible missing tag atomically, Existing assigns only reviewed catalog matches, None assigns nothing. Overlong candidates block All without truncation. Apply reviewed tags on an existing character is explicitly additive and preserves unsaved character text. Duplication copies assignments using the shared catalog. Local organization never rewrites embedded export tags, model input, memory or lore.
+Embedded analysis uses authoritative nested V2/V3 data, otherwise legacy root arrays. Malformed metadata stays in the archive with notices. Export includes valid embedded strings in their original order and spelling even when the import skipped local tag assignments. A comma inside a tag is part of one name. Review defaults to All in the UI. Omitted API policy means None. All creates every eligible missing tag atomically, Existing assigns only reviewed catalog matches and None assigns nothing. Overlong candidates block All without truncation. Applying reviewed tags on an existing character adds assignments and preserves unsaved character text. Duplication copies assignments using the shared catalog. Local organization leaves embedded export tags, model input, memory and lore unchanged.
 
 <!-- ore:end -->
 
@@ -341,7 +359,7 @@ Manual PNG/JPEG/WebP replacement validates before replacing the recoverable edit
 
 Image-bearing PNG card import validates metadata before art, defaults to centered crop, and blocks the UI commit if art is invalid. No Import without picture UI exists; legacy explicit API modes/receipts remain compatible. Bound metadata extraction/hash and receipt lookup precede strict decode so historical successful receipts remain replayable after stricter decoder changes or deletion. A legacy receipt never attaches newly supplied art. New fingerprints include original digest and effective picture policy, excluding derived encoding versions.
 
-The browser sends the selected card directly as a binary request for review and again on confirmation. The server compares the file digest at confirmation to ensure it matches the reviewed file. One binary card request or saved-picture recrop can run at a time. An incomplete upload releases the slot without saving. Exact retries reuse the command identity and still respect the library revision for new commits. Legacy base64 card commands keep their original file limits.
+The browser sends the selected card as a binary request for review and again on confirmation. The server verifies the reviewed file digest. One binary card request or saved-picture recrop can run at a time. An incomplete upload releases the slot without saving. Exact retries reuse the command identity. Fresh commits check the library revision. Legacy base64 HTTP commands retain their original limits.
 
 Pinned sharp validates signature/decoder, applies EXIF orientation, converts sRGB and produces alpha-preserving PNG previews/thumbnails from original pixels. Originals remain exact bytes privately. WebP uses frame zero; APNG uses the IDAT first frame and rejects containers whose default is outside the animation. At most 256 frames are accepted. Renditions strip metadata. Low resolution is a hint, not rejection.
 

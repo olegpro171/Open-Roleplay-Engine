@@ -60,6 +60,8 @@ End the turn after launch. The worker waits 30 seconds, runs `npm --version` and
 
 Focused contracts: [memory/counting/repair](docs/CONTEXT.md), [data/portable files](docs/DATA.md), [cards/lore/prompt compatibility](docs/COMPATIBILITY.md), [localization](docs/LOCALIZATION.md), [palette](docs/PALETTE.md), [delivery/recovery](docs/RELEASES.md). Numeric bounds and wire constants are owned by the corresponding shared schemas; update producers, validators, readers and tests together when explicitly changing a contract.
 
+The [card reader](src/server/card-import.ts) selects file metadata. Browser uploads and [MCP character transfers](src/server/operator-cards.ts) share the binary handler. The [character](src/core/cards.ts) and [lorebook](src/core/lorebook-formats.ts) adapters produce working records for the Store. [Lore controls](src/core/lorebook-controls.ts) reconcile explicit edits with imported directives. [Lorebook export](src/core/lorebook-exchange.ts) maps working fields to SillyTavern. [Export review](src/server/library-export.ts) captures the download and notices from one library snapshot.
+
 ### Browser architecture
 
 [`main.tsx`](src/web/main.tsx) installs browser-wide input handling and mounts React. [`app/`](src/web/app/App.tsx) connects the shell, navigation, Story and the other screens. Compose interactions between features here. For example, [Story locations](src/web/app/useStoryLocations.ts) connects search results to a transcript page, an editor or a Memory record.
