@@ -30,7 +30,7 @@ const knownData = new Set<string>([...basicFields, ...cardInstructionFields, 'al
 function attribution(data: Record<string, unknown>, invalid: string[]): CharacterMetadata {
   const fields = characterMetadataSchema.shape;
   function text(key: 'creator' | 'creator_notes' | 'character_version') {
-    const value = data[key];
+    const value = key === 'creator_notes' && data[key] === undefined ? data.creatorcomment : data[key];
     if (typeof value === 'string') return value;
     if (value != null) invalid.push(key);
     return '';
@@ -53,10 +53,25 @@ export function analyzeCharacter(value: unknown) {
   if (source.spec !== undefined && !modernCharacter(source)) throw new MessageError(message("importErrors.only_legacy_character_card_v2_and_v3_cards"));
   const data = modernCharacter(source) ? object(source.data) : source;
   const notices: LoreDiagnostic[] = [];
-  const fields = Object.fromEntries(basicFields.map(key => [key, data[key] ?? '']));
+  let convertedNames = false;
+  const fields = Object.fromEntries(basicFields.map(key => {
+    const value = data[key] ?? '';
+    if (source !== data || key === 'name' || typeof value !== 'string') return [key, value];
+    // V1 defines angle-bracket aliases only in these five fields. Convert
+    // the spelling here, never substitute an actual participant at import.
+    const converted = value.replace(/<bot>/gi, '{{char}}').replace(/<user>/gi, '{{user}}');
+    if (converted !== value) convertedNames = true;
+    return [key, converted];
+  }));
+  if (convertedNames) notices.push({ code: 'legacy_name_macros', ...diagnosticMessage(message('importErrors.legacyMacros', { botAlias: '<BOT>', userAlias: '<USER>' })) });
+  let greetings = data.alternate_greetings ?? [];
+  if (typeof greetings === 'string') {
+    greetings = [greetings];
+    notices.push({ code: 'single_alternate_greeting', ...diagnosticMessage(message('importErrors.singleGreeting')) });
+  }
   const invalid: string[] = [];
   const metadata = attribution(data, invalid);
-  const base = parseImported(libraryCharacterSchema, { ...fields, alternate_greetings: data.alternate_greetings ?? [], metadata, source });
+  const base = parseImported(libraryCharacterSchema, { ...fields, alternate_greetings: greetings, metadata, source });
   const card = { ...base };
   for (const field of cardInstructionFields) {
     const instruction = readCardInstruction(base, field);
@@ -72,15 +87,22 @@ export function analyzeCharacter(value: unknown) {
   const embedded = embeddedCharacterBook(source);
   if (embedded.rootOnly) notices.push({ code: 'root_character_book', ...diagnosticMessage(message('importErrors.rootBook')) });
   if (embedded.ignoredRoot) notices.push({ code: 'ignored_root_character_book', ...diagnosticMessage(message('importErrors.ignoredRootBook')) });
+  if (embedded.book == null && isObject(data.extensions) && typeof data.extensions.world === 'string' && data.extensions.world.trim()) {
+    notices.push({ code: 'external_world', ...diagnosticMessage(message('importErrors.externalWorld')) });
+  }
+  if (source !== data && [...basicFields, ...cardInstructionFields].some(key => source[key] != null && source[key] !== data[key])) {
+    notices.push({ code: 'card_field_conflict', ...diagnosticMessage(message('importErrors.cardFieldConflict')) });
+  }
   if (modernCharacter(source) && source.spec_version != null && source.spec_version !== (source.spec === 'chara_card_v3' ? '3.0' : '2.0')) {
     notices.push({ code: 'card_version', ...diagnosticMessage(message('importErrors.cardVersion')) });
   }
-  const extra = Object.keys(data).some(key => !knownData.has(key))
+  const extra = Object.keys(data).some(key => !knownData.has(key) && !(key === 'creatorcomment' && data.creator_notes === undefined))
     || (source !== data && Object.keys(source).some(key => !knownData.has(key) && !['spec', 'spec_version', 'data'].includes(key)))
     || (isObject(data.extensions) && (Object.keys(data.extensions).some(key => key !== 'depth_prompt')
       || (isObject(data.extensions.depth_prompt) && Object.keys(data.extensions.depth_prompt).some(key => !['prompt', 'depth', 'role'].includes(key)))));
   if (extra) notices.push({ code: 'unsupported_card_fields', ...diagnosticMessage(message('importErrors.cardExtras')) });
   const hasOtherMacros = (text: string, allowOriginal = false) => {
+    if (/<(?:user|bot)>/i.test(text)) return true;
     for (const match of text.matchAll(/{{([^{}]*)}}/g)) {
       const key = match[1].trim().toLowerCase();
       if (key !== 'char' && key !== 'user' && !(allowOriginal && key === 'original')) return true;

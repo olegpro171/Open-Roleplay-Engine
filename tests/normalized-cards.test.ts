@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { exportCharacter, importCharacter } from '../src/core/cards.js';
+import { analyzeCharacter, exportCharacter, importCharacter } from '../src/core/cards.js';
 import { assembleRequest } from '../src/core/prompt.js';
 import { Store } from '../src/persistence/store.js';
 import { defaultPrompt } from '../src/shared/library.js';
@@ -14,6 +14,48 @@ function messages(card: ReturnType<typeof importCharacter>) {
 }
 
 describe('normalized character interchange', () => {
+  it('converts only the five V1 name-bearing fields, then resolves names once', () => {
+    const line = '<bot> meets <USER> and <Bot>.';
+    const source = { name: 'Keeper {{user}}', description: line, personality: line, scenario: line, first_mes: line, mes_example: line,
+      system_prompt: line, alternate_greetings: [line], creatorcomment: 'Attribution' };
+    const { card, notices } = analyzeCharacter(source);
+    for (const field of ['description', 'personality', 'scenario', 'first_mes', 'mes_example'] as const) {
+      expect(card[field]).toBe('{{char}} meets {{user}} and {{char}}.');
+    }
+    expect(card.source).toEqual(source);
+    expect(card.metadata?.creator_notes).toBe('Attribution');
+    expect(card.alternate_greetings).toEqual([line]);
+    expect(card.system_prompt).toBe(line);
+    expect(notices.map(d => d.code)).toContain('legacy_name_macros');
+    expect(messages(card).some(m => m.content.includes('Keeper {{user}} meets You and Keeper {{user}}.'))).toBe(true);
+    expect(messages(importCharacter(exportCharacter(card)))).toEqual(messages(card));
+    expect(importCharacter({ spec: 'chara_card_v2', data: source }).first_mes).toBe(line);
+  });
+
+  it.each(['legacy', 'chara_card_v2', 'chara_card_v3'])('normalizes a single %s greeting without splitting authored text', spec => {
+    const alternative = 'Hello, {{user}}!\nStay awhile.';
+    const data = { name: 'Keeper', first_mes: 'First', alternate_greetings: alternative };
+    const source = spec === 'legacy' ? data : { spec, data };
+    const store = new Store(':memory:');
+    try {
+      const review = store.previewCard(source);
+      expect(review.diagnostics.map(d => d.code)).toContain('single_alternate_greeting');
+      const result = store.importCard(review.revision, randomUUID(), source);
+      expect(result.diagnostics).toEqual(review.diagnostics);
+      const { id, revision: _revision, ...card } = store.libraries().characters[0];
+      expect(card.source).toEqual(source);
+      expect(card.alternate_greetings).toEqual([alternative]);
+      expect(exportCharacter(card).data).toMatchObject({ alternate_greetings: [alternative] });
+      const chatId = store.createChat({ title: 'Story', targetInputTokens: 7000, connectionId: null, promptId: 'default',
+        contextPresetId: null, characterId: id, personaId: null, lorebookId: null });
+      const records = store.snapshot(chatId).turns;
+      expect(records).toHaveLength(1);
+      expect(records[0].assistant.text).toBe('First');
+      expect(records[0].variants?.map(v => v.text)).toEqual(['First', 'Hello, You!\nStay awhile.']);
+      expect(() => importCharacter({ ...data, alternate_greetings: [alternative, true] })).toThrow();
+    } finally { store.close(); }
+  });
+
   it('opens a card whose depth prompt contains only a depth, without injecting a message', () => {
     const base = { name: 'Keeper', description: 'Greets {{user}}.' };
     const imported = importCharacter({ spec: 'chara_card_v2', data: { ...base, extensions: { depth_prompt: { depth: 0 } } } });
@@ -58,6 +100,16 @@ describe('normalized character interchange', () => {
       }
       expect(store.libraryRevision()).toBe(revision);
     } finally { store.close(); }
+  });
+
+  it('reports conflicting compatibility copies and external references without linking unrelated data', () => {
+    const source = { spec: 'chara_card_v2', name: 'Old', first_mes: 'Old opening', data: {
+      name: 'Current', first_mes: 'New opening', creator_notes: '', creatorcomment: 'Obsolete', extensions: { world: 'Named world' },
+    } };
+    const { card, notices } = analyzeCharacter(source);
+    expect(notices.map(d => d.code)).toEqual(expect.arrayContaining(['external_world', 'card_field_conflict']));
+    expect(exportCharacter(card)).toMatchObject({ data: { name: 'Current', first_mes: 'New opening', creator_notes: '' } });
+    expect(JSON.stringify(exportCharacter(card))).not.toMatch(/Named world|Old opening|Obsolete/);
   });
 
   it('reports a root-only legacy book on a modern card and respects an explicit nested null', () => {
