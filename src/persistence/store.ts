@@ -1536,7 +1536,7 @@ export class Store {
   private branchCommand(chatId: string, input: CopyBranch) {
     return JSON.stringify({ chatId, name: input.name, through: input.through ?? null });
   }
-  private creationReceipt(requestId: string, fingerprint: string) {
+  branchReceipt(requestId: string, fingerprint: string) {
     const row = this.sqlite.prepare('SELECT command, result FROM branch_commands WHERE id = ?').get(requestId);
     if (row === undefined) return null;
     const record = z.object({ command: z.string(), result: z.string() }).parse(row);
@@ -1544,7 +1544,7 @@ export class Store {
     return record.result;
   }
   copiedBranch(chatId: string, input: CopyBranch) {
-    return this.creationReceipt(input.requestId, this.branchCommand(chatId, input));
+    return this.branchReceipt(input.requestId, this.branchCommand(chatId, input));
   }
   commitBranch(chatId: string, input: CopyBranch, source: ReturnType<Store['forkSource']>, state: ContextState) {
     return this.sqlite.transaction(() => {
@@ -1618,7 +1618,7 @@ export class Store {
     for (const { user, assistant, complete } of turns) digest.update(JSON.stringify([user, assistant, complete])).update('\n');
     const fingerprint = `transcript:${createHash('sha256').update(JSON.stringify([...destination, digest.digest('hex')])).digest('hex')}`;
     return this.sqlite.transaction(() => {
-      const existing = this.creationReceipt(requestId, fingerprint);
+      const existing = this.branchReceipt(requestId, fingerprint);
       if (existing) {
         this.chat(existing);
         return { id: existing, created: false };
@@ -1849,7 +1849,7 @@ export class Store {
   writeManual(chatId: string, input: ManualCommand) {
     const command = 'manual:' + createHash('sha256').update(JSON.stringify([chatId, input])).digest('hex');
     return this.sqlite.transaction(() => {
-      const receipt = this.creationReceipt(input.requestId, command);
+      const receipt = this.branchReceipt(input.requestId, command);
       if (receipt) return manualResultSchema.parse(JSON.parse(receipt));
       this.checkRevision(input.revision, chatId);
       this.checkBranchIdle(chatId);
@@ -2012,8 +2012,7 @@ export class Store {
       this.contexts.recover();
     })();
   }
-  editPart(expected: number, turnId: string, part: 'user' | 'assistant', text: string, chatId = 'main', partRevision?: number) {
-    text = trimBoundaryNewlines(text);
+  editPart(expected: number, turnId: string, part: 'user' | 'assistant', submitted: string, chatId = 'main', partRevision?: number) {
     return this.sqlite.transaction(() => {
       // Older clients still supply only the branch revision. A message revision
       // protects this message independently of settings and the rest of the chat.
@@ -2025,6 +2024,10 @@ export class Store {
         throw new AppError(409, 'turn_edit_conflict', message('errors.turn_edit_conflict'));
       }
       if (part === 'assistant' && !turn.complete) throw new AppError(409, 'pending_response', message("errors.a_pending_response_cannot_be_completed_by_editing"));
+      const original = part === 'assistant' ? turn.assistantText : turn.userText;
+      // Imported turns can already have boundary lines. Preserve them on an untouched save.
+      const text = submitted === original ? original : trimBoundaryNewlines(submitted);
+      if (text === original) return { revision: this.chat(chatId).revision, text, original, position: turn.position };
       if (part === 'user') {
         this.db.update(schema.turns).set({ userText: text, userRevision: turn.userRevision + 1 }).where(eq(schema.turns.id, turnId)).run();
       } else {
@@ -2033,7 +2036,7 @@ export class Store {
         if (turn.selectedVariantId) this.db.update(schema.responseVariants).set({ text, sourceRevision: revision }).where(eq(schema.responseVariants.id, turn.selectedVariantId)).run();
       }
       this.resetLoreEpoch(chatId);
-      return { revision: this.bumpRevision(chatId), text, original: part === 'assistant' ? turn.assistantText : turn.userText, position: turn.position };
+      return { revision: this.bumpRevision(chatId), text, original, position: turn.position };
     })();
   }
   private turnDeletionMemoryReview(turnId: string, chatId: string) {

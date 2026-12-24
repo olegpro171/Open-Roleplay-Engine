@@ -81,10 +81,16 @@ export class GuidanceStore {
         if (prior !== fingerprint) throw new AppError(409, 'request_id_conflict', message('errors.that_request_identity_was_already_used_for_a'));
         return null;
       }
+      // Edits without a learning attempt need their own receipt, without creating a guidance notice.
+      const receipt = 'turn-edit:' + JSON.stringify([chat, fingerprint]);
+      if (this.store.branchReceipt(input.requestId, receipt) !== null) return null;
       const saved = this.store.editPart(input.revision, turnId, part, input.text, chat, input.partRevision);
-      if (input.skipGuidance || saved.original === saved.text) return { revision: saved.revision };
-      const { automaticGuidanceEnabled } = this.store.authorNote(chat).settings;
-      if (!automaticGuidanceEnabled) return { revision: saved.revision };
+      const unchanged = saved.original === saved.text;
+      if (unchanged || input.skipGuidance || !this.store.authorNote(chat).settings.automaticGuidanceEnabled) {
+        this.db.prepare('INSERT INTO branch_commands (id,command,result) VALUES (?,?,?)')
+          .run(input.requestId, receipt, String(saved.revision));
+        return unchanged ? null : { revision: saved.revision };
+      }
       const guide = this.latest(chat);
       const ordinal = z.number().int().positive().parse(this.db.prepare(
         'SELECT COUNT(*) FROM turns WHERE chat_id=? AND position<=?').pluck().get(chat, saved.position));
