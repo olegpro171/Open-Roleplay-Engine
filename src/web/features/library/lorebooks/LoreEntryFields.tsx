@@ -3,7 +3,7 @@ import { DisclosureSummary } from '../../../ui/DisclosureSummary';
 import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { parseLoreDirectives } from '../../../../core/lorebook-directives';
-import { lorePlacements, type LoreEntry } from '../../../../shared/lorebook';
+import { atAuthorNote, lorePlacements, type LoreEntry } from '../../../../shared/lorebook';
 import { validationMessage } from '../../../../shared/localization-validation';
 import { Dropdown } from '../../../ui/controls/Dropdown';
 import { EditorTextarea } from '../../../ui/editors/EditorTextarea';
@@ -45,7 +45,8 @@ export function LoreEntryFields({ entry, update, issues }: { entry: LoreEntry; u
   return <>
     <div className="form-grid lore-entry-writing">
       <label className="full">{t("lorebook_editor.entry_name")}<input maxLength={200} value={entry.name} onChange={event => update({ name: event.target.value })} />{errors('name')}</label>
-      <label className="checkbox"><input type="checkbox" checked={entry.enabled} onChange={event => update({ enabled: event.target.checked })} />{t("lorebook_editor.entry_enabled")}</label>
+      <label className="checkbox"><input type="checkbox" disabled={entry.placement === 'unplaced'} checked={entry.enabled} onChange={event => update({ enabled: event.target.checked })} />{t("lorebook_editor.entry_enabled")}</label>
+      {entry.placement === 'unplaced' && <p className="full small" role="status">{t('lorebook_editor.choosePlacement')}</p>}
       <EditorTokenEstimates><label className="full">
         <EditorTokenLabel id={contentEstimate} label={t('lorebook_editor.lore_content')} value={entry.content}
           options={{ omitBlank: true, visibleOnly: true, prepareText: loreProse }} />
@@ -87,13 +88,14 @@ export function LoreEntryFields({ entry, update, issues }: { entry: LoreEntry; u
             numberDraft?.set(entryNumberKey(entry.id, 'priority'), valid ? undefined : text);
             if (valid) update({ priority: Number(text) });
           }} />{errors('priority')}</label>
-        <label>{t("lorebook_editor.placement")}<Dropdown aria-label={t("lorebook_editor.lore_entry_placement")} value={entry.placement} options={lorePlacements.map(value => ({ value, label: placementLabel(value) }))} onChange={placement => {
+        <label>{t("lorebook_editor.placement")}<Dropdown aria-label={t("lorebook_editor.lore_entry_placement")} value={entry.placement} options={lorePlacements.filter(value => value !== 'unplaced' || entry.placement === value).map(value => ({ value, label: placementLabel(value) }))} onChange={placement => {
           const parsed = lorePlacements.find(value => value === placement);
           if (!parsed) return;
           if (parsed !== 'history') numberDraft?.set(entryNumberKey(entry.id, 'depth'), undefined);
           update({ placement: parsed });
         }} /></label>
-        <label>{t("lorebook_editor.message_role")}<Dropdown aria-label={t("lorebook_editor.lore_entry_role")} value={entry.role ?? ''} options={[{ value: '', label: t("lorebook_editor.use_prompt_control_role") }, ...['system', 'user', 'assistant'].map(role => ({ value: role, label: stateLabel(role === 'system' || role === 'user' ? role : 'assistant') }))]} onChange={role => { if (role === '' || role === 'system' || role === 'user' || role === 'assistant') update({ role: role || null }); }} /></label>
+        {atAuthorNote(entry.placement) ? <p className="small muted">{t('lorebook_editor.noteRole')}</p> :
+        <label>{t("lorebook_editor.message_role")}<Dropdown aria-label={t("lorebook_editor.lore_entry_role")} value={entry.role ?? ''} options={[{ value: '', label: t("lorebook_editor.use_prompt_control_role") }, ...['system', 'user', 'assistant'].map(role => ({ value: role, label: stateLabel(role === 'system' || role === 'user' ? role : 'assistant') }))]} onChange={role => { if (role === '' || role === 'system' || role === 'user' || role === 'assistant') update({ role: role || null }); }} /></label>}
         {entry.placement === 'history' && <div className="full">
           <label className="library-editor-setting"><span>{t('lorebook_editor.history_depth')}</span>
             <NumberInput draftField={entryNumberKey(entry.id, 'depth')} aria-describedby={historyHelp} required min={0} max={1000}

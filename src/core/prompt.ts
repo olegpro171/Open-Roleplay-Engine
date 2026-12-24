@@ -9,7 +9,7 @@ import { emptyContextState, type ContextState, type SummaryNode } from '../share
 import { selectedContext, sourceOf } from './context.js';
 import { countInput, countText, messageFramingTokens } from './tokens.js';
 import { replaceNameMacros } from './names.js';
-import type { LoreOutcome, LorePlacement, LoreResolution } from '../shared/lorebook.js';
+import { atAuthorNote, type LoreOutcome, type LorePlacement, type LoreResolution } from '../shared/lorebook.js';
 import { characterParts, characterProfile, personaProfile } from './character-prompt.js';
 import { readCharacterDepthPrompt } from '../shared/card-instructions.js';
 import { resolveCardInstruction } from './card-instructions.js';
@@ -211,8 +211,9 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   }
   if (sources?.lorebook && !options.lore) throw new AppError(422, 'lore_unresolved', message("errors.resolve_the_selected_lorebook_from_the_original_transcript"));
   const admitted = options.lore?.outcomes.filter(outcome => outcome.status === 'admitted') ?? [];
-  const historyLore = admitted.filter(entry => entry.destination?.placement === 'history');
-  const anchored = admitted.filter(entry => entry.destination?.placement !== 'history');
+  const injectedLore = (placement: 'history' | 'before_note' | 'after_note') => admitted.flatMap(entry =>
+    entry.destination?.placement === placement ? [{ depth: entry.destination.depth, entry: loreEntry(entry) }] : []);
+  const anchored = admitted.filter(({ destination }) => destination && destination.placement !== 'history' && !atAuthorNote(destination.placement));
   for (const block of preset.blocks) {
     if (!block.enabled) continue;
     if (block.kind === 'marker' && block.marker === 'messages') { historyIndex = entries.length; continue; }
@@ -260,7 +261,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   if (historyIndex !== null) historyIndex = entries.slice(0, historyIndex).filter(entry => entry.message.content.trim()).length;
   entries = entries.filter(entry => entry.message.content.trim());
   const historyInjections = [
-    ...historyLore.map(entry => ({ depth: entry.destination?.depth ?? 0, entry: loreEntry(entry) })),
+    ...injectedLore('history'),
     ...(depthNote ? [depthNote] : []),
     ...(authorNote && guideText.trim() ? [{
       depth: authorNote.depth,
@@ -269,6 +270,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
         kind: 'prompt' as const, ...promptLabel(message('guidance.title')),
       },
     }] : []),
+    ...injectedLore('before_note'),
     ...(authorNote?.prompt.trim() ? [{
       depth: authorNote.depth,
       entry: {
@@ -276,6 +278,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
         ...promptLabel(message('author_note.inspection', { depth: authorNote.depth })),
       },
     }] : []),
+    ...injectedLore('after_note'),
   ].filter(injection => injection.entry.message.content.trim());
   const impersonating = instruction?.kind === 'impersonate' && nextInput !== null;
   let placeholderIndex = historyIndex ?? entries.length;

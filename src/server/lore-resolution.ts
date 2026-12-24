@@ -15,7 +15,7 @@ export async function resolveRequestLore(snapshot: EngineSnapshot, pool: LoreReg
   const instruction = snapshot.turnInstruction;
   const draft = instruction?.kind === 'impersonate' ? trimBoundaryNewlines(instruction.draft) : '';
   const scanTurns = draft ? withDraftInput(snapshot.turns, draft) : snapshot.turns;
-  const input = { book, turns: scanTurns, sources: snapshot.sources, legacyDescription: snapshot.settings.character, state: snapshot.loreState ?? { epoch: 0, entries: {} } };
+  const input = { book, turns: scanTurns, sources: snapshot.sources, legacyDescription: snapshot.settings.character, authorNote: snapshot.settings.authorNote, state: snapshot.loreState ?? { epoch: 0, entries: {} } };
   const matchRegex = pool.matcher(signal);
   const first = await resolveLore(input, matchRegex, trace);
   const request = assembleRequest(snapshot.connection, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context,

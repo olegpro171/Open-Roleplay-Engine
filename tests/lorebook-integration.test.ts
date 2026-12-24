@@ -19,6 +19,7 @@ import { refreshContext } from '../src/core/context-refresh.js';
 import { savedReplacement } from '../src/core/context-reuse.js';
 import { sourceOf } from '../src/core/context.js';
 import { parseLoreDirectives } from '../src/core/lorebook-directives.js';
+import { importLorebook } from '../src/core/lorebook-formats.js';
 import type { LoreTrigger } from '../src/core/lorebook.js';
 import { LoreRegexPool } from '../src/server/lore-regex.js';
 import { resolveRequestLore } from '../src/server/lore-resolution.js';
@@ -65,6 +66,32 @@ function measure(snapshot: Pick<ChatSnapshot, 'connection' | 'settings' | 'turns
 }
 
 describe('frozen lore across request and memory representations', () => {
+  it.each(['', 'Write slowly.'])('dispatches imported Author’s Note entries at the saved depth and role with note %j', async prompt => {
+    const { book } = importLorebook({ entries: [3, 2, 4].map((position, index) => ({
+      content: ['Below.', 'Above.', 'At depth.'][index], keys: ['harbor'], insertion_order: index,
+      position: 'after_char', enabled: true, extensions: { position, role: 0, depth: 1 },
+    })) }, randomUUID);
+    const f = fixture(book.entries, defaultPrompt, [{ user: 'Morning.', assistant: 'Welcome.', complete: true }]);
+    f.store.saveAuthorNote(f.chatId, { revision: f.snapshot().revision, settings: { depth: 1, role: 'assistant', prompt } });
+    const calls: RequestPreview[] = [];
+    const coordinator = new GenerationCoordinator(f.store, { async stream(request, _key, _signal, emit) {
+      calls.push(request);
+      emit('A reply.');
+      return { finishReason: 'stop' };
+    } });
+    cleanup.push(() => coordinator.shutdown());
+    const { generationId } = coordinator.start(f.snapshot().revision, randomUUID(), 'To the harbor.', f.chatId);
+    await expect.poll(() => f.store.generation(generationId)?.status).toBe('succeeded');
+    expect(calls).toHaveLength(1);
+    const expected = [
+      { role: 'assistant', content: 'Welcome.' }, { role: 'system', content: 'At depth.' },
+      { role: 'assistant', content: 'Above.' }, ...(prompt ? [{ role: 'assistant', content: prompt }] : []),
+      { role: 'assistant', content: 'Below.' }, { role: 'user', content: 'To the harbor.' },
+    ];
+    expect(calls[0].body.messages.slice(-expected.length)).toEqual(expected);
+    expect(Object.values(f.snapshot().loreState!.entries).map(state => state.matches)).toEqual([1, 1, 1]);
+  });
+
   it('requires only primary keys for saved selective entries until secondary keys are supplied', async () => {
     const f = fixture([
       loreEntry('empty', { selective: true, secondaryKeys: [], content: 'The vault opens.' }),

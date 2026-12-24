@@ -51,6 +51,9 @@ export function shortMarkerLabel(value: keyof typeof markerKeys) {
 const placementKeys = {
   "before_char": "labels.placement.before_char",
   "after_char": "labels.placement.after_char",
+  "before_note": "labels.placement.before_note",
+  "after_note": "labels.placement.after_note",
+  "unplaced": "labels.placement.unplaced",
   "history": "labels.placement.history",
   "before_desc": "labels.placement.before_desc",
   "after_desc": "labels.placement.after_desc",

@@ -66,7 +66,9 @@ describe('authenticated lorebook API', () => {
     expect(library.lorebooks[0].entries.every(e => e.placement === 'after_char' && e.selective && e.secondaryKeys.length === 0)).toBe(true);
     expect(library.characterPictures).toHaveLength(1);
     const exported = await f.request('GET', `/api/library/characters/${library.characters[0].id}/export`);
-    expect(exported.json().data.character_book.entries).toMatchObject(entries);
+    expect(exported.json().data.character_book.entries).toMatchObject(entries.map(entry => ({
+      ...entry, position: 'after_char', extensions: { position: 1 },
+    })));
     expect(f.calls).toEqual([]);
   });
 
@@ -142,8 +144,12 @@ describe('authenticated lorebook API', () => {
     } } });
     const metadata = z.object({ data: z.object({ character_book: z.object({ entries: z.array(z.record(z.string(), z.unknown())) }) }) }).parse(exported.json<unknown>());
     expect(metadata.data.character_book.entries).toHaveLength(sourceBook.entries.length);
-    if (format === 'v3') expect(metadata.data.character_book.entries[1]).toEqual(fixtures.v3.data.entries[1]);
-    expect(metadata.data.character_book.entries[0]).toMatchObject(format === 'v2' ? { id: 41, extensions: fixtures.v2.entries[0].extensions } : { id: 'external-entry-id', extensions: {} });
+    if (format === 'v3') {
+      expect(metadata.data.character_book.entries[1]).toMatchObject({ content: 'The city is called Lumen.', extensions: { ore: { version: 1 } } });
+      expect(exported.body).not.toContain('external-entry-id');
+    }
+    expect(metadata.data.character_book.entries[0]).toMatchObject({ id: 0, extensions: { position: format === 'v2' ? 1 : 4 } });
+    expect(exported.body).not.toContain('foreign_entry_setting');
     expect(exported.body).not.toContain(original.entries[0]?.id);
     expect(exported.body).not.toContain('activationRevision');
     const currentCharacter = required(f.store.libraries().characters.find(card => card.id === characterId));

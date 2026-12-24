@@ -28,6 +28,7 @@ const authored = new Map<string, MessageKey>(Object.entries({
   "The active transcript exceeds the 20 million character import limit.": "validation.the_active_transcript_exceeds_the_20_million_character",
   "Transcript text contains an invalid Unicode character.": "validation.transcript_unicode",
   "The transcript exceeds the serialized import limit.": "validation.transcript_upload_limit",
+  "Choose a placement before enabling this entry.": "validation.unplaced",
   "Entry identities must be unique.": "validation.entry_identities_must_be_unique",
   "The normalized book exceeds its storage limit.": "validation.the_normalized_book_exceeds_its_storage_limit",
   "Invalid base64 file data.": "validation.invalid_base64_file_data",

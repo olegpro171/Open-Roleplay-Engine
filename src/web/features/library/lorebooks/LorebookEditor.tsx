@@ -78,17 +78,8 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
   </>;
 }
 
-function markBook(book: Lorebook, patch: Partial<Lorebook>): Lorebook {
-  return { ...book, ...patch, ...(book.source ? { source: { ...book.source, edited: [...new Set([...(book.source.edited ?? []), ...Object.keys(patch)])] } } : {}) };
-}
-function markEntry(entry: LoreEntry, patch: Partial<LoreEntry>): LoreEntry {
-  return { ...entry, ...patch, ...(entry.source ? { source: { ...entry.source, edited: [...new Set([...(entry.source.edited ?? []), ...Object.keys(patch)])] } } : {}) };
-}
-
 function sameBookDraft(book: Lorebook, baseline: Lorebook) {
   if (book === baseline) return true;
-  // Import export markers track which fields were touched. Reverting every
-  // editable value should still leave a clean editor.
   const { entries, source: _source, ...fields } = book;
   const { entries: originalEntries, source: _originalSource, ...originalFields } = baseline;
   return sameDraftValue(fields, originalFields) && entries.length === originalEntries.length && entries.every((entry, index) => {
@@ -149,14 +140,14 @@ export function LorebookEditor({ initial, recovered, currentRevision, busy, run,
   const stale = initial.revision !== currentRevision;
   const selected = book.entries.find(entry => entry.id === selectedId);
   const [tab, setTab] = useState<LoreTab>(initial.startView?.tab ?? 'entries');
-  function update(patch: Partial<Lorebook>) { setBook(value => markBook(value, patch)); }
-  function updateEntry(patch: Partial<LoreEntry>) { update({ entries: book.entries.map(entry => entry.id === selectedId ? markEntry(entry, patch) : entry) }); }
+  function update(patch: Partial<Lorebook>) { setBook(value => ({ ...value, ...patch })); }
+  function updateEntry(patch: Partial<LoreEntry>) { update({ entries: book.entries.map(entry => entry.id === selectedId ? { ...entry, ...patch } : entry) }); }
   function applyOrder(next: LoreEntry[], position: number, newEntry?: LoreEntry) {
     const ranks = rankLoreEntry(next, position);
     const entries = newEntry ? [...book.entries, newEntry] : book.entries;
     update({ entries: entries.map(entry => {
       const insertionOrder = ranks.get(entry.id);
-      return insertionOrder === undefined || insertionOrder === entry.insertionOrder ? entry : markEntry(entry, { insertionOrder });
+      return insertionOrder === undefined || insertionOrder === entry.insertionOrder ? entry : { ...entry, insertionOrder };
     }) });
   }
   function selectEntry(id: string) {

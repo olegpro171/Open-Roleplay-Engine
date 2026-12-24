@@ -959,7 +959,7 @@ export class Store {
         if (kind === 'lorebooks') {
           const book = lorebookSchema.parse(data);
           const previous = old ? lorebookSchema.parse(old.data) : null;
-          const edited = previous ? markLoreEdits(previous, book) : book;
+          const edited = markLoreEdits(previous, book);
           const previousEntries = new Map(previous?.entries.map(entry => [entry.id, entry]));
           data = { ...edited, entries: edited.entries.map(entry => {
             const before = previousEntries.get(entry.id);

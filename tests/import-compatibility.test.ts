@@ -113,17 +113,20 @@ describe('foreign library imports', () => {
     const item = { key: ['gate'], content: 'Gate' };
     const entries = { ['__proto__']: item, constructor: item };
     const imported = importLorebook({ entries }, randomUUID);
-    expect(imported.book.entries.map(e => e.source?.mapKey)).toEqual(Object.keys(entries));
-    expect(exportLorebook(imported.book)).toEqual({ entries });
+    expect(imported.book.source?.raw.entries).toEqual(entries);
+    expect(imported.book.entries.map(entry => entry.content)).toEqual(['Gate', 'Gate']);
+    expect(exportLorebook(imported.book).entries).toMatchObject({ 0: { uid: 0, content: 'Gate' }, 1: { uid: 1, content: 'Gate' } });
     expect(() => importLorebook({ entries: { ...entries, ['__proto__']: { ...item, enabled: false } } }, randomUUID)).toThrow();
   });
 
-  it('preserves null inactive World Info metadata and reports it', () => {
+  it('archives null inactive World Info defaults without warning or copying them', () => {
     const extras = { sticky: null, cooldown: null, delay: null, group: null, probability: null, useProbability: null };
     const value = { entries: { a: { content: 'Test', key: ['test'], ...extras } } };
     const imported = importLorebook(value, randomUUID);
-    expect(imported.diagnostics.map(d => d.field)).toEqual(Object.keys(extras));
-    expect(exportLorebook(imported.book)).toEqual(value);
+    expect(imported.diagnostics).toEqual([]);
+    expect(imported.book.source?.raw).toEqual(value);
+    const output = exportLorebook(imported.book);
+    for (const field of Object.keys(extras)) expect(output).not.toHaveProperty(['entries', '0', field]);
     expect(() => importLorebook({ entries: { a: { content: 'Test', disable: null } } }, randomUUID)).toThrow();
   });
 

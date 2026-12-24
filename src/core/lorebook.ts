@@ -3,7 +3,8 @@ import { diagnosticMessage } from '../shared/localization.js';
 import { message } from '../shared/localization.js';
 import type { Message, Turn } from '../shared/contracts.js';
 import type { PromptSources, Saved } from '../shared/library.js';
-import { requiresSecondaryMatch } from '../shared/lorebook.js';
+import { defaultAuthorNote, type AuthorNote } from '../shared/author-note.js';
+import { atAuthorNote, requiresSecondaryMatch } from '../shared/lorebook.js';
 import type { Lorebook, LoreDestination, LoreDiagnostic, LoreEntry, LoreEntryState, LoreOutcome, LorePlacement, LoreResolution, LoreScanMessage, LoreState } from '../shared/lorebook.js';
 import { AppError } from './errors.js';
 import { parseLoreDirectives, type LoreDirectives } from './lorebook-directives.js';
@@ -18,6 +19,7 @@ export type LoreInput = {
   turns: Turn[];
   sources: PromptSources;
   legacyDescription?: string;
+  authorNote?: AuthorNote;
   state: LoreState;
   pressure?: boolean;
 };
@@ -93,7 +95,7 @@ function literalMatch(keys: string[], normalizedTexts: string[], caseSensitive: 
 }
 
 type DestinationResolver = (placement: LorePlacement, depth?: number, role?: Message['role'] | null) => LoreDestination | null;
-export function loreDestinationResolver(sources: PromptSources, legacyDescription = ''): DestinationResolver {
+export function loreDestinationResolver(sources: PromptSources, legacyDescription = '', authorNote = defaultAuthorNote): DestinationResolver {
   const blocks = (sources.prompt ?? inlineSettingsPrompt('')).blocks.filter(block => block.enabled);
   const characterBlocks = blocks.flatMap(block => {
     const parts = characterParts(block, sources, legacyDescription);
@@ -101,6 +103,10 @@ export function loreDestinationResolver(sources: PromptSources, legacyDescriptio
   });
   const messages = blocks.find(block => block.kind === 'marker' && block.marker === 'messages');
   return (placement, depth = 0, role) => {
+    if (placement === 'unplaced') return null;
+    if (atAuthorNote(placement)) {
+      return messages ? { anchorId: messages.id, placement, role: authorNote.role, depth: authorNote.depth } : null;
+    }
     if (placement === 'history') {
       return messages ? { anchorId: messages.id, placement, role: role ?? 'system', depth } : null;
     }
@@ -165,7 +171,7 @@ export async function resolveLore(input: LoreInput, matchRegex: RegexMatcher, tr
   for (const turn of turns) {
     if (turn.complete && turn.assistant.text.trim() !== '') assistantCount++;
   }
-  const destination = loreDestinationResolver(sources, input.legacyDescription);
+  const destination = loreDestinationResolver(sources, input.legacyDescription, input.authorNote);
   const diagnostics: LoreDiagnostic[] = [];
   const resolveNames = (text: string) => replaceNameMacros(text, sources.persona?.name ?? 'You', sources.character?.name ?? 'Character');
   const prepared: PreparedEntry[] = book.entries.map((entry, sourceIndex) => {
@@ -187,7 +193,7 @@ export async function resolveLore(input: LoreInput, matchRegex: RegexMatcher, tr
     }
     if (unknownMacros.size) diagnostics.push({ code: 'unsupported_macro', entryId: entry.id, ...diagnosticMessage(message("diagnostics.literal_macros", { count: unknownMacros.size })) });
     const { placement, destination: resolvedDestination } = layout;
-    if (!resolvedDestination) diagnostics.push({ code: 'unavailable_destination', entryId: entry.id, ...diagnosticMessage(message("interface.lore_destination_requires_its_enabled_nonempty_character_field", { placement: String(placement) })) });
+    if (!resolvedDestination && entry.enabled) diagnostics.push({ code: 'unavailable_destination', entryId: entry.id, ...diagnosticMessage(message("interface.lore_destination_requires_its_enabled_nonempty_character_field", { placement: String(placement) })) });
     if (directives.position && directives.depth !== undefined) diagnostics.push({ code: 'position_overrides_depth', entryId: entry.id, ...diagnosticMessage(message("interface.position_takes_precedence_over_depth")) });
     const outcome: LoreOutcome = { id: entry.id, name: entry.name, status: 'excluded', reason: 'no_match', text, destination: resolvedDestination, tokens: 0, fingerprint };
     return { entry, sourceIndex, fingerprint, matches, text, directives, destination: resolvedDestination, scanDepth: directives.scanDepth ?? entry.scanDepth ?? book.scanDepth, keys, secondaryKeys, additionalKeys, excludeKeys, outcome, terminal: false };

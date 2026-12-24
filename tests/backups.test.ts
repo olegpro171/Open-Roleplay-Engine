@@ -44,6 +44,36 @@ beforeEach(() => { directory = mkdtempSync(join(tmpdir(),'ore-backup-test-')); }
 afterEach(() => { for (const value of services.splice(0)) value.close(); for (const value of stores.splice(0)) if (value.sqlite.open) value.close(); rmSync(directory,{ recursive: true,force: true }); });
 
 describe('portable backup persistence',() => {
+  it('restores normalized working fields and the independent character and lorebook archives', async () => {
+    const source = store('imports-source'), backups = service(source, 'imports-source');
+    const value = { spec: 'chara_card_v3', data: {
+      name: 'Keeper', creator: 'Author', extensions: { foreign: 'archive', depth_prompt: { depth: 0 } },
+      character_book: { name: 'Original', token_budget: '4096', entries: [2, '10'].map(position => ({
+        keys: ['gate'], content: 'A gate.', enabled: true, insertion_order: 3, position,
+      })) },
+    } };
+    const result = source.importCard(source.libraryRevision(), randomUUID(), value);
+    const { id, revision: _revision, ...book } = source.libraries().lorebooks.find(item => item.id === result.books[0].id)!;
+    source.saveLibrary(source.libraryRevision(), 'lorebooks', { ...book, name: 'Edited' }, id);
+    let nested: Record<string, unknown> = {};
+    for (let i = 0; i < 97; i++) nested = { child: nested };
+    source.importBook(source.libraryRevision(), randomUUID(), { entries: [], nested });
+    const before = source.libraryRevision();
+    expect(() => source.importBook(before, randomUUID(), { entries: [], nested: { child: nested } })).toThrow('nesting depth');
+    expect(source.libraryRevision()).toBe(before);
+    const destination = store('imports-target'), target = service(destination, 'imports-target');
+    const review = await target.inspect(Readable.from([await bytes(backups)]), owner);
+    expect(review.blockers).toEqual([]);
+    target.commit(review.stageId, owner, receipt(review));
+    expect(destination.libraries().characters.find(card => card.lorebookId === id)).toMatchObject({
+      metadata: { creator: 'Author' }, depth_prompt: { depth: 0, prompt: '' }, source: value,
+    });
+    expect(destination.libraries().lorebooks.find(item => item.id === id)).toMatchObject({
+      name: 'Edited', tokenBudget: 4096, source: { raw: value.data.character_book },
+      entries: [{ placement: 'before_note', enabled: true }, { placement: 'unplaced', enabled: false }],
+    });
+  });
+
   it('round-trips an available update, owner edits, an intentional deletion and a manually saved copy', async () => {
     const source = store('catalog-source', undefined, false), backups = service(source, 'catalog-source');
     const custom = { ...defaultPrompt, name: 'Owner’s wording' };

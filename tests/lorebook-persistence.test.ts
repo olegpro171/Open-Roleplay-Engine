@@ -139,7 +139,11 @@ describe('durable lorebook imports', () => {
     expect(imported.name).toBe("Synthetic keeper's lorebook");
     expect(result.books).toEqual([{ id: imported.id, name: imported.name, entries: imported.entries.length }]);
     expect(imported.source?.raw).toEqual(source.data.character_book);
-    expect(exportCharacter(withoutIdentity(card), withoutIdentity(imported))).toMatchObject({ data: { character_book: { ...source.data.character_book, name: "Synthetic keeper's lorebook" } } });
+    const output = exportCharacter(withoutIdentity(card), withoutIdentity(imported));
+    expect(output).toMatchObject({ spec: 'chara_card_v2', data: { character_book: {
+      name: "Synthetic keeper's lorebook", entries: imported.entries.map((entry, id) => ({ id, keys: entry.keys, enabled: entry.enabled })),
+    } } });
+    expect(JSON.stringify(output)).not.toContain('foreign_entry_setting');
     const savedIds = new Set(imported.entries.map(entry => entry.id));
     expect(result.diagnostics.every(diagnostic => !diagnostic.entryId || savedIds.has(diagnostic.entryId))).toBe(true);
     const before = store.libraries();
@@ -314,7 +318,9 @@ describe('lorebook selection and ownership', () => {
     const copied = book(store, duplicateBook);
     expect(copied.id).not.toBe(linked.id);
     expect(copied.entries.map(entry => entry.id).some(id => linked.entries.some(entry => entry.id === id))).toBe(false);
-    expect(exportLorebook(withoutIdentity(copied))).toMatchObject({ name: 'Copied book', entries: fixtures.v2.entries });
+    expect(exportLorebook(withoutIdentity(copied))).toMatchObject({ name: 'Copied book', entries: {
+      0: { key: fixtures.v2.entries[0].keys, content: fixtures.v2.entries[0].content, order: fixtures.v2.entries[0].insertion_order },
+    } });
     const current = book(store, linked.id);
     store.saveLibrary(store.libraries().revision, 'lorebooks', { ...withoutIdentity(current), entries: current.entries.map(entry => ({ ...entry, content: 'Changed shared lore' })) }, linked.id);
     expect(book(store, copied.id).entries[0]?.content).toBe(fixtures.v2.entries[0].content);
@@ -346,7 +352,7 @@ describe('lorebook selection and ownership', () => {
     expect(store.snapshot(chatId).sources.lorebook?.id).toBe(override.id);
     const card = character(store, cardId);
     expect(card.lorebookId).toBe(defaultId);
-    expect(exportCharacter(withoutIdentity(card), withoutIdentity(book(store, defaultId)))).toMatchObject({ data: { character_book: { ...fixtures.v2, name: "Synthetic keeper's lorebook" } } });
+    expect(exportCharacter(withoutIdentity(card), withoutIdentity(book(store, defaultId)))).toMatchObject({ data: { character_book: { name: "Synthetic keeper's lorebook", entries: [{ content: fixtures.v2.entries[0].content, keys: fixtures.v2.entries[0].keys }] } } });
     expect(store.libraries().lorebookUses.find(use => use.bookId === defaultId)?.characters).toEqual([{ id: card.id, name: card.name }]);
     expect(store.libraries().lorebookUses.find(use => use.bookId === override.id)?.chats).toEqual([{ id: chatId, title: 'Synthetic chat' }]);
   });

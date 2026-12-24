@@ -1,3 +1,4 @@
+import { loreEntryLayout } from '../src/core/lorebook.js';
 import { describe, expect, it } from 'vitest';
 import { compareInsertionOrder, rankLoreEntry } from '../src/core/lore-entry-order.js';
 import { exportCharacter } from '../src/core/cards.js';
@@ -22,8 +23,23 @@ function first(book: Lorebook) {
   return entry;
 }
 
+
+function workingBook({ source: _archive, entries: items, ...settings }: Lorebook) {
+  return { ...settings, entries: items.map(({ id: _id, externalId: _external, source: _origin, activationRevision: _revision, ...fields }) => fields) };
+}
+
+function expectRoundTrip(book: Lorebook) {
+  for (const format of ['v2', 'world_info'] as const) {
+    const output = exportLorebook(book, format);
+    const restored = imported(output);
+    expect(restored.format).toBe(format);
+    expect(workingBook(restored.book)).toEqual(workingBook(book));
+    expect(exportLorebook(restored.book, format)).toEqual(output);
+  }
+}
+
 describe('lorebook format import and roundtrip', () => {
-  it.each(['v2', 'v3'] as const)('uses after-character placement for legacy %s strings and retains them until edited', format => {
+  it.each(['v2', 'v3'] as const)('normalizes legacy %s strings and reports their effective placement', format => {
     const positions = ['1', '', '0', 'before_char', 'after_char'];
     const raw = { extensions: {}, entries: positions.map((position, i) => ({
       keys: ['tower'], enabled: true, content: 'Tower', insertion_order: i, position, extensions: {}, use_regex: false,
@@ -33,27 +49,27 @@ describe('lorebook format import and roundtrip', () => {
     expect(book.entries.map(e => e.placement)).toEqual(['after_char', 'after_char', 'after_char', 'before_char', 'after_char']);
     expect(diagnostics).toMatchObject([{ code: 'default_entry_position', localized: { params: { count: 3 } } }]);
     expect(loreCompatibility(book)).toEqual([]);
-    expect(exportLorebook(book)).toEqual(source);
+    expect(book.source?.raw).toEqual(source);
     const changed = markLoreEdits(book, { ...book, entries: book.entries.map((e, i) => i === 0
       ? { ...e, placement: 'before_char' } : { ...e, content: 'Edited' }) });
-    const output = exportLorebook(changed);
-    expect(entries(format === 'v3' ? data(output) : output).map(e => e.position)).toEqual(['before_char', '', '0', 'before_char', 'after_char']);
-    expect(imported(output).book.entries.map(e => e.placement)).toEqual(changed.entries.map(e => e.placement));
-    const converted = exportLorebook(book, format === 'v3' ? 'v2' : 'v3');
-    expect(entries(format === 'v3' ? converted : data(converted)).map(e => e.position)).toEqual(book.entries.map(e => e.placement));
+    expect(entries(exportLorebook(changed, 'v2')).map(e => e.position)).toEqual(['before_char', 'after_char', 'after_char', 'before_char', 'after_char']);
+    expectRoundTrip(book);
+    expectRoundTrip(changed);
   });
 
   it.each([
     ['v2', fixtures.v2], ['v3', fixtures.v3], ['world_info', fixtures.worldInfo],
-  ] as const)('preserves complete %s fixture metadata and external identities', (format, source) => {
+  ] as const)('archives %s intact, exports only supported values, and keeps behavior in both projections', (format, source) => {
     const result = imported(source);
     expect(result.format).toBe(format);
     expect(result.book.source).toEqual({ raw: source, format });
     expect(result.book.entries.every(entry => entry.id.startsWith('local-'))).toBe(true);
-    expect(exportLorebook(result.book)).toEqual(source);
-    const reimported = imported(exportLorebook(result.book));
-    expect(reimported.book.entries.map(entry => entry.externalId)).toEqual(result.book.entries.map(entry => entry.externalId));
-    expect(reimported.book.entries.map(entry => entry.content)).toEqual(result.book.entries.map(entry => entry.content));
+    for (const target of ['world_info', 'v2'] as const) {
+      const output = exportLorebook(result.book, target);
+      expect(JSON.stringify(output)).not.toMatch(/foreign_book|foreign_entry|foreign_field|foreign_envelope|unknown_top_level|foreign-group|external-entry-id/);
+      expect(imported(output).book.entries.map(entry => entry.externalId)).toEqual(result.book.entries.map((_, index) => index));
+    }
+    expectRoundTrip(result.book);
   });
 
   it('imports embedded standard V2 and V3 books and preserves raw embedded provenance', () => {
@@ -62,7 +78,8 @@ describe('lorebook format import and roundtrip', () => {
     const v3 = imported(fixtures.v3.data, 'v3');
     expect(first(v3.book)).toMatchObject({ externalId: 'external-entry-id', useRegex: true, role: 'user', placement: 'history', depth: 1 });
     expect(v3.book.source?.raw).toEqual(fixtures.v3.data);
-    expect(data(exportLorebook(v3.book))).toEqual(fixtures.v3.data);
+    expect(entries(exportLorebook(v3.book, 'v2'))[0]).toMatchObject({ content: 'The key bears a crescent.', extensions: { position: 4, depth: 1, role: 1 } });
+    expectRoundTrip(v3.book);
   });
 
   it('gives every explicit import fresh local identities even for repeated external ids', () => {
@@ -72,10 +89,12 @@ describe('lorebook format import and roundtrip', () => {
     expect(one.book.entries.map(entry => entry.id)).toEqual(['local-1', 'local-2']);
     expect(two.book.entries.map(entry => entry.id)).toEqual(['local-3', 'local-4']);
     expect(one.book.entries.map(entry => entry.externalId)).toEqual([41, 41]);
+    expect(entries(exportLorebook(one.book, 'v2')).map(entry => entry.id)).toEqual([0, 1]);
+    expectRoundTrip(one.book);
     expect(() => importLorebook(source, () => 'same')).toThrow('Entry identities must be unique');
   });
 
-  it('preserves absent optional defaults and supplies required V2 extension objects', () => {
+  it('writes explicit defaults and preserves generated names on reorder', () => {
     const source = { entries: [
       { keys: [], content: 'One', enabled: true, insertion_order: 0 },
       { keys: [], content: 'Two', enabled: true, insertion_order: 1 },
@@ -83,176 +102,157 @@ describe('lorebook format import and roundtrip', () => {
     const result = imported(source);
     expect(result.book).toMatchObject({ name: 'Imported lorebook', description: '', scanDepth: 4, tokenBudget: 2048, recursiveScanning: false });
     expect(result.book.entries.map(entry => entry.name)).toEqual(['Entry 1', 'Entry 2']);
-    expect(exportLorebook(result.book)).toEqual({ ...source, extensions: {}, entries: source.entries.map(entry => ({ ...entry, extensions: {} })) });
+    expect(exportLorebook(result.book, 'v2')).toMatchObject({ extensions: {}, entries: source.entries.map(entry => ({ ...entry, extensions: { position: 1 } })) });
     const reordered = markLoreEdits(result.book, { ...result.book, entries: [...result.book.entries].reverse() });
-    expect(entries(exportLorebook(reordered)).every(entry => !Object.hasOwn(entry, 'name'))).toBe(true);
+    expect(entries(exportLorebook(reordered, 'v2')).map(entry => entry.name)).toEqual(['Entry 2', 'Entry 1']);
+    expectRoundTrip(reordered);
   });
 
-  it('preserves empty/whitespace optional names while using readable local labels', () => {
+  it('archives whitespace names but exports readable working names', () => {
     const source = { name: '  ', extensions: {}, entries: [{ ...fixtures.v2.entries[0], name: '' }] };
     const result = imported(source);
     expect(result.book.name).toBe('Imported lorebook');
     expect(first(result.book).name).toBe('Human-only fixture comment');
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
   });
 
-  it('keeps metadata isolated from subsequent caller mutations', () => {
+  it('keeps metadata and working values isolated from subsequent caller mutations', () => {
     const source = structuredClone(fixtures.v2);
     const result = imported(source);
     source.extensions.foreign_book_setting.keep = false;
     source.entries[0].keys.push('changed');
     source.entries[0].extensions.foreign_entry_setting.push(9);
-    expect(exportLorebook(result.book)).toEqual(fixtures.v2);
+    expect(result.book.source?.raw).toEqual(fixtures.v2);
+    expect(first(result.book).keys).toEqual(['башня', 'tower']);
+    expectRoundTrip(result.book);
   });
 
   it('keeps unknown World Info-looking standard fields inactive without changing CRLF content', () => {
     const source = { ...fixtures.v2, entries: [{ ...fixtures.v2.entries[0], content: 'Line one\r\nLine two', role: 'user', scanDepth: 4 }] };
     const result = imported(source);
-    expect(first(result.book)).toMatchObject({ role: null, scanDepth: null });
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(first(result.book)).toMatchObject({ role: null, scanDepth: null, content: 'Line one\r\nLine two' });
+    expectRoundTrip(result.book);
   });
 
-  it('accepts an explicitly empty book and exports new books in the V3 standalone envelope', () => {
+  it('accepts an explicitly empty book and exports new books as World Info', () => {
     const empty = imported(fixtures.emptyV3);
     expect(empty.book.entries).toEqual([]);
-    expect(exportLorebook(empty.book)).toEqual(fixtures.emptyV3);
+    expect(exportLorebook(empty.book).entries).toEqual({});
     const local = { ...newLorebook(), entries: [{ ...newLoreEntry('new-local'), name: 'New', keys: ['tower'], content: 'The tower.' }] };
     const output = exportLorebook(local);
-    expect(output).toMatchObject({ spec: 'lorebook_v3', data: { name: 'New lorebook', scan_depth: 4, token_budget: 2048, recursive_scanning: false, extensions: {}, entries: [{ use_regex: false, position: 'after_char' }] } });
-    const restored = imported(output).book;
-    expect(first(restored)).toMatchObject({ name: 'New', keys: ['tower'], content: 'The tower.', placement: 'after_char' });
-    expect(first(restored).externalId).toBeUndefined();
-  });
-
-  it.each(['v2', 'v3', 'world_info'] as const)('converts a supported book to %s without losing unknown data', format => {
-    const source = imported(fixtures.v2).book;
-    const converted = imported(exportLorebook(source, format));
-    expect(first(converted.book)).toMatchObject({ name: 'The tower', keys: ['башня', 'tower'], secondaryKeys: ['key'], enabled: true, selective: true, insertionOrder: 20, priority: 3, externalId: 41 });
-    expect(converted.book.source?.raw).toMatchObject(format === 'v3' ? { data: { unknown_top_level: 'preserve' } } : { unknown_top_level: 'preserve' });
-  });
-
-  it.each(['v2', 'v3'] as const)('converts World Info to %s with compatible standard fields and inactive extras', format => {
-    const source = imported(fixtures.worldInfo).book;
-    const output = exportLorebook(source, format);
-    const restored = imported(output);
-    expect(first(restored.book)).toMatchObject({ keys: ['harbor'], secondaryKeys: ['fog'], placement: 'before_char', externalId: 17 });
-    expect(first(restored.book).source?.raw).toMatchObject({ probability: 50, foreign_field: { keep: 'unchanged' } });
+    expect(output).toMatchObject({ name: 'New lorebook', scan_depth: 4, token_budget: 2048, recursive_scanning: false, entries: { 0: { uid: 0, useRegex: false, position: 1 } } });
+    expectRoundTrip(local);
   });
 });
 
 describe('edited lorebook export', () => {
-  it('overlays all supported standard edits while retaining external ids and unknown metadata', () => {
+  it('writes supported edits in a new object, with no imported plugin data', () => {
     const before = imported(fixtures.v2).book;
     const next = markLoreEdits(before, { ...before, name: 'Edited archive', scanDepth: 0, tokenBudget: 500, recursiveScanning: true,
       entries: [{ ...first(before), name: 'Edited entry', keys: ['new key'], secondaryKeys: ['secondary'], content: 'Edited prose', enabled: false,
         useRegex: true, caseSensitive: true, insertionOrder: -3, priority: 7, placement: 'before_char' }],
     });
-    const output = exportLorebook(next);
-    expect(output).toMatchObject({ name: 'Edited archive', scan_depth: 0, token_budget: 500, recursive_scanning: true, unknown_top_level: 'preserve',
-      entries: [{ id: 41, name: 'Edited entry', keys: ['new key'], secondary_keys: ['secondary'], content: 'Edited prose', enabled: false,
-        use_regex: true, case_sensitive: true, insertion_order: -3, priority: 7, position: 'before_char', extensions: fixtures.v2.entries[0].extensions }],
+    const output = exportLorebook(next, 'v2');
+    expect(output).toMatchObject({ name: 'Edited archive', scan_depth: 0, token_budget: 500, recursive_scanning: true,
+      entries: [{ id: 0, name: 'Edited entry', keys: ['new key'], secondary_keys: ['secondary'], content: 'Edited prose', enabled: false,
+        use_regex: true, case_sensitive: true, insertion_order: -3, priority: 7, position: 'before_char', extensions: { position: 0, case_sensitive: true } }],
     });
-    expect(first(imported(output).book)).toMatchObject({ name: 'Edited entry', enabled: false, useRegex: true, priority: 7 });
-    expect(first(before).source?.raw).toEqual(fixtures.v2.entries[0]);
+    expect(next.source?.raw).toEqual(fixtures.v2);
+    expect(output).not.toHaveProperty('unknown_top_level');
+    expectRoundTrip(next);
   });
 
-  it('remembers explicitly edited optional fields even after restoring their default', () => {
+  it('exports explicit defaults even after reverting settings', () => {
     const before = imported({ entries: [{ keys: [], content: 'Prose', enabled: true, insertion_order: 0 }] }).book;
     const edited = markLoreEdits(before, { ...before, scanDepth: 2, entries: [{ ...first(before), caseSensitive: true }] });
     const restored = markLoreEdits(edited, { ...edited, scanDepth: 4, entries: [{ ...first(edited), caseSensitive: false }] });
-    expect(exportLorebook(restored)).toMatchObject({ scan_depth: 4, entries: [{ case_sensitive: false }] });
-    expect(restored.source?.edited).toContain('scanDepth');
-    expect(first(restored).source?.edited).toContain('caseSensitive');
-    expect(exportLorebook(before)).not.toHaveProperty('scan_depth');
-    expect(entries(exportLorebook(before))[0]).not.toHaveProperty('case_sensitive');
+    expect(exportLorebook(restored)).toMatchObject({ scan_depth: 4, entries: { 0: { caseSensitive: false } } });
+    expect(exportLorebook(restored)).toEqual(exportLorebook(before));
+    expect(restored.source).toEqual(before.source);
   });
 
-  it('keeps source metadata authoritative when an editor omits or replaces source', () => {
+  it('keeps the archive immutable when a client omits or replaces it', () => {
     const before = imported(fixtures.v2).book;
     const next: Lorebook = { ...before, source: undefined, name: 'Edited', entries: [{ ...first(before), source: { raw: { injected: 'no' } }, content: 'New content' }] };
     const marked = markLoreEdits(before, next);
     expect(marked.source?.raw).toEqual(fixtures.v2);
-    expect(first(marked).source?.raw).toEqual(fixtures.v2.entries[0]);
-    expect(exportLorebook(marked)).toMatchObject({ entries: [{ content: 'New content', extensions: fixtures.v2.entries[0].extensions }] });
+    expect(exportLorebook(marked)).toMatchObject({ entries: { 0: { content: 'New content' } } });
+    expect(JSON.stringify(exportLorebook(marked))).not.toContain('injected');
   });
 
-  it.each(['v2', 'v3', 'world_info'] as const)('keeps local identities and activation revisions out of %s exports', format => {
+  it.each(['v2', 'world_info'] as const)('keeps local identities and activation revisions out of %s exports', format => {
     const book = imported(fixtures.v2).book;
     const output = exportLorebook({ ...book, entries: [{ ...first(book), activationRevision: 73 }] }, format);
     expect(JSON.stringify(output)).not.toContain('activationRevision');
     expect(JSON.stringify(output)).not.toContain(first(book).id);
-    expect(JSON.stringify(output)).toContain('41');
+    expect(JSON.stringify(output)).not.toContain('foreign_entry_setting');
   });
 
-  it('exports roles, history depth, scan overrides and field-relative placement as standard decorators', () => {
+  it('keeps edits to role, depth, scan depth and field placements out of model prose', () => {
     const original = imported(fixtures.v3).book;
     const changed = markLoreEdits(original, { ...original, entries: [{ ...first(original), role: 'assistant', depth: 3, scanDepth: 2 }, original.entries[1]] });
-    expect(first(changed).content).toContain('@@role assistant');
-    expect(first(changed).content).not.toContain('@@role user');
-    const output = exportLorebook(changed);
-    const text = entries(data(output))[0].content;
-    expect(text).toContain('@@role assistant');
-    expect(text).toContain('@@depth 3');
-    expect(text).toContain('@@scan_depth 2');
-    expect(text).not.toContain('@@role user');
-    expect(first(imported(output).book)).toMatchObject({ role: 'assistant', placement: 'history', depth: 3, scanDepth: 2 });
+    expect(first(changed).content).toBe('The key bears a crescent.');
+    expect(exportLorebook(changed, 'v2')).toMatchObject({ entries: [
+      { extensions: { position: 4, depth: 3, role: 2, scan_depth: 2 } }, { content: 'The city is called Lumen.' },
+    ] });
+    expectRoundTrip(changed);
     const field = markLoreEdits(changed, { ...changed, entries: [{ ...first(changed), role: null, placement: 'scenario' }] });
-    expect(first(imported(exportLorebook(field)).book)).toMatchObject({ role: null, placement: 'scenario', scanDepth: 2 });
-    expect(entries(data(exportLorebook(field)))[0].content).not.toContain('@@depth');
+    expect(exportLorebook(field)).toMatchObject({ entries: { 0: { position: 1, extensions: { ore: { placement: 'scenario' } } } } });
+    expectRoundTrip(field);
   });
 
-  it('materializes control changes for activation while preserving later explicit content edits', () => {
+  it('keeps conditional fallback chains in ORE while exposing only prose to SillyTavern', () => {
     const original = imported(fixtures.v3).book;
-    const changed = markLoreEdits(original, { ...original, entries: [{ ...first(original), role: 'assistant' }] });
     const manualContent = '@@foreign x\n@@@role system\nThe edited prose';
-    const edited = markLoreEdits(changed, { ...changed, entries: [{ ...first(changed), content: manualContent }] });
+    const edited = markLoreEdits(original, { ...original, entries: [{ ...first(original), content: manualContent }] });
     expect(first(edited).content).toBe(manualContent);
-    expect(entries(data(exportLorebook(edited)))[0].content).toBe(manualContent);
+    expect(entries(exportLorebook(edited, 'v2'))[0].content).toBe('The edited prose');
+    expectRoundTrip(edited);
     const clear = markLoreEdits(edited, { ...edited, entries: [{ ...first(edited), role: null }] });
     expect(first(clear).content).not.toContain('role');
-    expect(entries(data(exportLorebook(clear)))[0].content).not.toContain('role');
+    expectRoundTrip(clear);
   });
 
-  it('keeps authored decorators in a new book and applies subsequent local control changes', () => {
+  it('normalizes authored controls in a new book and applies subsequent explicit edits', () => {
     const original = { ...newLorebook(), entries: [{ ...newLoreEntry('one'), content: '@@role user\n@@position scenario\nLocal prose' }] };
-    expect(entries(data(exportLorebook(original)))[0].content).toBe(first(original).content);
+    expect(entries(exportLorebook(original, 'v2'))[0].content).toBe('Local prose');
     const changed = markLoreEdits(original, { ...original, entries: [{ ...first(original), role: 'assistant', placement: 'history', depth: 2 }] });
-    expect(first(changed).content).toBe('@@role assistant\n@@depth 2\nLocal prose');
-    expect(first(imported(exportLorebook(changed)).book)).toMatchObject({ role: 'assistant', placement: 'history', depth: 2 });
+    expect(first(changed).content).toBe('Local prose');
+    expect(first(changed)).toMatchObject({ role: 'assistant', placement: 'history', depth: 2 });
+    expectRoundTrip(changed);
   });
 
-  it('preserves fallback/duplicate decorator source until a relevant control changes', () => {
+  it('preserves fallback and duplicate control lines until a relevant setting changes', () => {
     const content = '@@foreign x\n@@@role assistant\n@@role user\n@@role system\nProse';
     const source = { ...fixtures.v2, entries: [{ ...fixtures.v2.entries[0], content }] };
     const before = imported(source).book;
     expect(first(before).role).toBeNull();
-    expect(entries(exportLorebook(before))[0].content).toBe(content);
+    expect(first(before).content).toBe(content);
+    expectRoundTrip(before);
     const edited = markLoreEdits(before, { ...before, entries: [{ ...first(before), role: 'assistant' }] });
-    expect(entries(exportLorebook(edited))[0].content).toBe('@@role assistant\n@@foreign x\nProse');
-    const fallback = imported({ ...source, entries: [{ ...source.entries[0], content: '@@foreign x\n@@@role assistant\n@@role user\nProse' }] });
-    expect(first(fallback.book).role).toBeNull();
+    expect(first(edited).content).toBe('@@foreign x\nProse');
+    expectRoundTrip(edited);
   });
 
-  it('preserves World Info map keys, source order, unsupported settings and external ids after edits', () => {
+  it('allocates numeric map keys without collisions and archives arbitrary identities', () => {
     const before = imported(fixtures.worldInfo).book;
     const after = markLoreEdits(before, { ...before, entries: [{ ...first(before), content: 'Changed', enabled: false }] });
-    expect(exportLorebook(after)).toEqual({ ...fixtures.worldInfo, entries: { '17': { ...fixtures.worldInfo.entries['17'], content: 'Changed', disable: true } } });
-    expect(first(imported(exportLorebook(after)).book).source?.mapKey).toBe('17');
+    expect(after.source?.raw).toEqual(fixtures.worldInfo);
+    expect(exportLorebook(after)).toMatchObject({ entries: { 0: { uid: 0, content: 'Changed', disable: true } } });
     const duplicate = { ...first(before), id: 'duplicate-local', content: 'Independent copy' };
-    const output = exportLorebook({ ...before, entries: [first(before), duplicate, { ...newLoreEntry('new'), content: 'New' }] });
-    const map = output.entries;
-    expect(map).toMatchObject({ '17': { content: fixtures.worldInfo.entries['17'].content }, '17_1': { content: 'Independent copy' }, '2': { content: 'New' } });
-    expect(imported(output).book.entries).toHaveLength(3);
+    const withDuplicate = { ...before, entries: [first(before), duplicate, { ...newLoreEntry('new'), content: 'New' }] };
+    expect(exportLorebook(withDuplicate).entries).toMatchObject({ 0: { content: fixtures.worldInfo.entries['17'].content }, 1: { content: 'Independent copy' }, 2: { content: 'New' } });
+    expectRoundTrip(withDuplicate);
   });
 });
-
 describe('meaningful compatibility notices', () => {
   function standardEntry(extra: Record<string, unknown> = {}) {
     return { keys: ['harbor'], content: 'Synthetic prose.', enabled: true, insertion_order: 25, extensions: {},
       priority: 30, selective: false, secondary_keys: [], position: 'after_char', ...extra };
   }
 
-  it('omits default and redundant metadata across repeated standard entries without changing exports', () => {
+  it('omits default and redundant metadata across repeated standard entries', () => {
     const source = { extensions: {}, recursive_scanning: false, entries: Array.from({ length: 6 }, (_, index) => standardEntry({
       probability: 100, selectiveLogic: 0,
       extensions: { depth: 4, linked: false, weight: 30, addMemo: true, embedded: true,
@@ -261,7 +261,8 @@ describe('meaningful compatibility notices', () => {
     })) };
     const result = imported(source);
     expect(result.diagnostics).toEqual([]);
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
     expect(loreCompatibility(result.book)).toEqual([]);
   });
 
@@ -272,7 +273,8 @@ describe('meaningful compatibility notices', () => {
       preventRecursion: false, delayUntilRecursion: false, foreign_field: false } } };
     const result = imported(source);
     expect(result.diagnostics.map(item => item.field)).toEqual(['foreign_field']);
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
   });
 
   it.each([false, true])('reports nondefault probability only when enabled (extensions: %s)', extension => {
@@ -283,22 +285,23 @@ describe('meaningful compatibility notices', () => {
     const active = imported({ entries: [standardEntry(extension
       ? { extensions: { ...raw, useProbability: true } } : { ...raw, useProbability: true })] });
     expect(active.diagnostics.some(item => item.field === (extension ? 'extensions.probability' : 'probability'))).toBe(true);
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
   });
 
-  it('rechecks dependent controls after supported settings change', () => {
+  it('never revives archived controls after supported settings change', () => {
     const result = imported({ entries: [standardEntry({ selectiveLogic: 2,
       extensions: { excludeRecursion: true, depth: 4, weight: 30 } })] });
     expect(result.diagnostics).toEqual([]);
     expect(loreCompatibility({ ...result.book, entries: [{ ...first(result.book), selective: true, secondaryKeys: [] }] })).toEqual([]);
     const changed = { ...result.book, recursiveScanning: true,
       entries: [{ ...first(result.book), selective: true, secondaryKeys: ['fog'], priority: 40, placement: 'history' as const }] };
-    expect(loreCompatibility(changed).map(item => item.field)).toEqual([
-      'selectiveLogic', 'extensions.excludeRecursion', 'extensions.depth', 'extensions.weight',
-    ]);
+    expect(loreCompatibility(changed)).toEqual([]);
+    expect(exportLorebook(changed)).not.toHaveProperty('entries.0.selectiveLogic');
+    expectRoundTrip(changed);
   });
 
-  it.each(['v2', 'v3', 'world_info'] as const)('retains meaningful unsupported controls in %s', format => {
+  it.each(['v2', 'v3', 'world_info'] as const)('reports simplified activation and retains the original enabled state in %s', format => {
     const settings = { probability: 45, useProbability: true, selectiveLogic: 2,
       sticky: 2, cooldown: 3, delay: 1, vectorized: true, matchWholeWords: true,
       group: 'weather', excludeRecursion: true, preventRecursion: true, delayUntilRecursion: 2 };
@@ -308,19 +311,21 @@ describe('meaningful compatibility notices', () => {
     const raw = { recursive_scanning: true, extensions: {}, entries: format === 'world_info' ? { a: entry } : [entry] };
     const source = format === 'v3' ? { spec: 'lorebook_v3', data: raw } : raw;
     const result = imported(source);
+    expect(result.book.entries[0].enabled).toBe(true);
     for (const field of Object.keys(settings)) {
       expect(result.diagnostics.some(item => item.field === field), field).toBe(true);
     }
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
   });
 
   it('keeps malformed known values and unknown extensions visible', () => {
     const result = imported({ entries: [standardEntry({ probability: '100',
       extensions: { displayIndex: '0', embedded: 'true', depth: '4', characterFilter: {}, mystery: null } })] });
-    expect(result.diagnostics.map(item => item.field)).toEqual([
+    expect(result.diagnostics.map(item => item.field).sort()).toEqual([
       'probability', 'extensions.displayIndex', 'extensions.embedded', 'extensions.depth',
       'extensions.characterFilter', 'extensions.mystery',
-    ]);
+    ].sort());
   });
 });
 
@@ -329,14 +334,16 @@ describe('World Info compatibility', () => {
     const result = imported(fixtures.worldInfo);
     expect(first(result.book)).toMatchObject({ externalId: 17, keys: ['harbor'], secondaryKeys: ['fog'], name: 'The harbor', selective: true, enabled: true, insertionOrder: 100, placement: 'before_char' });
     for (const field of ['probability', 'useProbability', 'group', 'sticky', 'cooldown', 'foreign_field']) expect(result.diagnostics.some(diagnostic => diagnostic.field === field)).toBe(true);
-    expect(loreCompatibility(result.book)).toEqual(result.diagnostics);
+    expect(loreCompatibility(result.book)).toEqual([]);
+    expectRoundTrip(result.book);
   });
 
-  it('accepts only unambiguous legacy arrays and preserves their array shape', () => {
+  it('accepts unambiguous legacy arrays and exports a World Info map', () => {
     const source = { entries: [{ uid: 'foreign', key: ['tower'], content: 'Legacy content', disable: false, order: 7 }] };
     const result = imported(source);
     expect(result.format).toBe('world_info');
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
     expect(first(result.book)).toMatchObject({ externalId: 'foreign', insertionOrder: 7, enabled: true });
   });
 
@@ -345,34 +352,38 @@ describe('World Info compatibility', () => {
     const result = imported(source);
     expect(result.book.entries.map(entry => entry.useRegex)).toEqual([false, true]);
     expect(result.diagnostics.filter(diagnostic => diagnostic.code === 'literal_regex_text')).toHaveLength(1);
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
   });
 
-  it('preserves unsupported positions while explicitly reporting its after-character fallback', () => {
+  it('disables unknown World Info placements until corrected', () => {
     const source = { entries: { a: { key: [], content: 'Prose', position: 7, selective: true, keysecondary: ['fog'], selectiveLogic: 2, delay: 3, vectorized: true, matchWholeWords: true } } };
     const result = imported(source);
-    expect(first(result.book).placement).toBe('after_char');
-    expect(result.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'unsupported_position', message: expect.stringContaining('after-character') }), expect.objectContaining({ code: 'unsupported_selective_logic' })]));
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(first(result.book)).toMatchObject({ placement: 'unplaced', enabled: false });
+    expect(result.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'unsupported_position' }), expect.objectContaining({ code: 'unsupported_selective_logic' })]));
+    expect(() => markLoreEdits(result.book, { ...result.book, entries: [{ ...first(result.book), enabled: true }] })).toThrow('placement');
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
     const changed = markLoreEdits(result.book, { ...result.book, entries: [{ ...first(result.book), placement: 'before_char' }] });
-    expect(exportLorebook(changed)).toMatchObject({ entries: { a: { position: 0 } } });
+    expect(exportLorebook(changed)).toMatchObject({ entries: { 0: { position: 0, disable: true } } });
   });
 
   it('maps explicit World Info depth, role and scan settings and keeps nullable defaults', () => {
     const source = { entries: { a: { key: [], content: 'Prose', position: 4, depth: 5, role: 2, scanDepth: 0, caseSensitive: true }, b: { key: [], content: 'Other', role: null, scanDepth: null, caseSensitive: null } } };
     const result = imported(source);
     expect(first(result.book)).toMatchObject({ placement: 'history', depth: 5, role: 'assistant', scanDepth: 0, caseSensitive: true });
-    expect(exportLorebook(result.book)).toEqual(source);
-    const converted = imported(exportLorebook(result.book, 'v3'));
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
+    const converted = imported(exportLorebook(result.book, 'v2'));
     expect(first(converted.book)).toMatchObject({ placement: 'history', depth: 5, role: 'assistant', scanDepth: 0 });
   });
 
-  it.each(['v2', 'v3'] as const)('preserves World Info controls when converting edited prose to %s', format => {
+  it.each(['v2', 'world_info'] as const)('preserves World Info controls when converting edited prose to %s', format => {
     const raw = { key: ['bell'], content: 'The bell is brass.', role: 2, position: 4, depth: 1, scanDepth: 0 };
     const original = imported({ entries: { bell: raw } }).book;
     const content = 'The bell is silver.';
     const edited = markLoreEdits(original, { ...original, entries: [{ ...first(original), content }] });
-    expect(exportLorebook(edited)).toEqual({ entries: { bell: { ...raw, content } } });
+    expect(exportLorebook(edited)).toMatchObject({ entries: { 0: { ...raw, content } } });
     const converted = first(imported(exportLorebook(edited, format)).book);
     expect(converted).toMatchObject({ role: 'assistant', placement: 'history', depth: 1, scanDepth: 0 });
     expect(converted.content).toContain(content);
@@ -381,30 +392,38 @@ describe('World Info compatibility', () => {
     const changed = markLoreEdits(edited, { ...edited, entries: [{ ...first(edited), content: override }] });
     const next = first(imported(exportLorebook(changed, format)).book);
     expect(next).toMatchObject({ role: 'user', placement: 'history', depth: 3, scanDepth: 0 });
-    expect(next.content).toContain(override);
+    expect(next.content).toBe('@@foreign x\nThe bell is silent.');
   });
 
-  it('preserves raw World Info controls overridden by content decorators', () => {
+  it('keeps conditional field and depth controls together when a missing field can reveal the depth', () => {
     const source = { entries: { a: { key: [], content: '@@position scenario\n@@role user\n@@scan_depth 2\n@@depth 3\nProse', position: 0, role: 2, scanDepth: 4, depth: 5 } } };
     const result = imported(source);
-    expect(first(result.book)).toMatchObject({ placement: 'scenario', role: 'user', scanDepth: 2, depth: 3 });
-    expect(exportLorebook(result.book)).toEqual(source);
+    expect(first(result.book)).toMatchObject({ placement: 'before_char', content: source.entries.a.content });
+    const layout = (fieldAvailable: boolean) => loreEntryLayout(first(result.book), (placement, depth, role) =>
+      placement === 'scenario' && !fieldAvailable ? null : { placement, role: role ?? 'system', depth: depth ?? 0 });
+    expect(layout(true).destination).toMatchObject({ placement: 'scenario', role: 'user' });
+    expect(layout(false).destination).toMatchObject({ placement: 'history', role: 'user', depth: 3 });
+    expect(layout(false).parsed.values.scanDepth).toBe(2);
+    expect(result.book.source?.raw).toEqual(source);
+    expectRoundTrip(result.book);
   });
 
-  it('reports malformed preserved metadata without crashing compatibility rendering', () => {
+  it('ignores malformed legacy archives without crashing compatibility rendering or exports', () => {
     const malformed: Lorebook = { ...newLorebook(), source: { format: 'v3', raw: { spec: 'lorebook_v3', data: null } },
       entries: [{ ...newLoreEntry('one'), source: { raw: { extensions: [] } } }],
     };
-    expect(loreCompatibility(malformed).filter(diagnostic => diagnostic.code === 'invalid_preserved_metadata')).toHaveLength(2);
+    expect(loreCompatibility(malformed)).toEqual([]);
+    expectRoundTrip(malformed);
   });
 
   it('bounds compatibility diagnostics for large metadata while preserving all source fields', () => {
     const extras = Object.fromEntries(Array.from({ length: 250 }, (_, index) => [`foreign_${index}`, index]));
     const source = { entries: [], ...extras };
     const result = imported(source);
-    expect(result.diagnostics).toHaveLength(201);
-    expect(result.diagnostics[200]).toMatchObject({ code: 'more_compatibility_notices' });
-    expect(exportLorebook(result.book)).toMatchObject(extras);
+    expect(result.diagnostics).toHaveLength(51);
+    expect(result.diagnostics[50]).toMatchObject({ code: 'more_compatibility_notices' });
+    expect(result.book.source?.raw).toMatchObject(extras);
+    expect(exportLorebook(result.book)).not.toHaveProperty('foreign_0');
   });
 });
 
@@ -418,7 +437,7 @@ describe('lorebook boundary validation', () => {
   it.each([
     { keys: 'wrong' }, { secondary_keys: 'comma,separated' }, { enabled: 'true' }, { content: 123 },
     { insertion_order: '1' }, { extensions: [] }, { use_regex: 'false' }, { case_sensitive: null },
-    { selective: 1 }, { constant: null }, { position: 'history' }, { position: '4' }, { position: 0 }, { position: null }, { priority: 'high' },
+    { selective: 1 }, { constant: null }, { priority: 'high' },
   ])('rejects malformed standard entry fields: %j', invalid => {
     expect(() => imported({ ...fixtures.v2, entries: [{ ...fixtures.v2.entries[0], ...invalid }] })).toThrow();
   });
@@ -434,9 +453,10 @@ describe('lorebook boundary validation', () => {
     const v3 = (extra: Record<string, unknown>) => ({ spec: 'lorebook_v3', data: { entries: [{ ...entry, ...extra }, fixtures.v3.data.entries[0]] } });
     const result = imported(v3({}));
     expect(result.book.entries.map(e => e.useRegex)).toEqual([false, true]);
-    expect(exportLorebook(result.book)).toMatchObject({ data: { extensions: {}, entries: [
-      { ...entry, use_regex: false, extensions: {} }, fixtures.v3.data.entries[0],
-    ] } });
+    expect(exportLorebook(result.book, 'v2')).toMatchObject({ extensions: {}, entries: [
+      { ...entry, use_regex: false, extensions: { position: 1 } }, { use_regex: true, extensions: { position: 4 } },
+    ] });
+    expectRoundTrip(result.book);
     expect(imported({ spec: 'lorebook_v3', data: { entries: [] } }).book.entries).toEqual([]);
     for (const invalid of [{ use_regex: null }, { use_regex: 'false' }, { extensions: null }, { extensions: [] }]) {
       expect(() => imported(v3(invalid))).toThrow();
@@ -464,7 +484,7 @@ describe('lorebook boundary validation', () => {
 
   it.each([
     { key: 'comma,separated' }, { disable: 'false' }, { useRegex: 'true' }, { useRegex: true, use_regex: false },
-    { uid: 1, id: 2 }, { probability: 101 }, { sticky: -1 }, { role: 'developer' }, { scanDepth: -1 },
+    { uid: 1, id: 2 }, { probability: 101 }, { sticky: -1 }, { scanDepth: -1 },
     { selectiveLogic: 5 }, { content: null }, { order: '50' },
   ])('rejects invalid typed World Info values: %j', invalid => {
     expect(() => imported({ entries: { a: { key: [], content: 'Prose', ...invalid } } })).toThrow();
@@ -482,7 +502,7 @@ describe('lorebook boundary validation', () => {
   it('roundtrips a representative content-heavy book just below the source size limit', () => {
     const source = { extensions: {}, entries: Array.from({ length: 49 }, (_, index) => ({ keys: [`key-${index}`], content: 'x'.repeat(100_000), enabled: true, insertion_order: index, extensions: {} })) };
     expect(new TextEncoder().encode(JSON.stringify(source)).byteLength).toBeLessThan(5_000_000);
-    expect(exportLorebook(imported(source).book)).toEqual(source);
+    expectRoundTrip(imported(source).book);
   });
 
   it('rejects non-JSON values, circular metadata and excessive nesting', () => {
@@ -498,7 +518,7 @@ describe('lorebook boundary validation', () => {
 });
 
 describe('edited lore entry order', () => {
-  it.each(['v2', 'v3', 'world_info'] as const)('encodes reordering tied entries in %s and linked Character export', format => {
+  it.each(['v2', 'world_info'] as const)('encodes reordering tied entries in %s and linked Character export', format => {
     const source = { ...fixtures.worldInfo, entries: {
       '17': { ...fixtures.worldInfo.entries['17'], uid: 17, order: -2, content: 'First' },
       '23': { ...fixtures.worldInfo.entries['17'], uid: 23, order: -2, content: 'Second' },
@@ -513,12 +533,12 @@ describe('edited lore entry order', () => {
     const check = (book: Lorebook) => {
       const ordered = [...book.entries].sort(compareInsertionOrder);
       expect(ordered.map(entry => entry.content)).toEqual(['First', 'Third', 'Second']);
-      expect(ordered.map(entry => entry.externalId)).toEqual([17, 42, 23]);
-      expect(ordered.every(entry => entry.source?.raw.foreign_field)).toBe(true);
+      expect(ordered.map(entry => entry.externalId)).toEqual([0, 2, 1]);
+      expect(JSON.stringify(book.source?.raw)).not.toContain('foreign_field');
     };
     const output = exportLorebook(next, format);
     check(imported(output).book);
-    if (format === 'world_info') expect(output.entries).toMatchObject({ '17': { uid: 17 }, '23': { uid: 23 }, '42': { uid: 42 } });
+    if (format === 'world_info') expect(output.entries).toMatchObject({ 0: { uid: 0 }, 1: { uid: 1 }, 2: { uid: 2 } });
     const card = exportCharacter({ name: 'Lore character', description: '', personality: '', scenario: '', first_mes: '', mes_example: '' }, next);
     const embedded = data(card).character_book;
     check(imported(embedded, 'v2').book);

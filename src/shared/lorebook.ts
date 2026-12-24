@@ -3,7 +3,7 @@ import { localizedMessageSchema } from './localization.js';
 
 export const LOREBOOK_FILE_LIMIT = 5_000_000;
 export const LOREBOOK_ENTRY_LIMIT = 2000;
-export const lorePlacements = ['before_char', 'after_char', 'history', 'before_desc', 'after_desc', 'personality', 'scenario'] as const;
+export const lorePlacements = ['before_char', 'after_char', 'before_note', 'after_note', 'history', 'unplaced', 'before_desc', 'after_desc', 'personality', 'scenario'] as const;
 export const loreRoleSchema = z.enum(['system', 'user', 'assistant']);
 const preservedSource = z.object({ raw: z.record(z.string(), z.unknown()), edited: z.array(z.string()).max(30).optional() }).strict();
 export const loreEntrySchema = z.object({
@@ -23,6 +23,11 @@ export const lorebookSchema = z.object({
   recursiveScanning: z.boolean(), entries: z.array(loreEntrySchema).max(LOREBOOK_ENTRY_LIMIT),
   source: preservedSource.extend({ format: z.enum(['v2', 'v3', 'world_info']) }).optional(),
 }).strict().superRefine((book, ctx) => {
+  book.entries.forEach((entry, index) => {
+    if (entry.placement === 'unplaced' && entry.enabled) {
+      ctx.addIssue({ code: 'custom', path: ['entries', index, 'placement'], message: 'Choose a placement before enabling this entry.' });
+    }
+  });
   if (new Set(book.entries.map(entry => entry.id)).size !== book.entries.length) ctx.addIssue({ code: 'custom', path: ['entries'], message: 'Entry identities must be unique.' });
   if (JSON.stringify(book).length > LOREBOOK_FILE_LIMIT * 3 + 1_000_000) ctx.addIssue({ code: 'custom', message: 'The normalized book exceeds its storage limit.' });
 });
@@ -32,6 +37,9 @@ export function requiresSecondaryMatch(entry: LoreEntry): boolean {
 }
 export type Lorebook = z.infer<typeof lorebookSchema>;
 export type LorePlacement = typeof lorePlacements[number];
+export function atAuthorNote(placement: LorePlacement) {
+  return placement === 'before_note' || placement === 'after_note';
+}
 export const loreDiagnosticSchema = z.object({ code: z.string(), message: z.string(), localized: localizedMessageSchema.optional(), entryId: z.string().optional(), field: z.string().optional() });
 export type LoreDiagnostic = z.infer<typeof loreDiagnosticSchema>;
 export type LoreImportPreview = { format: 'v2' | 'v3' | 'world_info'; book: Lorebook; diagnostics: LoreDiagnostic[] };
