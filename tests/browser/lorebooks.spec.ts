@@ -434,21 +434,29 @@ test('normalizes a card and a standalone book, corrects disabled placement and d
   await selectLibraryCategory(page, 'Characters');
   const name = 'Northern keeper';
   const title = name + "'s lorebook";
-  const source = { spec: 'chara_card_v3', data: { name, description: 'The harbor.', alternate_greetings: 'A greeting.', tags: ['North'],
+  const source = { spec: 'chara_card_v3', character_book: { entries: [] }, data: { name, description: 'The harbor.', alternate_greetings: 'A greeting.', tags: ['North'],
     extensions: { private_setting: 'omitted' }, character_book: { token_budget: '4096', entries: [
       { name: 'Lost dock', content: 'Docks.', position: '10', keys: ['pier'], enabled: true, insertion_order: 1 },
-      { name: 'The bell', content: 'A bell.', position: 3, keys: ['bell'], enabled: true, insertion_order: 2, extensions: { group: 'group' } },
+      { name: 'The bell', content: 'A bell.', position: 3, keys: ['bell'], enabled: true, insertion_order: 2, extensions: { group: 'group', custom_flag: true } },
     ] } } };
   await libraryImportInput(page, 'Import character').setInputFiles({ name: 'card.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(source)) });
   const review = page.locator('.character-import-review');
   await expect(review).toContainText('Enabled 1/2');
   await expect(review).toContainText('"10"');
   await expect(review).toContainText('earlier or more often');
+  await expect(review).not.toContainText('data.character_book');
+  await review.getByRole('button', { name: /Compatibility notices/ }).click();
+  const notices = page.getByRole('dialog', { name: /Compatibility notices/ });
+  await expect(notices).toContainText('data.character_book');
+  await expect(notices).toContainText('extensions.custom_flag');
+  await inspectExchange(page, 'notices', notices);
+  await notices.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await inspectExchange(page, 'import', review);
   await page.setViewportSize({ width: 390, height: 760 });
   await review.getByRole('radio', { name: 'Skip tags' }).check();
   await review.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(review).toHaveCount(0);
+  expect((await library(page)).characters.find(item => item.name === name)?.source).toEqual(source);
   await page.setViewportSize({ width: 1280, height: 800 });
   await selectLibraryCategory(page, 'Lorebooks');
   await page.getByRole('button', { name: title, exact: true }).click();

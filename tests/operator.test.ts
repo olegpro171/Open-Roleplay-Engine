@@ -287,16 +287,20 @@ test('a client can import its own character card and inspect the saved image wit
 test('MCP uses the reviewed binary card path for large files, permissions and exact retries', async () => {
   const { call } = await connect({ edit: false });
   const data = { name: 'Keeper', tags: ['Author tag'], character_book: { entries: [
-    { keys: ['ship'], enabled: true, content: 'Harbor', insertion_order: 0, position: 2 },
+    { keys: ['ship'], enabled: true, content: 'Harbor', insertion_order: 0, position: 2, extensions: { custom_flag: true } },
     { keys: [], enabled: true, content: 'Mystery', insertion_order: 1, position: '10' },
   ] } };
-  const bytes = padCardPng(cardPng(await quadrantPicture(), { spec: 'chara_card_v2', data }), 10_500_000);
+  const bytes = padCardPng(cardPng(await quadrantPicture(), { spec: 'chara_card_v2', character_book: { entries: [] }, data }), 10_500_000);
   const base64 = bytes.toString('base64');
   const preview = await call('ore_read', { action: 'preview_card', input: { base64 } });
   expect(preview.isError, JSON.stringify(preview.value).slice(0, 250)).toBe(false);
   const { revision: rev, digest } = revision.extend({ digest: z.string().length(64) }).parse(preview.value);
   expect(preview.value).toMatchObject({ book: { entries: 2 }, picture: { status: 'ready' },
-    diagnostics: expect.arrayContaining([expect.objectContaining({ code: 'unsupported_position' })]) });
+    diagnostics: expect.arrayContaining([
+      expect.objectContaining({ code: 'unsupported_position' }),
+      expect.objectContaining({ code: 'ignored_root_character_book' }),
+      expect.objectContaining({ code: 'unsupported_extension', field: 'extensions.custom_flag' }),
+    ]) });
   const input = { revision: rev, requestId: randomUUID(), kind: 'characters', base64, digest };
   const action = 'import_card';
   expect(await call('ore_edit', { action, input })).toMatchObject({ isError: true, value: { code: 'permission_denied' } });

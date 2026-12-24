@@ -6,7 +6,7 @@ import type { LoreDiagnostic } from '../../../shared/lorebook';
 
 const important = [
   'unsupported_position', 'string_position', 'invalid_history', 'invalid_controls', 'invalid_card_field',
-  'numeric_zero', 'position_conflict', 'regex_activation', 'duplicate_card_metadata', 'ignored_root_character_book', 'external_world',
+  'numeric_zero', 'position_conflict', 'regex_activation', 'duplicate_card_metadata', 'external_world',
 ];
 
 function ImportHighlights({ diagnostics }: { diagnostics: LoreDiagnostic[] }) {
@@ -32,7 +32,6 @@ export function LoreDiagnostics({ diagnostics, importing = false }: { diagnostic
   return <>
     {importing && <ImportHighlights diagnostics={diagnostics} />}
     <WarningDetails label={label} title={label}>
-      {importing && <p>{t('lorebook_editor.archivedImport')}</p>}
       <ul className="warning-messages">{diagnostics.slice(shown * pageSize, (shown + 1) * pageSize).map((item, index) => (
         <li key={index}>{formatMessage(item.localized ?? item.message)}{item.field && !item.localized?.params?.field && <small> ({item.field})</small>}</li>
       ))}</ul>

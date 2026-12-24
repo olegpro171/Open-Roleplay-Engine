@@ -33,7 +33,7 @@ export class CompatibilityNotices {
     if (this.extras.has(field)) return;
     if (this.extras.size >= 50 || field.length > 120) { this.omitted++; return; }
     const code = field.startsWith('extensions.') ? 'unsupported_extension' : 'unsupported_field';
-    this.extras.set(field, { code, field, ...diagnosticMessage(message('importErrors.loreExtra')) });
+    this.extras.set(field, { code, field, ...diagnosticMessage(message('importErrors.unsupportedLoreField', { field })) });
   }
 
   list(book?: Lorebook): LoreDiagnostic[] {
