@@ -112,6 +112,28 @@ describe('normalized character interchange', () => {
     expect(JSON.stringify(exportCharacter(card))).not.toMatch(/Named world|Old opening|Obsolete/);
   });
 
+  it.each(['alternate_greetings', 'tags', 'group_only_greetings', 'extensions'])('reports conflicting root %s without merging or warning about equal copies', field => {
+    const root = field === 'extensions' ? { depth_prompt: { prompt: 'Other note' } } : ['Other text'];
+    const data = { name: 'Keeper', [field]: structuredClone(root) };
+    const source = { spec: 'chara_card_v3', [field]: root, data };
+    expect(analyzeCharacter(source).notices).toEqual([]);
+    const { card, notices } = analyzeCharacter({ ...source, data: { name: 'Keeper' } });
+    expect(notices.map(d => d.code)).toContain('card_field_conflict');
+    expect(JSON.stringify(exportCharacter(card))).not.toContain('Other');
+    expect(card.source?.[field]).toEqual(root);
+  });
+
+  it('exports corrected fields from a legacy save even when the archived envelope is unreadable', () => {
+    const saved = { name: 'Keeper', description: 'Repaired', first_mes: '', mes_example: '', personality: '', scenario: '',
+      source: { spec: 'chara_card_v2', data: null, creator: 'Ignored root' } };
+    expect(() => exportCharacter(saved)).toThrow(expect.objectContaining({ code: 'invalid_card_export' }));
+    const corrected = { ...saved, system_prompt: '', post_history_instructions: '', depth_prompt: { prompt: '', depth: 2, role: 'system' as const } };
+    const output = exportCharacter(corrected);
+    expect(output.data).toMatchObject({ name: 'Keeper', description: 'Repaired', creator: '' });
+    expect(exportCharacter(importCharacter(output))).toEqual(output);
+    expect(() => importCharacter(saved.source)).toThrow();
+  });
+
   it('reports a root-only legacy book on a modern card and respects an explicit nested null', () => {
     const store = new Store(':memory:');
     try {

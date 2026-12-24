@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { diagnosticMessage, message, MessageError } from '../shared/localization.js';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions.js';
@@ -95,8 +96,12 @@ export function analyzeCharacter(value: unknown) {
   if (embedded == null && isObject(data.extensions) && typeof data.extensions.world === 'string' && data.extensions.world.trim()) {
     notices.push({ code: 'external_world', ...diagnosticMessage(message('importErrors.externalWorld')) });
   }
-  if (source !== data && [...basicFields, ...cardInstructionFields].some(key => source[key] != null && source[key] !== data[key])) {
-    notices.push({ code: 'card_field_conflict', ...diagnosticMessage(message('importErrors.cardFieldConflict')) });
+  // Root compatibility copies may include arrays and nested controls. The
+  // book has its own precedence and notices, including an explicit null.
+  const conflicts = source === data ? [] : [...knownData].filter(key =>
+    key !== 'character_book' && source[key] != null && !isDeepStrictEqual(source[key], data[key]));
+  if (conflicts.length) {
+    notices.push({ code: 'card_field_conflict', field: conflicts.join(', '), ...diagnosticMessage(message('importErrors.cardFieldConflict')) });
   }
   if (modernCharacter(source) && source.spec_version != null && source.spec_version !== (source.spec === 'chara_card_v3' ? '3.0' : '2.0')) {
     notices.push({ code: 'card_version', ...diagnosticMessage(message('importErrors.cardVersion')) });
@@ -137,7 +142,8 @@ export function exportCharacter(input: LibraryCharacter, linkedBook?: Lorebook |
     throw new AppError(422, 'invalid_card_export', message('errors.invalidCardExport'));
   }
   const source = card.source ?? {};
-  const metadata = card.metadata ?? attribution(modernCharacter(source) ? object(source.data) : source, []);
+  const archived = modernCharacter(source) ? source.data : source;
+  const metadata = card.metadata ?? attribution(isObject(archived) ? archived : {}, []);
   const fields = Object.fromEntries(basicFields.map(key => [key, card[key]]));
   return {
     spec: 'chara_card_v2', spec_version: '2.0',
