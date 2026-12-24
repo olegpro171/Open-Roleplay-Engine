@@ -14,6 +14,15 @@ import type { RequestHistory } from './useRequestHistory';
 function attemptAction(attempt: InspectorAttempt) {
   const keys = { impersonate: 'impersonate.action', continuation: 'continue.action', regeneration: 'turn_controls.regenerate', response: 'inspector.reply', extract: 'inspector.extract_summary', promote: 'inspector.promote_summaries', repair: 'inspector.repair_summary', guidance: 'guidance.title' } as const;
   const kind = t(keys[attempt.kind]);
+  const { summaryRange, attemptNumber } = attempt;
+  const parts: string[] = [];
+  if (summaryRange) {
+    const { first, last, level } = summaryRange;
+    const range = first === last ? t('app.turn', { ordinal: first }) : t('search.turn_range', { first, last });
+    parts.push(t('memory_timeline.l', { value: level }), range);
+  }
+  if (attemptNumber) parts.push(t('inspector.attempt_number', { number: attemptNumber }));
+  if (parts.length) return parts.join(', ') + ' — ' + kind;
   return attempt.turnOrdinal ? t('inspector.turn_action', { turn: attempt.turnOrdinal, kind }) : kind;
 }
 

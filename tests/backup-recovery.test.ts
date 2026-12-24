@@ -174,6 +174,43 @@ it('round trips variants, corrected selected memory, picture links, exact reques
 
 });
 
+it('restores summary attempt numbers and rejects invalid retry metadata before import', async () => {
+  const db = open('retry'), backups = backup(db, 'retry');
+  db.saveLibrary(db.libraryRevision(), 'prompts', compactPrompt, 'default');
+  const connectionId = db.saveLibrary(db.libraryRevision(), 'connections', model);
+  const contextPresetId = db.saveLibrary(db.libraryRevision(), 'contexts', { ...defaultContextPreset, connectionId, minTail: 2, batchSize: 2 });
+  const chatId = db.createChat({ title: 'Retry', targetInputTokens: 500, connectionId, promptId: 'default', characterId: null, personaId: null, contextPresetId });
+  seedTranscript(db, db.snapshot(chatId).revision, chatId, Array.from({ length: 8 }, () =>
+    ({ user: 'Mara offers the key. '.repeat(12), assistant: 'Leon takes it. '.repeat(12), complete: true })));
+  let calls = 0;
+  const provider: Provider = { async stream(_request, _key, _signal, onText) {
+    onText(++calls === 1 ? "I can't help with this." : 'Mara gave Leon the key.');
+    return { finishReason: 'stop' };
+  } };
+  const coordinator = new GenerationCoordinator(db, provider);
+  coordinators.push(coordinator);
+  const job = await coordinator.context.startResolved(chatId, db.snapshot(chatId).revision, randomUUID(), 'step', { maxRetries: 1 });
+  await expect.poll(() => db.contexts.job(job.jobId).status, { timeout: 5000 }).toBe('succeeded');
+  const history = () => db.requestHistory(chatId, { page: 1, limit: 2 }).items;
+  expect(history().map(item => item.attemptNumber)).toEqual([2, undefined]);
+  const bytes = await exported(backups);
+  const restored = open('destination', false), target = backup(restored, 'destination');
+  const review = await target.inspect(Readable.from([bytes]), 'owner');
+  target.commit(review.stageId, 'owner', command(review));
+  const read = () => restored.requestHistory(chatId, { page: 1, limit: 2 }).items;
+  expect(read()).toEqual(history());
+
+  const path = join(directory, 'bad-attempt.sqlite');
+  writeFileSync(path, bytes);
+  const incoming = new Database(path);
+  try {
+    incoming.exec(`UPDATE context_steps SET data = json_set(data, '$.attemptNumber', 'invalid')`);
+  } finally { incoming.close(); }
+  await expect(target.inspect(Readable.from([readFileSync(path)]), 'owner')).rejects.toMatchObject({ code: 'invalid_backup' });
+  expect(read()).toEqual(history());
+  expect(calls).toBe(2);
+});
+
 it('clears absent incoming credentials/art and preserves immutable bytes referenced by a retained character during an asset-ID collision',async () => {
   const source = open('assets-source'), input = backup(source,'assets-source');
   const connectionId = source.saveLibrary(source.libraryRevision(),'connections',model);

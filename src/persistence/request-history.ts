@@ -31,7 +31,8 @@ export function attemptRecorder(db: Database, source: InspectorSource, chat: str
   };
 }
 
-type Row = Omit<InspectorAttempt, 'id' | 'usage' | 'errorMessage' | 'requestAvailable' | 'resultError' | 'resultStatus'> & {
+type Row = Omit<InspectorAttempt, 'id' | 'usage' | 'errorMessage' | 'requestAvailable' | 'resultError' | 'resultStatus' | 'attemptNumber' | 'summaryRange'> & {
+  summaryLevel: number | null; firstTurn: number | null; lastTurn: number | null; attemptNumber: number | null;
   localStatus: NonNullable<InspectorAttempt['resultStatus']> | 'running' | 'failed' | 'cancelled';
   transportError: string | null; usage: string | null; errorMessage: string | null; requestAvailable: number;
 };
@@ -75,16 +76,19 @@ const historyOrder = 'ORDER BY createdAt DESC, source, sequence DESC';
 // CROSS JOIN keeps the bounded set on the outside of the lookup loop, even
 // when SQLite's statistics would favor scanning the payload table first.
 // Rowids are local to a source and valid only within this SQLite snapshot.
+const turnOrdinal = (id: string) => `(SELECT nullif(count(*), 0) FROM turns AS prior WHERE prior.chat_id = @chatId AND prior.position <=
+    (SELECT target.position FROM turns AS target WHERE target.id = attempts.${id} AND target.chat_id = @chatId))`;
 const descriptors = (keys: string) => `WITH picked AS MATERIALIZED (${keys}), attempts AS (
   SELECT p.source, g.id AS requestId, p.sequence, p.createdAt,
-    g.turn_id AS turnId, CASE WHEN g.suggestion_session IS NOT NULL THEN 'impersonate'
+    g.turn_id AS turnId, NULL AS summaryLevel, NULL AS firstId, NULL AS lastId, NULL AS attemptNumber, CASE WHEN g.suggestion_session IS NOT NULL THEN 'impersonate'
       WHEN g.continuation_variant_id IS NOT NULL THEN 'continuation' ELSE g.kind END AS kind,
     ${providerStatus('g.request', '$', 'g.status')} AS status, g.request IS NOT NULL AS requestAvailable,
     COALESCE(g.usage, json_extract(g.request,'$.response.usage')) AS usage, g.error, g.error_message AS errorMessage, json_extract(g.request,'$.requestError') AS transportError,
     CASE WHEN g.status='succeeded' THEN 'saved' ELSE g.status END AS localStatus
     FROM picked p CROSS JOIN generations g ON p.source = 'generation' AND g.rowid = p.sequence
   UNION ALL
-  SELECT p.source, s.id, p.sequence, p.createdAt, NULL,
+  SELECT p.source, s.id, p.sequence, p.createdAt, NULL, json_extract(s.data, '$.operation.level'),
+    json_extract(s.data, '$.operation.turnIds[0]'), json_extract(s.data, '$.operation.turnIds[#-1]'), json_extract(s.data, '$.attemptNumber'),
     CASE WHEN json_type(s.data, '$.operation.repair') = 'object' THEN 'repair'
          WHEN json_extract(s.data, '$.operation.level') > 1 THEN 'promote' ELSE 'extract' END,
     ${providerStatus('s.data', '$.request', `COALESCE(json_extract(s.data, '$.requestStatus'), CASE
@@ -98,14 +102,14 @@ const descriptors = (keys: string) => `WITH picked AS MATERIALIZED (${keys}), at
       WHEN json_extract(s.data, '$.status')='candidate' THEN 'awaiting_review' ELSE json_extract(s.data, '$.status') END
     FROM picked p CROSS JOIN context_steps s ON p.source = 'memory' AND s.rowid = p.sequence
   UNION ALL
-  SELECT p.source, a.id, p.sequence, p.createdAt, a.turn_id, 'guidance',
+  SELECT p.source, a.id, p.sequence, p.createdAt, a.turn_id, NULL, NULL, NULL, NULL, 'guidance',
     ${providerStatus('a.request', '$', "CASE WHEN a.status IN ('updated','unchanged','stale') THEN 'succeeded' ELSE a.status END")},
     1, COALESCE(a.usage, json_extract(a.request,'$.response.usage')), json_extract(a.request, '$.requestError.fallback'), json_extract(a.request, '$.requestError'), NULL, a.status
     FROM picked p CROSS JOIN guidance_operations a ON p.source = 'guidance' AND a.rowid = p.sequence
 )
 SELECT source, requestId, createdAt, kind, status, requestAvailable, usage, error, errorMessage, transportError, localStatus,
-  (SELECT nullif(count(*), 0) FROM turns AS prior WHERE prior.chat_id = @chatId AND prior.position <=
-    (SELECT target.position FROM turns AS target WHERE target.id = attempts.turnId AND target.chat_id = @chatId)) AS turnOrdinal
+  summaryLevel, attemptNumber, ${turnOrdinal('turnId')} AS turnOrdinal,
+  ${turnOrdinal('firstId')} AS firstTurn, ${turnOrdinal('lastId')} AS lastTurn
   FROM attempts ${historyOrder}`;
 const pageQuery = descriptors(`${pageKeys} ${historyOrder} LIMIT @limit OFFSET @offset`);
 const selectionQuery = descriptors(historyKeys('selection'));
@@ -118,7 +122,7 @@ export function inspectorHistory(db: Database, chatId: string, input: { page: nu
     const count = db.prepare(`SELECT count(*) FROM (${pageKeys})`).pluck().get(params) as number;
     const totalPages = Math.max(1, Math.ceil(count / input.limit));
     const page = Math.min(input.page, totalPages);
-    const parse = ({ usage, errorMessage, requestAvailable, error, transportError, localStatus, ...row }: Row): InspectorAttempt => {
+    const parse = ({ usage, errorMessage, requestAvailable, error, transportError, localStatus, summaryLevel, firstTurn, lastTurn, attemptNumber, ...row }: Row): InspectorAttempt => {
       const savedError = row.status === 'failed' ? transportError ?? errorMessage : errorMessage;
       const diagnostic = savedError ? JSON.parse(savedError) as InspectorAttempt['errorMessage'] : null;
       const resultError = row.status === 'succeeded' ? diagnostic ?? error : null;
@@ -130,6 +134,9 @@ export function inspectorHistory(db: Database, chatId: string, input: { page: nu
         error: row.status === 'succeeded' ? null : diagnostic?.fallback ?? error,
         errorMessage: row.status === 'succeeded' ? null : diagnostic ?? (row.status === 'failed' && !error ? message('inspector.error_unavailable') : null),
         ...(resultError ? { resultError } : {}),
+        ...(summaryLevel && firstTurn && lastTurn && firstTurn <= lastTurn
+          ? { summaryRange: { level: summaryLevel, first: firstTurn, last: lastTurn } } : {}),
+        ...(attemptNumber && attemptNumber > 1 && { attemptNumber }),
       };
     };
     const rows = db.prepare(pageQuery)

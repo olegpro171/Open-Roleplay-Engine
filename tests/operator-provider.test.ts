@@ -46,6 +46,11 @@ test('API permission covers automatic memory and the reply once, even when disab
   expect(mock.requests[1]).toEqual({ authorization: 'Bearer synthetic-story-key', body: saved.generations[0].request?.body });
   expect(saved.generations[0].request?.body.messages.at(-1)).toEqual({ role: 'user', content: command.input.text });
   await configure(true);
+  const history = await client.call('ore_read', { action: 'requests', chatId: 'main', input: { page: 1 } });
+  expect(history.value).toMatchObject({ items: expect.arrayContaining([
+    expect.objectContaining({ source: 'memory', summaryRange: { level: 1, first: 1, last: 2 }, resultStatus: 'saved' }),
+  ]) });
+  expect(JSON.stringify(history)).not.toContain('synthetic-memory-key');
   expect((await client.call('ore_read', { action: 'wait_for_operation', input: { operationId: generationId } })).value)
     .toMatchObject({ status: 'succeeded' });
   expect((await client.call('ore_generate', command)).value).toEqual(accepted.value);

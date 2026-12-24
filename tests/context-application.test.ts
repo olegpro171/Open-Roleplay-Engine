@@ -172,11 +172,13 @@ it('pages Story and memory attempts together without showing reused steps or loa
   expect(first).toMatchObject({
     totalPages: expect.any(Number),
     items: [{ source: 'generation', kind: 'response', requestAvailable: true }],
-    selected: { requestId: step.id, kind: 'extract', status: 'succeeded' },
+    selected: { requestId: step.id, kind: 'extract', status: 'succeeded', summaryRange: { level: 1, first: 1, last: 2 } },
   });
   const second = f.store.requestHistory(f.chatId, { page: 2, limit: 1 });
   expect(second.items).toMatchObject([{ id: `memory:${step.id}`, source: 'memory' }]);
   expect(second.items[0]).not.toHaveProperty('request');
+  expect(second.items[0].summaryRange).toEqual(first.selected?.summaryRange);
+  expect(first.items[0].summaryRange).toBeUndefined();
   for (const attempt of [first.items[0], second.items[0]]) {
     expect(attempt.resultStatus).toBe('saved');
     expect(inspectedReasoning(f.store.sqlite, f.chatId, attempt.source, attempt.requestId)).toBe('Considering … privately.');
@@ -1805,6 +1807,15 @@ describe('opt-in summary request retries', () => {
     const steps = f.store.contexts.steps(id);
     expect(steps).toHaveLength(3);
     expect(steps.every(step => step.status === 'failed' && step.error?.includes('refused'))).toBe(true);
+    const attempts = f.store.requestHistory(f.chatId, { page: 1, limit: 3 }).items;
+    expect(attempts.map(item => item.attemptNumber)).toEqual([3, 2, undefined]);
+    expect(attempts.every(item => item.summaryRange?.first === 1 && item.summaryRange.last === 2)).toBe(true);
+    const copy = { name: 'Another ending', revision: f.state().revision, requestId: randomUUID() };
+    const source = f.store.forkSource(f.chatId, copy);
+    const branch = f.store.commitBranch(f.chatId, copy, source, source.snapshot.context);
+    const duplicated = f.store.requestHistory(branch, { page: 1, limit: 3 }).items;
+    expect(duplicated.map(item => item.attemptNumber)).toEqual([3, 2, undefined]);
+    expect(duplicated.map(item => item.summaryRange)).toEqual(attempts.map(item => item.summaryRange));
     expect(steps.map(step => step.request)).toEqual([steps[0].request, steps[0].request, steps[0].request]);
     expect(JSON.stringify(steps)).not.toContain('summary-secret');
   });

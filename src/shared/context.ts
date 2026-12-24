@@ -71,6 +71,8 @@ export type ContextRefresh = {
   limitation?: string;
 };
 export type ContextStep = {
+  /** One-based retry attempt, absent for first attempts and older steps. */
+  attemptNumber?: number;
   /** Transport outcome if it differs from, or precedes, the memory step outcome. */
   requestStatus?: 'succeeded' | 'cancelled';
   /** Rejected model output for read-only inspection; never a summary candidate. */

@@ -343,7 +343,7 @@ export class ContextCoordinator {
         let saved: SummaryNode | undefined;
         active.inFlight = frame;
         while (!signal.aborted && !this.stopping) {
-          const step = this.store.contexts.beginStep(id, operation, prepared.request, plan.inputTokens, frame);
+          const step = this.store.contexts.beginStep(id, operation, prepared.request, plan.inputTokens, frame, retries + 1);
           if (prepared.request) this.phases.set(id, 'connecting');
           this.changed(chatId);
           if (signal.aborted || this.stopping) break;

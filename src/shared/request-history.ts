@@ -28,6 +28,8 @@ export type InspectorAttempt = Pick<GenerationDescriptor, 'turnOrdinal' | 'reque
   createdAt: string | null;
   resultStatus: 'saved' | 'removed' | 'awaiting_review' | 'discarded' | 'updated' | 'unchanged' | 'stale' | 'rejected' | 'interrupted' | 'cancelled' | null;
   resultError?: LocalizedMessage | string;
+  summaryRange?: { level: number; first: number; last: number };
+  attemptNumber?: number;
 };
 export type InspectorHistoryPage = {
   items: InspectorAttempt[];

@@ -185,7 +185,8 @@
   .inspector-tabs:has(> :nth-child(5)) { inline-size: 100%; flex-wrap: wrap; }
   .inspector-tabs:has(> :nth-child(5)) button { flex-basis: 30%; }
   .inspector-messages .prompt-message summary { gap: 8px; padding: 10px 8px; }
-  .inspector-filters { grid-template-columns: minmax(0,1fr) minmax(98px,32%); }
+  .inspector-source { width: 100%; max-width: none; }
+  .inspector-filters { grid-template-columns: minmax(0,1fr); }
   .inspector-response-details { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
   .inspector-response-details > .inspector-attempt-id { grid-column: 1 / -1; }
 }

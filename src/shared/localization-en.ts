@@ -623,6 +623,7 @@ export const englishMessages = {
   "story_preparation.retry_wait": "Waiting to retry this step…",
   "story_preparation.stop": "Stop",
   "app.return_to_chat": "Return to chat",
+  "inspector.attempt_number": "Attempt {{number}}",
   "inspector.preview": "Live preview",
   "inspector.saved": "Saved request",
   "inspector.reply": "Reply",

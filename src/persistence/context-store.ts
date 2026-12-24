@@ -358,7 +358,7 @@ export class ContextStore {
       return true;
     })();
   }
-  beginStep(jobId: string, operation: ContextOperation, request: RequestPreview | null, inputBefore: number, replay?: ReplayFrame): ContextStep {
+  beginStep(jobId: string, operation: ContextOperation, request: RequestPreview | null, inputBefore: number, replay?: ReplayFrame, attemptNumber = 1): ContextStep {
     return this.sqlite.transaction(() => {
       const job = this.job(jobId), snapshot = this.current(job);
       this.checkReplay(job, snapshot, replay);
@@ -368,6 +368,7 @@ export class ContextStore {
       if (plan) this.assertPreparationDeletionReviewed(job, snapshot, plan, replay);
       const working = replay?.snapshot.context ?? snapshot.context;
       const step: ContextStep = { id: randomUUID(), jobId, operation, request, status: 'running', result: null, error: null,
+        ...(attemptNumber > 1 && { attemptNumber }),
         before: { selected: working.selected, archivedTurnIds: working.archivedTurnIds }, after: null, inputBefore: plan?.inputTokens ?? inputBefore, inputAfter: null, createdAt: new Date().toISOString() };
       this.sqlite.prepare('INSERT INTO context_steps (id, job_id, data) VALUES (?, ?, ?)').run(step.id, jobId, JSON.stringify(step));
       this.saveJob({ ...job, stepCount: job.stepCount + 1 });

@@ -458,7 +458,8 @@ test('keeps the inspector readable across themes and available panel widths', as
       await expect(inspector.getByRole('meter')).toBeVisible();
       const overview = await inspector.locator('.inspector-overview').boundingBox();
       const dropdown = await source.boundingBox();
-      expect(dropdown!.width).toBeCloseTo(overview!.width / 2, 0);
+      const narrow = overview!.width <= 520;
+      expect(dropdown!.width).toBeCloseTo(narrow ? overview!.width : overview!.width / 2, 0);
       if (overview!.width > 520) {
         const budget = await inspector.locator('.inspector-budget').boundingBox();
         expect(dropdown!.x + dropdown!.width).toBeCloseTo(budget!.x, 0);
@@ -496,7 +497,13 @@ test('keeps the inspector readable across themes and available panel widths', as
           }
           if (width === 1440 || width === 390) await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}-message-footer.png`) });
         }
-        if (name === 'Compare') await expect(panel.getByText('+ Added text', { exact: true })).toBeVisible();
+        if (name === 'Compare') {
+          await expect(panel.getByText('+ Added text', { exact: true })).toBeVisible();
+          const second = panel.getByRole('button', { name: 'Compare with', exact: true });
+          expect((await second.boundingBox())!.width).toBeCloseTo(dropdown!.width, 0);
+          const caption = second.locator('.select-label');
+          expect(await caption.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        }
         expect(await inspector.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
         if (width === 1440 || width === 390) {
           await inspector.evaluate(node => { node.scrollTop = 0; });

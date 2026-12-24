@@ -650,6 +650,7 @@ export const russianMessages = {
   "story_preparation.retry_wait": "Ожидание повторной попытки…",
   "story_preparation.stop": "Остановить",
   "app.return_to_chat": "Вернуться в чат",
+  "inspector.attempt_number": "Попытка {{number}}",
   "inspector.preview": "Предпросмотр",
   "inspector.saved": "Сохранённый запрос",
   "inspector.reply": "Ответ",
