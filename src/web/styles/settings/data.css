@@ -65,7 +65,6 @@
   overflow-wrap: anywhere;
 }
 .backup-operation-dialog [role="alert"] { border-radius: 4px; }
-.backup-inspection [role="alert"]:not(.inline-notice) { border-inline-start: 3px solid var(--danger-border); }
 .backup-operation-dialog [role="alert"] p { margin: 0; }
 .backup-form-body [role="alert"] { margin: 0; }
 .backup-error-details { margin: 8px 0 0; }

@@ -84,13 +84,6 @@ label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-
   color: var(--danger-text);
   overflow-wrap: anywhere;
 }
-.settings-failure > span::before,.settings-number-error::before {
-  content: "";
-  display: inline-block;
-  height: .8em;
-  margin-inline-end: 6px;
-  border-inline-start: 3px solid var(--danger-border);
-}
 .settings-failure > span { flex: 0 1 auto; min-inline-size: 0; }
 .settings-failure > button.quiet { min-block-size: 44px; font-size: 13px; padding-inline: 6px; }
 .speech-color-default-controls > :is(.settings-failure,.settings-saving) { order: 1; flex-basis: 100%; }

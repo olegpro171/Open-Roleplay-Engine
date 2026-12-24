@@ -26,7 +26,6 @@
 }
 .connection-json-input .json-error-line {
   background: var(--danger-surface-muted);
-  box-shadow: inset 2px 0 var(--danger-border);
 }
 .connection-json [role=status] { margin-block: 6px; }
 .connection-json button.connection-json-error { text-align: start; color: var(--danger-text); text-decoration: underline; }
