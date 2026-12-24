@@ -173,12 +173,15 @@ function adaptEntry(input: LoreEntry, raw: JsonObject, world: boolean, recursive
     : standardPlacement(raw.position, extensions.position, notices, index);
   if (entry.placement === 'unplaced') notices.unknownPosition(index, controls.position ?? raw.position);
   const depth = depthSchema.safeParse(controls.depth);
+  // SillyTavern's array converter defaults a null extension to depth 4.
+  // A direct World Info null survives conversion and has no numeric depth.
+  const invalidDepth = !depth.success && (world ? controls.depth !== undefined : controls.depth != null);
   const role = readRole(controls.role);
-  if (entry.placement === 'history' && ((controls.depth !== undefined && !depth.success) || (controls.role != null && !role))) {
+  if (entry.placement === 'history' && (invalidDepth || (controls.role != null && !role))) {
     entry.placement = 'unplaced';
     notices.entry(index, 'invalid_history', 'importErrors.invalidHistory');
   }
-  if (controls.depth !== undefined && !depth.success) notices.extra(world ? 'depth' : 'extensions.depth');
+  if (invalidDepth) notices.extra(world ? 'depth' : 'extensions.depth');
   entry.depth = depth.success ? depth.data : entry.placement === 'history' ? 4 : 0;
   entry.role = entry.placement === 'history' ? role ?? 'system' : null;
   if (entry.placement !== 'history' && controls.role != null && controls.role !== 0 && controls.role !== 'system') {

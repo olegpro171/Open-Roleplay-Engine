@@ -158,6 +158,30 @@ describe('SillyTavern placements and normalization', () => {
     expect(malformed.diagnostics.some(d => d.message.includes('"10"'))).toBe(true);
   });
 
+  it.each(['v2', 'v3'] as const)('uses the SillyTavern array default for null history depth in %s and preserves explicit zero', async format => {
+    const source = raw([null, 0, '0'].map((depth, i) => ({
+      content: 'Depth ' + i, extensions: { position: 4, depth, role: null },
+    })));
+    const { book, diagnostics } = importLorebook(source, randomUUID, format);
+    expect(book.entries).toMatchObject([
+      { placement: 'history', depth: 4, role: 'system', enabled: true },
+      { placement: 'history', depth: 0, role: 'system', enabled: true },
+      { placement: 'unplaced', enabled: false },
+    ]);
+    expect(diagnostics.find(d => d.code === 'invalid_history')?.localized?.params).toMatchObject({ positions: '3' });
+    const { messages } = await run(book);
+    expect(messages.at(-1)).toEqual({ role: 'system', content: 'Depth 1' });
+    expect(messages.findIndex(m => m.content === 'Depth 0')).toBe(messages.findIndex(m => m.content === 'reply-1') - 1);
+    expect(book.source?.raw).toEqual(source);
+    expect((await run(read(exportLorebook(book)).book)).messages).toEqual(messages);
+  });
+
+  it('keeps an invalid direct World Info history depth separate from unset array extensions', () => {
+    const { book, diagnostics } = read({ entries: { a: { position: 4, content: 'Unknown depth', depth: null } } });
+    expect(book.entries[0]).toMatchObject({ placement: 'unplaced', enabled: false });
+    expect(diagnostics.map(d => d.code)).toContain('invalid_history');
+  });
+
   it('does not treat ordinary SillyTavern keys as regexes or ignore the secondary filter without a display index', () => {
     const extensions = { position: 1, useProbability: false, selectiveLogic: 0, match_whole_words: null, scan_depth: null };
     const entry = { extensions, use_regex: true, keys: ['a.b'], secondary_keys: ['key'], constant: false, selective: true };

@@ -209,7 +209,7 @@ The upstream prose/type conflict for secondary keys is resolved using its typed 
 | --- | --- |
 | Keys, secondary keys, content, constant, selective, disable, order, priority | Map to working fields. Names and comments stay out of prompts. |
 | Numeric positions 0–4 | Before Character, after Character, before Author’s note, after Author’s note, history. Missing position defaults to after Character. |
-| History depth and role | Integer 0–1,000, default 4. Roles 0–2 or system, user, assistant. Default system. Ignore history roles elsewhere. |
+| History depth and role | Integer 0–1,000, default 4. A null array `extensions.depth` uses 4. A direct World Info `depth: null` is invalid. Roles 0–2 or system, user, assistant. Default system. Ignore history roles elsewhere. |
 | Unsupported placement or invalid history control | Warn and disable as `unplaced`. Choose a placement before enabling. SillyTavern gets a disabled after-character placeholder. ORE field anchors also map to after-character. |
 | Case and scan | World Info uses `caseSensitive` and `scanDepth`. Arrays use `extensions.scan_depth` and prefer `extensions.case_sensitive` on conflicts. |
 | Probability, groups, whole words, timers, vectorization, recursion overrides and other selective logic | Keep the enabled state. Warn when simplified matching can change activation. |
