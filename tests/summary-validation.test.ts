@@ -6,8 +6,17 @@ import { OpenAICompatibleProvider, type Provider } from '../src/provider/openai.
 import { generateSummary } from '../src/server/summarizer.js';
 
 describe('summary output validation', () => {
-  it.each(['', ' \n\t ', '\u200B\uFEFF', '...', '---', '🕯'])('rejects empty or non-text output: %j', (text) => {
+  it.each([
+    '', ' \n\t ', '\u200B\uFEFF', '...', '---', '🕯',
+    '    ![map](https://example.test/map.png)', '[ **![map][scene]** ](full.png)\n\n[scene]: map.png',
+  ])('rejects empty or non-text output: %j', (text) => {
     expect(validateSummary(text, 'stop')).toMatchObject({ accepted: false, code: 'empty_summary' });
+  });
+
+  it('checks visible prose while retaining the accepted summary source', () => {
+    const text = '![map](map.png)\n\nThe keeper hid the key.';
+    expect(validateSummary(text, 'stop')).toEqual({ accepted: true, text });
+    expect(validateSummary('![map](map.png)\n\nTBD', 'stop')).toMatchObject({ accepted: false, code: 'placeholder_summary' });
   });
 
   it.each([

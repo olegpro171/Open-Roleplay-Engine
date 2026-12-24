@@ -336,6 +336,29 @@ describe('durable response variants', () => {
     expect(f.calls[0].body.messages).toEqual([{ role: 'system', content: defaultInstructions }]);
   });
 
+  it.each([0, 2])('keeps only safe summary coverage when regenerating without Messages (initial tail: %i)', async minTail => {
+    const f = fixture(4);
+    const connection = required(f.state().connection);
+    const memory = f.store.saveLibrary(f.store.libraryRevision(), 'connections', { ...connection, name: 'Memory', model: 'summary' });
+    const preset = { ...defaultContextPreset, connectionId: memory, batchSize: 2, minTail };
+    const contextPresetId = f.store.saveLibrary(f.store.libraryRevision(), 'contexts', preset);
+    f.store.saveSettings(f.state().revision, connection, { ...f.state().settings, contextPresetId, memoryMode: 'maximum' });
+    f.coordinator.context.start('main', f.state().revision, randomUUID(), 'prepare');
+    await expect.poll(() => f.coordinator.hasActiveWork()).toBe(false);
+    const saved = f.state().context;
+    expect(saved.archivedTurnIds).toHaveLength(4 - minTail);
+    if (!minTail) f.store.saveLibrary(f.store.libraryRevision(), 'contexts', { ...preset, minTail: 2 }, contextPresetId);
+    const blocks = compactPrompt.blocks.filter(block => block.id !== 'messages');
+    f.store.saveLibrary(f.store.libraryRevision(), 'prompts', { ...compactPrompt, blocks }, 'default');
+    f.regen(undefined, undefined, false);
+    await f.idle();
+    expect(f.calls.slice(saved.selected.length).map(request => request.body.messages)).toEqual([[
+      { role: 'system', content: defaultInstructions },
+      { role: 'system', content: '[Memory L1, turns 1–2]\nMira owns the key.' },
+    ]]);
+    expect(f.state().context.selected).toEqual(saved.selected);
+  });
+
   it.each([true, false])('rejects required alternatives and guidance that exceed capacity before story dispatch (managed: %s)', async managed => {
     const f = fixture(3);
     const before = f.state(), target = before.turns[2], connection = required(before.connection);

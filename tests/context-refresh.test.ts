@@ -42,12 +42,13 @@ function fixture(): ChatSnapshot {
 const measure = (snapshot: ChatSnapshot) => assembleRequest(snapshot.connection!, snapshot.settings, snapshot.turns, snapshot.sources, snapshot.context, { validateLimits: false }).budget.inputTokens;
 const apply = (snapshot: ChatSnapshot, state: ReturnType<typeof refreshContext>['state']): ChatSnapshot => ({ ...snapshot, context: { ...snapshot.context, ...state } });
 
-it('rounds the token tail up across blank turns and excludes display images and pending input', () => {
+it.each(['![map](https://example.test/hidden)', '  ', '\t\n'])('rounds the token tail up across invisible parts (%j) and excludes pending input', invisible => {
   const turns = fixture().turns.slice(0, 4);
   for (const turn of turns) turn.assistant.text = '';
   turns[0].user.text = ' key'.repeat(30);
   turns[1].user.text = ' door'.repeat(10);
-  turns[2].user.text = '![map](https://example.test/hidden)';
+  turns[2].user.text = invisible;
+  turns[2].assistant.text = invisible;
   turns[3].user.text = ' pending'.repeat(1000);
   turns[3].complete = false;
   const minimum = (tokens: number) => minimumVerbatimTurns({ ...defaultContextPreset, minTailTokens: tokens }, turns);

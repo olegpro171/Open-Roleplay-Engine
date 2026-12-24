@@ -36,7 +36,7 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
   let store = openStoryStore(filename);
   store.saveLibrary(store.libraryRevision(), 'prompts', compactPrompt, 'default');
   const calls: { request: RequestPreview; apiKey: string }[] = [];
-  type OutputMode = 'normal' | 'uniform' | 'unchanged' | 'near' | 'placeholder' | 'refusal' | 'russian-refusal' | 'length' | 'huge' | 'transport';
+  type OutputMode = 'normal' | 'uniform' | 'unchanged' | 'near' | 'placeholder' | 'image' | 'refusal' | 'russian-refusal' | 'length' | 'huge' | 'transport';
   let mode: OutputMode = 'normal';
   let emitReasoning = false;
   let storyReply = 'Leon pockets the brass key.';
@@ -54,6 +54,10 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
     let old: string | undefined;
     try { old = JSON.parse(request.body.messages.at(-1)!.content).previous_summary; } catch { /* Roleplay input is plain text. */ }
     if (summary && calls.length === holdAt) await new Promise<void>(resolve => { release = resolve; });
+    if (summary && outcome === 'image') {
+      onText('![map](https://example.test/map.png)');
+      return { finishReason: 'stop' };
+    }
     if (summary && outcome === 'russian-refusal') {
       onText('К сожалению, я не могу составить сводку по этому тексту.');
       return { finishReason: 'stop' };
@@ -845,7 +849,7 @@ describe('durable imported-session preparation', () => {
     expect((await f.idle(f.start())).error).toContain('out of date');
   });
 
-  it.each(['placeholder', 'refusal', 'length', 'huge'] as const)('keeps sources selected after %s output and retries only explicitly', async mode => {
+  it.each(['placeholder', 'image', 'refusal', 'length', 'huge'] as const)('keeps sources selected after %s output and retries only explicitly', async mode => {
     const f = fixture(); f.setMode(mode);
     const failed = await f.idle(f.start());
     expect(failed.status).toBe('failed'); expect(failed.error).toBeTruthy();

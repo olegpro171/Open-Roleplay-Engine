@@ -1,6 +1,6 @@
 import type { Turn, TurnInstruction } from '../shared/contracts.js';
 import type { ContextPreset } from '../shared/context.js';
-import { modelText } from './model-text.js';
+import { historyText } from './model-text.js';
 import { countText } from './tokens.js';
 
 type TurnProse = { user: string; assistant: string };
@@ -10,7 +10,7 @@ export function tokenTailTurns(newestFirst: Iterable<TurnProse>, threshold: numb
   let total = 0, count = 0;
   for (const turn of newestFirst) {
     count++;
-    total += countText(modelText(turn.user)) + countText(modelText(turn.assistant));
+    total += countText(historyText(turn.user)) + countText(historyText(turn.assistant));
     if (total >= threshold) break;
   }
   return count;

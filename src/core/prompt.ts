@@ -14,7 +14,7 @@ import { characterParts, characterProfile, personaProfile } from './character-pr
 import { readCharacterDepthPrompt } from '../shared/card-instructions.js';
 import { resolveCardInstruction } from './card-instructions.js';
 import { injectHistory } from './history-injections.js';
-import { modelText } from './model-text.js';
+import { historyText, modelText } from './model-text.js';
 import { inlineSettingsPrompt } from './inline-prompt.js';
 import { fitsInputTarget, type InputOvershoot } from './input-target.js';
 import { pinnedBlock } from './pinned-turns.js';
@@ -59,11 +59,11 @@ export function summaryText(node: SummaryNode, positions: ReadonlyMap<string, nu
 export const summarySeparator = '\n\n';
 
 function historyMessages(turn: Turn): Message[] {
-  const user = modelText(turn.user.text);
-  const assistant = turn.complete ? modelText(turn.assistant.text) : '';
+  const user = historyText(turn.user.text);
+  const assistant = turn.complete ? historyText(turn.assistant.text) : '';
   const messages: Message[] = [];
-  if (user.trim()) messages.push({ role: 'user', content: user });
-  if (assistant.trim()) messages.push({ role: 'assistant', content: assistant });
+  if (user) messages.push({ role: 'user', content: user });
+  if (assistant) messages.push({ role: 'assistant', content: assistant });
   return messages;
 }
 
