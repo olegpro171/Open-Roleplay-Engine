@@ -338,6 +338,8 @@ test('MCP reviews normalized exports and requires a known placement before enabl
     .parse(summary.value);
   const change = (changes: object) => call('ore_edit', { action: 'update_lorebook_entry', id, input: { entryId, revision: entryRevision, changes } });
   expect((await change({ enabled: true })).isError).toBe(true);
+  expect(await change({ content: '@@dont_activate\n'.repeat(257) + 'Too many controls.' }))
+    .toMatchObject({ isError: true, value: { code: 'lore_directive_limit' } });
   expect((await change({ placement: 'after_note', enabled: true })).isError).toBe(false);
   expect(await change({ placement: 'history' })).toMatchObject({ isError: true, value: { code: 'revision_conflict' } });
   const result = await call('ore_read', { action: 'export_record', id, kind: 'lorebooks', input: { review: true } });

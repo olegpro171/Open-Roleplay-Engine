@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { Store } from '../src/persistence/store.js';
 import { exportCharacter, importCharacter } from '../src/core/cards.js';
 import { exportLorebook } from '../src/core/lorebook-formats.js';
+import { newLorebook, newLoreEntry } from '../src/shared/lorebook.js';
 import { assembleRequest } from '../src/core/prompt.js';
 import { defaultPrompt, selectionsSchema, type Character } from '../src/shared/library.js';
 import { defaultContextPreset, type ContextJob, type ContextStep, type SummaryNode } from '../src/shared/context.js';
@@ -76,6 +77,41 @@ function savedRows(database: Database.Database, legacy = false): Record<string, 
 }
 
 describe('durable lorebook imports', () => {
+  it('rejects excessive control lines on creation and edits without changing saved data', () => {
+    const store = open();
+    const entry = { ...newLoreEntry('one'), content: '@@dont_activate\n'.repeat(257) + 'Secret.' };
+    const invalid = { ...newLorebook(), entries: [entry] };
+    const before = store.libraries();
+    const error = expect.objectContaining({ code: 'lore_directive_limit', status: 422 });
+    expect(() => store.saveLibrary(before.revision, 'lorebooks', invalid)).toThrow(error);
+    expect(store.libraries()).toEqual(before);
+    const id = store.saveLibrary(before.revision, 'lorebooks', newLorebook());
+    const saved = store.libraries();
+    expect(() => store.saveLibrary(saved.revision, 'lorebooks', invalid, id)).toThrow(error);
+    expect(store.libraries()).toEqual(saved);
+  });
+
+  it.each(['', '@@depth 2\n'])('repairs an over-limit legacy entry after reopening without losing its identity (%j)', control => {
+    const filename = path();
+    const original = open(filename);
+    const id = original.saveLibrary(original.libraryRevision(), 'lorebooks', { ...newLorebook(), entries: [newLoreEntry('one'), newLoreEntry('two')] });
+    const saved = withoutIdentity(book(original, id));
+    const broken = { ...saved, entries: saved.entries.map(entry => ({ ...entry, content: control + '@@dont_activate\n'.repeat(257) + 'Secret.' })) };
+    original.sqlite.prepare('UPDATE library SET data = ? WHERE id = ?').run(JSON.stringify(broken), id);
+    original.close();
+    const store = reopen(filename);
+    const prior = book(store, id);
+    for (const index of [0, 1]) {
+      const repaired = withoutIdentity(book(store, id));
+      repaired.entries[index].content = '@@dont_activate\nSecret.';
+      store.saveLibrary(store.libraryRevision(), 'lorebooks', repaired, id);
+    }
+    const after = book(store, id);
+    expect(after.entries).toMatchObject(saved.entries.map(({ id }) => ({ id, content: '@@dont_activate\nSecret.', activationRevision: 1 })));
+    expect(after.revision).toBe(prior.revision + 2);
+    expect(exportLorebook(withoutIdentity(after))).toMatchObject({ entries: { 0: { content: 'Secret.' }, 1: { content: 'Secret.' } } });
+  });
+
   it('keeps separately imported books independent until an explicit selection', () => {
     const store = open();
     const characterId = store.saveLibrary(store.libraries().revision, 'characters', cardFields);

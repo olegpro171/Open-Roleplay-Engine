@@ -1,5 +1,5 @@
 import { lorebookSchema, newLoreEntry, type Lorebook, type LoreEntry } from '../shared/lorebook.js';
-import { parseLoreDirectives } from './lorebook-directives.js';
+import { boundedLoreLines, checkedLoreLines, parseLoreDirectives } from './lorebook-directives.js';
 
 const fields = ['placement', 'depth', 'role', 'scanDepth'] as const;
 type Control = typeof fields[number];
@@ -12,7 +12,8 @@ const controls = new Map<string, Control>([['position', 'placement'], ['depth', 
  */
 function simpleControls(content: string, id: string) {
   if (!content.includes('@@')) return null;
-  const lines = content.split(/\r\n|\n|\r/);
+  const lines = boundedLoreLines(content);
+  if (!lines) return null;
   const indexes = new Map<Control, number>();
   for (const [index, line] of lines.entries()) {
     const trimmed = line.trimStart();
@@ -104,6 +105,7 @@ export function markLoreEdits(previous: Lorebook | null, next: Lorebook): Lorebo
   const oldEntries = new Map(previous?.entries.map(entry => [entry.id, entry]));
   const entries = next.entries.map(entry => {
     const old = oldEntries.get(entry.id);
+    if (entry.content !== old?.content && entry.content.includes('@@')) checkedLoreLines(entry.content);
     const normalized = normalizeLoreControls(entry, old);
     return old?.source ? { ...normalized, source: old.source } : normalized;
   });

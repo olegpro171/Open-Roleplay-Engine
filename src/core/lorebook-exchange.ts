@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { lorebookSchema, loreRoleSchema, type Lorebook, type LoreEntry, type LorePlacement } from '../shared/lorebook.js';
 import { normalizeLoreControls } from './lorebook-controls.js';
+import { checkedLoreLines, loreDirectiveLimit } from './lorebook-directives.js';
 
 export const tavernPositions = ['before_char', 'after_char', 'before_note', 'after_note', 'history'] as const;
 export const tavernRoles = ['system', 'user', 'assistant'] as const;
@@ -14,7 +15,7 @@ export const oreBook = z.strictObject({ version: z.literal(1) });
 
 // This extension contains only ORE controls that lack an equivalent ST field.
 // No second copy of editable prose, keys, enabled state or ST settings.
-export const oreControls = z.strictObject({
+export const oreControls = z.object({
   version: z.literal(1),
   placement: z.enum(['before_desc', 'after_desc', 'personality', 'scenario', 'unplaced']).optional(),
   role: loreRoleSchema.nullable().optional(),
@@ -22,7 +23,7 @@ export const oreControls = z.strictObject({
   decorators: z.array(z.tuple([
     z.number().int().min(0).max(100_000),
     z.string().max(100_000).regex(/^[^\S\r\n]*@@[^\r\n]*$/),
-  ])).max(256).optional(),
+  ])).max(loreDirectiveLimit).optional(),
 });
 type OreControls = z.infer<typeof oreControls>;
 
@@ -44,7 +45,7 @@ function splitDecorators(content: string) {
   const decorators: NonNullable<OreControls['decorators']> = [];
   if (!content.includes('@@')) return { content, decorators };
   const prose: string[] = [];
-  for (const [index, line] of content.split(/\r\n|\n|\r/).entries()) {
+  for (const [index, line] of checkedLoreLines(content).entries()) {
     if (line.trimStart().startsWith('@@')) decorators.push([index, line]);
     else prose.push(line);
   }

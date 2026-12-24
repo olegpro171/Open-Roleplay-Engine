@@ -181,6 +181,8 @@ Prompt peek uses the Lore color for inserted entries and remembers the disclosur
 
 Strip directives and adjacent blank lines from prompts. Simple position, depth, role and scan-depth controls become editable fields. Explicit edits replace their chains. Preserve conditional fallbacks. The first valid applicable directive wins except repeated additional-key groups. Export stores remaining control lines in `extensions.ore` outside SillyTavern prose. ORE restores them on import.
 
+Each entry supports up to 256 directive lines. Fix longer legacy entries before export or use. A rejected edit preserves the draft. If recognized ORE controls are damaged on import, review the disabled entry before assigning a placement and enabling it.
+
 | Directive | Behavior |
 | --- | --- |
 | `activate_only_after`, `activate_only_every` | Count completed original nonblank assistant messages, including a copied greeting. |

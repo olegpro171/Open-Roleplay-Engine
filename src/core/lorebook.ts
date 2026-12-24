@@ -7,7 +7,7 @@ import { defaultAuthorNote, type AuthorNote } from '../shared/author-note.js';
 import { atAuthorNote, requiresSecondaryMatch } from '../shared/lorebook.js';
 import type { Lorebook, LoreDestination, LoreDiagnostic, LoreEntry, LoreEntryState, LoreOutcome, LorePlacement, LoreResolution, LoreScanMessage, LoreState } from '../shared/lorebook.js';
 import { AppError } from './errors.js';
-import { parseLoreDirectives, type LoreDirectives } from './lorebook-directives.js';
+import { boundedLoreLines, parseLoreDirectives, type LoreDirectives } from './lorebook-directives.js';
 import { inlineSettingsPrompt } from './inline-prompt.js';
 import { characterParts } from './character-prompt.js';
 import { replaceNameMacros } from './names.js';
@@ -47,12 +47,11 @@ export function loreScanMessages(turns: Turn[], depth: number): LoreScanMessage[
 }
 
 /** Versioned 64-bit noncryptographic identity over explicit semantic data, bounded by schema limits. */
-export function semanticFingerprint(book: Lorebook, entry: LoreEntry): string {
-  const directives = parseLoreDirectives(entry.content, entry.id, () => true).values;
+function fingerprint(book: Lorebook, entry: LoreEntry, scanOverride: number | undefined): string {
   const serialized = JSON.stringify([
     'ore-lore-semantics-v1',
     entry.activationRevision ?? 0,
-    directives.scanDepth ?? entry.scanDepth ?? book.scanDepth, book.tokenBudget, book.recursiveScanning,
+    scanOverride ?? entry.scanDepth ?? book.scanDepth, book.tokenBudget, book.recursiveScanning,
     entry.keys, entry.secondaryKeys, entry.content, entry.enabled, entry.constant, entry.selective,
     entry.useRegex, entry.caseSensitive, entry.insertionOrder, entry.priority, entry.placement,
     entry.role, entry.depth,
@@ -67,14 +66,30 @@ export function semanticFingerprint(book: Lorebook, entry: LoreEntry): string {
   }
   return `ore-lore-semantics-v1:${(first >>> 0).toString(16).padStart(8, '0')}${(second >>> 0).toString(16).padStart(8, '0')}`;
 }
+function directiveScanDepth(entry: LoreEntry) {
+  return entry.content.includes('@@') ? parseLoreDirectives(entry.content, entry.id, () => true).values.scanDepth : undefined;
+}
+export function semanticFingerprint(book: Lorebook, entry: LoreEntry): string {
+  return fingerprint(book, entry, directiveScanDepth(entry));
+}
 export const loreEntryFingerprint = semanticFingerprint;
+
+export function sameLoreSemantics(before: Lorebook, old: LoreEntry, after: Lorebook, entry: LoreEntry) {
+  // Different prose or directives already invalidate the counters. Do not
+  // require a broken legacy control list to parse before it can be repaired.
+  if (old.content !== entry.content) return false;
+  // Both versions have the same control lines. An unchanged over-limit
+  // sibling can stay intact while the editor repairs the book one entry at a time.
+  const override = old.content.includes('@@') && boundedLoreLines(old.content) ? directiveScanDepth(old) : undefined;
+  return fingerprint(before, old, override) === fingerprint(after, entry, override);
+}
 
 /** Only semantic equivalence may retain prior-match state across a shared book edit/import. */
 export function unchangedLoreEntries(before: Lorebook, after: Lorebook): Set<string> {
   const previous = new Map(before.entries.map(entry => [entry.id,entry]));
   return new Set(after.entries.filter(entry => {
     const old = previous.get(entry.id);
-    return old && semanticFingerprint(before,old) === semanticFingerprint(after,entry);
+    return old && sameLoreSemantics(before, old, after, entry);
   }).map(entry => entry.id));
 }
 

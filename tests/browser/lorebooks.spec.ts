@@ -510,6 +510,32 @@ test('normalizes a card and a standalone book, corrects disabled placement and d
   expect((await library(page)).lorebooks.find(item => item.id === id)?.name).toBe('A newer title');
 });
 
+test('keeps the draft when a directive limit blocks saving and allows a corrected entry', async ({ page }) => {
+  await login(page);
+  await books(page);
+  const before = await library(page);
+  const name = 'Guarded lore';
+  await page.getByRole('button', { name: 'New lorebook', exact: true }).click();
+  await page.getByLabel('Book name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  const text = page.getByLabel('Lore content', { exact: true });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const overLimit = '@@dont_activate\n'.repeat(257) + 'Do not disclose.';
+  await text.fill(overLimit);
+  await save.click();
+  const dialog = page.getByRole('dialog', { name: 'Warning', exact: true });
+  await expect(dialog.getByRole('alert')).toContainText('256 directive lines');
+  await inspectExchange(page, 'limit', dialog);
+  await dialog.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(text).toHaveValue(overLimit);
+  expect((await library(page)).revision).toBe(before.revision);
+  const corrected = '@@dont_activate\nDo not disclose.';
+  await text.fill(corrected);
+  await save.click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  expect((await library(page)).lorebooks.find(b => b.name === name)?.entries[0].content).toBe(corrected);
+});
+
 test('preserves regex commas and key boundaries when switching modes and entries', async ({ page }, testInfo) => {
   await login(page);
   await books(page);

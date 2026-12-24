@@ -41,7 +41,7 @@ import { lorebookSchema, loreDiagnosticSchema, loreImportSummary, type Extractio
 import { importCharacterLorebook, importLorebook, loreCompatibility, markLoreEdits } from '../core/lorebook-formats.js';
 import { assertCharacterSourceDepth, analyzeCharacter, readEmbeddedBook } from '../core/cards.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
-import { semanticFingerprint, unchangedLoreEntries } from '../core/lorebook.js';
+import { sameLoreSemantics, unchangedLoreEntries } from '../core/lorebook.js';
 import * as schema from './schema.js';
 import * as legacyLibrarySchema from './legacy-library-schema.js';
 import { appendContinuation, trimBoundaryNewlines } from '../shared/text.js';
@@ -956,7 +956,7 @@ export class Store {
           data = { ...edited, entries: edited.entries.map(entry => {
             const before = previousEntries.get(entry.id);
             const sameEpoch = { ...entry, activationRevision: before?.activationRevision ?? 0 };
-            const changed = previous && before && semanticFingerprint(previous, before) !== semanticFingerprint(edited, sameEpoch);
+            const changed = previous && before && !sameLoreSemantics(previous, before, edited, sameEpoch);
             return { ...sameEpoch, id: previous ? entry.id : randomUUID(), activationRevision: (before?.activationRevision ?? 0) + Number(Boolean(changed)) };
           }) };
           if (old) {

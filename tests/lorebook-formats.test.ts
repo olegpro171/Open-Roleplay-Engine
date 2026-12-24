@@ -416,6 +416,36 @@ describe('World Info compatibility', () => {
     expectRoundTrip(malformed);
   });
 
+  it('never exports a control list that reimport would discard', () => {
+    const makeBook = (count: number): Lorebook => ({ ...newLorebook(), entries: [
+      { ...newLoreEntry('guard'), content: '@@dont_activate\n'.repeat(count) + 'Secret.' },
+    ] });
+    expectRoundTrip(makeBook(256));
+    for (const format of ['v2', 'world_info'] as const) {
+      expect(() => exportLorebook(makeBook(257), format)).toThrow(expect.objectContaining({ code: 'lore_directive_limit' }));
+    }
+  });
+
+  it('keeps recognized but damaged ORE controls from turning guarded prose into active lore', () => {
+    const decorators = Array.from({ length: 257 }, (_, index) => [index, '@@dont_activate']);
+    for (const ore of [{ version: 1, decorators }, { version: 1, decorators: [[0, 'not a directive']] }, { version: 1, placement: 'unknown' }]) {
+      const source = { entries: { a: { content: 'Secret.', constant: true, position: 1, extensions: { ore } } } };
+      const { book, diagnostics } = imported(source);
+      expect(first(book)).toMatchObject({ content: 'Secret.', placement: 'unplaced', enabled: false });
+      expect(diagnostics.map(d => d.code)).toContain('invalid_controls');
+      expect(book.source?.raw).toEqual(source);
+    }
+  });
+
+  it('retains supported ORE controls when another tool adds a field to the extension', () => {
+    const ore = { version: 1, decorators: [[0, '@@dont_activate']], editorHint: true };
+    const { book, diagnostics } = imported({ entries: { a: { content: 'Guarded.', constant: true, position: 1, extensions: { ore } } } });
+    expect(first(book)).toMatchObject({ enabled: true, content: '@@dont_activate\nGuarded.' });
+    expect(diagnostics.map(d => d.code)).toContain('unsupported_extension');
+    expect(JSON.stringify(exportLorebook(book))).not.toContain('editorHint');
+    expectRoundTrip(book);
+  });
+
   it('bounds compatibility diagnostics for large metadata while preserving all source fields', () => {
     const extras = Object.fromEntries(Array.from({ length: 250 }, (_, index) => [`foreign_${index}`, index]));
     const source = { entries: [], ...extras };

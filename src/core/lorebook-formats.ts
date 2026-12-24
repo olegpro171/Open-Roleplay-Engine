@@ -212,9 +212,17 @@ function adaptEntry(input: LoreEntry, raw: JsonObject, world: boolean, recursive
     }
   }
   if (extensions.ore !== undefined) {
-    const ore = oreControls.safeParse(extensions.ore);
-    if (!ore.success) notices.extra('extensions.ore');
-    else {
+    const rawOre = objectSchema.safeParse(extensions.ore);
+    const ore = oreControls.safeParse(rawOre.data);
+    if (!ore.success) {
+      // A malformed guard from our own format must not expose its prose.
+      // Unrelated extensions with this name remain inert metadata.
+      if (rawOre.data?.version === oreControls.shape.version.value) {
+        notices.entry(index, 'invalid_controls', 'importErrors.invalidControls');
+        entry.placement = 'unplaced';
+      } else notices.extra('extensions.ore');
+    } else {
+      if (Object.keys(rawOre.data ?? {}).some(key => !present(oreControls.shape, key))) notices.extra('extensions.ore');
       const { placement, decorators, role: oreRole } = ore.data;
       // A changed ST position supersedes a formerly necessary fallback.
       if (placement && entry.placement === 'after_char') entry.placement = placement;
