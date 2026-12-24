@@ -115,7 +115,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await page.getByRole('button', { name: 'Retry same save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Instruction Mira', exact: true })).toBeVisible();
   const exported = await page.request.get(`/api/library/characters/${character.id}/export`).then(response => response.json());
-  expect(exported.data.extensions).toMatchObject({ custom: 'Preserved', depth_prompt: { prompt: 'Keep the key secret, {{char}}.', depth: 1, role: 'assistant' } });
+  expect(exported.data.extensions).toEqual({ depth_prompt: { prompt: 'Keep the key secret, {{char}}.', depth: 1, role: 'assistant' } });
   await navigateWorkspace(page, 'Story');
   await page.getByLabel('Your next turn').fill('Continue now.');
   await page.locator('.context-dropdown > summary').click();

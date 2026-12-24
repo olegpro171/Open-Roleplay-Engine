@@ -56,7 +56,7 @@ const connectionChanges = z.strictObject({
   reasoningReport: connectionRecordSchema.shape.reasoningReport.nullable(),
 });
 export const patchRecord = z.discriminatedUnion('kind', [
-  z.strictObject({ ...patchBase, kind: z.literal('characters'), changes: libraryCharacterSchema.omit({ source: true, alternate_greetings: true }).partial() }),
+  z.strictObject({ ...patchBase, kind: z.literal('characters'), changes: libraryCharacterSchema.omit({ source: true, metadata: true, alternate_greetings: true }).partial() }),
   z.strictObject({ ...patchBase, kind: z.literal('personas'), changes: libraryPersonaSchema.partial() }),
   z.strictObject({ ...patchBase, kind: z.literal('prompts'), changes: z.strictObject(promptSchema.shape).omit({ blocks: true }).partial() }),
   z.strictObject({ ...patchBase, kind: z.literal('lorebooks'), changes: z.strictObject(lorebookSchema.shape).omit({ entries: true, source: true }).partial() }),

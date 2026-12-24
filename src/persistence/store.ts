@@ -1,3 +1,4 @@
+import { embeddedCharacterBook } from '../shared/character-metadata.js';
 import { chatGPTReasoningEfforts } from '../shared/chatgpt.js';
 import { providerBaseUrl, providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { standardPresets } from '../shared/standard-presets.js';
@@ -38,7 +39,7 @@ import { hasPromptMarker } from '../shared/library.js';
 import { readCharacterAlternateGreetings, characterLabel, characterSchema, libraryCharacterSchema, libraryPersonaSchema, personaSchema, defaultPrompt, defaultInstructions, editSelectionsSchema, selectionsSchema, type Character, type LibraryCharacter, type LibraryPersona, type ChatSummary, type ImportedTurn, type LibraryKind, type LibrarySnapshot, type Persona, type PromptPreset, type Saved, type UnchangedLibrary, type PromptSources } from '../shared/library.js';
 import { lorebookSchema, loreDiagnosticSchema, type Lorebook, type LoreDiagnostic, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
 import { importCharacterLorebook, importLorebook, loreCompatibility, markLoreEdits } from '../core/lorebook-formats.js';
-import { assertCharacterSourceDepth, cardInstructionNotices, importCharacter } from '../core/cards.js';
+import { assertCharacterSourceDepth, analyzeCharacter } from '../core/cards.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { semanticFingerprint, unchangedLoreEntries } from '../core/lorebook.js';
 import * as schema from './schema.js';
@@ -532,7 +533,11 @@ export class Store {
     return { ...data, id: row.id, revision: row.revision } as unknown as Saved<T>;
   }
   private promptCharacter(card: LibraryCharacter): Character {
-    const { titleComment: _titleComment, speechColor: _speechColor, ...fields } = card;
+    const { titleComment: _titleComment, speechColor: _speechColor, metadata: _metadata, ...fields } = card;
+    // Only older, partially materialized records still need the compatibility readers.
+    if (fields.alternate_greetings !== undefined && fields.depth_prompt && cardInstructionFields.every(key => fields[key] !== undefined)) {
+      delete fields.source;
+    }
     return characterSchema.parse(fields);
   }
   private promptPersona(persona: LibraryPersona): Persona {
@@ -550,7 +555,7 @@ export class Store {
     }
     const note = readCharacterDepthPrompt(fields);
     if (note.success) result.depth_prompt = note.data;
-    return result;
+    return this.promptCharacter(result);
   }
   chatHeader(chatId = 'main') {
     const chat = this.chat(chatId);
@@ -988,8 +993,9 @@ export class Store {
           if (depthPrompt !== undefined) instructions.depth_prompt = depthPrompt;
           // A compact client can edit the visible fields without reading or
           // resubmitting the original import and its unsupported extensions.
-          const source = card.source ?? previous?.source;
-          const updated: LibraryCharacter = { ...this.promptCharacter(card), ...(source && { source }), ...instructions, ...(alternate_greetings !== undefined ? { alternate_greetings } : {}), ...(lorebookId !== undefined ? { lorebookId } : {}), ...(titleComment ? { titleComment } : {}), ...(speechColor ? { speechColor } : {}) };
+          const source = previous?.source ?? card.source;
+          const metadata = previous?.metadata ?? card.metadata;
+          const updated: LibraryCharacter = { ...this.promptCharacter(card), ...(source && { source }), ...(metadata && { metadata }), ...instructions, ...(alternate_greetings !== undefined ? { alternate_greetings } : {}), ...(lorebookId !== undefined ? { lorebookId } : {}), ...(titleComment ? { titleComment } : {}), ...(speechColor ? { speechColor } : {}) };
           checkCharacterRecordSize(updated);
           data = updated;
           if (previous && previous.name !== card.name) for (const chat of this.chats()) if (chat.settings.characterId === identity) this.resetLoreEpoch(chat.id);
@@ -1104,12 +1110,12 @@ export class Store {
   }
   private analyzeCard(value: unknown) {
     assertCharacterSourceDepth(value);
-    const card = parseImport(() => importCharacter(value));
+    const { card, notices } = parseImport(() => analyzeCharacter(value));
     checkCharacterRecordSize(card);
-    const raw = z.record(z.string(), z.unknown()).parse(value);
-    const data = raw.spec === 'chara_card_v2' || raw.spec === 'chara_card_v3' ? z.record(z.string(), z.unknown()).parse(raw.data) : raw;
-    const book = data.character_book == null ? null : parseImport(() => importCharacterLorebook(data.character_book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
-    return { card, book, tags: readEmbeddedTags(raw), notices: cardInstructionNotices(card) };
+    const raw = card.source ?? {};
+    const { book: embedded } = embeddedCharacterBook(raw);
+    const book = embedded == null ? null : parseImport(() => importCharacterLorebook(embedded, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
+    return { card, book, tags: readEmbeddedTags(raw), notices };
   }
   previewCard(value: unknown, fileNotices: LoreDiagnostic[] = []): CharacterImportReview {
     const { card, book, tags, notices } = this.analyzeCard(value);
@@ -1172,18 +1178,19 @@ export class Store {
   extractBook(expected: number, requestId: string, characterId: string) {
     const resultSchema = z.object({ bookId: z.string(), diagnostics: z.array(loreDiagnosticSchema) });
     return this.loreCommand(expected, requestId, { kind: 'extract', characterId }, value => resultSchema.parse(value), () => {
-      const card = this.selected<Character>(characterId, 'characters');
-      if (!card) throw new AppError(404, 'item_not_found', message("errors.character_not_found"));
+      const row = this.db.select().from(schema.library).where(and(eq(schema.library.id, characterId), eq(schema.library.kind, 'characters'))).get();
+      if (!row) throw new AppError(404, 'item_not_found', message("errors.character_not_found"));
+      const card = libraryCharacterSchema.parse(row.data);
       if (card.lorebookId) {
         const book = this.selected<Lorebook>(card.lorebookId, 'lorebooks');
         return { bookId: card.lorebookId, diagnostics: book ? loreCompatibility(book) : [] };
       }
-      const raw = card.source ?? {}, data = raw.spec === 'chara_card_v2' || raw.spec === 'chara_card_v3' ? z.record(z.string(), z.unknown()).parse(raw.data) : raw;
-      if (data.character_book == null) throw new AppError(422, 'no_embedded_book', message("errors.this_character_has_no_preserved_embedded_lorebook"));
-      const preview = parseImport(() => importCharacterLorebook(data.character_book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
+      const raw = card.source ?? {};
+      const { book } = embeddedCharacterBook(raw);
+      if (book == null) throw new AppError(422, 'no_embedded_book', message("errors.this_character_has_no_preserved_embedded_lorebook"));
+      const preview = parseImport(() => importCharacterLorebook(book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
       const bookId = this.saveLibrary(this.libraryRevision(), 'lorebooks', preview.book);
-      const { id: _id, revision: _revision, ...editable } = card;
-      this.saveLibrary(this.libraryRevision(), 'characters', { ...editable, lorebookId: bookId }, characterId);
+      this.saveLibrary(this.libraryRevision(), 'characters', { ...card, lorebookId: bookId }, characterId);
       return { bookId, diagnostics: this.savedLoreDiagnostics(preview, bookId) };
     });
   }

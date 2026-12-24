@@ -107,7 +107,8 @@ it.each(['legacy', 'chara_card_v2', 'chara_card_v3'])('excludes the local title 
   expect(exported).not.toHaveProperty('titleComment');
   expect(exported.data).not.toHaveProperty('titleComment');
   expect(JSON.stringify(exported)).not.toContain('LOCAL ONLY');
-  expect(exported.data).toMatchObject({ name: 'Alice', ...extras });
+  expect(exported.data).toMatchObject({ name: 'Alice', creator_notes: extras.creator_notes, nickname: extras.nickname });
+  expect(JSON.stringify(exported)).not.toContain('preserved');
   expect(importCharacter(exported)).not.toHaveProperty('titleComment');
 });
 

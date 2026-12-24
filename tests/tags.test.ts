@@ -164,7 +164,9 @@ describe('catalog, assignments and isolation', () => {
     expect(store.snapshot(chat)).toEqual(before);
     const after = store.snapshot(chat); expect(assembleRequest(connection, after.settings, after.turns, after.sources, after.context)).toEqual(request);
     const afterRows = allRows(store.sqlite); delete rows.library; delete afterRows.library;
-    expect(afterRows).toEqual(rows); expect(card(store,id)).toEqual(before.sources.character);
+    expect(afterRows).toEqual(rows); expect(card(store,id)).toEqual({ ...before.sources.character, source, metadata: importCharacter(source).metadata });
+    expect(before.sources.character).not.toHaveProperty('metadata');
+    expect(before.sources.character).not.toHaveProperty('source');
     expect(store.libraryUpdate(rev(store))).toHaveProperty('unchanged', true);
     const known = rev(store); store.tags.create(known, 'cache'); expect(store.libraryUpdate(known)).not.toHaveProperty('unchanged');
   });

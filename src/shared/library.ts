@@ -1,3 +1,4 @@
+import { characterMetadataSchema } from './character-metadata.js';
 import { memoryModeSchema } from './memory-mode.js';
 import { localeSchema, message, type LocalizedMessage } from './localization.js';
 import { pictureMutationSchema, type CharacterPicture } from './pictures.js';
@@ -32,7 +33,7 @@ export const characterSchema = z.object({
 }).strict();
 // Local library metadata is deliberately absent from prompt-bearing Character.
 export const libraryCharacterSchema = characterSchema.extend({
-  titleComment, speechColor,
+  titleComment, speechColor, metadata: characterMetadataSchema.optional(),
 });
 export type LibraryCharacter = z.infer<typeof libraryCharacterSchema>;
 export function characterLabel(character: { name: string; titleComment?: string }): string {

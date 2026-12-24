@@ -75,7 +75,7 @@ it('materializes unchanged instructions without changing source/chat revisions; 
   expect(f.store.replayCharacterSave(save, f.characterId)).toEqual({ found: true, result: { id: f.characterId } });
   expect(f.store.snapshot(f.chatId).revision).toBe(before.revision + 1);
   expect(() => f.store.saveCharacter({ ...save, requestId: randomUUID() }, f.characterId)).toThrow('changed on another device');
-  f.store.saveCharacter(command(f.store, { ...original, description: 'Old client changes description' }), f.characterId);
+  f.store.saveCharacter(command(f.store, { ...fields, description: 'Old client changes description' }), f.characterId);
   expect(card(f.store, f.characterId)).toMatchObject({ system_prompt: 'Edited main', depth_prompt: { prompt: 'Edited note' } });
   const current = card(f.store, f.characterId);
   f.store.saveCharacter(command(f.store, { ...current, system_prompt: '', post_history_instructions: '', depth_prompt: { prompt: '', depth: 2, role: 'system' } }), f.characterId);
@@ -134,7 +134,10 @@ describe('server diagnostics and generation integration', () => {
     const response = await app.inject({ method: 'GET', url: `/api/chats/${chatId}`, headers });
     expect(response.json<unknown>()).toMatchObject({ promptDiagnostics: [] });
     expect(response.body + diagnostic.body).not.toContain('SYNTHETIC-CARD-SECRET');
-    store.saveLibrary(store.libraryRevision(), 'characters', { ...fields, source: { extensions: { depth_prompt: { prompt: 'Bad', depth: -1 } } } }, characterId);
+    // Reproduce a legacy record without explicit instructions. A modern save
+    // cannot replace an archived source or clear a normalized note by omission.
+    store.sqlite.prepare('UPDATE library SET data = ? WHERE id = ?').run(
+      JSON.stringify({ ...fields, source: { extensions: { depth_prompt: { prompt: 'Bad', depth: -1 } } } }), characterId);
     const invalid = await app.inject({ method: 'POST', url: `/api/chats/${chatId}/preview`, headers, payload: { revision: store.snapshot(chatId).revision, text: 'Continue' } });
     expect(invalid.statusCode).toBe(422);
     expect(invalid.body).toContain('depth note has invalid settings');

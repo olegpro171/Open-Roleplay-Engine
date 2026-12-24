@@ -464,7 +464,7 @@ function standardEntry(entry: LoreEntry, index: number, format: 'v2' | 'v3', imp
     ['priority', 'priority', entry.priority, 0],
   ];
   for (const [external, field, value, fallback] of fields) optional(raw, output, external, field, value, fallback, edited, fresh);
-  if (format === 'v3' || entry.useRegex || present(raw, 'use_regex') || edited.includes('useRegex')) output.use_regex = entry.useRegex;
+  if (format === 'v3' || importedFormat === 'v3' || entry.useRegex || present(raw, 'use_regex') || edited.includes('useRegex')) output.use_regex = entry.useRegex;
   if (entry.externalId !== undefined) output.id = entry.externalId;
   // Keep the original spelling on round-trip, including when a decorator controls placement.
   if (format === importedFormat && legacyPosition(raw.position) && !edited.includes('placement') && entry.placement !== 'before_char') return output;

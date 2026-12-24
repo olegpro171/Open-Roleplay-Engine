@@ -1,3 +1,4 @@
+import { embeddedCharacterBook } from '../../../../shared/character-metadata';
 import { NumberDraftContext, NumberInput, useNumberDraft } from '../../../ui/controls/NumberInput';
 import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
 import type { SetupReturn } from '../../../workspace/library/library-navigation';
@@ -145,11 +146,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     numberDraft.set('characterDepth', undefined);
     setBaselinePicture(savedPicture); setRevision(library.revision); setEmbedded(null); setError('');
   }
-  const source = initial.data.source ?? {};
-  const nested = source.data;
-  const embeddedBook = source.spec === 'chara_card_v2' || source.spec === 'chara_card_v3'
-    ? typeof nested === 'object' && nested !== null && 'character_book' in nested && nested.character_book != null
-    : source.character_book != null;
+  const embeddedBook = embeddedCharacterBook(initial.data.source ?? {}).book != null;
   const openingsId = `${formId}-openings`;
   const alternativesId = `${formId}-alternatives`;
   const alternativesHelpId = `${formId}-alternatives-help`;

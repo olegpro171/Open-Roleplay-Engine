@@ -95,7 +95,7 @@ describe('authenticated lorebook API', () => {
     const base64 = bytes.toString('base64'), before = f.store.libraries();
     const preview = await f.request('POST', '/api/library/characters/preview', { base64 });
     expect(preview.statusCode).toBe(200);
-    expect(preview.json<unknown>()).toMatchObject({ name: source.data.name, book: null, diagnostics: [], picture: { status: format === 'png' ? 'ready' : 'none' } });
+    expect(preview.json<unknown>()).toMatchObject({ name: source.data.name, book: null, diagnostics: [{ code: 'unsupported_card_fields' }], picture: { status: format === 'png' ? 'ready' : 'none' } });
     expect(f.store.libraries()).toEqual(before);
     const payload = { kind: 'characters', revision: before.revision, requestId: randomUUID(), base64 };
     const imported = await f.request('POST', '/api/library/import', payload);
@@ -110,12 +110,13 @@ describe('authenticated lorebook API', () => {
     expect(f.store.libraries()).toEqual(saved);
     const exported = await f.request('GET', `/api/library/characters/${id}/export`);
     expect(exported.statusCode).toBe(200);
-    expect(exported.json<unknown>()).toMatchObject({ spec, data: { alternate_greetings: source.data.alternate_greetings, extensions: source.data.extensions } });
+    expect(exported.json<unknown>()).toMatchObject({ spec: 'chara_card_v2', data: { alternate_greetings: source.data.alternate_greetings } });
+    expect(exported.body).not.toContain('preserved');
     expect(exported.body).not.toContain('character_book');
     expect(f.calls).toEqual([]);
   });
 
-  it.each(['v2', 'v3'] as const)('exports the current linked %s book, preserves metadata and honors explicit unlinking', async format => {
+  it.each(['v2', 'v3'] as const)('exports the current linked %s book as V2 and honors explicit unlinking', async format => {
     const f = await fixture();
     const sourceBook = format === 'v2' ? fixtures.v2 : fixtures.v3.data;
     const source = { spec: format === 'v2' ? 'chara_card_v2' : 'chara_card_v3', spec_version: format === 'v2' ? '2.0' : '3.0',
@@ -135,7 +136,8 @@ describe('authenticated lorebook API', () => {
     expect(save.statusCode).toBe(200);
     const exported = await f.request('GET', `/api/library/characters/${characterId}/export`);
     expect(exported.statusCode).toBe(200);
-    expect(exported.json<unknown>()).toMatchObject({ spec: source.spec, data: { extensions: source.data.extensions, character_book: {
+    expect(exported.body).not.toContain('preserved_card_extension');
+    expect(exported.json<unknown>()).toMatchObject({ spec: 'chara_card_v2', data: { character_book: {
       name: 'Edited linked book', entries: expect.arrayContaining([expect.objectContaining({ name: 'Edited entry', keys: ['updated key'], content: 'The current linked lore.', enabled: false })]),
     } } });
     const metadata = z.object({ data: z.object({ character_book: z.object({ entries: z.array(z.record(z.string(), z.unknown())) }) }) }).parse(exported.json<unknown>());

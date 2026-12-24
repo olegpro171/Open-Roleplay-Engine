@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { diagnosticMessage, message, MessageError } from '../shared/localization.js';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions.js';
 import { parseImported } from './import-validation.js';
-import { readCharacterAlternateGreetings, characterSchema, libraryCharacterSchema, personaSchema, type Character, type LibraryCharacter, type Persona } from '../shared/library.js';
-import type { Lorebook } from '../shared/lorebook.js';
+import { readCharacterAlternateGreetings, libraryCharacterSchema, personaSchema, type LibraryCharacter, type Persona } from '../shared/library.js';
+import { characterMetadataSchema, embeddedCharacterBook, modernCharacter, type CharacterMetadata } from '../shared/character-metadata.js';
+import type { Lorebook, LoreDiagnostic } from '../shared/lorebook.js';
 import { exportLorebook } from './lorebook-formats.js';
 import { AppError } from './errors.js';
 import { maxSavedJsonDepth, withinJsonDepth } from './json-depth.js';
@@ -22,48 +23,104 @@ function object(value: unknown): Record<string, unknown> {
   if (!isObject(value)) throw new MessageError(message('importErrors.expected_a_card_json_object'));
   return value;
 }
-export function importCharacter(value: unknown): Character {
-  const source = object(value);
-  if (source.spec !== undefined && source.spec !== 'chara_card_v2' && source.spec !== 'chara_card_v3') throw new MessageError(message("importErrors.only_legacy_character_card_v2_and_v3_cards"));
-  const data = source.spec === 'chara_card_v2' || source.spec === 'chara_card_v3' ? object(source.data) : source;
-  const fields = Object.fromEntries(['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example'].map(key => [key, data[key] ?? '']));
-  if (data.alternate_greetings !== undefined) fields.alternate_greetings = data.alternate_greetings ?? [];
-  return parseImported(characterSchema, { ...fields, source });
-}
 
-export function cardInstructionNotices(card: Character) {
-  const invalid: string[] = cardInstructionFields.filter(field => !readCardInstruction(card, field).success);
-  if (!readCharacterDepthPrompt(card).success) invalid.push('extensions.depth_prompt');
-  return invalid.map(field => ({ code: 'invalid_card_instruction', field, ...diagnosticMessage(message('importErrors.invalidInstruction')) }));
-}
+const basicFields = ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example'] as const;
+const knownData = new Set<string>([...basicFields, ...cardInstructionFields, 'alternate_greetings', 'extensions', 'character_book', ...Object.keys(characterMetadataSchema.shape)]);
 
-export function exportCharacter(card: LibraryCharacter, linkedBook?: Lorebook | null): Record<string, unknown> {
-  const original = card.source ?? {};
-  const oldData = original.spec === 'chara_card_v2' || original.spec === 'chara_card_v3' ? object(original.data) : original;
-  const { source: _source, lorebookId: _lorebookId, titleComment: _titleComment, speechColor: _speechColor, depth_prompt, ...fields } = libraryCharacterSchema.parse(card);
-  const greetings = readCharacterAlternateGreetings(card);
-  const result = { ...original, ...fields, spec: original.spec === 'chara_card_v3' ? 'chara_card_v3' : 'chara_card_v2', spec_version: original.spec === 'chara_card_v3' ? '3.0' : '2.0', data: {
-    creator_notes: '', system_prompt: '', post_history_instructions: '', tags: [], creator: '', character_version: '', extensions: {},
-    ...oldData, ...fields, ...(greetings.success ? { alternate_greetings: greetings.data } : {}),
-  } };
-  if (depth_prompt !== undefined) {
-    // An explicit note replacement also repairs an invalid extension container.
-    // Unrelated saves keep that original value because depth_prompt is absent.
-    const preserved = oldData.extensions && typeof oldData.extensions === 'object' && !Array.isArray(oldData.extensions) ? object(oldData.extensions) : {};
-    const oldNote = preserved.depth_prompt && typeof preserved.depth_prompt === 'object' && !Array.isArray(preserved.depth_prompt) ? object(preserved.depth_prompt) : {};
-    result.data.extensions = { ...preserved, depth_prompt: { ...oldNote, ...depth_prompt } };
+function attribution(data: Record<string, unknown>, invalid: string[]): CharacterMetadata {
+  const fields = characterMetadataSchema.shape;
+  function text(key: 'creator' | 'creator_notes' | 'character_version') {
+    const value = data[key];
+    if (typeof value === 'string') return value;
+    if (value != null) invalid.push(key);
+    return '';
   }
-  // An explicit relation, including None, supersedes the preserved import.
-  // Absence exists only on older, not-yet-extracted cards.
-  if (linkedBook !== undefined) {
-    const output: Record<string, unknown> = result.data;
-    if (linkedBook) {
-      const exported = exportLorebook(linkedBook, original.spec === 'chara_card_v3' ? 'v3' : 'v2');
-      output.character_book = original.spec === 'chara_card_v3' ? exported.data : exported;
-    } else delete output.character_book;
-    delete (result as Record<string, unknown>).character_book;
+  const result: CharacterMetadata = {
+    creator: text('creator'), character_version: text('character_version'), creator_notes: text('creator_notes'),
+    tags: Array.isArray(data.tags) ? data.tags.filter((item): item is string => typeof item === 'string') : [],
+  };
+  for (const key of ['nickname', 'group_only_greetings', 'creator_notes_multilingual'] as const) {
+    if (data[key] == null) continue;
+    const parsed = fields[key].safeParse(data[key]);
+    if (parsed.success) Object.assign(result, { [key]: parsed.data });
+    else invalid.push(key);
   }
   return result;
+}
+
+export function analyzeCharacter(value: unknown) {
+  const source = object(value);
+  if (source.spec !== undefined && !modernCharacter(source)) throw new MessageError(message("importErrors.only_legacy_character_card_v2_and_v3_cards"));
+  const data = modernCharacter(source) ? object(source.data) : source;
+  const notices: LoreDiagnostic[] = [];
+  const fields = Object.fromEntries(basicFields.map(key => [key, data[key] ?? '']));
+  const invalid: string[] = [];
+  const metadata = attribution(data, invalid);
+  const base = parseImported(libraryCharacterSchema, { ...fields, alternate_greetings: data.alternate_greetings ?? [], metadata, source });
+  const card = { ...base };
+  for (const field of cardInstructionFields) {
+    const instruction = readCardInstruction(base, field);
+    card[field] = instruction.success ? instruction.data : '';
+    if (!instruction.success) invalid.push(field);
+  }
+  const note = readCharacterDepthPrompt(base);
+  card.depth_prompt = note.success ? note.data : { prompt: '', depth: 2, role: 'system' };
+  if (!note.success) invalid.push('extensions.depth_prompt');
+  for (const field of invalid) {
+    notices.push({ code: 'invalid_card_field', field, ...diagnosticMessage(message('importErrors.inactiveCardField', { field })) });
+  }
+  const embedded = embeddedCharacterBook(source);
+  if (embedded.rootOnly) notices.push({ code: 'root_character_book', ...diagnosticMessage(message('importErrors.rootBook')) });
+  if (embedded.ignoredRoot) notices.push({ code: 'ignored_root_character_book', ...diagnosticMessage(message('importErrors.ignoredRootBook')) });
+  if (modernCharacter(source) && source.spec_version != null && source.spec_version !== (source.spec === 'chara_card_v3' ? '3.0' : '2.0')) {
+    notices.push({ code: 'card_version', ...diagnosticMessage(message('importErrors.cardVersion')) });
+  }
+  const extra = Object.keys(data).some(key => !knownData.has(key))
+    || (source !== data && Object.keys(source).some(key => !knownData.has(key) && !['spec', 'spec_version', 'data'].includes(key)))
+    || (isObject(data.extensions) && (Object.keys(data.extensions).some(key => key !== 'depth_prompt')
+      || (isObject(data.extensions.depth_prompt) && Object.keys(data.extensions.depth_prompt).some(key => !['prompt', 'depth', 'role'].includes(key)))));
+  if (extra) notices.push({ code: 'unsupported_card_fields', ...diagnosticMessage(message('importErrors.cardExtras')) });
+  const hasOtherMacros = (text: string, allowOriginal = false) => {
+    for (const match of text.matchAll(/{{([^{}]*)}}/g)) {
+      const key = match[1].trim().toLowerCase();
+      if (key !== 'char' && key !== 'user' && !(allowOriginal && key === 'original')) return true;
+    }
+    return false;
+  };
+  if ([...basicFields.map(key => card[key]), ...(card.alternate_greetings ?? []), card.depth_prompt.prompt].some(text => hasOtherMacros(text))
+    || cardInstructionFields.some(field => hasOtherMacros(card[field] ?? '', true))) {
+    notices.push({ code: 'unsupported_card_macros', ...diagnosticMessage(message('importErrors.cardMacros')) });
+  }
+  return { card, notices };
+}
+
+export function importCharacter(value: unknown): LibraryCharacter {
+  return analyzeCharacter(value).card;
+}
+
+// Saved records predating normalization can still hold instructions and
+// attribution only in the archive. Never merge arbitrary keys into the export.
+export function exportCharacter(input: LibraryCharacter, linkedBook?: Lorebook | null): Record<string, unknown> {
+  const card = libraryCharacterSchema.parse(input);
+  const greetings = readCharacterAlternateGreetings(card);
+  const system = readCardInstruction(card, 'system_prompt');
+  const post = readCardInstruction(card, 'post_history_instructions');
+  const note = readCharacterDepthPrompt(card);
+  if (!greetings.success || !system.success || !post.success || !note.success) {
+    throw new AppError(422, 'invalid_card_export', message('errors.invalidCardExport'));
+  }
+  const source = card.source ?? {};
+  const metadata = card.metadata ?? attribution(modernCharacter(source) ? object(source.data) : source, []);
+  const fields = Object.fromEntries(basicFields.map(key => [key, card[key]]));
+  return {
+    spec: 'chara_card_v2', spec_version: '2.0',
+    data: {
+      ...fields, ...metadata, alternate_greetings: greetings.data,
+      system_prompt: system.data, post_history_instructions: post.data,
+      extensions: { depth_prompt: note.data },
+      ...(linkedBook && { character_book: exportLorebook(linkedBook, 'v2') }),
+    },
+  };
 }
 
 // Keep the external keys intact, including names shared with Object.prototype.

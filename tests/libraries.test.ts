@@ -13,7 +13,7 @@ import { assembleRequest, replaceNameMacros } from '../src/core/prompt.js';
 import { importChat, matchTranscriptParticipant } from '../src/core/chat-import.js';
 import { importCharacter, exportCharacter, importPersonas, exportPersona } from '../src/core/cards.js';
 import { readCardFile } from '../src/server/card-import.js';
-import { characterSchema, defaultPrompt, promptSchema, type Character } from '../src/shared/library.js';
+import { characterSchema, libraryCharacterSchema, defaultPrompt, promptSchema, type Character } from '../src/shared/library.js';
 import { createApp } from '../src/server/app.js';
 import { randomUUID } from 'node:crypto';
 import { startMockProvider } from './support/mock-provider.js';
@@ -167,11 +167,14 @@ it('supplies the repair prompt for older saved and imported presets without rewr
 });
 
 describe('cards, macros and prompt arrangement', () => {
-  it('round trips basic fields and preserves inactive V2 metadata without using it in prompts', () => {
+  it('archives V2 extensions but exports only supported fields and linked books', () => {
     const source = { spec: 'chara_card_v2', spec_version: '2.0', data: { ...card, character_book: { entries: [{ content: 'INACTIVE LORE' }] }, extensions: { custom: 'kept' }, creator_notes: 'NOT PROMPT', system_prompt: 'NOT AUTOMATIC' } };
     const imported = importCharacter(source);
     const result = exportCharacter({ ...imported, description: 'Edited' });
-    expect(result.data).toMatchObject({ description: 'Edited', character_book: source.data.character_book, extensions: { custom: 'kept' } });
+    expect(imported.source).toEqual(source);
+    expect(result.data).toMatchObject({ description: 'Edited', creator_notes: 'NOT PROMPT', system_prompt: 'NOT AUTOMATIC' });
+    expect(result.data).not.toHaveProperty('character_book');
+    expect(result.data).not.toHaveProperty('extensions.custom');
     expect(importPersonas(exportPersona({ name: 'Traveller', description: 'A visitor' }))).toEqual([{ name: 'Traveller', description: 'A visitor' }]);
     expect(importCharacter({ name: 'Legacy' }).first_mes).toBe('');
     expect(() => importCharacter({ ...source, spec: 'unknown' })).toThrow('Only legacy');
@@ -184,7 +187,7 @@ describe('cards, macros and prompt arrangement', () => {
     expect(() => readCardFile(png.subarray(0, 14).toString('base64'))).toThrow();
     expect(() => readCardFile(Buffer.from('invalid JSON').toString('base64'))).toThrow('valid card JSON');
   });
-  it('imports V3 basic fields, prefers ccv3 PNG metadata, and retains V3 extras through editing and export', () => {
+  it('imports V3 basic fields, prefers ccv3 PNG metadata, and exports authored fields as V2 without assets or unknown extensions', () => {
     const source = { spec: 'chara_card_v3', spec_version: '3.0', data: { ...card, name: 'V3 Keeper', nickname: 'Kept nickname', group_only_greetings: ['Kept greeting'], assets: [{ type: 'icon', uri: 'ccdefault:', name: 'main', ext: 'png' }], extensions: { custom: true } } };
     const chunk = (keyword: string, value: unknown, type: string) => {
       const text = Buffer.from(Buffer.from(JSON.stringify(value)).toString('base64'));
@@ -198,7 +201,9 @@ describe('cards, macros and prompt arrangement', () => {
         const imported = importCharacter(readCardFile(png.toString('base64')));
         expect(imported.name).toBe('V3 Keeper');
         const exported = exportCharacter({ ...imported, description: 'Edited V3 description' });
-        expect(exported).toMatchObject({ spec: 'chara_card_v3', spec_version: '3.0', data: { ...source.data, description: 'Edited V3 description' } });
+        expect(exported).toMatchObject({ spec: 'chara_card_v2', spec_version: '2.0', data: { description: 'Edited V3 description', nickname: source.data.nickname, group_only_greetings: source.data.group_only_greetings } });
+        expect(exported.data).not.toHaveProperty('assets');
+        expect(exported.data).not.toHaveProperty('extensions.custom');
         expect(importCharacter(exported).description).toBe('Edited V3 description');
       }
     }
@@ -241,7 +246,7 @@ describe('alternate character greetings', () => {
     const source = spec === 'legacy' ? fields : { spec, spec_version: spec === 'chara_card_v3' ? '3.0' : '2.0', data: fields };
     const imported = importCharacter(source);
     expect(imported).toMatchObject({ alternate_greetings: fields.alternate_greetings });
-    const edited = characterSchema.parse({ ...imported, alternate_greetings: ['Edited greeting.'] });
+    const edited = libraryCharacterSchema.parse({ ...imported, alternate_greetings: ['Edited greeting.'] });
     expect(exportCharacter(edited).data).toMatchObject({ alternate_greetings: ['Edited greeting.'] });
     expect(exportCharacter({ ...edited, alternate_greetings: [] }).data).toMatchObject({ alternate_greetings: [] });
     expect(() => importCharacter({ ...fields, alternate_greetings: ['Valid', 42] })).toThrow();
@@ -329,7 +334,7 @@ describe('alternate character greetings', () => {
     } finally { store.close(); }
   });
 
-  it('preserves malformed old metadata on unrelated saves/exports until explicit correction', () => {
+  it('preserves malformed old metadata on unrelated saves and requires correction to export', () => {
     const store = new Store(':memory:');
     try {
       const characterId = store.saveLibrary(store.libraryRevision(), 'characters', card);
@@ -340,7 +345,7 @@ describe('alternate character greetings', () => {
       if (!saved) throw new Error('Missing legacy character');
       expect(saved.source).toEqual(old.source);
       const { id: _id, revision: _revision, ...fields } = saved;
-      expect(exportCharacter(fields).data).toMatchObject({ alternate_greetings: ['Valid text', 17], extensions: { retained: true } });
+      expect(() => exportCharacter(fields)).toThrow('before exporting');
       const create = () => store.createChat({ title: 'Invalid alternatives', targetInputTokens: 32_000, connectionId: null, promptId: 'default', characterId, personaId: null });
       expect(create).toThrow('Open the character editor');
       store.saveLibrary(store.libraryRevision(), 'characters', { ...fields, alternate_greetings: [] }, characterId);

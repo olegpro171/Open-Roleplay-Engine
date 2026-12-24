@@ -79,7 +79,11 @@ describe('foreign library imports', () => {
       expect(preview.diagnostics.map(d => d.field)).toEqual(['system_prompt', 'extensions.depth_prompt']);
       const result = store.importCard(preview.revision, randomUUID(), source);
       expect(result.diagnostics).toEqual(preview.diagnostics);
-      expect(store.libraries().characters[0].source).toEqual(source);
+      const saved = store.libraries().characters[0];
+      expect(saved.source).toEqual(source);
+      expect(saved).toMatchObject({ system_prompt: '', depth_prompt: { prompt: '' } });
+      const { id: _id, revision: _revision, ...editable } = saved;
+      expect(JSON.stringify(exportCharacter(editable))).not.toContain('Note');
     } finally { store.close(); }
   });
 
