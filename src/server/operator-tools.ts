@@ -11,6 +11,7 @@ import { transcriptQuerySchema } from '../shared/transcript.js';
 import { compactRead, detailInput, libraryResult, providerResult, type OperatorWrite } from './operator-output.js';
 import { message } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
+import { operatorCardUpload } from './operator-cards.js';
 import { patchRecord } from './operator-library.js';
 import type { LocalCommand } from './operator-local.js';
 import { additionalPermissions, operatorGroups, type Action } from './operator-actions.js';
@@ -216,10 +217,12 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
           const { detail, ...options } = input;
           fields = action === 'memory' ? { ...z.strictObject({}).parse(options), detail: 'memory' } : transcriptQuerySchema.parse(options);
         }
+        const card = operatorCardUpload(action, input);
+        const queryString = card ? query(card.fields) : spec.method === 'GET' ? query(fields) : '';
         const response = await host.execute({
-          Request: requestFor('/api' + route), method: spec.method, url: path + (spec.method === 'GET' ? query(fields) : ''),
+          Request: requestFor('/api' + route), method: spec.method, url: path + queryString,
           headers: { 'x-ore-epoch': epoch, prefer: 'return=minimal' },
-          ...(spec.method === 'GET' ? {} : { payload: JSON.stringify(body) }),
+          ...(spec.method === 'GET' ? {} : { payload: card?.payload ?? JSON.stringify(body) }),
         });
         if (response.statusCode >= 400) {
           host.record(action, 'failed');

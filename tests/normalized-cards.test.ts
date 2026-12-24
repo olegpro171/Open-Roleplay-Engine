@@ -46,6 +46,20 @@ describe('normalized character interchange', () => {
     expect(card.source).toEqual(raw);
   });
 
+  it('separates unsupported card envelopes from malformed embedded books before committing', () => {
+    const store = new Store(':memory:');
+    try {
+      const revision = store.libraryRevision();
+      const card = { spec: 'unrecognized', data: { name: 'Keeper' } };
+      const book = { spec: 'chara_card_v2', data: { name: 'Keeper', character_book: { spec: 'other' } } };
+      for (const [input, code] of [[card, 'invalid_card'], [book, 'invalid_lorebook']] as const) {
+        expect(() => store.previewCard(input)).toThrow(expect.objectContaining({ code }));
+        expect(() => store.importCard(revision, randomUUID(), input)).toThrow(expect.objectContaining({ code }));
+      }
+      expect(store.libraryRevision()).toBe(revision);
+    } finally { store.close(); }
+  });
+
   it('reports a root-only legacy book on a modern card and respects an explicit nested null', () => {
     const store = new Store(':memory:');
     try {

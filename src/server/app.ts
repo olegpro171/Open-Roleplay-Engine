@@ -15,7 +15,7 @@ import { editedPartSchema, turnEditCommandSchema } from '../shared/guidance.js';
 import { authorNoteStatusSchema } from '../shared/author-note.js';
 import { copyBranchSchema, deleteChatSchema, renameBranchSchema } from '../shared/branches.js';
 import { refreshContext } from '../core/context-refresh.js';
-import { diagnoseCommand, modelsCommand, prepareCommand, repairCommand, selectionCommand } from './command-schemas.js';
+import { binaryCardCommand, characterImportCommand, diagnoseCommand, modelsCommand, prepareCommand, repairCommand, selectionCommand } from './command-schemas.js';
 import { contextPresetSchema } from '../shared/context.js';
 import { memoryImpactTokenSchema } from '../shared/memory-cleanup.js';
 import { buildInfo } from './installation.js';
@@ -32,7 +32,7 @@ import { createReadStream } from 'node:fs';
 import { createHash, X509Certificate } from 'node:crypto';
 import { promptDiagnostics } from '../core/prompt-diagnostics.js';
 import { PictureProcessor, pictureAnalysis, pictureBytes, pictureDigest } from './pictures.js';
-import { pictureBase64Schema, pictureModeSchema, pictureBase64Limit } from '../shared/pictures.js';
+import { pictureBase64Schema, pictureBase64Limit } from '../shared/pictures.js';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import staticFiles from '@fastify/static';
@@ -90,28 +90,14 @@ import { faviconLinks, installIconLinks } from '../shared/favicon.js';
 import { ChatBehaviorSettings } from './chat-behavior.js';
 import { Languages } from './languages.js';
 import { dirname } from 'node:path';
-import { languageLimits, localeSchema, MessageError } from '../shared/localization.js';
-import { ImportValidationError } from '../core/import-validation.js';
+import { languageLimits, localeSchema } from '../shared/localization.js';
+import { ImportValidationError, parseImport } from '../core/import-validation.js';
 import { validationMessage } from '../shared/localization-validation.js';
 import { summaryFileBytes, summaryFileSchema, summaryImportCommandSchema, summaryUploadBytes } from '../shared/summary-file.js';
 import { portableDownloadFilename } from '../shared/downloads.js';
 
 const contentSecurityPolicy = (styleNonce?: string, startupScriptHash?: string) => `default-src 'self'; script-src 'self'${startupScriptHash ? ` 'sha256-${startupScriptHash}'` : ''}; style-src 'self'${styleNonce ? ` 'nonce-${styleNonce}'` : ''}; connect-src 'self'; img-src 'self' data: https: http:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
-function loreImport<T>(parse: () => T): T {
-  try { return parse(); }
-  catch (error) {
-    if (error instanceof ZodError || error instanceof AppError) throw error;
-    throw new AppError(400, 'invalid_lorebook', error instanceof MessageError ? error.localized : error instanceof Error ? error.message : message("errors.the_lorebook_could_not_be_read"));
-  }
-}
-
 const isBinaryUpload = (request: FastifyRequest) => request.headers['content-type'] === 'application/octet-stream';
-const characterImportCommand = z.object({ revision: revisionSchema, requestId: z.string().uuid().optional(), tagPolicy: tagPolicySchema.optional() });
-const binaryCardCommand = characterImportCommand.extend({
-  revision: z.string().regex(/^\d+$/).transform(Number).pipe(revisionSchema),
-  requestId: z.string().uuid(),
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
 const binaryRoutes = new Set(['/api/data/stages', '/api/library/characters/preview', '/api/library/import']);
 const sessionCommands = new Set(['/api/setup', '/api/login', '/api/logout']);
 function isApiMutation(method: string, route: string) {
@@ -210,7 +196,7 @@ export async function createApp(options: {
       ...command,
       headers: {
         ...command.headers, host: 'localhost', origin: legacyHttps ? 'https://localhost' : 'http://localhost',
-        ...(command.method === 'GET' ? {} : { 'content-type': 'application/json' }),
+        ...(command.method === 'GET' ? {} : { 'content-type': Buffer.isBuffer(command.payload) ? 'application/octet-stream' : 'application/json' }),
       },
     }),
   });
@@ -742,7 +728,7 @@ export async function createApp(options: {
     store.applyBuiltinPresets(revision, builtinCatalogToken, { id: 'default-context', legacyReset: true });
     coordinator.changed({ kind: 'library' }); return { ok: true };
   });
-  async function importCharacterCard(input: z.infer<typeof characterImportCommand> & { pictureMode?: z.infer<typeof pictureModeSchema> }, parsed: ReturnType<typeof readCharacterCardFile> & { digest?: string }) {
+  async function importCharacterCard(input: z.infer<typeof characterImportCommand>, parsed: ReturnType<typeof readCharacterCardFile> & { digest?: string }) {
     const requestId = input.requestId ?? randomUUID();
     const artwork = { mode: input.pictureMode ?? 'retain', digest: parsed.artwork ? parsed.digest ?? pictureDigest(parsed.artwork) : null };
     const replay = store.replayCard(requestId, parsed.value, input.tagPolicy ?? 'none', artwork);
@@ -777,12 +763,10 @@ export async function createApp(options: {
         return importCharacterCard(input, parsed);
       });
     }
-    const input = characterImportCommand.extend({ kind: z.enum(['personas', 'characters']), pictureMode: pictureModeSchema.optional(), base64: pictureBase64Schema }).strict().parse(request.body);
+    const input = characterImportCommand.extend({ kind: z.enum(['personas', 'characters']), base64: pictureBase64Schema }).strict().parse(request.body);
     if (input.kind === 'characters') return importCharacterCard(input, readCharacterCardFile(input.base64));
     const value = readCardFile(input.base64);
-    let items;
-    try { items = importPersonas(value); }
-    catch (error) { if (error instanceof ZodError || error instanceof AppError) throw error; throw new AppError(400, 'invalid_card', error instanceof MessageError ? error.localized : error instanceof Error ? error.message : message("errors.invalid_card")); }
+    const items = parseImport('card', () => importPersonas(value));
     const ids = store.importLibrary(input.revision, input.kind, items); coordinator.changed({ kind: 'library' }); return { ids };
   });
   async function reviewCharacterCard(parsed: ReturnType<typeof readCharacterCardFile>, reply: FastifyReply) {
@@ -879,7 +863,7 @@ export async function createApp(options: {
   });
   app.post('/api/library/lorebooks/preview', { bodyLimit: 5_100_000 }, async request => {
     const { value } = z.object({ value: z.unknown() }).strict().parse(request.body);
-    return loreImport(() => importLorebook(value, randomUUID));
+    return parseImport('lorebook', () => importLorebook(value, randomUUID));
   });
   app.post('/api/library/lorebooks/import', { bodyLimit: 5_100_000 }, async request => {
     const input = z.object({ revision: revisionSchema, requestId: z.string().uuid(), value: z.unknown() }).strict().parse(request.body);

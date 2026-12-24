@@ -9,8 +9,7 @@ import { pictureLimits } from '../shared/pictures.js';
 import { assertCharacterSourceDepth } from '../core/cards.js';
 import { pngSignature } from './picture-input.js';
 
-const { pngBytes, jsonBytes, embeddedBytes } = characterCardLimits;
-const legacyJsonBytes = 2_000_000;
+const { pngBytes, jsonBytes, embeddedBytes, legacyJsonBytes } = characterCardLimits;
 const cardSizeError = (limit: number) => new AppError(413, 'card_too_large', message('errors.card_files_are_limited_to_mb', { value: String(limit / 1_000_000) }));
 export function readCardFile(base64: string): unknown {
   return readBase64Card(base64, legacyJsonBytes).value;
@@ -94,14 +93,14 @@ function readCardBytes(bytes: Buffer): { value: unknown; artwork?: Buffer; diagn
     let chunks = 0;
     for (let offset = 8; offset + 12 <= bytes.length;) {
       if (++chunks > 20_000) throw new AppError(400, 'card_chunk_limit', message("errors.this_png_has_too_many_chunks_export_a"));
-      const size = bytes.readUInt32BE(offset), type = bytes.toString('ascii', offset + 4, offset + 8);
+      const size = bytes.readUInt32BE(offset), type = bytes.toString('latin1', offset + 4, offset + 8);
       if (offset + 12 + size > bytes.length) throw new AppError(400, 'invalid_png', message("errors.the_png_card_is_truncated"));
       if (['tEXt', 'zTXt', 'iTXt'].includes(type)) {
         const chunk = bytes.subarray(offset + 8, offset + 8 + size);
         // PNG keywords are at most 79 bytes. Never scan/convert compressed artwork
         // or a whole malformed text payload merely to discover its keyword.
         const zero = chunk.subarray(0, 80).indexOf(0);
-        const keyword = zero < 0 ? '' : chunk.toString('ascii', 0, zero);
+        const keyword = zero < 0 ? '' : chunk.toString('latin1', 0, zero).toLowerCase();
         if (['chara', 'ccv3'].includes(keyword)) {
           if (chunk.length > embeddedBytes) throw new AppError(400, 'card_metadata_too_large', message("errors.embedded_metadata_text_is_limited_to_2_mb"));
           // Compare encoded records in place. Never inflate or parse unselected copies.
@@ -128,7 +127,11 @@ function readCardBytes(bytes: Buffer): { value: unknown; artwork?: Buffer; diagn
           else if (compressed !== 0) throw new Error();
         }
         if (payload.length > embeddedBytes) throw new Error();
-        const decoded = Buffer.from(payload.toString('ascii'), 'base64');
+        // Node's permissive decoder otherwise discards invalid bytes and
+        // ASCII decoding masks the high bit of the input.
+        const encoded = payload.toString('latin1').replace(/[ \t\r\n]/g, '');
+        if (!/^[a-zA-Z0-9+/_-]*={0,2}$/.test(encoded) || encoded.length % 4 === 1) throw new Error();
+        const decoded = Buffer.from(encoded, 'base64');
         if (decoded.length > embeddedBytes) throw new Error();
         json = new TextDecoder('utf-8', { fatal: true }).decode(decoded);
       } catch { throw new AppError(400, 'invalid_png', message("errors.the_embedded_character_data_could_not_be_decoded")); }

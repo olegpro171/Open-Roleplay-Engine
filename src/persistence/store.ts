@@ -28,7 +28,8 @@ import { upgradeSingleBranches } from './branch-upgrade.js';
 import { recordFailedUpgrade, retrySnapshot, savePreUpgradeSnapshot } from './schema-backup.js';
 import { databaseSchemaVersion } from '../shared/build-info.js';
 import { AppError } from '../core/errors.js';
-import { MessageError, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
+import { parseImport } from '../core/import-validation.js';
+import { outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { replaceNameMacros } from '../core/prompt.js';
 import { connectionRecordSchema, connectionSettings, savedRegenerateCommandSchema, savedImpersonateCommandSchema, type ChatSettings, type ChatSnapshot, type EngineSnapshot, type GenerationPage, type NumberedGenerationPage, type Connection, type ConnectionRecord, type Generation, type GenerationStatus, type RequestPreview, type RegenerationOptions, type ResponseVariant, type TokenUsage, type Turn } from '../shared/contracts.js';
 import { impersonationView } from '../core/impersonation.js';
@@ -71,14 +72,6 @@ import type { ContextState } from '../shared/context.js';
 import { tokenTailTurns } from '../core/memory-tail.js';
 import { changedMemoryShape, resizedMemoryLayout, shortenedMemoryLayout } from '../core/memory-layout.js';
 import { assertMemoryImpact, memoryCleanupImpact, type MemoryLayoutReview } from './memory-layout-review.js';
-
-function parseImport<T>(parse: () => T): T {
-  try { return parse(); }
-  catch (error) {
-    if (error instanceof z.ZodError || error instanceof AppError) throw error;
-    throw new AppError(400, 'invalid_lorebook', error instanceof MessageError ? error.localized : error instanceof Error ? error.message : message("errors.the_imported_lorebook_could_not_be_read"));
-  }
-}
 
 const initialSettings: ChatSettings = {
   title: 'A new story', instructions: defaultInstructions,
@@ -1096,7 +1089,7 @@ export class Store {
     })();
   }
   importBook(expected: number, requestId: string, value: unknown) {
-    const preview = parseImport(() => importLorebook(value, randomUUID));
+    const preview = parseImport('lorebook', () => importLorebook(value, randomUUID));
     const resultSchema = z.object({ id: z.string(), diagnostics: z.array(loreDiagnosticSchema) });
     return this.loreCommand(expected, requestId, { kind: 'lorebook', value }, value => resultSchema.parse(value), () => {
       const id = this.saveLibrary(this.libraryRevision(), 'lorebooks', preview.book);
@@ -1110,11 +1103,11 @@ export class Store {
   }
   private analyzeCard(value: unknown) {
     assertCharacterSourceDepth(value);
-    const { card, notices } = parseImport(() => analyzeCharacter(value));
+    const { card, notices } = parseImport('card', () => analyzeCharacter(value));
     checkCharacterRecordSize(card);
     const raw = card.source ?? {};
     const { book: embedded } = embeddedCharacterBook(raw);
-    const book = embedded == null ? null : parseImport(() => importCharacterLorebook(embedded, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
+    const book = embedded == null ? null : parseImport('lorebook', () => importCharacterLorebook(embedded, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
     return { card, book, tags: readEmbeddedTags(raw), notices };
   }
   previewCard(value: unknown, fileNotices: LoreDiagnostic[] = []): CharacterImportReview {
@@ -1188,7 +1181,7 @@ export class Store {
       const raw = card.source ?? {};
       const { book } = embeddedCharacterBook(raw);
       if (book == null) throw new AppError(422, 'no_embedded_book', message("errors.this_character_has_no_preserved_embedded_lorebook"));
-      const preview = parseImport(() => importCharacterLorebook(book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
+      const preview = parseImport('lorebook', () => importCharacterLorebook(book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
       const bookId = this.saveLibrary(this.libraryRevision(), 'lorebooks', preview.book);
       this.saveLibrary(this.libraryRevision(), 'characters', { ...card, lorebookId: bookId }, characterId);
       return { bookId, diagnostics: this.savedLoreDiagnostics(preview, bookId) };

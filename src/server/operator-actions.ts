@@ -4,6 +4,7 @@ import { authorNoteStatusSchema } from '../shared/author-note.js';
 import { dataCommandSchema } from '../shared/backups.js';
 import { analysisInput, compareInput, loreInput } from './operator-inspection.js';
 import { libraryFilter, detailInput } from './operator-output.js';
+import { previewCardCommand, operatorCardCommand } from './operator-cards.js';
 import { readActions } from './operator-reads.js';
 import { waitSchema } from './operator-wait.js';
 import { libraryActions } from './operator-library.js';
@@ -90,7 +91,7 @@ export const operatorGroups: Record<string, Group> = {
       cache_statistics: read(library + '/connections/:id/cache-statistics'),
       character_picture: read(library + '/characters/:id/picture/:key/:kind', 'Use the character id and picture key from library with input {kind:"characterPictures"}. Pass kind thumbnail, preview or original.'),
       preview_picture: post('/pictures/preview', '{base64}'),
-      preview_card: post(library + '/characters/preview', '{base64}'),
+      preview_card: post(library + '/characters/preview', previewCardCommand),
       preview_lorebook: post(library + '/lorebooks/preview', '{value} with parsed JSON'),
       export_record: read(library + '/:kind/:id/export'),
       export_connection: post(library + '/connections/:id/export', protectedFilePasswordSchema),
@@ -130,7 +131,7 @@ export const operatorGroups: Record<string, Group> = {
       duplicate_character: post(library + '/characters/:id/duplicate', revision),
       duplicate_connection: post(library + '/connections/:id/duplicate', revision, ['connections']),
       import_connection: post(library + '/connections/import', connectionImportSchema, ['connections']),
-      import_card: post(library + '/import', '{revision,kind:"characters"|"personas",base64,requestId?,tagPolicy?:"all"|"existing"|"none",pictureMode?:"retain"|"none"}'),
+      import_card: post(library + '/import', operatorCardCommand),
       import_lorebook: post(library + '/lorebooks/import', '{revision,requestId,value} with parsed JSON'),
       extract_lorebook: post(library + '/characters/:id/extract', retrySchema),
       import_context: post(library + '/contexts/import', '{revision,data} with context preset data'),

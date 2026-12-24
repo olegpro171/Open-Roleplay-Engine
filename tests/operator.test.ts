@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { z } from 'zod';
 import { createApp } from '../src/server/app.js';
 import { importConnection } from '../src/server/connection-files.js';
-import { cardPng, quadrantPicture } from './support/pictures.js';
+import { cardPng, padCardPng, quadrantPicture } from './support/pictures.js';
 import { operatorHistoryLimit, operatorStatusSchema, standardOperatorPermissions, type OperatorPermissions } from '../src/shared/operator.js';
 import { connectOperator } from './support/operator.js';
 
@@ -283,6 +283,39 @@ test('a client can import its own character card and inspect the saved image wit
     revision: revision.parse(pictures.value).revision, picture: { mode: 'remove' } } };
   expect(await call('ore_edit', remove)).toMatchObject({ isError: true, value: { missing: ['delete'] } });
 });
+
+test('MCP uses the reviewed binary card path for large files, permissions and exact retries', async () => {
+  const { call } = await connect({ edit: false });
+  const data = { name: 'Keeper', character_book: { entries: [
+    { keys: ['ship'], enabled: true, content: 'Harbor', insertion_order: 0, position: 2 },
+    { keys: [], enabled: true, content: 'Mystery', insertion_order: 1, position: '10' },
+  ] } };
+  const bytes = padCardPng(cardPng(await quadrantPicture(), { spec: 'chara_card_v2', data }), 10_500_000);
+  const base64 = bytes.toString('base64');
+  const preview = await call('ore_read', { action: 'preview_card', input: { base64 } });
+  expect(preview.isError, JSON.stringify(preview.value).slice(0, 250)).toBe(false);
+  const { revision: rev, digest } = revision.extend({ digest: z.string().length(64) }).parse(preview.value);
+  expect(preview.value).toMatchObject({ book: { entries: 2 }, picture: { status: 'ready' },
+    diagnostics: expect.arrayContaining([expect.objectContaining({ code: 'unsupported_position' })]) });
+  const input = { revision: rev, requestId: randomUUID(), kind: 'characters', base64, digest };
+  const action = 'import_card';
+  expect(await call('ore_edit', { action, input })).toMatchObject({ isError: true, value: { code: 'permission_denied' } });
+  await configure({ edit: true });
+  expect(await call('ore_edit', { action, input: { ...input, base64: Buffer.from('{"name":"Other"}').toString('base64') } }))
+    .toMatchObject({ isError: true, value: { code: 'card_file_changed' } });
+  const result = await call('ore_edit', { action, input });
+  expect(result.value).toMatchObject({ books: [{ entries: 2 }], picture: { saved: true } });
+  const { ids: [id], books: [{ id: bookId }] } = z.object({ ids: z.array(z.string()), books: z.array(identity) }).parse(result.value);
+  expect((await call('ore_edit', { action, input })).value).toMatchObject({ ids: [id], books: [{ id: bookId }] });
+  const exported = await call('ore_read', { action: 'export_record', kind: 'characters', id });
+  expect(exported.value).toMatchObject({ spec: 'chara_card_v2', data: { character_book: { entries: [
+    { enabled: true, extensions: { position: 2 } }, { enabled: false, extensions: { ore: { placement: 'unplaced' } } },
+  ] } } });
+  const json = Buffer.from(JSON.stringify({ name: 'Large JSON', extra: 'x'.repeat(2_000_000) }));
+  expect((await call('ore_read', { action: 'preview_card', input: { base64: json.toString('base64') } })).value)
+    .toMatchObject({ name: 'Large JSON', digest: expect.any(String) });
+  expect((await call('ore_read', { action: 'preview_card', input: { base64: 'not base64' } })).isError).toBe(true);
+}, 30_000);
 
 test('large results page without another command, and a wipe invalidates old cursors and stale writes', async () => {
   const { call } = await connect({ delete: true });

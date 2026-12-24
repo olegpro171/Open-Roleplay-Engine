@@ -66,6 +66,21 @@ it('keeps whole PNG artwork, JSON bytes and expanded/base64 metadata limits inde
   expect(() => readCharacterCardFile(excessiveChunks.toString('base64'))).toThrow('too many chunks');
 }, 15000);
 
+it('matches SillyTavern PNG keywords case-insensitively without merging records or silently changing base64', async () => {
+  const image = await quadrantPicture();
+  const chosen = cardPng(cardPng(image, { name: 'Legacy' }), source, 'CCV3');
+  const parsed = readCharacterCardFile(cardPng(chosen, { name: 'Other' }, 'ccv3').toString('base64'));
+  expect(parsed.value).toEqual(source);
+  expect(parsed.diagnostics).toMatchObject([{ code: 'duplicate_card_metadata' }]);
+  const text = Buffer.from(JSON.stringify(source)).toString('base64');
+  const read = (payload: string) => readCharacterCardFile(Buffer.concat([
+    image.subarray(0, -12), pngChunk('tEXt', Buffer.from(payload, 'latin1')), image.subarray(-12),
+  ]).toString('base64'));
+  expect(read('Chara\0' + text.slice(0, 8) + '\r\n' + text.slice(8)).value).toEqual(source);
+  expect(() => read('chara\0!' + text)).toThrow(expect.objectContaining({ code: 'invalid_png' }));
+  expect(() => read('\xe3hara\0' + text)).toThrow(expect.objectContaining({ code: 'missing_card' }));
+});
+
 it('bounds raw uploads by signature and releases partial or stopped reads', async () => {
   const shutdown = new AbortController();
   const image = cardPng(await quadrantPicture(), source);

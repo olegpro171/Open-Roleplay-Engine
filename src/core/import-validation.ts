@@ -1,7 +1,16 @@
 import { z } from 'zod';
-import { localizedMessageSchema, message, type LocalizedMessage } from '../shared/localization.js';
+import { localizedMessageSchema, message, MessageError, type LocalizedMessage } from '../shared/localization.js';
 import { validationMessage } from '../shared/localization-validation.js';
 import { AppError } from './errors.js';
+
+export function parseImport<T>(kind: 'card' | 'lorebook', parse: () => T): T {
+  try { return parse(); }
+  catch (error) {
+    if (error instanceof z.ZodError || error instanceof AppError) throw error;
+    const fallback = kind === 'card' ? 'errors.invalid_card' : 'errors.the_imported_lorebook_could_not_be_read';
+    throw new AppError(400, 'invalid_' + kind, error instanceof MessageError ? error.localized : message(fallback));
+  }
+}
 
 type ImportIssue = { path: string; location?: LocalizedMessage; localized: LocalizedMessage };
 

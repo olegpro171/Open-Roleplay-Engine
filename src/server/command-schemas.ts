@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { pictureModeSchema } from '../shared/pictures.js';
+import { tagPolicySchema } from '../shared/tags.js';
 import { summaryRetrySchema } from '../shared/context.js';
 import { connectionSchema, retrySchema, revisionSchema, saveSettingsSchema } from '../shared/contracts.js';
 import { editSelectionsSchema } from '../shared/library.js';
@@ -18,3 +20,10 @@ export const prepareCommand = retrySchema.extend({
 export const repairCommand = retrySchema.extend({
   action: z.enum(['approve', 'regenerate', 'close']), text: z.string().max(1_000_000).optional(),
 });
+
+export const characterImportCommand = z.strictObject({ revision: revisionSchema, requestId: z.string().uuid().optional(), tagPolicy: tagPolicySchema.optional(), pictureMode: pictureModeSchema.optional() });
+export const binaryCardCommand = characterImportCommand.extend({
+  revision: z.string().regex(/^\d+$/).transform(Number).pipe(revisionSchema),
+  requestId: z.string().uuid(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
