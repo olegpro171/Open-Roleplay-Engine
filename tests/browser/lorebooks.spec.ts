@@ -385,6 +385,15 @@ test('reviews an archived book before extraction and replays an uncertain acknow
   await inspectExchange(page, 'extract', confirmation);
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
   expect((await library(page)).lorebooks).toEqual(before.lorebooks);
+  await extract.click();
+  await expect(confirmation).toBeVisible();
+  await command(page, '/api/library/tags', { revision: (await library(page)).revision, name: 'change-during-extraction' });
+  const conflict = page.getByRole('dialog', { name: 'Warning', exact: true });
+  await expect(conflict).toContainText('The library changed');
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await conflict.getByRole('button', { name: /Use current text and tags/ }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  expect((await library(page)).lorebooks).toEqual(before.lorebooks);
   const commands: unknown[] = [];
   await page.route('**/api/library/characters/' + card.id + '/extract', async route => {
     if (route.request().method() === 'POST') {

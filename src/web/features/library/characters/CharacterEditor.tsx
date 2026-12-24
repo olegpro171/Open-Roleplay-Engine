@@ -70,7 +70,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const stale = revision !== library.revision;
-  const extraction = useBookExtraction(initial.id, revision, run, extracted);
+  const extraction = useBookExtraction(initial.id, stale ? null : revision, run, extracted);
   const draftControlsDisabled = busy || pending || uncertain !== null || extraction.retry !== null;
   const greetings = readCharacterAlternateGreetings(data);
   const alternatives = greetings.success ? greetings.data : [];
@@ -148,7 +148,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     numberDraft.set('characterDepth', undefined);
     setBaselinePicture(savedPicture); setRevision(library.revision); setEmbedded(null); setError('');
   }
-  const embeddedBook = embeddedCharacterBook(initial.data.source ?? {}).book != null;
+  const embeddedBook = embeddedCharacterBook(data.source ?? {}).book != null;
   const openingsId = `${formId}-openings`;
   const alternativesId = `${formId}-alternatives`;
   const alternativesHelpId = `${formId}-alternatives-help`;

@@ -10,10 +10,12 @@ import { BookImportDetails } from '../BookImportDetails';
 
 type Extraction = { requestId: string; revision: number };
 
-export function useBookExtraction(id: string | undefined, revision: number, run: RunCommand, extracted: (bookId: string) => void) {
+export function useBookExtraction(id: string | undefined, revision: number | null, run: RunCommand, extracted: (bookId: string) => void) {
   const [pending, setPending] = useState<Extraction | null>(null);
   const current = useRef<string | undefined>(undefined);
-  const confirm = useConfirmation(id);
+  // An external edit invalidates the review, but an already submitted
+  // command must remain available for receipt reconciliation.
+  const confirm = useConfirmation(revision === null ? null : `${id}:${revision}`);
   useLayoutEffect(() => {
     current.current = id;
     return () => { current.current = undefined; };
@@ -44,7 +46,7 @@ export function useBookExtraction(id: string | undefined, revision: number, run:
   }
 
   async function review() {
-    if (!id || current.current !== id || pending) return;
+    if (!id || revision === null || current.current !== id || pending) return;
     let plan: ExtractionReview | undefined;
     const ok = await run(async () => { plan = await api<ExtractionReview>(path); });
     // A changed revision is handled by the same editor reconciliation as an
