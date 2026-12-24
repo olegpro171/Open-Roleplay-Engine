@@ -1,4 +1,1917 @@
 {
-  "phrases": [],
-  "checks": []
+  "phrases": [
+    {
+      "topic": "overview",
+      "audience": "shared",
+      "en": [
+        "how ORE works",
+        "getting started",
+        "what is roleplay",
+        "what is a chat",
+        "what can I do here"
+      ]
+    },
+    {
+      "topic": "where-to-write",
+      "audience": "shared",
+      "en": [
+        "where to put information",
+        "what goes where",
+        "where do I write",
+        "which field to use",
+        "card or lorebook",
+        "author note or memory",
+        "where to store a plot",
+        "where should the plot go",
+        "organize my story notes",
+        "where to record events",
+        "story timeline",
+        "lorebook or author's note",
+        "author's note or lorebook"
+      ]
+    },
+    {
+      "topic": "story-planning",
+      "audience": "shared",
+      "en": [
+        "plot outline",
+        "plan a plot",
+        "build a story arc",
+        "long roleplay",
+        "write a storyline",
+        "plan a campaign",
+        "hidden plot",
+        "future chapters",
+        "GM notes",
+        "NPC motives",
+        "create a long story",
+        "world building",
+        "plan a lie",
+        "character must lie",
+        "plot ideas",
+        "long storyline",
+        "plan a mystery",
+        "make a plot",
+        "interesting plot"
+      ]
+    },
+    {
+      "topic": "story-stewardship",
+      "audience": "shared",
+      "en": [
+        "manage the story for me",
+        "keep the plot updated",
+        "be my game master",
+        "maintain the story",
+        "ongoing story management",
+        "review the arc",
+        "switch arcs",
+        "manage the lorebook",
+        "GM without spoilers",
+        "run a campaign",
+        "check the plot against the story"
+      ]
+    },
+    {
+      "topic": "story-stalled",
+      "audience": "shared",
+      "en": [
+        "plot stalled",
+        "story stuck",
+        "story isn't moving",
+        "nothing happens",
+        "nothing is happening",
+        "how to move the plot forward",
+        "no progress",
+        "nobody takes initiative",
+        "slow pacing",
+        "endless training",
+        "another errand",
+        "speed up the game",
+        "make something happen",
+        "pacing problems"
+      ]
+    },
+    {
+      "topic": "repeated-scenes",
+      "audience": "shared",
+      "en": [
+        "model repeats itself",
+        "model keeps repeating itself",
+        "same scene again",
+        "keeps saying the same thing",
+        "we already did this",
+        "repetitive replies",
+        "one gesture every turn",
+        "same answer every time",
+        "keeps trying to buy",
+        "keeps doing it again",
+        "another dinner"
+      ]
+    },
+    {
+      "topic": "forgotten-events",
+      "audience": "shared",
+      "en": [
+        "character forgot",
+        "character forgets things",
+        "doesn't remember",
+        "doesn't remember me",
+        "forgot a promise",
+        "forgot what happened",
+        "lost track of the story",
+        "forgot my hair color",
+        "missing event",
+        "continuity mistake",
+        "lost an important detail",
+        "forgot what we discussed"
+      ]
+    },
+    {
+      "topic": "character-knowledge",
+      "audience": "shared",
+      "en": [
+        "how did she know",
+        "character knows too much",
+        "metagaming",
+        "unexplained knowledge",
+        "who knows what",
+        "spoiler in a suggestion",
+        "lying or confused",
+        "out of character",
+        "secret leaked",
+        "knowledge from a different response variant",
+        "only said that in a different response",
+        "knows something from another variant"
+      ]
+    },
+    {
+      "topic": "player-agency",
+      "audience": "shared",
+      "en": [
+        "speaks for me",
+        "writes my actions",
+        "plays my character",
+        "decides for me",
+        "time to react",
+        "I want to choose",
+        "skips my turn",
+        "what can I do next",
+        "my choices don't matter",
+        "deciding how I feel",
+        "writes my feelings",
+        "takes over my character",
+        "makes my decisions"
+      ]
+    },
+    {
+      "topic": "prompt-testing",
+      "audience": "shared",
+      "en": [
+        "compare prompts",
+        "test a preset",
+        "A B test",
+        "check if instructions work",
+        "regression in style",
+        "compare prompt versions"
+      ]
+    },
+    {
+      "topic": "chats",
+      "audience": "shared",
+      "en": [
+        "new roleplay",
+        "first chat",
+        "start a story",
+        "create a chat",
+        "reopen chat",
+        "switch participants",
+        "change character"
+      ]
+    },
+    {
+      "topic": "connections",
+      "audience": "shared",
+      "en": [
+        "API key",
+        "base URL",
+        "model identifier",
+        "ChatGPT plan",
+        "use my subscription",
+        "sign in with ChatGPT",
+        "change the model",
+        "provider error",
+        "usage limit",
+        "export a connection"
+      ]
+    },
+    {
+      "topic": "branches",
+      "audience": "shared",
+      "en": [
+        "alternate ending",
+        "alternate timeline",
+        "fork story",
+        "duplicate branch",
+        "replay a scene",
+        "find old messages",
+        "search text",
+        "whole word",
+        "copy branch"
+      ]
+    },
+    {
+      "topic": "turns",
+      "audience": "shared",
+      "en": [
+        "manual turn",
+        "add a variant",
+        "write a response myself",
+        "change a swipe",
+        "unsent draft",
+        "edit a message",
+        "undo edit",
+        "delete last turn"
+      ]
+    },
+    {
+      "topic": "generation",
+      "audience": "shared",
+      "en": [
+        "retry pending turn",
+        "regenerate with instructions",
+        "previous swipes",
+        "continue reply",
+        "generate opening",
+        "write for me",
+        "player suggestion",
+        "stopped generating",
+        "retry failed reply",
+        "cancel generation"
+      ]
+    },
+    {
+      "topic": "prompts",
+      "audience": "shared",
+      "en": [
+        "system prompt",
+        "prompt order",
+        "markers",
+        "macros",
+        "writing style",
+        "model ignores instructions",
+        "point of view",
+        "prompt blocks",
+        "impersonation instruction",
+        "prompt markers",
+        "how markers work",
+        "source markers"
+      ]
+    },
+    {
+      "topic": "lorebooks",
+      "audience": "shared",
+      "en": [
+        "lore missing",
+        "entry not triggered",
+        "lorebook doesn't activate",
+        "world info",
+        "constant entry",
+        "keyword matching",
+        "scan depth",
+        "lore cap",
+        "regex",
+        "placement",
+        "recursion",
+        "rules of the world",
+        "world rules"
+      ]
+    },
+    {
+      "topic": "characters",
+      "audience": "shared",
+      "en": [
+        "character sheet",
+        "create a character",
+        "import a card",
+        "character personality",
+        "first message",
+        "greeting variants",
+        "depth prompt",
+        "greetings",
+        "different greetings",
+        "alternate greetings",
+        "honest character",
+        "write a backstory"
+      ]
+    },
+    {
+      "topic": "personas",
+      "audience": "shared",
+      "en": [
+        "player identity",
+        "my player character",
+        "my name",
+        "my abilities",
+        "who am I",
+        "SillyTavern persona"
+      ]
+    },
+    {
+      "topic": "tags",
+      "audience": "shared",
+      "en": [
+        "organize cards",
+        "tag catalog",
+        "filter characters",
+        "import tags"
+      ]
+    },
+    {
+      "topic": "pictures",
+      "audience": "shared",
+      "en": [
+        "portrait",
+        "avatar",
+        "crop",
+        "thumbnail",
+        "picture draft",
+        "character portrait"
+      ]
+    },
+    {
+      "topic": "pins",
+      "audience": "shared",
+      "en": [
+        "pin message",
+        "pin a turn",
+        "keep exact words",
+        "verbatim dialogue",
+        "keep the exact promise",
+        "unpin"
+      ]
+    },
+    {
+      "topic": "author-note",
+      "audience": "shared",
+      "en": [
+        "author note",
+        "temporary direction",
+        "focus this scene",
+        "depth zero",
+        "scene tone",
+        "branch note",
+        "note depth",
+        "depth of an author note",
+        "set note depth",
+        "where to set the author note"
+      ]
+    },
+    {
+      "topic": "guidance",
+      "audience": "shared",
+      "en": [
+        "learn from edits",
+        "learned preferences",
+        "automatic style guide",
+        "stop learning",
+        "undo guidance"
+      ]
+    },
+    {
+      "topic": "memory",
+      "audience": "shared",
+      "en": [
+        "how memory works",
+        "long chat",
+        "recent turns",
+        "maximum compression",
+        "fit input target",
+        "compression mode",
+        "memory preset",
+        "preparation retries",
+        "clear memory",
+        "summarizer",
+        "manage memory"
+      ]
+    },
+    {
+      "topic": "summaries",
+      "audience": "shared",
+      "en": [
+        "edit summary",
+        "wrong summary",
+        "active summaries",
+        "saved revision",
+        "summary layers",
+        "archived turns",
+        "export summaries",
+        "import summaries"
+      ]
+    },
+    {
+      "topic": "repair",
+      "audience": "shared",
+      "en": [
+        "stale memory",
+        "repair summaries",
+        "out of date",
+        "refusal filter",
+        "repair review",
+        "generation blocked by memory"
+      ]
+    },
+    {
+      "topic": "budgets",
+      "audience": "shared",
+      "en": [
+        "context window",
+        "too many tokens",
+        "input target",
+        "output reservation",
+        "context overflow",
+        "prompt too long",
+        "input won't fit"
+      ]
+    },
+    {
+      "topic": "cache",
+      "audience": "shared",
+      "en": [
+        "cache misses",
+        "cache hits",
+        "price forecast",
+        "cache discount",
+        "cost of a reply",
+        "expensive requests",
+        "cache first"
+      ]
+    },
+    {
+      "topic": "inspection",
+      "audience": "shared",
+      "en": [
+        "what does the model see",
+        "what did the model receive",
+        "see sent prompt",
+        "debug a reply",
+        "why did it say that",
+        "compare requests",
+        "request body",
+        "prompt preview"
+      ]
+    },
+    {
+      "topic": "library",
+      "audience": "shared",
+      "en": [
+        "shared library",
+        "duplicate a preset",
+        "copy a card",
+        "restore defaults",
+        "update standard presets",
+        "affected chats",
+        "shared settings"
+      ]
+    },
+    {
+      "topic": "transcripts",
+      "audience": "shared",
+      "en": [
+        "JSONL",
+        "import a chat",
+        "export dialogue",
+        "move chat from SillyTavern",
+        "transfer conversation"
+      ]
+    },
+    {
+      "topic": "appearance",
+      "audience": "shared",
+      "en": [
+        "text size",
+        "dialogue color",
+        "theme",
+        "inline image",
+        "show usage",
+        "speaker names"
+      ]
+    },
+    {
+      "topic": "settings",
+      "audience": "shared",
+      "en": [
+        "new chat defaults",
+        "preset language",
+        "keyboard shortcuts",
+        "send with Enter",
+        "bookmark"
+      ]
+    },
+    {
+      "topic": "operator",
+      "audience": "shared",
+      "en": [
+        "connect ChatGPT Desktop",
+        "MCP setup",
+        "agent permissions",
+        "agent access",
+        "read only",
+        "reconnect",
+        "transport closed",
+        "provider call permissions"
+      ]
+    },
+    {
+      "topic": "data",
+      "audience": "shared",
+      "en": [
+        "full backup",
+        "restore everything",
+        "wipe data",
+        "overwrite",
+        "backup password",
+        "save everything",
+        "back up data"
+      ]
+    },
+    {
+      "topic": "phone",
+      "audience": "shared",
+      "en": [
+        "phone access",
+        "LAN",
+        "Wi-Fi",
+        "QR code",
+        "Android",
+        "iPhone",
+        "certificate warning",
+        "cannot connect phone"
+      ]
+    },
+    {
+      "topic": "story-stewardship",
+      "audience": "operator",
+      "en": [
+        "audit active arc",
+        "maintain plot entries as agent"
+      ]
+    },
+    {
+      "topic": "inspection",
+      "audience": "operator",
+      "en": [
+        "compare saved generation and live preview",
+        "inspect historical attempt"
+      ]
+    },
+    {
+      "topic": "operator",
+      "audience": "operator",
+      "en": [
+        "recover uncertain command",
+        "check connector permissions"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "query": "Getting started with a roleplay",
+      "topic": "overview",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Getting started with a roleplay",
+      "topic": "overview",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I get started with ORE?",
+      "topic": "overview",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I get started with ORE?",
+      "topic": "overview",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I start a story?",
+      "topic": "chats",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I start a story?",
+      "topic": "chats",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I reopen my chat?",
+      "topic": "chats",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I reopen my chat?",
+      "topic": "chats",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Replay a scene for an alternate ending",
+      "topic": "branches",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Replay a scene for an alternate ending",
+      "topic": "branches",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Where can I find old messages?",
+      "topic": "branches",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Where can I find old messages?",
+      "topic": "branches",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I add a response variant by hand?",
+      "topic": "turns",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I add a response variant by hand?",
+      "topic": "turns",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Can I write a response myself?",
+      "topic": "turns",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Can I write a response myself?",
+      "topic": "turns",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Regenerate with instructions",
+      "topic": "generation",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Regenerate with instructions",
+      "topic": "generation",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Can you continue the reply?",
+      "topic": "generation",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Can you continue the reply?",
+      "topic": "generation",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I change the writing style?",
+      "topic": "prompts",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I change the writing style?",
+      "topic": "prompts",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do prompt markers work?",
+      "topic": "prompts",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do prompt markers work?",
+      "topic": "prompts",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Lorebook not working, check keyword matching",
+      "topic": "lorebooks",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Lorebook not working, check keyword matching",
+      "topic": "lorebooks",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why was my lorebook entry not triggered?",
+      "topic": "lorebooks",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why was my lorebook entry not triggered?",
+      "topic": "lorebooks",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I create a character sheet?",
+      "topic": "characters",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I create a character sheet?",
+      "topic": "characters",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I set up different greetings?",
+      "topic": "characters",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I set up different greetings?",
+      "topic": "characters",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Where do I define my player character's abilities?",
+      "topic": "personas",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Where do I define my player character's abilities?",
+      "topic": "personas",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I describe the character I play?",
+      "topic": "personas",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I describe the character I play?",
+      "topic": "personas",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I see the tag catalog?",
+      "topic": "tags",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I see the tag catalog?",
+      "topic": "tags",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How can I import tags?",
+      "topic": "tags",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How can I import tags?",
+      "topic": "tags",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Change a character portrait",
+      "topic": "pictures",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Change a character portrait",
+      "topic": "pictures",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Can I crop the portrait?",
+      "topic": "pictures",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Can I crop the portrait?",
+      "topic": "pictures",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Keep a conversation verbatim",
+      "topic": "pins",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Keep a conversation verbatim",
+      "topic": "pins",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I keep the exact words?",
+      "topic": "pins",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I keep the exact words?",
+      "topic": "pins",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Where do I set the depth of an author note?",
+      "topic": "author-note",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Where do I set the depth of an author note?",
+      "topic": "author-note",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I set the tone for one scene with an author note?",
+      "topic": "author-note",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I set the tone for one scene with an author note?",
+      "topic": "author-note",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Stop learning from my edits",
+      "topic": "guidance",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Stop learning from my edits",
+      "topic": "guidance",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Does ORE learn from edits?",
+      "topic": "guidance",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Does ORE learn from edits?",
+      "topic": "guidance",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do the memory modes work?",
+      "topic": "memory",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do the memory modes work?",
+      "topic": "memory",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Which memory mode fits a long chat?",
+      "topic": "memory",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Which memory mode fits a long chat?",
+      "topic": "memory",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Correct a wrong summary",
+      "topic": "summaries",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Correct a wrong summary",
+      "topic": "summaries",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I edit an active summary?",
+      "topic": "summaries",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I edit an active summary?",
+      "topic": "summaries",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Stale memory after editing a turn",
+      "topic": "repair",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Stale memory after editing a turn",
+      "topic": "repair",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why is my memory out of date?",
+      "topic": "repair",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why is my memory out of date?",
+      "topic": "repair",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Request exceeds the context window",
+      "topic": "budgets",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Request exceeds the context window",
+      "topic": "budgets",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why is the prompt too long?",
+      "topic": "budgets",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why is the prompt too long?",
+      "topic": "budgets",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Check cache hits and the cost of a reply",
+      "topic": "cache",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Check cache hits and the cost of a reply",
+      "topic": "cache",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why am I getting cache misses?",
+      "topic": "cache",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why am I getting cache misses?",
+      "topic": "cache",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Can I use my ChatGPT subscription?",
+      "topic": "connections",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Can I use my ChatGPT subscription?",
+      "topic": "connections",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Where do I enter my API key?",
+      "topic": "connections",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Where do I enter my API key?",
+      "topic": "connections",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "What did the model receive on the previous turn?",
+      "topic": "inspection",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "What did the model receive on the previous turn?",
+      "topic": "inspection",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Where do I see the sent prompt?",
+      "topic": "inspection",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Where do I see the sent prompt?",
+      "topic": "inspection",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Restore standard presets",
+      "topic": "library",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Restore standard presets",
+      "topic": "library",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I duplicate a preset?",
+      "topic": "library",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I duplicate a preset?",
+      "topic": "library",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I move a chat from SillyTavern?",
+      "topic": "transcripts",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I move a chat from SillyTavern?",
+      "topic": "transcripts",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Can I import a chat as JSONL?",
+      "topic": "transcripts",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Can I import a chat as JSONL?",
+      "topic": "transcripts",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Change text size in chat",
+      "topic": "appearance",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Change text size in chat",
+      "topic": "appearance",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Can I change the dialogue color?",
+      "topic": "appearance",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Can I change the dialogue color?",
+      "topic": "appearance",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I disable send with Enter?",
+      "topic": "settings",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I disable send with Enter?",
+      "topic": "settings",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I choose new chat defaults?",
+      "topic": "settings",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I choose new chat defaults?",
+      "topic": "settings",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I configure agent permissions?",
+      "topic": "operator",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I configure agent permissions?",
+      "topic": "operator",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Can I connect ChatGPT Desktop?",
+      "topic": "operator",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Can I connect ChatGPT Desktop?",
+      "topic": "operator",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I make a full backup?",
+      "topic": "data",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I make a full backup?",
+      "topic": "data",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I restore everything from a backup?",
+      "topic": "data",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I restore everything from a backup?",
+      "topic": "data",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Certificate warning on my phone",
+      "topic": "phone",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Certificate warning on my phone",
+      "topic": "phone",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why is my phone not connecting on Wi-Fi?",
+      "topic": "phone",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why is my phone not connecting on Wi-Fi?",
+      "topic": "phone",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Where should the plot go?",
+      "topic": "where-to-write",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Where should the plot go?",
+      "topic": "where-to-write",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Where should I put information about the plot?",
+      "topic": "where-to-write",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Where should I put information about the plot?",
+      "topic": "where-to-write",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I write a long storyline?",
+      "topic": "story-planning",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I write a long storyline?",
+      "topic": "story-planning",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I plan a story arc?",
+      "topic": "story-planning",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I plan a story arc?",
+      "topic": "story-planning",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Manage the story for me while I play",
+      "topic": "story-stewardship",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Manage the story for me while I play",
+      "topic": "story-stewardship",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Can you be my game master without spoilers?",
+      "topic": "story-stewardship",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Can you be my game master without spoilers?",
+      "topic": "story-stewardship",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Nothing is happening after several turns",
+      "topic": "story-stalled",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Nothing is happening after several turns",
+      "topic": "story-stalled",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "My story is stuck and nobody takes initiative",
+      "topic": "story-stalled",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "My story is stuck and nobody takes initiative",
+      "topic": "story-stalled",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "She keeps trying to buy a hat we already bought",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "She keeps trying to buy a hat we already bought",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "They are doing the same scene again",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "They are doing the same scene again",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "A character forgot a promise",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "A character forgot a promise",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why doesn't she remember the promise she made?",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why doesn't she remember the promise she made?",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How did he know if he wasn't there?",
+      "topic": "character-knowledge",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How did he know if he wasn't there?",
+      "topic": "character-knowledge",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How did she know my secret?",
+      "topic": "character-knowledge",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How did she know my secret?",
+      "topic": "character-knowledge",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "The model plays my character and decides for me",
+      "topic": "player-agency",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "The model plays my character and decides for me",
+      "topic": "player-agency",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "The model writes my actions and speaks for me",
+      "topic": "player-agency",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "The model writes my actions and speaks for me",
+      "topic": "player-agency",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Compare two prompt versions",
+      "topic": "prompt-testing",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Compare two prompt versions",
+      "topic": "prompt-testing",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I test a preset change?",
+      "topic": "prompt-testing",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I test a preset change?",
+      "topic": "prompt-testing",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I create a long roleplay?",
+      "topic": "story-planning",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I create a long roleplay?",
+      "topic": "story-planning",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Have an agent maintain the story",
+      "topic": "story-stewardship",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Have an agent maintain the story",
+      "topic": "story-stewardship",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Where do I put different types of information?",
+      "topic": "where-to-write",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Where do I put different types of information?",
+      "topic": "where-to-write",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why does my character forget past events?",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why does my character forget past events?",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "The model forgot what we discussed",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "The model forgot what we discussed",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "She doesn't remember our first meeting",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "She doesn't remember our first meeting",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why does the character forget things?",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why does the character forget things?",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why has the plot stopped moving?",
+      "topic": "story-stalled",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why has the plot stopped moving?",
+      "topic": "story-stalled",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How can I fix repetitive replies?",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How can I fix repetitive replies?",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "The model keeps repeating itself",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "The model keeps repeating itself",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Debug a reply with unexpected model behavior",
+      "topic": "inspection",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Debug a reply with unexpected model behavior",
+      "topic": "inspection",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "What does the model see?",
+      "topic": "inspection",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "What does the model see?",
+      "topic": "inspection",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I pin a message?",
+      "topic": "pins",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I pin a message?",
+      "topic": "pins",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Why doesn't the lorebook activate?",
+      "topic": "lorebooks",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Why doesn't the lorebook activate?",
+      "topic": "lorebooks",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Should I use a lorebook or an author's note?",
+      "topic": "where-to-write",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Should I use a lorebook or an author's note?",
+      "topic": "where-to-write",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "The plot isn't moving forward",
+      "topic": "story-stalled",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "The plot isn't moving forward",
+      "topic": "story-stalled",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Write for me",
+      "topic": "generation",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Write for me",
+      "topic": "generation",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "The character speaks for me",
+      "topic": "player-agency",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "The character speaks for me",
+      "topic": "player-agency",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "What is the author's note?",
+      "topic": "author-note",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "What is the author's note?",
+      "topic": "author-note",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Check the plot against the story and update the lorebook",
+      "topic": "story-stewardship",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Check the plot against the story and update the lorebook",
+      "topic": "story-stewardship",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "How do I copy a branch?",
+      "topic": "branches",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "How do I copy a branch?",
+      "topic": "branches",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "He only said that in a different response variant",
+      "topic": "character-knowledge",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "He only said that in a different response variant",
+      "topic": "character-knowledge",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "We already had dinner but she wants another dinner",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "We already had dinner but she wants another dinner",
+      "topic": "repeated-scenes",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "He doesn't remember that we met",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "He doesn't remember that we met",
+      "topic": "forgotten-events",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Where do I put the rules of the world?",
+      "topic": "lorebooks",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "Where do I put the rules of the world?",
+      "topic": "lorebooks",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "A character must lie for the plot",
+      "topic": "story-planning",
+      "top": 1,
+      "index": "mcp"
+    },
+    {
+      "query": "A character must lie for the plot",
+      "topic": "story-planning",
+      "top": 1,
+      "index": "guide"
+    },
+    {
+      "query": "Review the active arc",
+      "topic": "story-stewardship",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "Compare a saved generation and live preview",
+      "topic": "inspection",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "Check connector permissions",
+      "topic": "operator",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "I want you to manage my story as we play",
+      "topic": "story-stewardship",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "I want you to manage my story as we play",
+      "topic": "story-stewardship",
+      "index": "guide",
+      "top": 1
+    },
+    {
+      "query": "Plan a mystery across multiple arcs",
+      "topic": "story-planning",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "Plan a mystery across multiple arcs",
+      "topic": "story-planning",
+      "index": "guide",
+      "top": 1
+    },
+    {
+      "query": "Where do I write the plot?",
+      "topic": "where-to-write",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "Where do I write the plot?",
+      "topic": "where-to-write",
+      "index": "guide",
+      "top": 1
+    },
+    {
+      "query": "Where should I keep a long storyline?",
+      "topic": "story-planning",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "Where should I keep a long storyline?",
+      "topic": "story-planning",
+      "index": "guide",
+      "top": 1
+    },
+    {
+      "query": "The model takes over my character",
+      "topic": "player-agency",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "The model takes over my character",
+      "topic": "player-agency",
+      "index": "guide",
+      "top": 1
+    },
+    {
+      "query": "Why is the model deciding how I feel?",
+      "topic": "player-agency",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "Why is the model deciding how I feel?",
+      "topic": "player-agency",
+      "index": "guide",
+      "top": 1
+    },
+    {
+      "query": "How do I make a plot more interesting?",
+      "topic": "story-planning",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "How do I make a plot more interesting?",
+      "topic": "story-planning",
+      "index": "guide",
+      "top": 1
+    },
+    {
+      "query": "Why does she know other characters' thoughts?",
+      "topic": "character-knowledge",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "Why does she know other characters' thoughts?",
+      "topic": "character-knowledge",
+      "index": "guide",
+      "top": 1
+    },
+    {
+      "query": "We already did this last week",
+      "topic": "repeated-scenes",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "We already did this last week",
+      "topic": "repeated-scenes",
+      "index": "guide",
+      "top": 1
+    },
+    {
+      "query": "How do I manage memory?",
+      "topic": "memory",
+      "index": "mcp",
+      "top": 1
+    },
+    {
+      "query": "How do I manage memory?",
+      "topic": "memory",
+      "index": "guide",
+      "top": 1
+    }
+  ]
 }
