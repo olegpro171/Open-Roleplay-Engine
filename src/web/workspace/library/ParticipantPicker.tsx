@@ -6,6 +6,7 @@ import { locale, t, useLocale } from '../../localization/localization';
 import { popupInput } from '../../platform/input/popup-input';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
 import { PageSelector } from '../../ui/controls/PageSelector';
+import { DialogActions } from '../../ui/dialogs/DialogActions';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 import { PickerHeading, PickerSymbol } from '../../ui/dialogs/PickerParts';
 import { usePickerDialog } from '../../ui/dialogs/usePickerDialog';
@@ -17,11 +18,12 @@ import { ParticipantTags, RowTags } from './ParticipantTags';
 
 const pageSize = 50;
 
-export function ParticipantPicker({ kind, library, value, initialSearch, opener, select, close }: {
+export function ParticipantPicker({ kind, library, value, initialSearch, opener, required, select, close }: {
   kind: 'characters' | 'personas';
   library: LibrarySnapshot;
   value: string | null;
   initialSearch: string;
+  required: boolean;
   opener: HTMLButtonElement | null;
   select: (id: string | null) => void;
   close: () => void;
@@ -112,7 +114,7 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
       return;
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.participant-row, .participant-none'));
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.participant-row, .participant-none:enabled'));
     const index = buttons.findIndex(button => button === target);
     if (searching ? event.key !== 'ArrowDown' : index < 0) return;
     event.preventDefault();
@@ -169,13 +171,14 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
       {total > 1 && <PageSelector page={shown} total={total} groupLabel={t('search.results')} pageLabel={t('search.page')}
         selectionIdentity={JSON.stringify([query, filters])} choose={showPage} />}
       <footer className="participant-footer">
-        <button className="quiet participant-none" type="button" aria-current={value === null} onClick={() => select(null)}>
-          {value === null ? <Icon name="Check" /> : <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <g stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M6 6l12 12" /></g>
-          </svg>}
-          {t(character ? 'participants.none_character' : 'participants.none_persona')}
-        </button>
-        <button className="quiet" type="button" onClick={close}>{t('reasoning.close')}</button>
+        <DialogActions cancel={<button className="quiet" type="button" onClick={close}>{t('reasoning.close')}</button>}>
+          <button className="quiet participant-none" type="button" disabled={required && !value} aria-current={!required && value === null} onClick={() => select(null)}>
+            {!required && value === null ? <Icon name="Check" /> : <svg className="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <g stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M6 6l12 12" /></g>
+            </svg>}
+            {t(required ? 'participants.clear_selection' : character ? 'participants.none_character' : 'participants.none_persona')}
+          </button>
+        </DialogActions>
       </footer>
     </div>
   </ModalDialog>, document.body);

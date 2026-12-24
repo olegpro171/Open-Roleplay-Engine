@@ -1,7 +1,7 @@
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { LibraryCard } from '../../workspace/library/LibraryCard';
 import type { LibraryDestination, SetupLibrary } from '../../workspace/library/library-navigation';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { resolveChatDefaults, type ChatDefaultsStatus } from '../../../shared/chat-defaults';
 import type { LibrarySnapshot } from '../../../shared/library';
 import { ParticipantField, type ChatParticipantsValue } from '../../workspace/ChatParticipants';
@@ -14,8 +14,6 @@ import { useConfirmation } from '../../ui/dialogs/Confirmation';
 import { sortLibraryRecords } from '../../workspace/library/library-sorting';
 import { libraryLabel } from '../../localization/localization-labels';
 import { useCreateChat } from './useCreateChat';
-
-const compactLayoutQuery = '(max-width: 800px)';
 
 export type NewChatSelections = ChatParticipantsValue & { connectionId: string | null; promptId: string | null };
 export const emptyNewChatSelections: NewChatSelections = { characterId: null, personaId: null, connectionId: null, promptId: null };
@@ -33,19 +31,11 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
 }) {
   useLocale();
   const heading = useRef<HTMLHeadingElement>(null);
-  const scroller = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const scrollBeforeSelection = useRef<number | null>(null);
-  const [compact, setCompact] = useState(() => window.matchMedia(compactLayoutQuery).matches);
   const createChat = useCreateChat(run, openChat);
   const confirmStart = useConfirmation();
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
-  useEffect(() => {
-    const query = window.matchMedia(compactLayoutQuery);
-    const update = () => setCompact(query.matches);
-    query.addEventListener('change', update);
-    update();
-    return () => query.removeEventListener('change', update);
-  }, []);
   useLayoutEffect(() => {
     const position = scrollBeforeSelection.current;
     scrollBeforeSelection.current = null;
@@ -95,138 +85,109 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
 
   function renderParticipantPanel(kind: 'characters' | 'personas') {
     const isCharacter = kind === 'characters';
-    const title = t(isCharacter ? 'app.character' : 'libraries.persona');
     const headingId = isCharacter ? 'story-home-character' : 'story-home-persona';
     const participant = isCharacter ? character : persona;
     const canChoose = isCharacter ? library.characters.length > 1 : library.personas.length > 0;
-    const blocksChat = isCharacter && !participant;
-    const personaHint = !isCharacter && (compact || !participant)
-      ? t(compact ? 'story_home.persona_optional' : 'story_home.persona_help')
-      : null;
-    return <section key={kind} className={`story-home-panel story-home-participants${blocksChat ? ' blocks-chat' : ''}`} aria-labelledby={headingId}>
+    const createLabel = t(isCharacter ? 'story_home.create_character' : 'story_home.create_persona');
+    return <section className={`story-home-panel story-home-participants${isCharacter && !participant ? ' blocks-chat' : ''}`} aria-labelledby={headingId}>
       <header className="story-home-panel-heading">
-        <div>
-          <h2 id={headingId}>{title}</h2>
-          {personaHint && <small className="muted">{personaHint}</small>}
+        <div className="story-home-label">
+          <h2 id={headingId}>{t(isCharacter ? 'app.character' : 'libraries.persona')}</h2>
+          {!isCharacter && !participant && <small className="muted">{t('story_home.persona_optional')}</small>}
         </div>
-        {canChoose && <ParticipantField kind={kind} library={library} disabled={busy} value={participant?.id ?? null}
-          change={id => selectParticipant(isCharacter ? 'characterId' : 'personaId', id)} />}
-        {compact && !canChoose && !participant && <small className="muted story-home-participant-status">{t('character_editor.none_selected')}</small>}
+        {!participant && renderLibraryShortcut(kind)}
+        <div className="story-home-choice">
+          {canChoose && <ParticipantField kind={kind} newChat library={library} disabled={busy} value={participant?.id ?? null}
+            change={id => selectParticipant(isCharacter ? 'characterId' : 'personaId', id)} />}
+          <HomeCreateAction label={createLabel} compact={canChoose || !!participant} onClick={() => create(kind)} disabled={busy} />
+        </div>
+        {participant && renderLibraryShortcut(kind)}
       </header>
-      {participant
-        ? <LibraryCard title={participant} description={participant.description} heading="h3"
-          picture={isCharacter ? <PictureSquare url={picture?.thumbnailUrl} /> : undefined}
-          disabled={busy} open={() => openLibrary({ kind, id: participant.id, action: 'edit', returnTo: 'story' })} />
-        : isCharacter && <CharacterPreviewPlaceholder
-          description={compact ? undefined : t('story_home.no_character_selected')} />}
-      <div className="actions">
-        <HomeCreateAction label={t(isCharacter ? 'story_home.create_character' : 'story_home.create_persona')}
-          onClick={() => create(kind)} disabled={busy} />
-        {renderLibraryShortcut(kind)}
-      </div>
+      {participant && <LibraryCard title={participant} description={participant.description} heading="h3"
+        picture={isCharacter ? <PictureSquare url={picture?.thumbnailUrl} /> : undefined}
+        disabled={busy} open={() => openLibrary({ kind, id: participant.id, action: 'edit', returnTo: 'story' })} />}
     </section>;
   }
 
-  const createConnection = <HomeCreateAction label={t('story_home.create_connection')}
-    onClick={() => create('connections')} disabled={busy || !!connection} />;
-  const connectionHeading = t('libraries.connection');
-  const noConnection = t('story_home.no_connection_selected');
-  function renderSelection(kind: 'connections' | 'prompts', selected: { id: string; name: string } | undefined, detail: string) {
+  function renderDefault(kind: 'connections' | 'prompts', selected: { id: string; name: string } | undefined, detail: string) {
     const records: readonly { id: string; name: string }[] = library[kind];
-    if (selected && records.length === 1) return <p role="status" title={compact ? `${selected.name} — ${detail}` : undefined}>
-      <strong>{selected.name}</strong>{compact ? ' ' : <br />}<span className="muted">{detail}</span>
-    </p>;
     const isConnection = kind === 'connections';
-    return <div className="story-home-picker">
-      {records.length > 0 && <Dropdown aria-label={isConnection ? connectionHeading : t('story_home.prompt')} disabled={busy}
-        value={selected?.id ?? ''} options={sortLibraryRecords(records, kind, library.dates).map(item => ({ value: item.id, label: item.name }))}
-        onChange={id => chooseSelection(isConnection ? 'connectionId' : 'promptId', id)} />}
-      <small className="muted" title={detail}>{detail}</small>
-    </div>;
+    const headingId = isConnection ? 'story-home-connection' : 'story-home-prompt';
+    const title = t(isConnection ? 'libraries.connection' : 'story_home.prompt');
+    const emptyPrompts = !isConnection && !records.length;
+    let choice: ReactNode;
+    if (emptyPrompts) {
+      choice = <button type="button" className="secondary" disabled={busy} onClick={() => browse('prompts')}>
+        <Icon name="FolderOutline" />{t('story_home.open_prompts')}
+      </button>;
+    } else if (!records.length) {
+      choice = <HomeCreateAction label={t('story_home.create_connection')} onClick={() => create('connections')} disabled={busy} />;
+    } else if (selected && records.length === 1) {
+      choice = <p role="status" title={`${selected.name} — ${detail}`}><strong>{selected.name}</strong><small className="muted">{detail}</small></p>;
+    } else {
+      choice = <div className="story-home-picker">
+        <Dropdown aria-label={title} disabled={busy} value={selected?.id ?? ''}
+          placeholder={isConnection ? undefined : t('story_home.choose_prompt')}
+          options={sortLibraryRecords(records, kind, library.dates).map(item => ({ value: item.id, label: item.name }))}
+          onChange={id => chooseSelection(isConnection ? 'connectionId' : 'promptId', id)} />
+        {detail && <small className="muted">{detail}</small>}
+      </div>;
+    }
+    return <section className={`story-home-panel story-home-summary${selected ? '' : ' blocks-chat'}`} aria-labelledby={headingId}>
+      <header className="story-home-panel-heading">
+        <h2 id={headingId}>{title}</h2>
+        {!emptyPrompts && renderLibraryShortcut(kind)}
+      </header>
+      {choice}
+    </section>;
   }
 
-  const connectionSummary = connection && renderSelection('connections', connection, connection.model);
-  const defaultPanels = <div key="defaults" className="story-home-defaults">
-    <section className={`story-home-panel story-home-summary${connection ? '' : ' blocks-chat'}`} aria-labelledby="story-home-connection">
-      <div className="story-home-summary-content">
-        {compact ? <>
-          <h2 id="story-home-connection" className="story-home-connection-heading">
-            <span aria-hidden={!connection || undefined}>{connectionHeading}</span>
-            <span aria-hidden={!!connection || undefined}>{noConnection}</span>
-          </h2>
-          <div className="story-home-connection-details">
-            <div aria-hidden={!!connection || undefined}>
-              {createConnection}
-            </div>
-            {connectionSummary}
-          </div>
-        </> : <>
-          <h2 id="story-home-connection">{connectionHeading}</h2>
-          {connectionSummary ?? <p className="muted">{noConnection}</p>}
-        </>}
+  const missing = [
+    ...(!character ? [t('story_home.need_character')] : []),
+    ...(!connection ? [t('story_home.need_connection')] : []),
+    ...(!prompt ? [t('story_home.need_prompt')] : []),
+  ];
+  return <main className="story-home" aria-labelledby="story-home-heading">
+    <div ref={scroller} className="document-panel story-home-scroll">
+      <header className="story-home-heading">
+        <h1 ref={heading} id="story-home-heading" tabIndex={-1}>{t('libraries.new_chat')}</h1>
+        <TranscriptImport destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')}
+          renderTrigger={(open, ref) => <button ref={ref} type="button" className="text-link" disabled={busy}
+            title={t('transcript_import.chat')} onClick={event => confirmNewChat(event.currentTarget, 'story_home.import_chat', open)}>
+            <Icon name="Import" /><span>{t('story_home.import_chat')}</span>
+          </button>} />
+        {library.chats.length > 0 && <button type="button" className="text-link" disabled={busy} onClick={() => browse('chats')}>
+          <span>{t('story_home.open_chats')}</span><Icon name="ArrowShortForward" />
+        </button>}
+      </header>
+      <div className="story-home-panels">
+        {renderParticipantPanel('characters')}
+        {renderParticipantPanel('personas')}
+        {renderDefault('connections', connection, connection?.model ?? '')}
+        {renderDefault('prompts', prompt, prompt ? t('libraries.block_count', { count: prompt.blocks.length }) : '')}
       </div>
-      <div className="actions">
-        {!compact && !connection && createConnection}
-        {renderLibraryShortcut('connections')}
-      </div>
-    </section>
-    <section className={`story-home-panel story-home-summary${prompt ? '' : ' blocks-chat'}`} aria-labelledby="story-home-prompt">
-      <div className="story-home-summary-content">
-        <h2 id="story-home-prompt">{t('story_home.prompt')}</h2>
-        {renderSelection('prompts', prompt, prompt ? t('libraries.block_count', { count: prompt.blocks.length }) : t('new_chat.prompt_required'))}
-      </div>
-      <div className="actions">
-        {renderLibraryShortcut('prompts')}
-      </div>
-    </section>
-  </div>;
-  const participantPanels = [renderParticipantPanel('characters'), renderParticipantPanel('personas')];
-
-  return <main ref={scroller} className={`document-panel story-home${compact ? ' story-home-compact' : ''}`} aria-labelledby="story-home-heading">
-    <header className="story-home-heading">
-      <h1 ref={heading} id="story-home-heading" tabIndex={-1}>{t('libraries.new_chat')}</h1>
-      <TranscriptImport destination={{ kind: 'chat', library }} disabled={busy} created={id => openChat(id, 'settings')}
-        renderTrigger={(open, ref) => <button ref={ref} type="button" className="text-link" disabled={busy}
-          title={t('transcript_import.chat')} onClick={event => confirmNewChat(event.currentTarget, 'story_home.import_chat', open)}>
-          <Icon name="Import" /><span>{t('story_home.import_chat')}</span>
-        </button>} />
-      {library.chats.length > 0 && <button type="button" className="text-link" disabled={busy} onClick={() => browse('chats')}>
-        <span>{t('story_home.open_chats')}</span><Icon name="ArrowShortForward" />
-      </button>}
-    </header>
-    <div className="story-home-panels">
-      {compact ? [...participantPanels, defaultPanels] : [defaultPanels, ...participantPanels]}
     </div>
-    <div className="actions story-home-chat-actions">
-      <button type="button" disabled={busy || !connection || !character || !prompt} onClick={event => startChat(event.currentTarget)}>{t('new_chat.start')}</button>
-    </div>
+    <footer className="story-home-chat-actions">
+      {missing.length > 0 && <span id="story-home-missing" className="muted" role="status">
+        {t('story_home.missing', { items: new Intl.ListFormat(locale()).format(missing) })}
+      </span>}
+      <button type="button" disabled={busy || missing.length > 0} aria-describedby={missing.length ? 'story-home-missing' : undefined}
+        onClick={event => startChat(event.currentTarget)}>{t('new_chat.start')}</button>
+    </footer>
   </main>;
 }
 
 type HomeActionProps = { label: string; onClick: () => void; disabled: boolean };
 
 function HomeLibraryShortcut({ label, onClick, disabled }: HomeActionProps) {
-  return <button type="button" className="quiet" disabled={disabled} onClick={onClick}>
-    <span>{label}</span><Icon name="ArrowShortForward" />
+  return <button type="button" className="quiet story-home-library" disabled={disabled} onClick={onClick} aria-label={label} title={label}>
+    <Icon name="FolderOutline" />
   </button>;
 }
 
-function HomeCreateAction({ label, onClick, disabled }: HomeActionProps) {
+function HomeCreateAction({ label, onClick, disabled, compact }: HomeActionProps & { compact?: boolean }) {
   useLocale();
-  return <button type="button" className="quiet" disabled={disabled} onClick={onClick} aria-label={label}>
-    <Icon name="Plus" /><span>{t('libraries.create')}</span>
+  return <button type="button" className={compact ? 'quiet' : 'secondary'} disabled={disabled} onClick={onClick} aria-label={label} title={compact ? label : undefined}>
+    <Icon name="Plus" /><span>{compact ? t('libraries.create') : label}</span>
   </button>;
-}
-
-function CharacterPreviewPlaceholder({ description }: { description?: string }) {
-  return <div className="library-card" aria-hidden={description ? undefined : true}>
-    <div className="library-card-body">
-      <div className="picture-square" aria-hidden="true" />
-      <div className="library-card-content">
-        <span className="story-home-placeholder-title" aria-hidden="true" />
-        {description ? <p className="story-home-placeholder-description small muted">{description}</p>
-          : <span className="story-home-placeholder-line" />}
-      </div>
-    </div>
-  </div>;
 }

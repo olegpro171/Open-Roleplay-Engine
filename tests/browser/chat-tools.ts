@@ -16,7 +16,10 @@ export function participantRow(dialog: Locator, name: string) {
 export async function chooseParticipant(page: Page, label: 'Character' | 'Persona', name: string | null) {
   await page.getByRole('button', { name: label, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: `Select ${label.toLowerCase()}`, exact: true });
-  if (name === null) await dialog.getByRole('button', { name: `No ${label.toLowerCase()}`, exact: true }).click();
+  if (name === null) {
+    const required = label === 'Character' && await page.getByRole('main', { name: 'New chat' }).isVisible();
+    await dialog.getByRole('button', { name: required ? 'Clear selection' : `No ${label.toLowerCase()}`, exact: true }).click();
+  }
   else await participantRow(dialog, name).click();
 }
 

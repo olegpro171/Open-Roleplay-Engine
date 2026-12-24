@@ -8,8 +8,9 @@ import { ParticipantPicker } from './library/ParticipantPicker';
 
 export type ChatParticipantsValue = { characterId: string | null; personaId: string | null };
 
-export function ParticipantField({ kind, library, value, change, disabled }: {
+export function ParticipantField({ kind, library, value, change, disabled, newChat = false }: {
   kind: 'characters' | 'personas';
+  newChat?: boolean;
   library: LibrarySnapshot;
   value: string | null;
   change: (id: string | null) => void;
@@ -39,13 +40,13 @@ export function ParticipantField({ kind, library, value, change, disabled }: {
         }
       }}>
       <span className="select-option-content">
-        {isCharacter && selected && <span className="select-option-leading"><CharacterAvatar url={picture?.thumbnailUrl} /></span>}
-        <FadingLabel className="select-label select-option-text" label={label} />
+        {!newChat && isCharacter && selected && <span className="select-option-leading"><CharacterAvatar url={picture?.thumbnailUrl} /></span>}
+        <FadingLabel className="select-label select-option-text" label={newChat ? t(selected ? 'story_home.change' : 'story_home.select') : label} />
       </span>
       <Icon name="ArrowShortBottom" />
     </button>
     {open && <ParticipantPicker kind={kind} library={library} value={selected?.id ?? null}
-      opener={trigger.current} initialSearch={initialSearch} close={() => setInitialSearch(null)}
+      opener={trigger.current} required={newChat && isCharacter} initialSearch={initialSearch} close={() => setInitialSearch(null)}
       select={id => { change(id); setInitialSearch(null); }} />}
   </div>;
 }

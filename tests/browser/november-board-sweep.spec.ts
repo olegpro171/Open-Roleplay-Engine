@@ -219,22 +219,22 @@ test('Character and Persona choices follow each Library sort in new and existing
   }
   await selectLibraryCategory(page, 'Chats');
   await openChatCreation(page);
-  const check = async () => {
+  const check = async (newChat: boolean) => {
     for (const [label, names] of [['Character', ['Zulu', 'Alpha']], ['Persona', ['Alpha', 'Zulu']]] as const) {
       await page.getByRole('button', { name: label, exact: true }).click();
       const picker = page.getByRole('dialog', { name: `Select ${label.toLowerCase()}`, exact: true });
-      await expect(picker.getByRole('button', { name: `No ${label.toLowerCase()}`, exact: true })).toBeVisible();
+      await expect(picker.getByRole('button', { name: newChat && label === 'Character' ? 'Clear selection' : `No ${label.toLowerCase()}`, exact: true })).toBeVisible();
       const options = picker.getByRole('region', { name: 'Search results' }).getByRole('button');
       await expect(options).toHaveCount(names.length);
       for (const [index, name] of names.entries()) await expect(options.nth(index)).toHaveAccessibleName(name);
       await picker.getByRole('button', { name: 'Alpha', exact: true }).click();
     }
   };
-  await check();
+  await check(true);
   await page.getByRole('button', { name: 'Start chat', exact: true }).click();
   await openNewChatSettings(page);
   await expect(page.getByRole('region', { name: 'Chat settings', exact: true })).toBeVisible();
-  await check();
+  await check(false);
 });
 
 test('reuses the file drop box and fits the Russian editing controls across themes', async ({ page, browserApp }, testInfo) => {

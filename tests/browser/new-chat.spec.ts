@@ -120,7 +120,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('alert')).toContainText('Synthetic creation failure.');
     await page.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
     await expect(setup.getByRole('heading', { name: characterName, exact: true })).toBeVisible();
-    await expect(setup.getByRole('button', { name: 'Persona', exact: true })).toContainText(`Starter visitor ${width}`);
+    await expect(setup.getByRole('heading', { name: `Starter visitor ${width}`, exact: true })).toBeVisible();
     await expect(connectionPicker).toHaveText(connectionName);
     await expect(promptPicker).toHaveText(promptName);
     expect((await library(page)).chats).toEqual(before.chats);

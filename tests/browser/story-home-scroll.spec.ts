@@ -5,7 +5,7 @@ import type { LibrarySnapshot } from '../../src/shared/library';
 
 test.use({ starterChat: false, browserName: 'webkit' });
 
-test('keeps the New chat scroll position when participant cards replace their placeholders', async ({ page, browserApp }) => {
+test('keeps the New chat scroll position when selecting and clearing participant previews', async ({ page, browserApp }) => {
   await page.setViewportSize({ width: 390, height: 540 });
   await page.goto('/');
   await page.getByLabel('Owner password').fill('browser-synthetic-password');
@@ -32,10 +32,11 @@ test('keeps the New chat scroll position when participant cards replace their pl
   const character = home.getByRole('region', { name: 'Character', exact: true });
   const persona = home.getByRole('region', { name: 'Persona', exact: true });
   await expect(persona.getByRole('button', { name: 'Persona', exact: true })).toBeVisible();
-  const position = () => home.evaluate(element =>
+  const scroller = home.locator('.story-home-scroll');
+  const position = () => scroller.evaluate(element =>
     new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop)))));
   // Start partway down so both selectors remain reachable without auto-scrolling.
-  await home.evaluate(element => { element.scrollTop = 24; });
+  await scroller.evaluate(element => { element.scrollTop = 24; });
   const initialScrollTop = await position();
   expect(initialScrollTop).toBeGreaterThan(0);
   const clickInPlace = async (control: Locator) => {
@@ -49,7 +50,7 @@ test('keeps the New chat scroll position when participant cards replace their pl
     for (const clear of [false, true]) {
       await clickInPlace(panel.getByRole('button', { name: label, exact: true }));
       expect(await position(), 'opening the participant list').toBe(initialScrollTop);
-      await clickInPlace(clear ? picker.getByRole('button', { name: `No ${label.toLowerCase()}` }) : participantRow(picker, name));
+      await clickInPlace(clear ? picker.getByRole('button', { name: label === 'Character' ? 'Clear selection' : 'No persona' }) : participantRow(picker, name));
       await expect(panel.getByRole('article')).toHaveCount(clear ? 0 : 1);
       expect(await position(), `${clear ? 'clearing' : 'choosing'} ${name}`).toBe(initialScrollTop);
     }

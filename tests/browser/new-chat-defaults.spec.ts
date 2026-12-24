@@ -315,3 +315,33 @@ test.describe('Russian first launch', () => {
     expect((await readDefaults(page)).settings).not.toHaveProperty('contexts');
   });
 });
+
+test.describe('Empty prompt library', () => {
+  test.use({ starterChat: false });
+
+  test('offers a usable path to add a prompt from an empty prompt library', async ({ browserApp, page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/');
+    await page.getByLabel('Owner password').fill('browser-synthetic-password');
+    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
+    await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+    await addChatModel(page);
+    await addChatCharacter(page, 'Traveler');
+    for (const { id } of (await readLibrary(page)).prompts) {
+      const removed = await page.request.delete('/api/library/' + id, {
+        headers: { Origin: browserApp.url }, data: { revision: (await readLibrary(page)).revision, kind: 'prompts' },
+      });
+      expect(removed.ok(), await removed.text()).toBe(true);
+    }
+    await page.reload();
+    const prompt = page.getByRole('region', { name: 'Prompt', exact: true });
+    await expect(page.getByRole('button', { name: 'Start chat', exact: true })).toBeDisabled();
+    const open = prompt.getByRole('button', { name: 'Open prompt library' });
+    await expect(open).toBeVisible();
+    await open.scrollIntoViewIfNeeded();
+    await expect(open).toBeInViewport({ ratio: 1 });
+    await open.click();
+    await expect(page.getByRole('button', { name: 'New prompt', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Import prompt preset', exact: true })).toBeVisible();
+  });
+});

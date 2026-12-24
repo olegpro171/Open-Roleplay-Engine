@@ -152,13 +152,10 @@ button.participant-chip {
 .participant-picker .page-selector { flex: none; align-self: center; padding-block: 4px; }
 .participant-footer {
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
   border-top: 1px solid var(--line);
   padding: 9px 20px;
 }
+.participant-footer .dialog-actions { margin: 0; gap: 6px; }
 .participant-footer button.quiet { font-size: 14px; font-weight: 550; min-height: 44px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .participant-footer .participant-none[aria-current=true] { color: var(--accent); }
 @media (hover:hover) {
