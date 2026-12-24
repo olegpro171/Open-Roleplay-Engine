@@ -32,6 +32,9 @@ export function useSuggestionDraft({ chatId, selectedChat, snapshot, composerFor
   const draft = savingSuggestion && savingSuggestion.localEditId === drafts.localEditId ? savingSuggestion.draft : drafts.text;
   const suggestion = savingSuggestion?.attempt ?? (snapshot?.suggestion?.id === appliedSuggestionId ? undefined : snapshot?.suggestion);
   const suggestionReads = useMemo(() => new SuggestionReads(), [branchReads, suggestion?.sessionId]);
+  // Inspector unmounts the panel but still previews the selected input. Release
+  // it with the branch's suggestion session, alongside its saved versions.
+  useLayoutEffect(() => () => setSendableSuggestion(null), [suggestionReads]);
   const hasSuggestionPanel = Boolean(suggestion?.sessionId);
   const chosenSuggestion = hasSuggestionPanel && sendableSuggestion?.chatId === snapshot?.id
     && sendableSuggestion?.attemptId === suggestion?.id ? sendableSuggestion : null;

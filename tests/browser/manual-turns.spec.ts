@@ -102,6 +102,11 @@ test('keeps manual reply controls visible in every theme and at narrow widths', 
       await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();
       await dialog.screenshot({ path: testInfo.outputPath(`${theme}-variant-${width}.png`) });
       await page.keyboard.press('Escape');
+      const discard = page.getByRole('dialog', { name: 'Leave editor?' });
+      await expect(discard.getByRole('button', { name: 'Go back' })).toBeInViewport();
+      await expect(discard.getByRole('button', { name: 'Leave editor' })).toBeInViewport();
+      await discard.screenshot({ path: testInfo.outputPath(`${theme}-discard-${width}.png`) });
+      await discard.getByRole('button', { name: 'Leave editor' }).click();
       await page.getByRole('button', { name: 'Composer actions' }).click();
       await page.getByRole('menuitem', { name: 'Add manual turn' }).click();
       await expect(dialog.getByLabel('Player message (optional)')).toBeInViewport();
@@ -110,6 +115,44 @@ test('keeps manual reply controls visible in every theme and at narrow widths', 
       await page.keyboard.press('Escape');
     }
   }
+});
+
+test('asks before discarding either part of a manual turn after a concurrent edit', async ({ page, context, browserApp }) => {
+  const { store } = browserApp;
+  store.writeManual('main', { requestId: crypto.randomUUID(), revision: store.snapshot().revision, assistant: 'A visitor.' });
+  await signIn(page);
+  const other = await context.newPage();
+  await other.goto('/');
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Add manual turn' }).click();
+  const editor = page.getByRole('dialog', { name: 'Add manual turn' });
+  const player = editor.getByLabel('Player message (optional)');
+  const assistant = editor.getByLabel('Response');
+  await player.fill('I wait.');
+  await assistant.fill('The visitor pauses.');
+  await other.getByRole('button', { name: 'Edit response', exact: true }).click();
+  await other.getByRole('textbox', { name: 'Edit assistant text' }).fill('An old friend.');
+  await other.getByRole('button', { name: 'Save edit' }).click();
+  await expect(other.getByLabel('Your next turn', { exact: true })).toBeVisible();
+  const save = page.waitForResponse('**/api/chats/main/manual-turns');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await save).status()).toBe(409);
+  await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(assistant).toBeEditable();
+
+  const discard = page.getByRole('dialog', { name: 'Leave editor?' });
+  for (const dismiss of [() => page.keyboard.press('Escape'), () => page.mouse.click(4, 4)]) {
+    await dismiss();
+    await discard.getByRole('button', { name: 'Go back' }).click();
+    await expect(assistant).toHaveValue('The visitor pauses.');
+    await expect(player).toHaveValue('I wait.');
+  }
+  await assistant.clear();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await discard.getByRole('button', { name: 'Leave editor' }).click();
+  await expect(editor).toHaveCount(0);
+  expect(store.snapshot().turns.map(turn => turn.assistant.text)).toEqual(['An old friend.']);
+  expect(store.snapshot().generations).toHaveLength(0);
 });
 
 test('retains manual writing and reuses its command after the acknowledgement is lost', async ({ page, browserApp }) => {

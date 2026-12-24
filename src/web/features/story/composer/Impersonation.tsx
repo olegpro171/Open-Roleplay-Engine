@@ -20,7 +20,8 @@ export function impersonate(chatId: string, revision: number, draft: string, sug
   return stagedCommand('impersonate', chatId, impersonateSchema,
     () => ({ requestId: newId(), sessionId: suggestion?.sessionId ?? newId(), revision, draft }), command =>
       api(`/chats/${encodeURIComponent(chatId)}/impersonate`, 'POST', command, AbortSignal.timeout(8000)),
-    command => command.requestId !== suggestion?.requestId);
+    command => command.draft === draft && command.requestId !== suggestion?.requestId
+      && (!suggestion || command.sessionId === suggestion.sessionId));
 }
 
 export type SendableSuggestion = { chatId: string; attemptId: string; text: string };
@@ -94,12 +95,12 @@ export function SuggestionPanel({ retained, chatId, attempt, generation, showRea
   }, [follow, view, running, text, preview, loadingText]);
 
   const progress = running && <GenerationProgress streaming={Boolean(partial)} preparing={preparing} phase={generation?.phase} />;
-  const actionableChoice = ready && !actionsBlocked && !running ? visibleChoice : null;
-  const actionableText = actionableChoice?.text;
+  const selectedChoice = ready && !running ? visibleChoice : null;
+  const actionableChoice = actionsBlocked ? null : selectedChoice;
+  const selectedText = selectedChoice?.text;
   useLayoutEffect(() => {
-    onSendable(actionableText === undefined ? null : { chatId, attemptId: attempt.id, text: actionableText });
-    return () => onSendable(null);
-  }, [actionableText, chatId, attempt.id, onSendable]);
+    onSendable(selectedText === undefined ? null : { chatId, attemptId: attempt.id, text: selectedText });
+  }, [selectedText, chatId, attempt.id, onSendable]);
   const canApply = actionableChoice && canReplace && actionableChoice.text !== draft;
   const regenerate = ready && canGenerate && !running && !actionsBlocked ? retry : undefined;
   useStoryCommands(true, { regenerate }, 'turn');

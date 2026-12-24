@@ -344,6 +344,30 @@ test('replays the same continuation after losing its acknowledgement and reloadi
   await expect.poll(calls).toHaveLength(2);
 });
 
+test('a lost Continue acknowledgement cannot redirect Continue on a later turn', async ({ page }) => {
+  const { state, calls } = await setup(page, 'dark');
+  const extend = page.getByRole('button', { name: 'Continue', exact: true });
+  const path = '**/api/chats/*/turns/*/continue';
+  await page.route(path, async route => {
+    expect((await route.fetch()).status()).toBe(202);
+    await route.abort('failed');
+  }, { times: 1 });
+  await extend.click();
+  await expect.poll(async () => (await state()).turns[0].variants?.length).toBe(2);
+  await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
+
+  await page.getByRole('textbox', { name: 'Your next turn' }).fill('What is outside?');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(async () => (await state()).turns[1]?.complete).toBe(true);
+  const latest = (await state()).turns[1];
+  const response = page.waitForResponse(path);
+  await extend.click();
+  expect(new URL((await response).url()).pathname).toContain('/turns/' + latest.id + '/continue');
+  await expect.poll(async () => (await state()).turns[1].variants?.length).toBe(2);
+  expect((await state()).turns[0].assistant.text).toBe(original + '\n\n' + reply);
+  expect(await calls()).toHaveLength(3);
+});
+
 test('shows memory preparation beneath the reply and stops before the story request', async ({ page }, testInfo) => {
   const { state, calls, mode } = await setup(page, 'dark', true);
   await mode('hold');

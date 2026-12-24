@@ -9,5 +9,6 @@ const commandSchema = retrySchema.extend({ turnId: z.string().min(1).max(100) })
 export function continueResponse(chatId: string, turnId: string, revision: number, signal?: AbortSignal) {
   return stagedCommand('continue', chatId, commandSchema, () => ({ turnId, revision, requestId: newId() }), command =>
     api(`/chats/${encodeURIComponent(chatId)}/turns/${encodeURIComponent(command.turnId)}/continue`, 'POST',
-      { revision: command.revision, requestId: command.requestId }, signal));
+      { revision: command.revision, requestId: command.requestId }, signal),
+    command => command.turnId === turnId);
 }

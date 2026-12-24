@@ -89,7 +89,7 @@ export function App() {
   });
   const composer = useStoryComposer({ editor, selection, branchReads, sync, access, navigation, preferences, snapshots,
     authorNote, dialogs, scrollToLatest: scroll.scrollToLatest });
-  const inspection = useStoryPreview({ snapshot, library, navigation, branchReads, sync, actions: composer.actions, draft: composer.suggestions.draft });
+  const inspection = useStoryPreview({ snapshot, library, navigation, branchReads, sync, actions: composer.actions });
 
   const connectionDialog = connectionWarning === 'visible' && <WarningDialog message={serverUnavailable}
     close={access.dismissWarning} />;

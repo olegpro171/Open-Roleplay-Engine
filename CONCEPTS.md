@@ -62,7 +62,7 @@ A turn has a stable identity, a player part and an assistant part. Completion is
 
 <!-- ore:fact generation.impersonate -->
 
-- **Impersonate** generates suggestions for the player using the draft as optional guidance. A suggestion becomes transcript content only when sent. After server confirmation, Edit replaces the shared draft as one undoable change in the composer. Undo restores the previous draft and leaves the suggestion panel closed. With a suggestion open, both Send controls submit the selected saved suggestion. Versions remain usable after the story changes. A new attempt uses current context. Dismissal is shared across devices for that branch.
+- **Impersonate** generates suggestions for the player using the draft as optional guidance. A suggestion becomes transcript content only when sent. After server confirmation, Edit replaces the shared draft as one undoable change in the composer. Undo restores the previous draft and leaves the suggestion panel closed. With a suggestion open, both Send controls submit the selected saved suggestion. Prompt peek and the Inspector preview that same input. Versions remain usable after the story changes. A new attempt uses current context. Dismissal is shared across devices for that branch.
 
 <!-- ore:end -->
 

@@ -66,7 +66,8 @@ export function useComposerActions({ editor, suggestions, sync, authorNote, sele
   const impersonateUsesSummary = snapshot?.sources.prompt?.blocks.some(block => block.marker === 'summary' && block.impersonate) ?? summariesEnabled;
   const impersonateMemoryStale = impersonateUsesSummary && memoryNeedsReview;
   const pending = snapshot?.latestTurn?.complete === false;
-  const hasDraft = Boolean(draft.trim());
+  const nextInput = chosenSuggestion?.text ?? draft;
+  const hasDraft = Boolean(nextInput.trim());
   const continuationTarget = !hasSuggestionPanel && !drafts.unconfirmedSubmission && !hasDraft && snapshot?.latestTurn?.complete ? snapshot.latestTurn : null;
   const continuationBlocked = continuationTarget?.continuationBlocked;
   const composerReady = Boolean(snapshot?.connection && !connectionWarning && !busy && !active && !learning
@@ -192,7 +193,7 @@ export function useComposerActions({ editor, suggestions, sync, authorNote, sele
   }
 
   return {
-    summariesEnabled, memoryStale, impersonateMemoryStale, pending, hasDraft, continuationTarget, continuationBlocked,
+    summariesEnabled, memoryStale, impersonateMemoryStale, pending, nextInput, continuationTarget, continuationBlocked,
     canSubmit, canImpersonate, canWriteManual, canSaveEdit, canSendSuggestion, canGenerateOpening, automaticGuidanceEnabled,
     guidanceSavePending, awaitingSend, send, saveEdit, requestImpersonation, generateOpening, cancelGenerationAvailable, cancelGeneration,
   };

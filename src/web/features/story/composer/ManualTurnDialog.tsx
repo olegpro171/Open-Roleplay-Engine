@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { transcriptPartLimit } from '../../../../shared/library';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
 import { openModal } from '../../../ui/dialogs/dialog-focus';
+import { useEditorLeaveGuard, useWarnOnEditorLeave } from '../../../ui/editors/EditorLeaveGuard';
 import { t, useLocale } from '../../../localization/localization';
 import { newId } from '../../../platform/uuid';
 import { api } from '../../../platform/api';
@@ -25,6 +26,11 @@ export function ManualTurnDialog({ target, disabled, save, close }: {
   const [saving, setSaving] = useState(false);
   const submitted = useRef<{ user: string; text: string; select: boolean; requestId: string } | null>(null);
   useLayoutEffect(() => openModal(dialog.current), []);
+  const guard = useEditorLeaveGuard(target.chatId);
+  useWarnOnEditorLeave(guard, Boolean(user || text || !select));
+  function cancel() {
+    if (!saving) guard.leave(close);
+  }
   const canSave = !disabled && !saving && Boolean(text.trim());
   async function submit() {
     if (!canSave) return;
@@ -46,7 +52,7 @@ export function ManualTurnDialog({ target, disabled, save, close }: {
     } finally { setSaving(false); }
   }
   return <ModalDialog ref={dialog} className="prompt-peek manual-turn-dialog" aria-labelledby={title}
-    onDismiss={() => { if (!saving) close(); }}>
+    onDismiss={cancel}>
     <form className="peek-content" onSubmit={event => { event.preventDefault(); void submit(); }}>
       <div className="peek-heading"><h2 id={title}>{t(target.kind === 'variant' ? 'manual.variant'
         : target.kind === 'pending' ? 'manual.pending' : 'manual.turn')}</h2></div>
@@ -62,7 +68,7 @@ export function ManualTurnDialog({ target, disabled, save, close }: {
       </label>}
       <div className="actions">
         <button type="submit" disabled={!canSave}>{t('editor_actions.save')}</button>
-        <button type="button" className="secondary" disabled={saving} onClick={close}>{t('character_import.cancel')}</button>
+        <button type="button" className="secondary" disabled={saving} onClick={cancel}>{t('character_import.cancel')}</button>
       </div>
     </form>
   </ModalDialog>;

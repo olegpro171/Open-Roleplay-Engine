@@ -17,22 +17,21 @@ type Options = {
   branchReads: BranchReads;
   sync: Pick<WorkspaceSync, 'drafts' | 'usesComposerDraft'>;
   actions: ComposerActions;
-  draft: string;
 };
 
 // Story, Memory, Pins, Prompt peek and the Inspector must agree about which
 // input is current. A retained estimate can still inform the sidebar while a
 // new draft or a full request is being fetched.
-export function useStoryPreview({ snapshot, library, navigation, branchReads, sync, actions, draft }: Options) {
+export function useStoryPreview({ snapshot, library, navigation, branchReads, sync, actions }: Options) {
   const { tab, view, inspectorRequestId, inspectorView, peek } = navigation;
   const { drafts, usesComposerDraft } = sync;
   const { working, active, preparing, preparation } = generationState(snapshot);
-  const { summariesEnabled, pending, hasDraft, continuationTarget, continuationBlocked } = actions;
+  const { summariesEnabled, pending, nextInput, continuationTarget, continuationBlocked } = actions;
   const continuationPreview = !continuationBlocked && (!working || active?.kind === 'continuation') && !drafts.recovery
     ? continuationTarget?.id : undefined;
-  const openingPreview = snapshot?.totalTurns === 0 && !working && !hasDraft && !drafts.recovery
+  const openingPreview = snapshot?.totalTurns === 0 && !working && !nextInput.trim() && !drafts.recovery
     && hasPromptMarker(snapshot.sources.prompt, 'messages');
-  const preview = useRequestPreview(branchReads.estimates, snapshot, tab === 'settings' || preparing?.generationId ? '' : draft,
+  const preview = useRequestPreview(branchReads.estimates, snapshot, tab === 'settings' || preparing?.generationId ? '' : nextInput,
     view !== 'library' && view !== 'data' && view !== 'new-chat', tab === 'request' && (!inspectorRequestId || inspectorView === 'compare') || peek,
     tab === 'memory' || tab === 'settings' ? undefined
       : openingPreview ? { kind: 'opening' }

@@ -3,10 +3,12 @@ import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect, type Page } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
 import type { EnterKeyBehavior } from '../../src/shared/chat-behavior';
+import type { RequestBody } from '../../src/shared/contracts';
 import { markdownReplyStart, markdownReplyEnd } from '../support/mock-provider';
 import { defaultPrompt } from '../../src/shared/library';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
+import { openChatTool, openSidebarPromptPeek, revealRequestJson } from './chat-tools';
 import { selectLibraryCategory } from './library-card-helpers';
 
 async function setSendMode(page: Page, f: Awaited<ReturnType<typeof setupScene>>, mode: EnterKeyBehavior) {
@@ -599,6 +601,79 @@ test('edits the action instruction and displays the suggestion in every theme an
   await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect.poll(async () => (await f.calls()).at(-1)?.body.messages.at(-1)).toEqual({ role: 'system', content: 'Player You. I stay.' });
 });
+
+test('replays an unsent Impersonate command only while its guidance is unchanged', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const composer = page.getByRole('textbox', { name: 'Your next turn' });
+  const request = async () => {
+    await page.getByRole('button', { name: 'Composer actions' }).click();
+    await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  };
+  const commands: { requestId: string; draft: string }[] = [];
+  await page.route('**/api/chats/*/impersonate', route => {
+    commands.push(route.request().postDataJSON());
+    return commands.length < 3 ? route.abort('failed') : route.continue();
+  });
+  const original = 'Reveal the secret.';
+  const revised = 'Ask for tea.';
+  await composer.fill(original);
+  for (let i = 0; i < 2; i++) {
+    await request();
+    await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
+  }
+  expect(commands[1]).toEqual(commands[0]);
+  expect(await f.calls()).toHaveLength(0);
+  await composer.fill(revised);
+  await request();
+  await expect(page.getByRole('region', { name: 'Suggested turn' })).toContainText('The lantern flickers.');
+  const calls = await f.calls();
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body.messages.at(-1)?.content).toContain(revised);
+  expect(calls[0].body.messages.some(message => message.content.includes(original))).toBe(false);
+  expect(commands[2].requestId).not.toBe(commands[0].requestId);
+});
+
+for (const empty of [true, false]) {
+  test('Prompt peek and Inspector match Send for a suggestion ' + (empty ? 'in an empty chat' : 'after switching versions'), async ({ page }) => {
+    const f = await setupScene(page, empty ? '' : 'Mira waits.');
+    const panel = page.getByRole('region', { name: 'Suggested turn' });
+    const suggestion = 'The lantern flickers. 🕯';
+    if (!empty) await page.getByRole('textbox', { name: 'Your next turn' }).fill('Ask about the ferry.');
+    await page.getByRole('button', { name: 'Composer actions' }).click();
+    await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+    await expect(panel).toContainText(suggestion);
+    if (!empty) {
+      await f.setMode('placeholder');
+      await panel.getByRole('button', { name: 'Next suggestion' }).click();
+      await expect(panel).toContainText('placeholder');
+      await panel.getByRole('button', { name: 'Previous suggestion' }).click();
+      await expect(panel).toContainText(suggestion);
+    }
+    await expect(panel.getByRole('button', { name: 'Send' })).toBeEnabled();
+    await openSidebarPromptPeek(page);
+    const peek = page.getByRole('dialog', { name: 'Prompt peek' });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async (text: string) => sessionStorage.setItem('copied-prompt', text),
+      } });
+    });
+    await peek.getByRole('button', { name: 'Copy prompt', exact: true }).click();
+    await expect(peek.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+    const copied = await page.evaluate(() => sessionStorage.getItem('copied-prompt'));
+    await peek.getByRole('button', { name: 'Close peek' }).click();
+    await openChatTool(page, 'Request inspector');
+    await page.getByRole('tab', { name: 'Request', exact: true }).click();
+    const inspected: RequestBody = JSON.parse(await (await revealRequestJson(page)).inputValue());
+    await navigateWorkspace(page, 'Story');
+    const sendFrom = empty ? panel : page.locator('.composer');
+    await sendFrom.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(f.calls).toHaveLength(empty ? 2 : 3);
+    const messages = (await f.calls()).at(-1)!.body.messages;
+    expect(messages.filter(message => message.role === 'user').at(-1)?.content).toBe(suggestion);
+    expect(copied).toBe(messages.map(part => `[${part.role}]\n${part.content}`).join('\n\n'));
+    expect(inspected.messages).toEqual(messages);
+  });
+}
 
 test('reconciles a lost acknowledgement and keeps the last successful draft after an incomplete stream', async ({ page }) => {
   const f = await setupScene(page, 'Mira opens the door.');
