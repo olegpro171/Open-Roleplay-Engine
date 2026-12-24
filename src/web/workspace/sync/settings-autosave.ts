@@ -7,6 +7,8 @@ export type AutosaveState<Settings, Status> = {
   saving: boolean;
   pending: boolean;
   pendingChanges: Partial<Settings>;
+  /** The last gesture can change several fields at once, e.g. a permission preset. */
+  lastEdit: Partial<Settings>;
   error: unknown;
 };
 
@@ -15,6 +17,7 @@ export class SettingsAutosave<Settings extends object, Status extends SettingsSt
   private status: Status | null;
   private queued: Partial<Settings> = {};
   private submitted: Partial<Settings> = {};
+  private lastEdit: Partial<Settings> = {};
   private saving = false;
   private reconcile = false;
   private force = false;
@@ -45,6 +48,7 @@ export class SettingsAutosave<Settings extends object, Status extends SettingsSt
       // equals the old acknowledged value. Keep it pending until reconciled.
       pending: this.saving || this.force || Object.keys(this.submitted).length > 0 || Object.keys(this.queued).length > 0,
       pendingChanges,
+      lastEdit: this.lastEdit,
       error: this.error,
     };
   }
@@ -89,6 +93,7 @@ export class SettingsAutosave<Settings extends object, Status extends SettingsSt
   }
 
   update(patch: Partial<Settings>, force = false) {
+    this.lastEdit = patch;
     this.force ||= force;
     this.queued = { ...this.queued, ...patch };
     this.generation++;
@@ -150,6 +155,7 @@ export class SettingsAutosave<Settings extends object, Status extends SettingsSt
       this.reconcile = true;
       this.error = error;
     } finally {
+      if (!Object.keys(this.queued).length) this.lastEdit = {};
       this.saving = false;
       this.publish();
     }

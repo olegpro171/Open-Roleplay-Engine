@@ -1,5 +1,5 @@
 import { NumberInput } from '../../ui/controls/NumberInput';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { lanSettingsSchema, lanStatusSchema, type LanSettings as Settings, type LanStatus } from '../../../shared/lan';
 import { api } from '../../platform/api';
 import { useConfirmation } from '../../ui/dialogs/Confirmation';
@@ -94,7 +94,8 @@ function ConnectionHelp({ listener, desktop, firewallHelp }: {
   </details>;
 }
 
-function NetworkSettings({ draft, interfaces, disabled, update }: {
+function NetworkSettings({ draft, interfaces, disabled, update, feedback, lastEdit }: {
+  feedback: ReactNode; lastEdit: Partial<Settings>;
   draft: Settings; interfaces: LanStatus['interfaces']; disabled: boolean; update: (patch: Partial<Settings>) => void;
 }) {
   const options = [{ value: '', label: t('lan_settings.select_a_local_network') }, ...interfaces.map(item => ({ value: item.id, label: `${item.name} (${item.address}/${item.prefix})` }))];
@@ -108,9 +109,16 @@ function NetworkSettings({ draft, interfaces, disabled, update }: {
         const automatic = event.target.checked;
         update({ automatic, port: automatic ? 3000 : draft.port, interfaceId: automatic ? null : draft.interfaceId ?? interfaces[0]?.id ?? null });
       }} />{t('lan_settings.select_network_automatically')}</label>
+      {'automatic' in lastEdit && feedback}
       {!draft.automatic && <div className="lan-network-fields">
-        <label>{t('lan_settings.local_network')}<Dropdown aria-label={t('lan_settings.local_network')} value={draft.interfaceId ?? ''} disabled={disabled} options={options} onChange={value => update({ interfaceId: value || null })} /></label>
-        <NumberInput autosaveLabel={t('lan_settings.lan_port')} className="settings-number" min={1024} max={65535} required value={draft.port} disabled={disabled} onChange={port => { if (lanSettingsSchema.shape.port.safeParse(port).success) update({ port }); }} />
+        <div className="settings-update">
+          <label>{t('lan_settings.local_network')}<Dropdown aria-label={t('lan_settings.local_network')} value={draft.interfaceId ?? ''} disabled={disabled} options={options} onChange={value => update({ interfaceId: value || null })} /></label>
+          {!('automatic' in lastEdit) && 'interfaceId' in lastEdit && feedback}
+        </div>
+        <div className="settings-update">
+          <NumberInput autosaveLabel={t('lan_settings.lan_port')} className="settings-number" min={1024} max={65535} required value={draft.port} disabled={disabled} onChange={port => { if (lanSettingsSchema.shape.port.safeParse(port).success) update({ port }); }} />
+          {!('automatic' in lastEdit) && 'port' in lastEdit && feedback}
+        </div>
         {interfaces.length === 0 && <p>{t('lan_settings.no_supported_private_ipv4_network_is_available')}</p>}
       </div>}
     </div>
@@ -119,7 +127,8 @@ function NetworkSettings({ draft, interfaces, disabled, update }: {
 
 export function LanSettings({ autosave, serverUnavailable, desktop }: { desktop: boolean; serverUnavailable: boolean; autosave: SettingsAutosave<Settings, LanStatus> }) {
   useLocale();
-  const { status, draft, saving, pending, error } = useSettingsState(autosave);
+  const { status, draft, saving, pending, error, lastEdit } = useSettingsState(autosave);
+  const feedback = pending && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />;
   useEffect(() => {
     if (serverUnavailable) return;
     void autosave.refresh();
@@ -180,7 +189,7 @@ export function LanSettings({ autosave, serverUnavailable, desktop }: { desktop:
       }}>{t(enabled ? 'lan_settings.turn_off' : 'lan_settings.enable_https')}</button>)}
     </div>
     {!status && !error && <p role="status">{t('lan_settings.loading_lan_settings')}</p>}
-    {pending && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
+    {'enabled' in lastEdit && feedback}
     {!pending && !serverUnavailable && error != null && <ReadFailure message={errorText(error)} retry={autosave.retry} />}
     {runtime?.state === 'unavailable' && <InlineNotice message={runtime.localized ?? runtime.message}>
       {canManage && draft && <button className="secondary" disabled={disabled || saving} onClick={() => autosave.update(draft, true)}>{t('settings.retry')}</button>}
@@ -197,7 +206,7 @@ export function LanSettings({ autosave, serverUnavailable, desktop }: { desktop:
     {canManage && status.hasCertificate && <PhoneSetup open={setupOpen} setOpen={setSetupOpen} />}
     {listener && <PhoneAddress listener={listener} desktop={desktop} />}
     {status && <div className="lan-options">
-      {canManage && draft && <NetworkSettings draft={draft} interfaces={status.interfaces} disabled={disabled} update={patch => autosave.update(patch)} />}
+      {canManage && draft && <NetworkSettings lastEdit={'enabled' in lastEdit ? {} : lastEdit} feedback={feedback} draft={draft} interfaces={status.interfaces} disabled={disabled} update={patch => autosave.update(patch)} />}
       {canManage && status.hasCertificate && <details>
         <DisclosureSummary>{t('lan_settings.manage_cert')}</DisclosureSummary>
         <div className="lan-detail-body">

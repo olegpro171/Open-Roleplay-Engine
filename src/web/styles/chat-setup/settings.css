@@ -57,7 +57,7 @@ fieldset.memory-mode-field { min-inline-size: 0; margin: 0; padding: 0; border: 
   overflow-wrap: anywhere;
 }
 .memory-mode-field > .memory-mode-note { margin: 10px 0 0; }
-.memory-number-field, .cache-limit > label:not(.checkbox), .memory-default-target > label {
+.memory-number-field, .cache-limit > label:not(.checkbox), .settings-token-count > label:not(.checkbox) {
   display: grid;
   grid-template-columns: fit-content(calc(66% - 10px)) min(10ch,34%);
   align-items: center;
@@ -65,14 +65,14 @@ fieldset.memory-mode-field { min-inline-size: 0; margin: 0; padding: 0; border: 
   inline-size: 100%;
   overflow-wrap: anywhere;
 }
-.memory-number-field input, .cache-limit > label:not(.checkbox) input, .memory-default-target input {
+.memory-number-field input, .cache-limit > label:not(.checkbox) input, .settings-token-count > label:not(.checkbox) input {
   min-block-size: 44px;
   padding-inline: 4px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
 .cache-limit { min-inline-size: 0; }
-.memory-default-target > label, .settings-row .cache-limit > label:not(.checkbox) {
+.settings-token-count > label:not(.checkbox), .settings-row .cache-limit > label:not(.checkbox) {
   grid-template-columns: min(11rem,calc(66% - 10px)) min(10ch,34%);
 }
 .cache-limit > p.muted { margin: 4px 0 0; }
@@ -84,7 +84,7 @@ fieldset.memory-mode-field { min-inline-size: 0; margin: 0; padding: 0; border: 
   overflow-wrap: anywhere;
 }
 .cache-limit > .checkbox input { min-block-size: 0; }
-:is(.cache-limit, .memory-default-target) .settings-number-error { grid-column: 1/-1; }
+:is(.cache-limit, .settings-token-count) .settings-number-error { grid-column: 1/-1; }
 
 @media (max-width:800px) {
   .chat-settings-panel { scroll-padding-block-start: 72px; }

@@ -19,7 +19,7 @@ export function useNumberDraft(initial?: Record<string, string>) {
   return { values, set, dirty: Object.keys(values).length > 0 };
 }
 
-export function NumberInput({ value, onChange, onEdit, min = 1, max = 10_000_000, draftField, autosaveLabel, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'max' | 'type'> & { value: number; onChange: (value: number) => void; onEdit?: () => void; min?: number; max?: number; draftField?: string; autosaveLabel?: string }) {
+export function NumberInput({ value, onChange, onEdit, min = 1, max = 10_000_000, draftField, autosaveLabel, integerHint, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'max' | 'type'> & { value: number; onChange: (value: number) => void; onEdit?: () => void; min?: number; max?: number; draftField?: string; autosaveLabel?: string; integerHint?: string }) {
   useLocale();
   const numberLocale = locale();
   const [text, setText] = useState(String(value));
@@ -33,7 +33,9 @@ export function NumberInput({ value, onChange, onEdit, min = 1, max = 10_000_000
   const invalid = visibleText === ''
     ? !!autosaveLabel && props.required
     : !/^\d+$/.test(visibleText) || Number(visibleText) < min || Number(visibleText) > max;
-  const message = invalid ? t('controls.enter_a_whole_number_from_to', { value: min.toLocaleString(numberLocale), value2: max.toLocaleString(numberLocale) }) : '';
+  const aboveMax = /^\d+$/.test(visibleText) && Number(visibleText) > max;
+  const message = !invalid ? '' : integerHint && !aboveMax ? integerHint
+    : t('controls.enter_a_whole_number_from_to', { value: min.toLocaleString(numberLocale), value2: max.toLocaleString(numberLocale) });
   useEffect(() => { input.current?.setCustomValidity(message); }, [message]);
   const showError = !!autosaveLabel && blurredInvalid && !!message && !props.disabled;
   const field = <input {...props} ref={input} type="text" inputMode="numeric" pattern="[0-9]+" value={visibleText}

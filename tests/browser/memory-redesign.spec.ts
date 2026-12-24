@@ -1411,3 +1411,39 @@ test('uses the saved input target when maximum compression has no memory preset'
   await expect(current.getByRole('region', { name: 'Branch coverage' })).toContainText('Turns 1–2');
   expect(await read('/__test/requests')).toEqual([]);
 });
+
+test('recovers a failed memory retry setting in Memory and in the shared Chat behavior section', async ({ page, browserApp }) => {
+  const { read } = await memoryStory(page, browserApp.url, 'Remember retries', 12);
+  await page.setViewportSize({ width: 390, height: 520 });
+  await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings' }).click();
+  const retries = page.getByRole('group', { name: 'Preparation retries' });
+  const number = retries.getByLabel('Maximum retries');
+  const error = retries.getByRole('alert');
+  const path = '/api/application/chat-behavior';
+  const savedLimit = async () => (await read<{ settings: { memoryMaxRetries: number } }>(path)).settings.memoryMaxRetries;
+  await page.route('**' + path, route => route.request().method() === 'PUT' ? route.abort('connectionreset') : route.continue());
+  await number.fill('3');
+  await expect(error).toBeVisible();
+  await page.getByRole('tab', { name: 'Current memory' }).click();
+  await page.getByRole('button', { name: 'Review settings that failed to save' }).click();
+  await expect(error.getByRole('button', { name: 'Retry' })).toBeFocused();
+  await expect(error).toBeInViewport({ ratio: 1 });
+  await expect(number).toBeInViewport({ ratio: 1 });
+  expect((await error.boundingBox())!.y).toBeGreaterThan((await number.boundingBox())!.y);
+  await expect(number).toHaveValue('3');
+
+  await navigateWorkspace(page, 'Settings');
+  const category = page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets' });
+  await expect(category).toHaveAccessibleDescription(/Couldn’t apply settings/);
+  await category.click();
+  const globalError = page.getByRole('region', { name: 'Chat behavior' }).getByRole('alert');
+  await expect(globalError).toContainText('Preparation retries');
+  await expect(globalError).toBeInViewport({ ratio: 1 });
+  expect(await savedLimit()).toBe(10);
+  await page.unroute('**' + path);
+  await globalError.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(savedLimit).toBe(3);
+  await expect(category).not.toHaveAttribute('aria-describedby');
+  expect(await read('/__test/requests')).toEqual([]);
+});

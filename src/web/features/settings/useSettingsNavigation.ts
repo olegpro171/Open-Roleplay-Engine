@@ -1,3 +1,4 @@
+import { revealSettingsFailure } from '../../workspace/sync/useSettingsAutosave';
 import type { MessageKey } from '../../../shared/localization';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -75,6 +76,7 @@ export function useSettingsNavigation(reviewId?: string) {
     const panel = scrollPanel.current;
     const heading = panel?.querySelector<HTMLElement>(`#${headingId}`);
     if (!panel || !heading) return;
+    if (headingId === category && revealSettingsFailure(heading.closest('.settings-group'))) return;
     heading.focus({ preventScroll: true });
     const target = panel.scrollTop + heading.getBoundingClientRect().top - panel.getBoundingClientRect().top - settingsScrollInset(panel);
     panel.scrollTop = target;

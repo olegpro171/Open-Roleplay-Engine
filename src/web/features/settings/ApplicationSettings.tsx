@@ -17,7 +17,7 @@ import { appearanceSchema, type Appearance, type AppearanceStatus } from '../../
 import type { SettingsAutosave } from '../../workspace/sync/settings-autosave';
 import { useSettingsState } from '../../workspace/sync/useSettingsAutosave';
 import type { LanSettings as LanConfiguration, LanStatus } from '../../../shared/lan';
-import { useState } from 'react';
+import { Icon } from '../../ui/Icon';
 import { api } from '../../platform/api';
 import { useConfirmation } from '../../ui/dialogs/Confirmation';
 
@@ -45,22 +45,36 @@ export function ApplicationSettings({ desktop, serverConnection, serverUnavailab
   const backups = useBackupManagement(onDataCommandRecoveryChange);
   const { categoryNav, scrollPanel, settingsContent, currentCategory, scrollToCategory, syncCurrentCategory } =
     useSettingsNavigation(backups.review?.stageId);
-  const [editedAppearanceField, setEditedAppearanceField] = useState<keyof Appearance>();
-  const { pendingChanges: pendingAppearance } = useSettingsState(appearance);
-  const appearanceField = editedAppearanceField
-    ?? appearanceFields.find(field => field in pendingAppearance)
-    ?? 'theme';
+  const appearanceState = useSettingsState(appearance);
+  const behavior = useSettingsState(chatBehavior);
+  const defaults = useSettingsState(chatDefaults);
+  const network = useSettingsState(lan);
+  const permissions = useSettingsState(operator);
+  const appearanceField = appearanceFields.find(field => field in appearanceState.lastEdit) ?? 'theme';
+  const interfaceField = appearanceField === 'theme' || appearanceField === 'appIconTheme';
+  const hasFailure = (state: { pending: boolean; error: unknown }) => state.pending && state.error != null;
+  const failures = {
+    'interface-heading': hasFailure(appearanceState) && interfaceField,
+    'chats_presets-heading': hasFailure(behavior) || hasFailure(defaults) || (hasFailure(appearanceState) && !interfaceField),
+    'access-heading': hasFailure(network) || (desktop && hasFailure(permissions)),
+    'data-heading': false,
+  };
   function updateAppearance<K extends keyof Appearance>(field: K, value: Appearance[K]) {
-    setEditedAppearanceField(field);
     appearance.update({ [field]: value });
   }
 
   return <main className="library-layout application-settings">
     <aside className="library-sidebar">
       <p className="eyebrow" id="application-settings-heading">{t("application_settings.application_settings")}</p>
+      <span className="sr-only" id="settings-failure-label">{t('settings.save_failed')}</span>
       <nav className="library-tabs" ref={categoryNav} aria-label={t("application_settings.settings_categories")}>
         {settingsCategories.map(({ id, label }) => <button key={id} type="button"
-          aria-current={id === currentCategory ? 'location' : undefined} onClick={() => scrollToCategory(id)}>{t(label)}</button>)}
+          aria-current={id === currentCategory ? 'location' : undefined}
+          aria-describedby={failures[id] ? 'settings-failure-label' : undefined}
+          onClick={() => scrollToCategory(id)}>
+          {t(label)}
+          {failures[id] && <Icon name="ErrorOutline" />}
+        </button>)}
       </nav>
     </aside>
     <div className="document-panel library-panel settings-panel" ref={scrollPanel} onScroll={syncCurrentCategory} aria-labelledby="application-settings-heading">

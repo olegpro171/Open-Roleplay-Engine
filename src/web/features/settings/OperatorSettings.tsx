@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { operatorPermissionKeys, operatorStatusSchema, standardOperatorPermissions, type OperatorStatus } from '../../../shared/operator';
 import { api } from '../../platform/api';
 import { CopyText } from '../../ui/CopyText';
@@ -74,7 +74,7 @@ function Activity({ history, clear, disabled }: {
 
 export function OperatorSettings({ autosave, serverUnavailable }: { autosave: OperatorEditor; serverUnavailable: boolean }) {
   useLocale();
-  const { status, draft, saving, pending, error } = useSettingsState(autosave);
+  const { status, draft, saving, pending, error, lastEdit, pendingChanges } = useSettingsState(autosave);
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<unknown>(null);
   const disabled = serverUnavailable || clearing;
@@ -93,6 +93,10 @@ export function OperatorSettings({ autosave, serverUnavailable }: { autosave: Op
     finally { setClearing(false); }
   }
 
+  const edited = operatorPermissionKeys.filter(key => key in lastEdit);
+  const several = operatorPermissionKeys.filter(key => key in pendingChanges).length > 1;
+  const feedback = pending && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry}
+    group={several ? t('operator.permissions') : undefined} />;
   const selected = presets.find(preset => {
     const permissions = presetPermissions(preset);
     return operatorPermissionKeys.every(key => draft?.[key] === permissions[key]);
@@ -106,24 +110,28 @@ export function OperatorSettings({ autosave, serverUnavailable }: { autosave: Op
       <label className="checkbox"><input type="checkbox" checked={draft.enabled} disabled={disabled}
         aria-describedby="operator-privacy" onChange={event => autosave.update({ enabled: event.target.checked })} />
         {t('operator.enable')}</label>
-      {pending && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
+      {'enabled' in lastEdit && feedback}
       {draft.enabled && status.setup && !serverUnavailable && <Setup setup={status.setup} />}
       <details>
         <DisclosureSummary>{t('operator.permissions')}<small className="muted">{t(`operator.${selected}`)}</small></DisclosureSummary>
         <fieldset className="settings-row" disabled={disabled} aria-label={t('operator.permissions')}>
           <p className="small">{t('operator.autonomy')}</p>
-          <div className="actions">
-            {presets.map(preset => <button key={preset} type="button" className="secondary" aria-pressed={preset === selected}
-              onClick={() => autosave.update(presetPermissions(preset))}>{t(`operator.${preset}`)}</button>)}
+          <div className="settings-update">
+            <div className="actions">
+              {presets.map(preset => <button key={preset} type="button" className="secondary" aria-pressed={preset === selected}
+                onClick={() => autosave.update(presetPermissions(preset))}>{t(`operator.${preset}`)}</button>)}
+            </div>
+            {edited.length > 1 && feedback}
           </div>
-          {operatorPermissionKeys.map(key => <Fragment key={key}>
+          {operatorPermissionKeys.map(key => <div className="settings-update" key={key}>
             <label className="checkbox">
               <input type="checkbox" checked={draft[key]} onChange={event => autosave.update({ [key]: event.target.checked })}
                 aria-describedby={key === 'api' ? 'operator-api-help' : undefined} />
               {t(`operator.${key}`)}
             </label>
+            {edited.length === 1 && edited[0] === key && feedback}
             {key === 'api' && <p id="operator-api-help" className="field-help small muted">{t('operator.api_help')}</p>}
-          </Fragment>)}
+          </div>)}
         </fieldset>
       </details>
       <Activity history={status.history} clear={() => void clear()} disabled={disabled || pending} />

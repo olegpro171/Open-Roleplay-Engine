@@ -51,7 +51,58 @@ label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-
 .settings-row > .checkbox { min-block-size: 44px; inline-size: fit-content; max-inline-size: 100%; }
 .settings-row > .checkbox + .field-help { margin-block-start: 0; }
 .settings-field { max-inline-size: 24rem; }
-.settings-number-error { color: var(--danger-text); }
+.settings-number-error { color: var(--danger-text); font-size: 13px; font-weight: 500; }
+.settings-row input[aria-invalid=true] { border-color: var(--danger-border); }
+.settings-token-count label:has(input:disabled) { color: var(--muted); }
+.settings-token-count input:disabled {
+  background: var(--surface-raised);
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.settings-row .settings-field > span { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 550; }
+@container library (width < 305px) {
+  .settings-row > .cache-limit > label:not(.checkbox),
+  .settings-row.settings-token-count > label:not(.checkbox) { grid-template-columns: minmax(0,1fr); }
+  .settings-row .cache-limit input:not([type=checkbox]),
+  .settings-row.settings-token-count input:not([type=checkbox]) { width: 10ch; }
+}
+.settings-update { min-inline-size: 0; }
+.settings-update > label:not(.checkbox) + .settings-failure,
+.settings-token-count > label:not(.checkbox) + .settings-failure { margin-top: 8px; }
+.settings-update > .checkbox { min-block-size: 44px; }
+.settings-failure,.settings-saving { scroll-margin-block-end: 8px; }
+.settings-failure {
+  display: flex;
+  align-items: center;
+  gap: 0 8px;
+  max-inline-size: 100%;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--danger-text);
+  overflow-wrap: anywhere;
+}
+.settings-failure > span::before,.settings-number-error::before {
+  content: "";
+  display: inline-block;
+  height: .8em;
+  margin-inline-end: 6px;
+  border-inline-start: 3px solid var(--danger-border);
+}
+.settings-failure > span { flex: 0 1 auto; min-inline-size: 0; }
+.settings-failure > button.quiet { min-block-size: 44px; font-size: 13px; padding-inline: 6px; }
+.speech-color-default-controls > :is(.settings-failure,.settings-saving) { order: 1; flex-basis: 100%; }
+.application-settings .library-tabs button { position: relative; }
+.application-settings .library-tabs button > .ui-icon {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  inset-inline-end: 4px;
+  top: calc(50% - 8px);
+  color: var(--danger-text-strong);
+}
 .settings-number { max-inline-size: 12rem; }
 .settings-panel .actions > button { min-height: 44px; }
 .speech-color-defaults {
@@ -103,14 +154,19 @@ label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-
 .lan-settings details { margin: 0; padding-block: 4px; }
 .lan-settings > details, .lan-options > details { border-block-start: 1px solid var(--line); }
 .lan-settings .lan-detail-body { padding: 4px 14px 10px; }
+.settings-panel .lan-detail-body h4 { font-size: 14px; }
+.lan-detail-body :is(p,li) { font-size: 14px; line-height: 1.55; }
+.lan-detail-body > details > :is(p,ul) { margin-inline: 14px; }
+.lan-detail-body > details > p { color: var(--muted); }
 .lan-detail-body > :first-child { margin-block-start: 0; }
 .lan-detail-body > :last-child { margin-block-end: 0; }
 .lan-network-fields {
   display: grid;
-  grid-template-columns: minmax(0, 21rem) minmax(6rem, 8rem);
+  grid-template-columns: minmax(0, 21rem) minmax(8rem, 1fr);
   gap: 12px;
   margin-block-start: 8px;
 }
+.lan-network-fields .settings-number { max-inline-size: 8rem; }
 .lan-network-fields > p { grid-column: 1/-1; }
 .lan-address-pair { display: flex; align-items: center; gap: 16px 20px; margin-block-start: 10px; }
 .lan-address-pair > div { flex: 1; min-inline-size: 0; }
@@ -183,15 +239,24 @@ label > :is(input, textarea, select) + small:not([role="alert"]) { margin-block-
   .application-settings { display: grid; grid-template: auto minmax(0,1fr) / minmax(0,1fr); overflow: hidden; }
   .application-settings .library-sidebar { padding-block: 8px; overflow: hidden; }
   .application-settings .library-sidebar .eyebrow { margin-block-end: 2px; }
-  .application-settings .library-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-    padding: 4px;
-    margin-inline: -4px;
+  .application-settings .library-tabs { gap: 3px; margin-inline: -6px; }
+  .application-settings .library-tabs > button {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 6px;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
-  .application-settings .library-tabs > button { flex: none; white-space: nowrap; }
+  .application-settings .library-tabs button > .ui-icon {
+    top: -4px;
+    inset-inline-end: -3px;
+    background: var(--page);
+    border-radius: 50%;
+  }
   .application-settings .settings-panel { overflow: auto; scroll-padding-top: 16px; }
+}
+@media (width < 370px) {
+  .application-settings .library-tabs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 
 @media (width < 600px) {

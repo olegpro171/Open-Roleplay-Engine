@@ -1,5 +1,5 @@
 import { RangeSlider, RangeTicks } from '../../ui/controls/RangeSlider';
-import { useId, useRef, type CSSProperties } from 'react';
+import { useId, useRef, type ReactNode, type CSSProperties } from 'react';
 import { t, useLocale } from '../../localization/localization';
 import { chatColumnWidth, chatTextScales, chatTextScaleSchema, defaultAppearance, themeSchema, type Appearance, type AppearanceStatus, type Theme } from '../../../shared/appearance';
 import type { MessageKey } from '../../../shared/localization';
@@ -34,7 +34,8 @@ const defaultSpeechColorLabels = {
   },
 } as const;
 
-function DefaultSpeechColor({ speaker, appearance, onChange }: {
+function DefaultSpeechColor({ speaker, appearance, onChange, feedback }: {
+  feedback: ReactNode;
   speaker: 'character' | 'persona'; onChange: (value: string | null) => void;
   appearance: ChatPreviewAppearance;
 }) {
@@ -46,7 +47,7 @@ function DefaultSpeechColor({ speaker, appearance, onChange }: {
   return <div className="speech-color-default">
     <span className="speech-color-label">{t(labels.field)}</span>
     <div className="speech-color-default-controls">
-      <ColorPicker instant label={t(labels.picker)} speaker={speaker} appearance={appearance}
+      <ColorPicker instant feedback={feedback} label={t(labels.picker)} speaker={speaker} appearance={appearance}
         value={value ?? themeSpeechColor(speaker)} onChange={onChange}
         triggerRef={pickerTrigger} describedBy={value === null ? statusId : undefined} />
       {value === null ? <small id={statusId} className="muted">{t('appearance.using_theme_color')}</small>
@@ -73,11 +74,12 @@ export function InterfaceAppearanceSettings({ autosave, update, feedbackField }:
     <div className="settings-row">
       <label className="settings-field">{t('appearance.theme')}<Dropdown aria-label={t('appearance.theme')} value={draft.theme} onChange={value => update('theme', themeSchema.parse(value))}
         options={themeSchema.options.map(value => ({ value, label: t(themeLabels[value]) }))} /></label>
+      {feedbackField === 'theme' && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
       <p className="field-help small muted">{t('appearance.theme_help')}</p>
       <label className="checkbox"><input type="checkbox" checked={draft.appIconTheme === null} onChange={event => {
         update('appIconTheme', event.target.checked ? null : (status?.settings.appIconTheme ?? theme));
       }} />{t('appearance.update_app_icon_with_theme')}</label>
-      {(feedbackField === 'theme' || feedbackField === 'appIconTheme') && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
+      {feedbackField === 'appIconTheme' && <SettingsSaveStatus saving={saving} error={error} retry={autosave.retry} />}
     </div>
   </>;
 }
@@ -154,12 +156,11 @@ export function ChatAppearanceSettings({ autosave, update, feedbackField }: Appe
       <fieldset className="settings-row" aria-labelledby="default-speech-colors-heading">
         <h4 id="default-speech-colors-heading">{t("chat_appearance_settings.default_speech_colors")}</h4>
         <div className="speech-color-defaults">
-          <DefaultSpeechColor speaker="character" appearance={draft}
+          <DefaultSpeechColor speaker="character" appearance={draft} feedback={feedbackField === 'characterSpeechColor' && feedback}
             onChange={characterSpeechColor => update('characterSpeechColor', characterSpeechColor)} />
-          <DefaultSpeechColor speaker="persona" appearance={draft}
+          <DefaultSpeechColor speaker="persona" appearance={draft} feedback={feedbackField === 'personaSpeechColor' && feedback}
             onChange={personaSpeechColor => update('personaSpeechColor', personaSpeechColor)} />
         </div>
-        {(feedbackField === 'characterSpeechColor' || feedbackField === 'personaSpeechColor') && feedback}
       </fieldset>
     </div>
   </section>;

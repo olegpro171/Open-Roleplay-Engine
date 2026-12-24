@@ -45,7 +45,7 @@ export function BackupSettings({ manager, desktop, openLibraries, onDiscard }: {
       <div className="backup-entry">
         {desktop && <section aria-labelledby="save-backup-heading"><div><h4 id="save-backup-heading">{t('application_settings.save_backup')}</h4>
           <p>{t('application_settings.backup_contents')}</p></div>
-          <button className="secondary" type="button" disabled={busy || loading} aria-haspopup="dialog" onClick={event => {
+          <button type="button" disabled={busy || loading} aria-haspopup="dialog" onClick={event => {
             event.currentTarget.focus({ preventScroll: true });
             chooseFileAction({ kind: 'save' });
           }}><Icon name="SaveOutline" />{t('application_settings.open_save_backup')}</button>
@@ -69,7 +69,7 @@ export function BackupSettings({ manager, desktop, openLibraries, onDiscard }: {
       <h3 id="wipe-data-heading">{t("application_settings.wipe_application_data")}</h3>
       <p>{t("application_settings.delete_all_chats_memory_libraries_api_keys")}</p>
       <p>{t("application_settings.save_backup_above_before_continuing")}</p>
-      <button className="danger" disabled={busy || Boolean(uncertain)} onClick={manager.requestWipe}>
+      <button className="secondary" disabled={busy || Boolean(uncertain)} onClick={manager.requestWipe}>
         {t("application_settings.wipe_application_data")}
       </button>
     </section>}

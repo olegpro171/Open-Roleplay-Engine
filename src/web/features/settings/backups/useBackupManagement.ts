@@ -150,7 +150,7 @@ export function useBackupManagement(onDataCommandRecoveryChange: (recovering: bo
       confirm({
         title: msg('application_settings.wipe_application_data_2'),
         message: msg('application_settings.all_saved_story_content_libraries_api_keys'),
-        actionLabel: msg('application_settings.wipe_application_data'),
+        actionLabel: msg('application_settings.wipe_confirm'),
         onConfirm: () => void run(() => execute({ path: '/data/wipe', body: { ...preview, requestId: newId(), overwrite: true } })),
       });
     });

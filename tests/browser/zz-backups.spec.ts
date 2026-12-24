@@ -394,7 +394,7 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
   await other.getByRole('button',{ name: 'Reload current data',exact: true }).click(); await expect(other.getByLabel('Your next turn')).toHaveValue('Recoverable browser draft');
   await expect(other.getByRole('button',{ name: 'Use recovered draft',exact: true })).toBeVisible(); await other.getByRole('button',{ name: 'Use recovered draft',exact: true }).click(); await expect(other.getByRole('button',{ name: 'Use recovered draft',exact: true })).toHaveCount(0); await other.close();
   await navigateWorkspace(page, 'Settings'); await page.getByRole('region',{ name: 'Wipe application data',exact: true }).getByRole('button',{ name: 'Wipe application data',exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('Your local owner login'); await page.getByRole('dialog').getByRole('button',{ name: 'Wipe application data',exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Your local owner login'); await page.getByRole('dialog').getByRole('button',{ name: 'Wipe data',exact: true }).click();
   await expect.poll(async () => (await page.request.get('/api/library').then(response => response.json())).chats.length).toBe(0);
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await navigateWorkspace(page, 'Settings'); await upload(); await expect(page.getByRole('heading',{ name: 'Import review',exact: true })).toBeVisible();

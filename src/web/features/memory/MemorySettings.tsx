@@ -92,6 +92,10 @@ export function MemorySettings({ settings, library, locked, editPreset }: {
     draftMode, unsavedSettings, numberDraft, saveMemorySettings, summariesEnabled, connectionId, canEditPreset,
     retrySettings, behavior, autoRetry, maxRetries, retryControls, retryHelpId,
   } = settings;
+  const atRetryLimit = autoRetry && 'memoryMaxRetries' in retrySettings.lastEdit;
+  const memoryEdit = atRetryLimit || 'autoRetryMemory' in retrySettings.lastEdit;
+  const feedback = <SettingsSaveStatus saving={retrySettings.saving} error={retrySettings.error} retry={behavior.retry}
+    group={memoryEdit ? undefined : t('chat_behavior.heading')} />;
   return <div className="memory-configuration">
     <form className="memory-selection" onSubmit={e => { e.preventDefault(); if (!locked && unsavedSettings) saveMemorySettings(); }}>
       <fieldset disabled={locked}>
@@ -127,19 +131,20 @@ export function MemorySettings({ settings, library, locked, editPreset }: {
     {summariesEnabled && <div className="memory-retry-section">
       <fieldset ref={retryControls} disabled={locked || !retrySettings.draft}>
         <legend>{t("memory.preparation_retries")}</legend>
-        <div className="summary-retry-controls">
+        <div className="summary-retry-controls settings-update">
           <small className="muted">{t('memory.retry_scope')}</small>
-          <SettingsSaveStatus saving={retrySettings.saving} error={retrySettings.error} retry={behavior.retry} />
           <label className="checkbox">
             <input type="checkbox" checked={autoRetry} onChange={event => behavior.update({ autoRetryMemory: event.target.checked })} />
             <span>{t("memory.auto_retry_failed_or_refused_requests")}</span>
           </label>
+          {!atRetryLimit && feedback}
           {autoRetry && <>
             <label className="memory-number-field">
               <span>{t("memory.maximum_retries")}</span>
               <NumberInput required min={0} max={Number.MAX_SAFE_INTEGER} aria-describedby={retryHelpId} value={maxRetries}
                 onChange={value => { if (Number.isSafeInteger(value) && value >= 0) behavior.update({ memoryMaxRetries: value }); }} />
             </label>
+            {atRetryLimit && feedback}
             <small id={retryHelpId} className="muted">{t("memory.retries_after_the_initial_attempt_per_request", {
               defaultRetries: defaultChatBehavior.memoryMaxRetries,
             })}</small>

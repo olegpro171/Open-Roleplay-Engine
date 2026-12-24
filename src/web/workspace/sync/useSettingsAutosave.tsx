@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { InlineNotice } from '../../ui/InlineNotice';
-import { api } from '../../platform/api';
+import { api, NetworkError } from '../../platform/api';
 import { SettingsAutosave, type SettingsStatus } from './settings-autosave';
-import { errorText, t, useLocale } from '../../localization/localization';
+import { errorText, formatMessage, t, useLocale } from '../../localization/localization';
 
 export function useSettingsAutosave<Settings extends object, Status extends SettingsStatus<Settings>>({
   status, path, parse, committed, body = value => value,
@@ -26,7 +25,19 @@ export function useSettingsState<Settings extends object, Status extends Setting
   return useSyncExternalStore(autosave.subscribe, autosave.getSnapshot);
 }
 
-export function SettingsSaveStatus({ saving, error, retry }: { saving: boolean; error: unknown; retry: () => Promise<void> }) {
+/** An explicit recovery action may reveal a collapsed setting. Background saves never do. */
+export function revealSettingsFailure(group: Element | null) {
+  const failure = group?.querySelector<HTMLElement>('.settings-failure');
+  if (!failure) return false;
+  for (let parent = failure.parentElement; parent && parent !== group; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
+  failure.querySelector('button')?.focus({ preventScroll: true });
+  failure.scrollIntoView({ block: 'center', inline: 'nearest' });
+  return true;
+}
+
+export function SettingsSaveStatus({ saving, error, retry, group }: { saving: boolean; error: unknown; retry: () => Promise<void>; group?: string }) {
   useLocale();
   const failure = useRef<HTMLDivElement>(null);
   const progress = useRef<HTMLParagraphElement>(null);
@@ -40,18 +51,22 @@ export function SettingsSaveStatus({ saving, error, retry }: { saving: boolean; 
   const showProgress = error == null && saving && slow;
   useLayoutEffect(() => {
     const feedback = failure.current ?? progress.current;
-    const row = feedback?.closest('.settings-row');
+    const row = feedback?.closest('.settings-update, .settings-row');
     const control = document.activeElement;
-    if (!feedback || !row || !control || !row.contains(control)) return;
+    if (!feedback || !row || !control || !row.contains(control) || feedback.closest('dialog')) return;
     const panel = row.closest('.document-panel')?.getBoundingClientRect();
     const rect = control.getBoundingClientRect();
     // Leave the scroll position alone if the user moved away while saving.
     if (panel && rect.bottom > Math.max(0, panel.top) && rect.top < Math.min(window.innerHeight, panel.bottom)) {
-      feedback.scrollIntoView({ block: 'nearest' });
+      const end = feedback.getBoundingClientRect().bottom;
+      if (end > panel.bottom && end - rect.top <= panel.height) feedback.scrollIntoView({ block: 'nearest' });
     }
   }, [error, showProgress]);
-  if (error != null) return <div ref={failure}><InlineNotice title={t('settings.save_failed')} message={errorText(error)}>
-    <button type="button" className="secondary" onClick={() => void retry()}>{t('settings.retry')}</button>
-  </InlineNotice></div>;
-  return showProgress ? <p ref={progress} className="small muted" role="status">{t('settings.save_slow')}</p> : null;
+  if (error != null) return <div ref={failure} className="settings-failure" role="alert">
+    <span>{group && <strong>{group} — </strong>}{error instanceof NetworkError
+      ? t('settings.save_disconnected')
+      : t('settings.save_reason', { reason: formatMessage(errorText(error)) })}</span>
+    <button type="button" className="quiet text-link" onClick={() => void retry()}>{t('settings.retry')}</button>
+  </div>;
+  return showProgress ? <p ref={progress} className="settings-saving small muted" role="status">{t('settings.save_slow')}</p> : null;
 }

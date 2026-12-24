@@ -40,6 +40,23 @@ describe('application settings autosave', () => {
     expect(autosave.getSnapshot().draft).toEqual({ color: 'red', scale: 120 });
   });
 
+  it('keeps feedback at the most recent control when a previous write fails with edits still queued', async () => {
+    const first = deferred<Status>();
+    const { autosave, write } = fixture(async value => write.mock.calls.length === 1 ? first.promise : { ...value, revision: 1 });
+    autosave.update({ color: 'amber', scale: 105 });
+    expect(autosave.getSnapshot().lastEdit).toEqual({ color: 'amber', scale: 105 });
+    autosave.update({ scale: 120 });
+    first.reject(new Error('offline'));
+    await idle(autosave);
+    await autosave.refresh();
+    expect(autosave.getSnapshot()).toMatchObject({ pending: true, lastEdit: { scale: 120 }, draft: { color: 'amber', scale: 120 } });
+    expect(autosave.getSnapshot().lastEdit).not.toHaveProperty('color');
+    expect(write).toHaveBeenCalledTimes(1);
+    await autosave.retry();
+    expect(autosave.getSnapshot().lastEdit).toEqual({});
+    expect(write).toHaveBeenLastCalledWith({ revision: 0, settings: { color: 'amber', scale: 120 } });
+  });
+
   it('rebases changed fields on the latest revision without overwriting other windows’ settings', async () => {
     const { autosave, write } = fixture(async value => {
       if (value.revision === 0) throw new ApiError('Conflict', 409);

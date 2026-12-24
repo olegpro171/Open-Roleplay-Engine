@@ -1,3 +1,5 @@
+import { flushSync } from 'react-dom';
+import { revealSettingsFailure } from '../../workspace/sync/useSettingsAutosave';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import type { OutcomeReceipts } from '../../workspace/sync/useAcknowledgedOutcomes';
 import { type MemoryBehavior, MemorySettings, useMemorySettings } from './MemorySettings';
@@ -91,6 +93,7 @@ export function Memory({
     });
   };
   const summariesEnabled = snapshot.summariesEnabled;
+  const retryFailure = summariesEnabled && retrySettings.error != null;
   const locked = busy || Boolean(active) || snapshot.generating;
   const selected = useMemo(() => new Set(snapshot.context.selected.map(refKey)), [snapshot.context.selected]);
   const archived = useMemo(() => new Set(snapshot.context.archivedTurnIds), [snapshot.context.archivedTurnIds]);
@@ -166,10 +169,11 @@ export function Memory({
             }} />
         </div>
         {forecast && operation && !reviewToken && <p id="cache-step-help" className="small muted cache-step-help">{t('memory.cache_step_help')}</p>}
-        {(unsavedSettings || retrySettings.error != null) && <button type="button" className="quiet text-link" onClick={() => {
-          setTab('settings');
+        {(unsavedSettings || retryFailure) && <button type="button" className="quiet text-link" onClick={() => {
+          flushSync(() => setTab('settings'));
+          if (retryFailure && revealSettingsFailure(settings.retryControls.current)) return;
           document.getElementById('memory-view-settings-tab')?.focus();
-        }}>{t(retrySettings.error ? 'memory.settings_save_failed' : 'memory.settings_unsaved')}</button>}
+        }}>{t(retryFailure ? 'memory.settings_save_failed' : 'memory.settings_unsaved')}</button>}
         {summariesEnabled && prepared && <p role="status" data-testid="memory-prepare-result">
           {t("memory.saved_summaries_reused_new_summaries_generated", { value: prepared.mode === 'step' ? t("interface.summary_step_saved") : t("interface.memory_prepared"), value2: prepared.reusedCount ?? 0, value3: prepared.generatedCount ?? 0 })}
           {selectionReport?.limitation && <> {formatMessage(selectionReport.limitationMessage ?? selectionReport.limitation)}</>}

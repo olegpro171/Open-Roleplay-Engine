@@ -3,6 +3,7 @@ import { BackupFileSummary } from './BackupFileSummary';
 import { Icon } from '../../../ui/Icon';
 import { openModal } from '../../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../../ui/dialogs/ModalDialog';
+import { DialogActions } from '../../../ui/dialogs/DialogActions';
 import { useId, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../../platform/api';
@@ -59,10 +60,9 @@ export function BackupFileDialog({ action, uploaded, progressId, busy, error, er
       {busy && <BackupProgress key={progressId} progressId={progressId} operation={saving ? 'save' : 'preview'} transfer={
         action.kind === 'import' && uploaded !== null ? { sent: uploaded, size: action.file.size } : undefined
       } />}
-      <div className="actions">
-        <button type="button" className="secondary" disabled={busy} onClick={cancel}>{t('character_import.cancel')}</button>
+      <DialogActions cancel={<button type="button" className="secondary" disabled={busy} onClick={cancel}>{t('character_import.cancel')}</button>}>
         <button type="submit" disabled={busy}>{t(saving ? 'application_settings.save_backup_file' : 'backup.preview')}</button>
-      </div>
+      </DialogActions>
     </form>
   </ModalDialog>, document.body);
 }
@@ -148,6 +148,6 @@ export function BackupRestoreDialog({ busy, error, close }: { busy: boolean; err
     <h2 id={title}>{t('application_settings.import_entire_backup')}</h2>
     {busy && <BackupProgress operation="restore" />}
     {error && <p role="alert">{error}</p>}
-    {!busy && <div className="actions"><button type="button" className="secondary" onClick={close}>{t('reasoning.close')}</button></div>}
+    {!busy && <DialogActions cancel={<button type="button" className="secondary" onClick={close}>{t('reasoning.close')}</button>} />}
   </ModalDialog>, document.body);
 }
