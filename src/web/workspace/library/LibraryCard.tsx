@@ -16,7 +16,7 @@ export function LibraryCard({ title, description, picture, tools, details, title
   description: string;
   picture?: ReactNode;
   tools?: ReactNode;
-  details?: string;
+  details?: ReactNode;
   titleAction?: ReactNode;
   tokenEstimate?: number;
   open?: () => void;

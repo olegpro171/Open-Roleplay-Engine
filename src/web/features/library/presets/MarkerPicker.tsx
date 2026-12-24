@@ -18,9 +18,14 @@ function placementText({ marker, covered }: MarkerSource, { block, position }: M
   const via = block.marker !== marker;
   // The Disabled heading covers a whole source. Mixed placements and fields need their own status.
   const disabled = !block.enabled && (covered || isField(marker));
+  const name = block.name.trim();
+  const heading = isField(marker) ? characterFieldLabel(marker) : shortMarkerLabel(marker);
+  if (!via && !disabled && (!name || name === heading || name === markerLabel(marker))) {
+    return t('marker_picker.position', { position });
+  }
   const key = via ? (disabled ? 'marker_picker.disabled_via' : 'marker_picker.field_via')
     : (disabled ? 'marker_picker.disabled_at' : 'marker_picker.block');
-  return t(key, { position, name: block.name.trim() || t('libraries.block_name') });
+  return t(key, { position, name: name || t('libraries.block_name') });
 }
 
 function EnableMarker({ placement, actions }: { placement: MarkerPlacement; actions: MarkerActions }) {
@@ -59,10 +64,9 @@ function MarkerRow({ source, actions }: { source: MarkerSource; actions: MarkerA
         onClick={() => actions.goTo(only.block.id)}>{t('marker_picker.jump')}</button>}
       {only && !only.block.enabled && <EnableMarker placement={only} actions={actions} />}
       {add && <button type="button" className="quiet marker-picker-add" disabled={actions.atLimit}
-        aria-label={t(another ? 'marker_picker.add_another' : 'application_settings.add')} aria-describedby={labelId}
+        aria-describedby={labelId}
         onClick={() => actions.repair({ kind: 'add', marker })}>
-        {another && <span className="marker-picker-again">{t('marker_picker.add_another')}</span>}
-        <span>{t('application_settings.add')}</span>
+        {t(another ? 'marker_picker.add_another' : 'application_settings.add')}
       </button>}
     </div>
   </section>;

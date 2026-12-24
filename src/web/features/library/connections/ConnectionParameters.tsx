@@ -28,13 +28,12 @@ export function ConnectionParameters({ planEfforts, draft, change, disabled, fie
     const { minValue, maxValue } = numericConnectionParameters[key];
     const inputMode = minValue === 0 ? 'decimal' : 'text';
     const help = key === 'temperature' || key === 'top_p'
-      ? t(`connection_parameters.${key}_help`, { min: String(minValue), max: String(maxValue) })
+      ? t('connection_parameters.range', { min: String(minValue), max: String(maxValue) })
       : undefined;
     const helpId = `${fieldHelpId}-${key}`;
     const errorId = `${helpId}-error`;
     const error = fieldError?.field === key ? formatMessage(fieldError.localized) : undefined;
-    return <label className="library-editor-setting connection-setting"><span>{label}
-      {help && <small className="muted" id={helpId}>{help}</small>}</span>
+    return <label className="library-editor-setting connection-setting"><span>{label}</span>
       <input name={key} aria-label={label} type="text" inputMode={inputMode} aria-invalid={error ? true : undefined}
         aria-describedby={[help && helpId, error && errorId].filter(Boolean).join(' ') || undefined}
         value={numbers[key] ?? ''} placeholder={t('connection_parameters.provider_default')} onChange={event => {
@@ -44,6 +43,7 @@ export function ConnectionParameters({ planEfforts, draft, change, disabled, fie
         else next[key] = event.target.value;
         changeBuiltIn({ numbers: next });
       }} />
+      {help && <small className="muted" id={helpId}>{help}</small>}
       <EditorFieldError id={errorId} error={error} />
     </label>;
   }
@@ -58,9 +58,7 @@ export function ConnectionParameters({ planEfforts, draft, change, disabled, fie
   const unsupported = planEfforts && reasoningEffort && !planEfforts.includes(reasoningEffort);
   const reasoning = <div className="settings-section" data-reasoning-effort>
       <label className="library-editor-setting connection-setting">
-        <span>{t('connection_parameters.reasoning_effort')}
-          <small className="muted" id={reasoningHelpId}>{t(unsupported ? 'chatgpt.reasoning_unsupported' : 'connection_parameters.reasoning_effort_help')}</small>
-        </span>
+        <span>{t('connection_parameters.reasoning_effort')}</span>
         <Dropdown aria-label={t('connection_parameters.reasoning_effort')} aria-describedby={reasoningHelpId}
           disabled={disabled} value={reasoningEffort ?? ''}
           onChange={value => {
@@ -72,6 +70,9 @@ export function ConnectionParameters({ planEfforts, draft, change, disabled, fie
             { value: '', label: t('connection_parameters.provider_default') },
             ...(planEfforts ?? reasoningEffortSchema.options).map(effort => ({ value: effort, label: effort })),
           ]} />
+        <small className="muted" id={reasoningHelpId}>
+          {t(unsupported ? 'chatgpt.reasoning_unsupported' : 'connection_parameters.reasoning_effort_help')}
+        </small>
       </label>
     </div>;
   if (planEfforts) return reasoning;
@@ -81,6 +82,11 @@ export function ConnectionParameters({ planEfforts, draft, change, disabled, fie
       <h3>{t('libraries.sampling')}</h3>
       {numericField('temperature', t('connection_parameters.temperature'))}
       {numericField('top_p', t('connection_parameters.top_p'))}
+      <details className="connection-sampling-help">
+        <DisclosureSummary>{t('connection_parameters.sampling_help')}</DisclosureSummary>
+        <p>{t('connection_parameters.temperature_help')}</p>
+        <p>{t('connection_parameters.top_p_help')}</p>
+      </details>
     </section>
     <details className="editor-disclosure library-editor-disclosure connection-advanced">
       <DisclosureSummary>{t('connection_parameters.advanced')}</DisclosureSummary>

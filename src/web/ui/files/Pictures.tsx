@@ -2,6 +2,7 @@ import { fileBase64 } from '../../platform/files';
 import { InlineNotice } from '../InlineNotice';
 import { RangeSlider } from '../controls/RangeSlider';
 import { openModal } from '../dialogs/dialog-focus';
+import { DialogActions } from '../dialogs/DialogActions';
 import { ModalDialog } from '../dialogs/ModalDialog';
 import { LocalizedError, useTextState, errorText, t, message as msg, useLocale } from '../../localization/localization';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
@@ -58,7 +59,12 @@ function Picture({ url, label, shape }: { url?: string; label: string; shape: 's
   useLocale();
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [url]);
-  return <div className={shape === 'round' ? 'character-avatar' : 'picture-square'} aria-hidden="true">{url && !failed ? <img key={url} src={url} alt="" loading="lazy" decoding="async" width="320" height="320" onError={() => setFailed(true)} /> : <span className="picture-placeholder"><svg viewBox="0 0 40 40" width="36" height="36" fill="none" stroke="currentColor" strokeWidth="1.3"><circle cx="20" cy="14" r="6" /><path d="M8 34c0-15 24-15 24 0" /></svg><span>{failed ? t("pictures.picture_unavailable") : label}</span></span>}</div>;
+  const placeholder = !url || failed;
+  const description = failed ? t("pictures.picture_unavailable") : label;
+  return <div className={shape === 'round' ? 'character-avatar' : 'picture-square'}
+    role={placeholder && shape === 'square' ? 'img' : undefined}
+    aria-label={placeholder && shape === 'square' ? description : undefined}
+    aria-hidden={shape === 'round' || !placeholder || undefined}>{!placeholder ? <img key={url} src={url} alt="" loading="lazy" decoding="async" width="320" height="320" onError={() => setFailed(true)} /> : <span className="picture-placeholder"><svg viewBox="0 0 40 40" width="36" height="36" fill="none" stroke="currentColor" strokeWidth="1.3"><circle cx="20" cy="14" r="6" /><path d="M8 34c0-15 24-15 24 0" /></svg><span>{description}</span></span>}</div>;
 }
 export function CroppedPicture({ image, crop = image.crop }: { image: PictureDimensions & { preview: string; crop: PictureCrop }; crop?: PictureCrop }) {
   useLocale();
@@ -142,20 +148,28 @@ export function CropDialog({ image, close, apply, focusTarget }: { focusTarget?:
   useLayoutEffect(() => openModal(dialog.current, focusTarget), [focusTarget]);
   const controls = cropControls(image, crop), region = cropPixels(image, crop);
   function update(values: Partial<typeof controls>) { const next = { ...controls, ...values }; setCrop(cropFromControls(image, next.zoom, next.horizontal, next.vertical)); }
-  return <ModalDialog ref={dialog} className="crop-dialog" aria-labelledby={title} onDismiss={close}><h2 id={title}>{t("pictures.adjust_picture_crop")}</h2><p className="small muted">{t("pictures.drag_to_frame_your_picture_or_use")}</p>
-    <div className="crop-surface" onPointerDown={event => {
-      if (event.button !== 0 || !event.isPrimary) return;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, left: region.left, top: region.top, side: region.width, screen: event.currentTarget.clientWidth };
-    }} onPointerMove={event => {
-      const start = drag.current; if (!start || start.id !== event.pointerId) return;
-      const left = Math.max(0, Math.min(image.width - start.side, start.left - (event.clientX - start.x) * start.side / start.screen));
-      const top = Math.max(0, Math.min(image.height - start.side, start.top - (event.clientY - start.y) * start.side / start.screen));
-      setCrop(cropFromControls(image, controls.zoom, image.width === start.side ? 50 : left / (image.width - start.side) * 100, image.height === start.side ? 50 : top / (image.height - start.side) * 100));
-    }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}><CroppedPicture image={image} crop={crop} /><div className="crop-grid" /></div>
+  return <ModalDialog ref={dialog} className="crop-dialog" aria-labelledby={title} onDismiss={close}>
+    <h2 id={title}>{t("pictures.adjust_picture_crop")}</h2>
+    <div className="crop-stage">
+      <div className="crop-surface" onPointerDown={event => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, left: region.left, top: region.top, side: region.width, screen: event.currentTarget.clientWidth };
+      }} onPointerMove={event => {
+        const start = drag.current; if (!start || start.id !== event.pointerId) return;
+        const left = Math.max(0, Math.min(image.width - start.side, start.left - (event.clientX - start.x) * start.side / start.screen));
+        const top = Math.max(0, Math.min(image.height - start.side, start.top - (event.clientY - start.y) * start.side / start.screen));
+        setCrop(cropFromControls(image, controls.zoom, image.width === start.side ? 50 : left / (image.width - start.side) * 100, image.height === start.side ? 50 : top / (image.height - start.side) * 100));
+      }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}><CroppedPicture image={image} crop={crop} /><div className="crop-grid" /></div>
+    </div>
     <div className="crop-controls"><label>{t("pictures.zoom")}<output>{controls.zoom.toFixed(2)}×</output><RangeSlider aria-label={t("pictures.zoom_2")} min="1" max="4" step="0.01" value={controls.zoom} onChange={event => update({ zoom: Number(event.target.value) })} /></label>
-      <label>{t("pictures.horizontal_position")}<output>{image.width === region.width ? t("pictures.centered_no_horizontal_travel") : `${Math.round(controls.horizontal)}%`}</output><RangeSlider aria-label={t("pictures.horizontal_position_2")} min="0" max="100" step="1" disabled={image.width === region.width} value={controls.horizontal} onChange={event => update({ horizontal: Number(event.target.value) })} /></label>
-      <label>{t("pictures.vertical_position")}<output>{image.height === region.height ? t("pictures.centered_no_vertical_travel") : `${Math.round(controls.vertical)}%`}</output><RangeSlider aria-label={t("pictures.vertical_position_2")} min="0" max="100" step="1" disabled={image.height === region.height} value={controls.vertical} onChange={event => update({ vertical: Number(event.target.value) })} /></label></div>
-    <div className="actions crop-footer"><button type="button" className="secondary" onClick={() => setCrop(cropFromControls(image))}>{t("pictures.reset_crop")}</button><button type="button" onClick={() => apply(crop)}>{t("pictures.use_crop")}</button><button type="button" className="quiet" onClick={close}>{t("character_import.cancel")}</button></div>
+      <label>{t("pictures.horizontal_position")}<output>{image.width === region.width ? t("pictures.centered") : `${Math.round(controls.horizontal)}%`}</output><RangeSlider aria-label={t("pictures.horizontal_position_2")} min="0" max="100" step="1" disabled={image.width === region.width} aria-valuetext={image.width === region.width ? t("pictures.centered_no_horizontal_travel") : undefined} value={controls.horizontal} onChange={event => update({ horizontal: Number(event.target.value) })} /></label>
+      <label>{t("pictures.vertical_position")}<output>{image.height === region.height ? t("pictures.centered") : `${Math.round(controls.vertical)}%`}</output><RangeSlider aria-label={t("pictures.vertical_position_2")} min="0" max="100" step="1" disabled={image.height === region.height} aria-valuetext={image.height === region.height ? t("pictures.centered_no_vertical_travel") : undefined} value={controls.vertical} onChange={event => update({ vertical: Number(event.target.value) })} /></label></div>
+    <div className="crop-footer">
+      <button type="button" className="quiet" onClick={() => setCrop(cropFromControls(image))}>{t("pictures.reset_crop")}</button>
+      <DialogActions cancel={<button type="button" className="secondary" onClick={close}>{t("character_import.cancel")}</button>}>
+        <button type="button" onClick={() => apply(crop)}>{t("pictures.use_crop")}</button>
+      </DialogActions>
+    </div>
   </ModalDialog>;
 }

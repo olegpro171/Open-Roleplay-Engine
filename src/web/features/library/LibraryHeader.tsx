@@ -15,6 +15,24 @@ export const libraryIcons: Record<LibraryCategory, ReactNode> = {
   contexts: <Icon name="FilterOutline" />,
 };
 
+export function useActiveLibraryCategory(section: LibraryCategory) {
+  const active = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const selected = active.current;
+    const navigation = selected?.parentElement;
+    if (!selected || !navigation) return;
+    // The editor adds actions below the list, even when the window size stays the same.
+    const observer = new ResizeObserver(() => {
+      if (navigation.clientHeight && navigation.scrollHeight > navigation.clientHeight) {
+        selected.scrollIntoView({ block: 'nearest' });
+      }
+    });
+    observer.observe(navigation);
+    return () => observer.disconnect();
+  }, [section]);
+  return active;
+}
+
 export function useStickyLibraryHeader(active: boolean) {
   const header = useRef<HTMLElement>(null);
   useLayoutEffect(() => {

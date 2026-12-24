@@ -51,19 +51,22 @@
 .model-picker-info small,.model-picker-window { color: var(--muted); font-weight: 400; font-size: 13px; }
 .model-picker-window { font-variant-numeric: tabular-nums; text-align: end; }
 .model-picker-option[aria-pressed=true] :is(small,.model-picker-window) { color: var(--text-secondary); }
+.model-picker .picker-search { display: flex; gap: 10px; align-items: center; }
+.model-picker .picker-search form { flex: 1; min-width: 0; margin: 0; }
+.model-picker-id { flex-direction: row; align-items: center; }
+.model-picker-id input { flex: 1; min-width: 0; font-weight: 400; }
+.model-picker-manual {
+  min-height: 44px;
+  padding: 6px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.model-picker-manual span:last-child { display: none; }
 .model-picker-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  margin: 0;
   padding: 10px 20px;
   border-top: 1px solid var(--line);
-  flex-shrink: 0;
 }
-.model-picker-footer button { min-height: 44px; }
-.model-picker-footer button.quiet { color: var(--text-secondary); font-size: 14px; font-weight: 550; }
-.model-picker-manual { margin-inline-end: auto; }
-.model-picker-footer form { width: 100%; display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.model-picker-footer label { flex: 1; min-width: 0; }
 
 @container picker (max-width: 570px) {
   .model-picker .picker-action span { display: none; }
@@ -73,14 +76,17 @@
   .model-picker-option[aria-pressed=false] + .model-picker-option[aria-pressed=false]::before { inset-inline: 38px 8px; }
   .model-picker-info strong { font-size: 15px; }
   .model-picker-footer { padding: 8px 12px; }
-  .model-picker-footer label { flex-basis: 100%; }
+  .model-picker .picker-search { gap: 6px; }
+  .model-picker .model-picker-manual { padding-inline: 4px; }
+  .model-picker-manual span:first-of-type,.model-picker-manual .ui-icon { display: none; }
+  .model-picker-manual span:last-child { display: inline; }
 }
 @container picker (max-width: 355px) {
   .model-picker .picker-heading { padding-inline-start: 12px; gap: 3px; }
   .model-picker .picker-heading h2 { font-size: 17px; }
   .model-picker .picker-divider { display: none; }
   .model-picker .model-picker-option { padding-inline: 5px; gap: 7px; }
-  .model-picker-footer button.quiet { font-size: 13px; }
+  .model-picker .model-picker-manual { font-size: 13px; }
 }
 /* Retain room for the results above a phone keyboard. */
 @container search-dialog (max-height: 380px) {

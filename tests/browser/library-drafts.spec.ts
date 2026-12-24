@@ -178,7 +178,7 @@ test('recovers an unfinished Lorebook entry and Character prose with picture cha
   await page.getByLabel('Character description', { exact: true }).fill('An unnamed watchkeeper.');
   await page.getByLabel('Choose picture', { exact: true }).setInputFiles({ name: 'draft.png', mimeType: 'image/png', buffer: await quadrantPicture() });
   await page.getByRole('button', { name: 'Adjust crop', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Use crop', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Adjust crop', exact: true })).toBeVisible();
   await reloadWithWarning(page);
   await expect(page.getByLabel('Character description', { exact: true })).toHaveValue('An unnamed watchkeeper.');

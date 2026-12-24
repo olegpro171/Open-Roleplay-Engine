@@ -16,19 +16,31 @@ export function StaleImportWarning({ id, message }: { id: string; message: strin
   </>;
 }
 
-export function LibraryImportError({ message }: { message: MessageText }) {
+/** Keep the name and the original picker, without retaining a rejected File. */
+export function useLibraryImportSource() {
+  const input = useRef<HTMLInputElement>(null);
+  const [filename, setFilename] = useState('');
+  return { input, filename, setFilename };
+}
+type ImportSource = ReturnType<typeof useLibraryImportSource>;
+
+export function LibraryImportError({ message, source, disabled, replace = true }: {
+  message: MessageText; source: ImportSource; disabled: boolean; replace?: boolean;
+}) {
   useLocale();
-  if (typeof message === 'string' || !('issues' in message) || message.issues.length < 2) {
-    return <div className="library-import-error"><InlineNotice message={message} /></div>;
-  }
-  return <div role="alert">
-    <WarningMessages label={t('library_import.review_errors')} title={t('library_import.errors')}
-      messages={message.issues.map(issue => ({ issues: [issue] }))} />
+  const issues = typeof message === 'object' && 'issues' in message && message.issues.length > 1 ? message.issues : null;
+  return <div className="library-import-error">
+    <InlineNotice tone="error" title={t('library_import.failed_file', { name: source.filename })} message={issues ? undefined : message}>
+      {issues && <WarningMessages label={t('library_import.review_errors')} title={t('library_import.errors')}
+        messages={issues.map(issue => ({ issues: [issue] }))} />}
+      {replace && <button type="button" className="secondary" disabled={disabled}
+        onClick={() => source.input.current?.click()}>{t('library_import.choose_another')}</button>}
+    </InlineNotice>
   </div>;
 }
 
 /** File selection only; validation and import/recovery remain with the caller. */
-export function LibraryImport({ label, dialogTitle = label, description, inputLabel = label, accept, disabled, triggerRef, renderTrigger, libraryShortcut, onChange }: {
+export function LibraryImport({ label, dialogTitle = label, description, inputLabel = label, accept, disabled, triggerRef, renderTrigger, libraryShortcut, source, onChange }: {
   label: string;
   dialogTitle?: string;
   description?: string;
@@ -36,13 +48,15 @@ export function LibraryImport({ label, dialogTitle = label, description, inputLa
   accept: string;
   disabled: boolean;
   libraryShortcut?: boolean;
+  source?: ImportSource;
   triggerRef?: Ref<HTMLButtonElement>;
   renderTrigger?: (open: () => void) => ReactNode;
   onChange: ChangeEventHandler<HTMLInputElement>;
 }) {
   useLocale();
   const [open, setOpen] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
+  const ownInput = useRef<HTMLInputElement>(null);
+  const input = source?.input ?? ownInput;
   function chooseFile() {
     if (disabled) return;
     // Match the Library's existing narrow-layout breakpoint, including rotation.
@@ -58,6 +72,7 @@ export function LibraryImport({ label, dialogTitle = label, description, inputLa
     <input ref={input} type="file" hidden accept={accept} aria-label={inputLabel} disabled={disabled} onChange={event => {
       if (!event.target.files?.length) return;
       setOpen(false);
+      source?.setFilename(event.target.files[0].name);
       onChange(event);
     }} />
     {open && <ImportPopup title={dialogTitle} description={description} formats={accept.split(',').map(value => value.trim()).filter(value => value.startsWith('.')).join(', ').toUpperCase()} disabled={disabled} close={() => setOpen(false)} browse={() => input.current?.click()} drop={files => {

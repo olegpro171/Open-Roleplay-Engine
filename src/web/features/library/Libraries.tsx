@@ -2,17 +2,16 @@ import { FadingLabel } from '../../ui/controls/FadingLabel';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { LoreDiagnostics } from '../../workspace/context/LoreDiagnostics';
 import type { LibraryCategory, LibraryDestination, SetupParticipant, SetupReturn } from '../../workspace/library/library-navigation';
-import { LibraryCreateActions, type ImportFailure } from './LibraryCreateActions';
+import { LibraryCreateActions } from './LibraryCreateActions';
 import { LibraryChats, LibraryRecords } from './LibraryLists';
 import { useLibraryBrowse } from './useLibraryBrowse';
 import { useLibraryEditorSession } from './useLibraryEditorSession';
 import { LibraryEditorHost } from './LibraryEditorHost';
 import type { LibraryNotice } from './library-editing';
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { LibraryHeader, libraryIcons } from './LibraryHeader';
+import { LibraryHeader, libraryIcons, useActiveLibraryCategory } from './LibraryHeader';
 import { actionShortcutProps } from '../../platform/input/action-shortcuts';
 import { sectionKeys, useLibraryShortcuts } from './library-shortcuts';
-import { LibraryImportError } from '../../ui/files/LibraryImport';
 import { LibrarySearchField } from '../../ui/controls/LibrarySearchField';
 import { t, useLocale } from '../../localization/localization';
 import { searchLibraryLabel, sortLibraryLabel, libraryLabel } from '../../localization/localization-labels';
@@ -73,16 +72,15 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
   const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(null);
   const layout = useRef<HTMLElement>(null);
   useLibraryShortcuts(layout, editorOpen);
+  const activeCategory = useActiveLibraryCategory(section);
   const categoryTrigger = useRef<HTMLButtonElement>(null);
   const [deletion, setDeletion] = useState<LibraryDeletionTarget | null>(() => readDeletionRetry()?.target ?? null);
   const [connectionFile, setConnectionFile] = useState<ConnectionFileAction | null>(null);
   const [diagnostics, setDiagnostics] = useState<LoreDiagnostic[]>([]);
-  const [importFailure, setImportFailure] = useState<ImportFailure | null>(null);
 
   function changeSection(kind: LibraryCategory, returnFocus?: HTMLElement) {
     leaveEditor(() => {
       setSection(kind);
-      setImportFailure(null);
       closeEditor();
       setDiagnostics([]);
     }, { returnFocus });
@@ -108,6 +106,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
               {categoryOptions.map(({ value: kind, label, leading, description, trailing }) => <button
                 type="button"
                 {...actionShortcutProps(sectionKeys[kind])}
+                ref={section === kind ? activeCategory : undefined}
                 aria-pressed={section === kind}
                 aria-description={description}
                 title={description}
@@ -135,18 +134,17 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
             <Fragment key={section}>
               <LibraryCreateActions section={section} library={library} busy={busy} run={run} editorOpen={editorOpen}
                 create={create} openNewChat={openNewChat} openChat={openChat} setConnectionFile={setConnectionFile}
-                setDiagnostics={setDiagnostics} setWarning={setWarning} setImportFailure={setImportFailure} />
-              {!editorOpen && (!emptyGuide || section === 'characters') && <div className="library-browse-controls">
-                {!emptyGuide && <LibrarySearchField label={searchLibraryLabel(section)} placeholder={t('libraries.search_short')} value={search} change={setSearch} />}
+                setDiagnostics={setDiagnostics} setWarning={setWarning} />
+              {!editorOpen && !emptyGuide && <div className="library-browse-controls">
+                <LibrarySearchField label={searchLibraryLabel(section)} placeholder={t('libraries.search_short')} value={search} change={setSearch} />
                 {section === 'characters' && <TagFilterMenu library={library} busy={busy} run={run} selected={filters} change={setFilters} />}
-                {!emptyGuide && <div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} fitOptionLabels compactIcon="SortDescending" /></div>}
+                <div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} fitOptionLabels compactIcon="SortDescending" /></div>
               </div>}
             </Fragment>
           </LibraryHeader>
           <Fragment key={section}>
             {!editorOpen && emptyGuide && <p className="muted library-empty-guide">{t(emptyGuide)}</p>}
             <WarningActions><LoreDiagnostics diagnostics={diagnostics} /></WarningActions>
-            {!editorOpen && importFailure?.section === section && <LibraryImportError message={importFailure.message} />}
             {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}
             {section === 'chats'
               ? <LibraryChats library={library} browse={browse} busy={busy} run={run} currentBranchId={currentBranchId}

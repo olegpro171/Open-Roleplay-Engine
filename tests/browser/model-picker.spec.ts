@@ -71,6 +71,11 @@ for (const width of [1280, 801, 800, 390]) {
         await expect(dialog.getByRole('heading', { name: 'Select model' })).toBeFocused();
         await expect(list.getByRole('status')).toHaveText('Loading models…');
         const loading = await geometry();
+        const [frame, , filter, manualAction] = loading;
+        if (!frame || !filter || !manualAction) throw new Error('Missing model picker controls');
+        expect(Math.abs(filter.y - manualAction.y)).toBeLessThan(4);
+        expect(filter.x + filter.width).toBeLessThanOrEqual(manualAction.x);
+        if (width > 800) expect(frame.height).toBeLessThanOrEqual(640);
         release();
         await expect(list.locator('[data-model]')).toHaveCount(100);
         expect(await geometry()).toEqual(loading);
@@ -80,8 +85,9 @@ for (const width of [1280, 801, 800, 390]) {
         await expect(first).toContainText('128K');
         await expect(first).toHaveAccessibleDescription(/128,000/);
         await expect(list.getByRole('button', { name: models[1], exact: true })).toContainText('16,384');
-        expect(await list.evaluate(node => node.clientHeight)).toBeGreaterThan(600);
-        if (width === 1280) await expect(list.locator('[data-model]').nth(8)).toBeInViewport({ ratio: 1 });
+        // The desktop picker now has a compact, fixed height before discovery.
+        expect(await list.evaluate(node => node.clientHeight)).toBeGreaterThan(width > 800 ? 400 : 600);
+        if (width >= 800) await expect(list.locator('[data-model]').nth(4)).toBeInViewport({ ratio: 1 });
         expect(calls).toEqual([{ endpoint }]);
         await dialog.getByRole('button', { name: 'Show more models', exact: true }).click();
         await expect(list.locator('[data-model]')).toHaveCount(200);
@@ -251,7 +257,11 @@ test('manual identifiers work during loading, after errors/empty lists, and afte
   await search.fill('unlisted-model');
   await search.press('Enter');
   await expect(dialog.getByRole('status')).toContainText('No matching models');
+  const searchPosition = (await search.boundingBox())!;
   await manual.click();
+  await expect(search).toBeHidden();
+  await expect(identifier).toBeFocused();
+  expect(Math.abs((await identifier.boundingBox())!.y - searchPosition.y)).toBeLessThan(4);
   await expect(identifier).toHaveValue('unlisted-model');
   await identifier.fill('wrong-model');
   await dialog.getByRole('button', { name: 'Cancel' }).click();

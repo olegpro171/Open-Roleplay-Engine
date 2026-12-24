@@ -10,7 +10,7 @@ import { flushSync } from 'react-dom';
 import { compareInsertionOrder, rankLoreEntry } from '../../../../core/lore-entry-order';
 import { moveListItem } from '../../../ui/editors/useListReorder';
 import { parseLibraryJson } from '../library-import-json';
-import { LibraryImport, LibraryImportError, StaleImportWarning } from '../../../ui/files/LibraryImport';
+import { LibraryImport, LibraryImportError, StaleImportWarning, useLibraryImportSource } from '../../../ui/files/LibraryImport';
 import { LocalizedError, formatMessage, type MessageText, errorText, t, message as msg, useLocale, locale } from '../../../localization/localization';
 import { validationMessage } from '../../../../shared/localization-validation';
 import type { z } from 'zod';
@@ -38,6 +38,7 @@ export type LorebookView = { tab: LoreTab; selectedId: string; selectedIndex: nu
 
 export function LorebookImport({ leadingAction, revision, busy, run }: { leadingAction: ReactNode; revision: number; busy: boolean; run: RunCommand }) {
   useLocale();
+  const source = useLibraryImportSource();
   const [review, setReview] = useState<{ preview: LoreImportPreview; value: unknown; revision: number; requestId: string; filename: string } | null>(null);
   const [error, setError] = useState<MessageText>(''), [reading, setReading] = useState(false), [attempted, setAttempted] = useState(false);
   const attempt = useRef(0);
@@ -45,7 +46,7 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
   const stale = review !== null && !attempted && review.revision !== revision;
   useEffect(() => () => { attempt.current++; }, []);
   return <>
-    <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}>{leadingAction}<LibraryImport libraryShortcut label={t("lorebook_editor.import_lorebook")} description={t('library_import.lorebook_description')} inputLabel={t("lorebook_editor.lorebook_json_file")} accept=".json,application/json" disabled={busy || reading} onChange={async event => {
+    <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")}>{leadingAction}<LibraryImport source={source} libraryShortcut label={t("lorebook_editor.import_lorebook")} description={t('library_import.lorebook_description')} inputLabel={t("lorebook_editor.lorebook_json_file")} accept=".json,application/json" disabled={busy || reading} onChange={async event => {
       const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
       const current = ++attempt.current; setReview(null); setError(''); setReading(true); setAttempted(false);
       try {
@@ -56,7 +57,7 @@ export function LorebookImport({ leadingAction, revision, busy, run }: { leading
       } catch (failure) { if (attempt.current === current) setError(errorText(failure, msg("lorebook_editor.could_not_read_this_lorebook"))); }
       finally { if (attempt.current === current) setReading(false); }
     }} /></div>
-    {error && <LibraryImportError message={error} />}
+    {error && <LibraryImportError message={error} source={source} disabled={busy || reading} />}
     {review && <div className="lore-import-review"><h3>{t("character_import.review", { name: review.preview.book.name })}</h3><p className="small">{t("lorebook_editor.format_entries_enabled", { filename: review.filename, format: review.preview.format, length: review.preview.book.entries.length, length2: review.preview.book.entries.filter(entry => entry.enabled).length })}</p><p className="small">{t("lorebook_editor.scan_depth_messages_lore_cap_tokens_recursion", { scanDepth: review.preview.book.scanDepth, value: review.preview.book.tokenBudget.toLocaleString(locale()), value2: review.preview.book.recursiveScanning ? t("interface.on") : t("interface.off") })}</p><LoreDiagnostics diagnostics={review.preview.diagnostics} />
       {stale ? <StaleImportWarning id={staleReason} message={t("lorebook_editor.the_library_changed_select_the_file_again")} />
         : <p className="small muted">{t("lorebook_editor.import_creates_a_new_book_select_it")}</p>}

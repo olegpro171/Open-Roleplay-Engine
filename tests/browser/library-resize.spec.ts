@@ -98,3 +98,30 @@ test('sizes the same Russian labels after gradual and direct resizes', async ({ 
   await resize(336);
   expect(await heights()).toEqual(gradual);
 });
+
+test('keeps the selected category and unsaved editor actions reachable in short landscape windows', async ({ page }) => {
+  await setupScene(page);
+  await navigateWorkspace(page, 'Libraries');
+  const current = page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Memory presets' });
+  await current.click();
+  await page.getByRole('button', { name: 'New memory preset' }).click();
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await name.fill('Voyage');
+  const picker = page.getByRole('combobox', { name: 'Library categories' });
+  const actions = page.getByRole('group', { name: 'Editor actions' });
+  for (const [width, height] of [[800, 390], [801, 390], [812, 320], [844, 390], [844, 500], [844, 501], [1024, 560], [1024, 720]]) {
+    await page.setViewportSize({ width, height });
+    if (height <= 500) {
+      await expect(picker).toBeInViewport({ ratio: 1 });
+      await expect(picker).toContainText('Memory presets');
+      await picker.click();
+      await expect(page.getByRole('option', { name: 'Memory presets', selected: true })).toBeInViewport();
+      await page.keyboard.press('Escape');
+    } else {
+      await expect(current).toBeInViewport({ ratio: 1 });
+    }
+    await expect(actions.getByRole('button', { name: 'Save' })).toBeInViewport({ ratio: 1 });
+    await expect(actions.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+    await expect(name).toHaveValue('Voyage');
+  }
+});

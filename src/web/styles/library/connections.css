@@ -25,7 +25,16 @@
 }
 .connection-setting :is(input,.select-trigger) { min-block-size: 44px; font-weight: 400; }
 .connection-setting .select-trigger { padding-inline: 6px; gap: 6px; }
-.connection-setting > .editor-field-error { grid-column: 1/-1; }
+.connection-setting > small { grid-column: 1/-1; margin-block-start: 0; }
+.connection-sampling-help { max-inline-size: 34rem; }
+.connection-sampling-help > summary {
+  width: fit-content;
+  padding: 6px;
+  margin-inline-start: -6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.connection-sampling-help p { margin-block: 0 10px; font-size: 14px; line-height: 1.5; }
 .connection-limits { row-gap: 2px; margin-block-start: 10px; padding-block: 0; }
 .connection-limits :is(.connection-window-status,.connection-output-status) { grid-column: 1/-1; font-size: 13px; }
 .connection-window-status small { font: inherit; }

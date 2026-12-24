@@ -3,7 +3,7 @@ import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { cardShortcutProps, LibraryCard } from '../../workspace/library/LibraryCard';
 import type { LibraryBrowse } from './useLibraryBrowse';
 import type { LibraryNotice, LibraryRecord } from './library-editing';
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { ActionMenu } from '../../ui/controls/ActionMenu';
 import { t, message as msg, useLocale, locale, currentPack } from '../../localization/localization';
 import { libraryLabel } from '../../localization/localization-labels';
@@ -35,7 +35,7 @@ function libraryCardDescription(section: LibraryKind, item: LibraryRecord): stri
   return section === 'personas' && !description.trim() ? t('libraries.no_description') : description;
 }
 
-function libraryCardDetails(item: LibraryRecord, promptTextTokens: number | undefined): string | undefined {
+function libraryCardDetails(item: LibraryRecord, promptTextTokens: number | undefined): ReactNode {
   if ('entries' in item) {
     const total = item.entries.length;
     const enabled = item.entries.filter(entry => entry.enabled).length;
@@ -49,7 +49,11 @@ function libraryCardDetails(item: LibraryRecord, promptTextTokens: number | unde
       ? t('libraries.block_count', { count })
       : t('libraries.prompt_card_count', { count, tokens: promptTextTokens.toLocaleString(locale()) });
   }
-  if ('minTail' in item) return t(item.minTailTokens === undefined ? 'libraries.minimum_tail_batch' : 'libraries.minimum_token_tail_batch', { minTail: item.minTailTokens ?? item.minTail, batchSize: item.batchSize });
+  if ('minTail' in item) return <span className="memory-preset-stats">
+    <span>{t(item.minTailTokens === undefined ? 'libraries.tail_turns' : 'libraries.tail_tokens',
+      { value: (item.minTailTokens ?? item.minTail).toLocaleString(locale()) })}</span>
+    <span>{t('libraries.batch_count', { value: item.batchSize.toLocaleString(locale()) })}</span>
+  </span>;
 }
 
 function download(value: unknown, name: string) {

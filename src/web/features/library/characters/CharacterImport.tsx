@@ -1,7 +1,7 @@
 import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
 import { LoreDiagnostics } from '../../../workspace/context/LoreDiagnostics';
 import { WarningDialog } from '../../../ui/dialogs/WarningDialog';
-import { LibraryImport, LibraryImportError, StaleImportWarning } from '../../../ui/files/LibraryImport';
+import { LibraryImport, LibraryImportError, StaleImportWarning, useLibraryImportSource } from '../../../ui/files/LibraryImport';
 import { LocalizedError, formatMessage, type MessageText, errorText, t, message as msg, useLocale } from '../../../localization/localization';
 import { newId } from '../../../platform/uuid';
 import { CroppedPicture, PictureSquare } from '../../../ui/files/Pictures';
@@ -16,6 +16,7 @@ type FileReview = CharacterImportReview & { digest: string };
 type Pending = { file: File; review: FileReview; requestId: string; policy: TagPolicy; uncertain: boolean };
 export function CharacterImport({ revision, busy, run, imported, leadingAction, hidden }: { leadingAction?: ReactNode; hidden?: boolean; revision: number; busy: boolean; run: RunCommand; imported: (result: CharacterImportResult, missing: boolean) => void }) {
   useLocale();
+  const source = useLibraryImportSource();
   const [pending, setPending] = useState<Pending | null>(null), [working, setWorking] = useState(false), [error, setError] = useState<MessageText>('');
   const attempt = useRef(0), submitting = useRef(false), analysisAbort = useRef<AbortController | null>(null);
   const staleReason = useId();
@@ -56,7 +57,7 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
   }
   return <>
     <div className="actions library-toolbar" role="group" aria-label={t("character_import.library_actions")} hidden={hidden}>{leadingAction}
-    <LibraryImport libraryShortcut label={t("character_import.import_character")} description={t('library_import.character_description')} accept=".json,.png" disabled={busy || working || Boolean(pending)} onChange={async event => {
+    <LibraryImport source={source} libraryShortcut label={t("character_import.import_character")} description={t('library_import.character_description')} accept=".json,.png" disabled={busy || working || Boolean(pending)} onChange={async event => {
       const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
       const current = ++attempt.current; setWorking(true); setError('');
       try {
@@ -85,7 +86,7 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
           onClick={() => void commit()}>{pending.uncertain ? t("character_import.retry_reviewed_character_import") : t("character_import.import")}</button>
         {!pending.uncertain && <button type="button" className="quiet" disabled={working || busy} onClick={() => { attempt.current++; analysisAbort.current?.abort(); setPending(null); setError(''); }}>{t("character_import.cancel")}</button>}
       </TagImportActions>
-    </div>}{error && !pending?.uncertain && <LibraryImportError message={error} />}
+    </div>}{error && !pending?.uncertain && <LibraryImportError message={error} source={source} disabled={busy || working} replace={!pending} />}
     {error && pending?.uncertain && <WarningDialog message={msg('character_import.the_acknowledgement_is_uncertain_the_import_may')} close={() => setError('')}
       actions={() => <button type="button" className="secondary" disabled={working || busy}
         onClick={() => void commit()}>{t("character_import.retry_reviewed_character_import")}</button>}>

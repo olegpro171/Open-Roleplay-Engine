@@ -2,11 +2,11 @@ import { fileBase64 } from '../../platform/files';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import type { LibraryCategory } from '../../workspace/library/library-navigation';
 import type { LibraryNotice } from './library-editing';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { LibraryCreateButton } from './LibraryHeader';
 import { readImportedPrompt } from './presets/import-prompt';
 import { parseLibraryJson } from './library-import-json';
-import { LibraryImport } from '../../ui/files/LibraryImport';
+import { LibraryImport, LibraryImportError, useLibraryImportSource } from '../../ui/files/LibraryImport';
 import { type MessageText, LocalizedError, errorText, t, message as msg, useLocale } from '../../localization/localization';
 import { newLibraryLabel } from '../../localization/localization-labels';
 import { newId } from '../../platform/uuid';
@@ -18,7 +18,6 @@ import { api, ApiError } from '../../platform/api';
 import type { LoreDiagnostic } from '../../../shared/lorebook';
 import { LorebookImport } from './lorebooks/LorebookEditor';
 
-export type ImportFailure = { section: LibraryCategory; message: MessageText };
 
 type Props = {
   section: LibraryCategory;
@@ -32,13 +31,14 @@ type Props = {
   setConnectionFile: (action: ConnectionFileAction) => void;
   setWarning: (notice: LibraryNotice) => void;
   setDiagnostics: (messages: LoreDiagnostic[]) => void;
-  setImportFailure: (failure: ImportFailure | null) => void;
 };
 
 export function LibraryCreateActions({
-  section, library, editorOpen, busy, run, create, openNewChat, openChat, setConnectionFile, setWarning, setDiagnostics, setImportFailure,
+  section, library, editorOpen, busy, run, create, openNewChat, openChat, setConnectionFile, setWarning, setDiagnostics,
 }: Props) {
   useLocale();
+  const [failure, setImportFailure] = useState<MessageText | null>(null);
+  const source = useLibraryImportSource();
   const presetImportTrigger = useRef<HTMLButtonElement>(null);
 
   async function importFile<T>(read: () => Promise<T>, commit: (value: T) => Promise<void>) {
@@ -47,14 +47,14 @@ export function LibraryCreateActions({
     const refreshed = await run(async () => {
       let value: T;
       try { value = await read(); }
-      catch (error) { setImportFailure({ section, message: errorText(error) }); return; }
+      catch (error) { setImportFailure(errorText(error)); return; }
       try {
         await commit(value);
         committed = true;
       }
       catch (error) {
         if (!(error instanceof ApiError) || (error.status !== 400 && error.status !== 422)) throw error;
-        setImportFailure({ section, message: errorText(error) });
+        setImportFailure(errorText(error));
       }
     });
     return committed && refreshed;
@@ -71,7 +71,7 @@ export function LibraryCreateActions({
         const file = event.target.files?.[0]; event.target.value = '';
         if (file) setConnectionFile({ kind: 'import', file, revision: library.revision });
       }} />}
-      {(section === 'personas') && <LibraryImport libraryShortcut label={t("libraries.import_personas")} description={t('library_import.persona_description')} accept=".json" disabled={busy} onChange={async e => {
+      {section === 'personas' && <LibraryImport source={source} libraryShortcut label={t("libraries.import_personas")} description={t('library_import.persona_description')} accept=".json" disabled={busy} onChange={async e => {
         const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
         await importFile(async () => {
           if (file.size > 2_000_000) throw new LocalizedError(msg("libraries.card_imports_are_limited_to_2_mb"));
@@ -81,7 +81,7 @@ export function LibraryCreateActions({
           setDiagnostics(result.diagnostics ?? []);
         });
       }} />}
-      {(section === 'prompts' || section === 'contexts') && <LibraryImport libraryShortcut
+      {(section === 'prompts' || section === 'contexts') && <LibraryImport source={source} libraryShortcut
         label={t("libraries.import", { value: section === 'contexts' ? t("interface.context_preset") : t("interface.prompt_preset") })}
         description={t(section === 'contexts' ? 'library_import.context_description' : 'library_import.prompt_description')}
         accept=".json" disabled={busy} triggerRef={presetImportTrigger} onChange={async event => {
@@ -105,6 +105,7 @@ export function LibraryCreateActions({
           if (saved && usedChatConnection) setWarning({ message: msg('library_import.context_connection_missing'), returnFocus });
         }} />}
     </div>}
+    {!editorOpen && failure && <LibraryImportError message={failure} source={source} disabled={busy} />}
     {!editorOpen && section === 'lorebooks' && <LorebookImport leadingAction={<LibraryCreateButton label={t('libraries.new_lorebook')} disabled={busy} onClick={create} />} revision={library.revision} busy={busy} run={run} />}
     {section === 'characters' && <CharacterImport hidden={editorOpen} leadingAction={<LibraryCreateButton label={t('libraries.new_character')} disabled={busy} onClick={create} />} revision={library.revision} busy={busy} run={run} imported={(result, missing) => {
       if (missing) setWarning({ message: msg("libraries.the_original_import_was_saved_but_its") });

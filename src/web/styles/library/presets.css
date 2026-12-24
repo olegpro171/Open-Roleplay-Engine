@@ -72,7 +72,6 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.marker-picker-again + span { display: none; }
 .marker-picker-fields { margin-block-start: 8px; padding-block-start: 6px; border-block-start: 1px solid var(--line); }
 .marker-picker-fields > summary { padding-inline: 9px; color: var(--text-secondary); }
 .marker-picker-fields > summary .muted { margin-inline-start: 4px; font-weight: 450; }
@@ -94,8 +93,7 @@
   .marker-picker-row strong { font-size: 14.5px; }
   .marker-picker-meta { font-size: 12.5px; }
   .marker-picker-row button.quiet { padding-inline: 5px; font-size: 13px; min-height: 44px; }
-  .marker-picker-again { display: none; }
-  .marker-picker-again + span { display: inline; }
+  .marker-picker-row button.marker-picker-add { white-space: normal; text-align: center; }
 }
 
 .marker-source { min-width: 0; padding-block: 8px; overflow-wrap: anywhere; }
@@ -134,7 +132,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0 12px;
-  margin-block: 24px 12px;
+  margin-block: 12px 10px;
   padding-block: 4px;
   background: var(--page);
   border-block-end: 1px solid var(--line);

@@ -127,7 +127,7 @@ export function PromptEditor({ value, change, activeTab, setActiveTab }: { value
     return append({ id: newId(), kind: 'marker', name: markerLabel(marker), marker, ...(fields ? { fields } : {}), enabled: true, role: 'system' });
   }
   return <EditorTokenEstimates>
-    <EditorNameField value={value.name} change={name => change({ ...value, name })} />
+    <EditorNameField asTitle value={value.name} change={name => change({ ...value, name })} />
     <header className="prompt-editor-header" ref={header}>
       <EditorTabs id={id} label={t('libraries.prompt_editor_sections')} tabs={promptEditorTabs}
         active={activeTab} select={setActiveTab} className="tabs library-editor-tabs" />

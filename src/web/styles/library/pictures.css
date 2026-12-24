@@ -148,11 +148,17 @@
   box-shadow: 0 25px 90px var(--shadow-heavy);
 }
 .crop-dialog::backdrop { background: var(--overlay-bg); }
-.crop-dialog h2 { margin-bottom: 8px; }
+.crop-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(140px,1fr) auto auto;
+  gap: 12px;
+  height: min(680px,100dvh - 24px);
+}
+.crop-dialog h2 { margin: 0; }
+.crop-stage { container-type: size; display: grid; place-items: center; min-width: 0; }
 .crop-surface {
-  width: min(100%,320px,42dvh);
+  width: min(100cqi,100cqh,320px);
   aspect-ratio: 1;
-  margin: 16px auto;
   position: relative;
   overflow: hidden;
   touch-action: none;
@@ -184,21 +190,36 @@
 .crop-controls label { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; font-size: 13px; }
 .crop-controls output { color: var(--muted); font-size: 11px; font-weight: 400; }
 .crop-controls .range-slider { grid-column: 1/-1; min-height: 40px; }
-.crop-footer { justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.crop-footer { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.crop-footer .dialog-actions { margin: 0; gap: 8px; }
 .crop-footer button { min-height: 44px; }
-.crop-footer button:first-child { margin-right: auto; }
 
-@media (max-width:800px) {
+@media (max-width:800px), (max-height:600px) {
   .import-picture { --import-picture-size: 100px; gap: 14px; padding: 12px; }
-  .crop-dialog { padding: 16px; padding-bottom: max(16px,env(safe-area-inset-bottom)); }
-  .crop-footer { position: sticky; bottom: -16px; background: var(--surface); padding: 12px 0; margin-bottom: -6px; }
-  .crop-controls output { font-size: 10px; }
-  .crop-footer button { padding: 9px 12px; }
+  .crop-dialog { padding: 14px; padding-bottom: max(14px,env(safe-area-inset-bottom)); }
+  .crop-dialog h2 { font-size: 18px; }
+  .crop-controls output { font-size: 11px; }
+  .crop-footer button { padding: 9px 12px; font-size: 14px; }
 }
 
-@media (max-width:360px) {
-  .crop-dialog { width: 96vw; }
+@media (max-width:360px), (max-height:600px) {
+  .crop-dialog { width: min(96vw,540px); padding: 10px; padding-bottom: max(10px,env(safe-area-inset-bottom)); }
+  .crop-dialog[open] { gap: 8px; }
+  .crop-controls { gap: 3px; }
   .crop-controls label { font-size: 12px; }
+  .crop-footer .dialog-actions { gap: 5px; }
+  .crop-footer button { padding: 7px 8px; font-size: 13px; }
+}
+
+@media (min-width:540px) and (max-height:600px) {
+  .crop-dialog[open] {
+    width: min(96vw,720px);
+    height: min(460px,100dvh - 24px);
+    grid-template: auto minmax(max-content,1fr) auto / minmax(0,1fr) minmax(0,1fr);
+    column-gap: 16px;
+  }
+  .crop-dialog h2, .crop-footer { grid-column: 1/-1; }
+  .crop-controls { align-self: center; }
 }
 
 @media (forced-colors:active) {
@@ -210,20 +231,4 @@
 
 @media (prefers-reduced-transparency:reduce) {
   .import-description { mask-image: none; }
-}
-
-@media (min-width:600px) and (max-height:500px) {
-  .crop-dialog[open] {
-    width: min(94vw,740px);
-    padding: 12px;
-    display: grid;
-    grid-template-columns: minmax(140px,1fr) minmax(240px,1.4fr);
-    gap: 8px 16px;
-  }
-  .crop-dialog>h2,.crop-dialog>p { grid-column: 1/-1; margin: 0; }
-  .crop-dialog>p { font-size: 12px; line-height: 1.4; }
-  .crop-dialog .crop-surface { grid-column: 1; width: min(100%,44dvh); margin: 0 auto; align-self: center; }
-  .crop-dialog .crop-controls { grid-column: 2; grid-row: 3; gap: 0; }
-  .crop-dialog .crop-controls .range-slider { min-height: 40px; }
-  .crop-dialog .crop-footer { grid-column: 1/-1; position: static; margin: 0; padding: 0; }
 }

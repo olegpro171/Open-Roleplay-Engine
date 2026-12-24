@@ -86,6 +86,25 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await reserve.fill('1000');
   await parameters.click();
   await expect(temperature).toHaveValue('0.7');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const labelBounds = await temperature.evaluate((input: HTMLInputElement) => {
+    const caption = input.labels?.[0]?.querySelector('span')?.firstChild;
+    if (!caption) throw new Error('Missing temperature label');
+    const range = document.createRange();
+    range.selectNodeContents(caption);
+    const { width, height, y } = range.getBoundingClientRect();
+    return { width, height, y };
+  });
+  const inputBounds = (await temperature.boundingBox())!;
+  expect(Math.abs(labelBounds.y + labelBounds.height / 2 - inputBounds.y - inputBounds.height / 2)).toBeLessThan(2);
+  const samplingHelp = page.locator('summary').filter({ hasText: /temperature and Top P/i });
+  const explanation = page.getByText(/unexpected words/i);
+  await expect(explanation).toBeHidden();
+  await samplingHelp.click();
+  await expect(explanation).toBeVisible();
+  expect((await explanation.boundingBox())!.width).toBeGreaterThan(inputBounds.width + labelBounds.width);
+  await samplingHelp.click();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(topP).toHaveValue('0.9');
   await expect(temperature).toHaveAccessibleDescription(/Range 0–2\./);
   await expect(topP).toHaveAccessibleDescription(/Range 0–1\./);
@@ -127,11 +146,10 @@ test('edits saved built-ins and tests and saves provider fields alongside them',
   await expect.poll(editorText).toBe('{\n    "top_k": 4}');
   await custom.press('Escape');
   await page.keyboard.press('Tab');
-  await expect(custom).not.toBeFocused();
+  await expect(custom).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(custom).toBeFocused();
-  await custom.press('Shift+Tab');
-  await expect(custom).not.toBeFocused();
+  await expect.poll(editorText).toBe('{\n    "top_k": 4}');
 
   await replaceCustomJson('{\n    "top_k" 50\n}');
   await expect(problem).toContainText('Line 2, column 13');

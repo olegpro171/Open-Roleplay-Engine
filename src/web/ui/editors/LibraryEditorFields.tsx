@@ -9,16 +9,16 @@ export function EditorFieldError({ id, error }: { id: string; error?: string }) 
   return error && <small id={id} className="editor-field-error" role="alert">{error}</small>;
 }
 
-export function EditorNameField({ value, change, label, help, name, error, estimateTokens }: {
-  value: string; label?: string; help?: string; name?: string; error?: string; estimateTokens?: boolean; change: (name: string) => void;
+export function EditorNameField({ value, change, label, help, name, error, estimateTokens, asTitle }: {
+  value: string; asTitle?: boolean; label?: string; help?: string; name?: string; error?: string; estimateTokens?: boolean; change: (name: string) => void;
 }) {
   useLocale();
   const helpId = useId();
   const errorId = `${helpId}-error`;
   const estimateId = `${helpId}-tokens`;
   const title = label ?? t('character_editor.name');
-  return <label>{estimateTokens ? <EditorTokenLabel id={estimateId} label={title} value={value.trim()} /> : title}
-    <span className="library-editor-name"><input name={name} required maxLength={100} value={value} aria-label={title}
+  return <label>{estimateTokens ? <EditorTokenLabel id={estimateId} label={title} value={value.trim()} /> : !asTitle && title}
+    <span className="library-editor-name"><input name={name} placeholder={asTitle ? title : undefined} required maxLength={100} value={value} aria-label={title}
       aria-invalid={error ? true : undefined} aria-describedby={[help && helpId, error && errorId, estimateTokens && estimateId].filter(Boolean).join(' ') || undefined}
       onChange={event => change(event.target.value)} /><Icon name="EditOutline" /></span>
     {help && <small id={helpId}>{help}</small>}

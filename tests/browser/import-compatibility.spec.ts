@@ -87,6 +87,28 @@ test('keeps the Library usable while a rejected import has many errors', async (
   expect((await library(page)).revision).toBe(before.revision);
 });
 
+test('selects a replacement for a broken card from the error and restores filters after the first import', async ({ page }) => {
+  await start(page);
+  const tags = page.getByRole('button', { name: 'Tags', exact: true });
+  await expect(tags).toHaveCount(0);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 670 });
+    const file = { name: 'keeper-broken.json', mimeType: 'application/json', buffer: Buffer.from('{bad') };
+    await libraryImportInput(page, 'Import character').setInputFiles(file);
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText(file.name);
+    const choosing = page.waitForEvent('filechooser');
+    await alert.getByRole('button', { name: 'Choose another file' }).click();
+    await (await choosing).setFiles(json({ name: 'Keeper', description: 'Old lighthouse keeper' }));
+    await expect(alert).toHaveCount(0);
+    const review = page.getByRole('region', { name: 'Character import', exact: true });
+    await expect(review).toContainText('Keeper');
+    await review.getByRole('button', { name: width === 1280 ? 'Cancel' : 'Import', exact: true }).click();
+  }
+  await expect(tags).toBeVisible();
+  await expect(page.getByRole('article').filter({ hasText: 'Keeper' })).toHaveCount(1);
+});
+
 test('bounds a long import failure even when the response has no structured issues', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await start(page);
@@ -94,10 +116,12 @@ test('bounds a long import failure even when the response has no structured issu
   await page.route('**/library/characters/preview', route => route.fulfill({ status: 400, json: { message } }));
   await libraryImportInput(page, 'Import character').setInputFiles(json(card));
   const alert = page.getByRole('alert');
-  await expect(alert).toHaveText(message);
+  await expect(alert).toContainText('test.json');
   await expect(alert).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('button', { name: 'Tags', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(alert.getByRole('button', { name: 'Choose another file' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'New character', exact: true })).toBeInViewport({ ratio: 1 });
   const text = alert.getByRole('paragraph');
+  await expect(text).toHaveText(message);
   await text.press('End');
   await expect.poll(() => text.evaluate(node => node.scrollTop > 0 && node.scrollTop + node.clientHeight >= node.scrollHeight - 1)).toBe(true);
 });

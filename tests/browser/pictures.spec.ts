@@ -111,7 +111,7 @@ test('recrops a saved PNG card above the standalone picture limit', async ({ pag
   if (!card || !picture) throw new Error('Missing imported character or picture');
   await row(page, name).getByRole('button', { name, exact: true }).click();
   const dialog = await corner(page);
-  await dialog.getByRole('button', { name: 'Use crop', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   const crop = { version: 1, x: 0, y: 0, width: .125, height: .25 };
   const responsePromise = page.waitForResponse(response => new URL(response.url()).pathname === `/api/library/${card.id}` && response.request().method() === 'PUT');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -172,7 +172,7 @@ test('keeps a cached crop draft available after another editor replaces its pict
   const character = row(page, data.name);
   await character.getByRole('button', { name: data.name, exact: true }).click();
   const dialog = await corner(page);
-  await dialog.getByRole('button', { name: 'Use crop', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   const before = await library(page);
   const picture = before.characterPictures.find(item => item.characterId === id);
   if (!picture) throw new Error('Missing initial picture');
@@ -278,7 +278,7 @@ test('keeps crop/editor save levels separate, recovers exact saves, and refreshe
   await login(page); const image = await quadrantPicture();
   await page.getByRole('button', { name: 'New character', exact: true }).click(); await page.getByLabel('Name', { exact: true }).fill('Picture browser keeper');
   await upload(page, image); const dialog = await corner(page);
-  await dialog.getByRole('button', { name: 'Use crop', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Adjust crop', exact: true })).toBeFocused();
   expect((await library(page)).characters.some(card => card.name === 'Picture browser keeper')).toBe(false);
   await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(row(page, 'Picture browser keeper')).toBeVisible();
@@ -295,7 +295,7 @@ test('keeps crop/editor save levels separate, recovers exact saves, and refreshe
   expect((await library(page)).characterPictures.find(item => item.characterId === card.id)?.key).toBe(picture.key);
   await row(page, card.name).getByRole('button', { name: `${card.name}`, exact: true }).click();
   const cancelled = await corner(page);
-  await cancelled.getByRole('button', { name: 'Reset crop', exact: true }).click();
+  await cancelled.getByRole('button', { name: 'Reset', exact: true }).click();
   await page.mouse.click(2, 2);
   await expect(cancelled).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Adjust crop', exact: true })).toBeFocused();
@@ -409,15 +409,32 @@ test('keeps mixed library rows bounded and crop controls usable at desktop, phon
     await rows.first().scrollIntoViewIfNeeded(); await page.screenshot({ path: `test-results/pictures-library-${width}.png`, fullPage: true });
   }
   await row(page, 'Picture visual 0').getByRole('heading').getByRole('button').click();
-  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }, { width: 740, height: 360 }]) {
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }, { width: 740, height: 360 }, { width: 568, height: 320 }]) {
     await page.setViewportSize(viewport); await page.getByRole('button', { name: 'Adjust crop', exact: true }).click(); const dialog = page.getByRole('dialog', { name: 'Adjust picture crop' });
-    await expect(dialog.getByRole('button', { name: 'Use crop', exact: true })).toBeInViewport(); expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    const apply = dialog.getByRole('button', { name: 'Apply', exact: true });
+    const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(apply).toBeInViewport({ ratio: 1 });
+    expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await expect(dialog.locator('.crop-surface')).toBeInViewport({ ratio: 1 });
+    const footer = (await dialog.locator('.crop-footer').boundingBox())!;
+    const area = (await dialog.locator('.crop-surface').boundingBox())!;
+    const title = (await dialog.getByRole('heading').boundingBox())!;
+    expect(title.y + title.height).toBeLessThanOrEqual(area.y);
+    expect(area.y + area.height).toBeLessThanOrEqual(footer.y);
+    expect(Math.abs(area.height - area.width)).toBeLessThan(1);
+    expect((await cancel.boundingBox())!.x).toBeLessThan((await apply.boundingBox())!.x);
+    for (const slider of await dialog.getByRole('slider').all()) {
+      await slider.scrollIntoViewIfNeeded();
+      await expect(slider).toBeInViewport({ ratio: 1 });
+      const bounds = (await slider.boundingBox())!;
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(footer.y);
+    }
     await dialog.getByLabel('Zoom', { exact: true }).press('End'); const surface = dialog.locator('.crop-surface'); const box = await surface.boundingBox(); if (!box) throw new Error('Missing crop viewport');
     // Real pointer drag uses mouse capture for this deterministic browser fixture.
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + box.width, box.y + box.height); await page.mouse.up();
     await page.screenshot({ path: `test-results/pictures-crop-${viewport.width}.png`, fullPage: true }); await page.keyboard.press('Escape');
   }
-  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' }); await page.getByRole('button', { name: 'Adjust crop', exact: true }).click(); await expect(page.getByRole('dialog').getByRole('button', { name: 'Use crop', exact: true })).toBeVisible(); await page.keyboard.press('Escape');
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' }); await page.getByRole('button', { name: 'Adjust crop', exact: true }).click(); await expect(page.getByRole('dialog').getByRole('button', { name: 'Apply', exact: true })).toBeVisible(); await page.keyboard.press('Escape');
   await page.emulateMedia({ forcedColors: 'none' }); await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   // 1280×900 at 200% zoom has a 640×450 CSS viewport and doubled pixel ratio.
   await page.setViewportSize({ width: 640, height: 450 });
@@ -468,8 +485,8 @@ test('clamps a phone touch drag and keeps the crop footer reachable', async ({ b
     await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + box.width - 12, y: box.y + box.height - 12 }] });
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(horizontal).toHaveValue('0'); await expect(vertical).toHaveValue('0');
-    await expect(dialog.getByRole('button', { name: 'Use crop', exact: true })).toBeInViewport();
-    await dialog.getByRole('button', { name: 'Use crop', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Apply', exact: true })).toBeInViewport();
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await confirmLeaveEditor(page);
     expect((await library(page)).characters.some(card => card.name === 'Picture touch draft')).toBe(false);
