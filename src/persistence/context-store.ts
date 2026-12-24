@@ -205,8 +205,9 @@ export class ContextStore {
     this.insertSummary(chatId, node);
   }
   private repairedState(snapshot: EngineSnapshot, node: SummaryNode): ContextState {
+    const surviving = new Set(snapshot.turns.map(turn => turn.id));
     return { ...snapshot.context, revision: snapshot.context.revision + 1,
-      archivedTurnIds: snapshot.context.archivedTurnIds.filter(id => snapshot.turns.some(turn => turn.id === id)),
+      archivedTurnIds: snapshot.context.archivedTurnIds.filter(id => surviving.has(id)),
       selected: snapshot.context.selected.flatMap(ref => ref.id === node.id ? node.turns.length ? [{ id: node.id, revision: node.revision }] : [] : [ref]),
     };
   }
@@ -253,7 +254,7 @@ export class ContextStore {
     const working = regenerating ? { ...snapshot.context, summaries: committed.summaries } : committed;
     const roots = supersededMemoryAlternatives(committed, replay?.snapshot.context.selected ?? snapshot.context.selected, plan.next, plan.reusable);
     if (!roots.length) return null;
-    const deletion = summariesDeletion(committed, roots);
+    const deletion = summariesDeletion(committed, snapshot.turns.map(turn => turn.id), roots);
     const preview = { revision: job.sourceRevision, deletedIds: [...deletion.deletedIds], restoredTurnIds: deletion.restoredTurnIds };
     return { deletion, preview, roots, regenerating, working };
   }
@@ -272,7 +273,7 @@ export class ContextStore {
       }
       this.applyLayoutCleanup(job.chatId, review.deletion);
       if (review.regenerating) {
-        this.saveState(job.chatId, summariesDeletion(review.working, review.roots).after, job.generationId);
+        this.saveState(job.chatId, summariesDeletion(review.working, snapshot.turns.map(turn => turn.id), review.roots).after, job.generationId);
       }
       this.saveJob(this.bump(job));
     })();
@@ -538,11 +539,7 @@ export class ContextStore {
           : candidate;
         const changed = edited.revision !== candidate.revision;
         const approved = { ...edited, approved: true, refusalCheck: checkSummaryRefusal(edited.text) };
-        const state: ContextState = { ...snapshot.context, revision: snapshot.context.revision + 1,
-          summaries: changed ? [...snapshot.context.summaries, approved] : snapshot.context.summaries.map(node => refKey(node) === refKey(approved) ? approved : node),
-          archivedTurnIds: snapshot.context.archivedTurnIds.filter(id => snapshot.turns.some(turn => turn.id === id)),
-          selected: snapshot.context.selected.flatMap(ref => ref.id === approved.id ? approved.turns.length ? [{ id: approved.id, revision: approved.revision }] : [] : [ref]),
-        };
+        const state = this.repairedState(snapshot, approved);
         if (changed) {
           this.saveNode(job.chatId, approved);
           this.sqlite.prepare('DELETE FROM summaries WHERE chat_id = ? AND id = ? AND revision = ?').run(job.chatId, candidate.id, candidate.revision);
@@ -601,7 +598,8 @@ export class ContextStore {
       this.store.checkRevision(revision, chatId);
       this.store.ensureIdle(chatId);
       this.ensureLayoutReviewClosed(chatId);
-      const deletion = summaryDeletion(this.store.engineSnapshot(chatId).context, ref);
+      const snapshot = this.store.engineSnapshot(chatId);
+      const deletion = summaryDeletion(snapshot.context, snapshot.turns.map(turn => turn.id), ref);
       return this.commitDeletion(chatId, deletion);
     })();
   }

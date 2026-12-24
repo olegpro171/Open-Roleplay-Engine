@@ -22,6 +22,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { restoreUncoveredArchiveSuffixes } from './archive-upgrade.js';
 import { upgradeSingleBranches } from './branch-upgrade.js';
 import { recordFailedUpgrade, retrySnapshot, savePreUpgradeSnapshot } from './schema-backup.js';
 import { databaseSchemaVersion } from '../shared/build-info.js';
@@ -441,6 +442,13 @@ export class Store {
           this.sqlite.pragma('user_version = 29');
         })();
         version = 29;
+      }
+      if (version === 29) {
+        this.sqlite.transaction(() => {
+          restoreUncoveredArchiveSuffixes(this.sqlite);
+          this.sqlite.pragma('user_version = 30');
+        })();
+        version = 30;
       }
       this.guidance = new GuidanceStore(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');

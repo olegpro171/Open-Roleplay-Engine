@@ -1257,6 +1257,37 @@ describe('durable imported-session preparation', () => {
 });
 
 describe('targeted repair with review', () => {
+  it('restores the whole suffix when deleting a summary between two archived-deletion reviews', async () => {
+    const f = fixture(8, 100);
+    for (let i = 0; i < 3; i++) expect(await f.idle(f.start('step'))).toMatchObject({ status: 'succeeded' });
+    const before = f.state();
+    const [one, two, three, four, five, six] = before.turns;
+    expect(before.context.selected).toHaveLength(3);
+    for (const turn of [three, one]) f.store.deleteTurn(f.state().revision, turn.id, f.chatId);
+
+    const repair = f.start('repair');
+    expect((await f.idle(repair)).status).toBe('awaiting_review');
+    f.coordinator.context.repairAction(repair, f.state().revision, randomUUID(), 'approve');
+    expect(await f.idle(repair)).toMatchObject({ status: 'awaiting_review', reviewedCount: 1 });
+    f.coordinator.context.repairAction(repair, f.state().revision, randomUUID(), 'close');
+    const result = f.store.contexts.deleteSummary(f.chatId, f.state().revision, before.context.selected[2]);
+    expect(result.restoredTurnIds).toEqual([five.id, six.id]);
+    validateContent(f.store.sqlite);
+
+    const resumed = f.start('repair');
+    expect((await f.idle(resumed)).status).toBe('awaiting_review');
+    f.coordinator.context.repairAction(resumed, f.state().revision, randomUUID(), 'approve');
+    expect((await f.idle(resumed)).status).toBe('succeeded');
+    const calls = f.calls.length;
+    await f.resume();
+    expect(f.calls).toHaveLength(calls);
+    const after = f.state();
+    expect(after.context.archivedTurnIds).toEqual([two.id, four.id]);
+    expect(selectedContext(after.turns, after.context).verbatim).toEqual(before.turns.slice(4));
+    expect(repairQueue(after.turns, after.context)).toEqual([]);
+    validateContent(f.store.sqlite);
+  });
+
   it('repairs retained summaries after a greeting edit and reuses them without rebuilding', async () => {
     const f = fixture(8, 50_000, false, 'Leon greets Mira and accepts the brass key. ' + 'The room remains quiet. '.repeat(15));
     const setMode = (memoryMode: 'maximum' | 'target') => {

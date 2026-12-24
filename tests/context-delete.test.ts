@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summaryDeletion } from '../src/core/context-delete.js';
+import { summaryDeletion, summarySuffixDeletion } from '../src/core/context-delete.js';
 import { emptyContextState, type SummaryNode } from '../src/shared/context.js';
 
 const ref = (id: string, revision = 0) => ({ id, revision });
@@ -19,22 +19,34 @@ describe('summary deletion planning', () => {
       node('corrected', ['4'], { revision: 1 }),
       node('unrelated', ['5']),
     ] };
-    const result = summaryDeletion(state, ref('source', 1));
+    const result = summaryDeletion(state, [], ref('source', 1));
     expect([...result.deletedIds]).toEqual(['source', 'parent', 'later', 'corrected']);
     expect(result.deleted).toHaveLength(6);
     expect(result.after.summaries.map(node => node.id)).toEqual(['sibling', 'unrelated']);
     expect(state.summaries).toHaveLength(8);
-    expect(() => summaryDeletion(state, ref('source'))).toThrow('current approved');
+    expect(() => summaryDeletion(state, [], ref('source'))).toThrow('current approved');
   });
+
+  it.each([{ archivedTurnIds: ['2', '4', '5'] }, { archivedTurnIds: ['1', '2', '3', '4', '5'] }])(
+    'uses surviving turn identities when a retained summary still refers to deleted sources in $archivedTurnIds',
+    ({ archivedTurnIds }) => {
+      const state = { ...emptyContextState(), archivedTurnIds,
+        selected: [ref('a'), ref('b')], summaries: [node('a', ['1', '2', '3']), node('b', ['4', '5'])] };
+      const result = summarySuffixDeletion(state, ['2', '4', '5'], [ref('b')]);
+      expect(result.after.archivedTurnIds).toEqual(['2']);
+      expect(result.restoredTurnIds).toEqual(['4', '5']);
+      expect(result.after.selected).toEqual([ref('a')]);
+    },
+  );
 
   it('keeps the earlier selected prefix and saves unaffected later summaries for explicit reuse', () => {
     const state = { ...emptyContextState(), revision: 4, archivedTurnIds: ['1', '2', '3'],
       selected: [ref('a'), ref('b'), ref('c')], summaries: [node('a', ['1']), node('b', ['2']), node('c', ['3'])] };
-    const result = summaryDeletion(state, ref('b'));
+    const result = summaryDeletion(state, ['1', '2', '3'], ref('b'));
     expect(result.after).toMatchObject({ revision: 5, selected: [ref('a')], archivedTurnIds: ['1'] });
     expect(result.restoredTurnIds).toEqual(['2', '3']);
     expect(result.after.summaries.map(node => node.id)).toEqual(['a', 'c']);
-    const retainedOnly = summaryDeletion({ ...state, selected: [ref('a')], archivedTurnIds: ['1'] }, ref('c'));
+    const retainedOnly = summaryDeletion({ ...state, selected: [ref('a')], archivedTurnIds: ['1'] }, ['1', '2', '3'], ref('c'));
     expect(retainedOnly.restoredTurnIds).toEqual([]);
     expect(retainedOnly.after.selected).toEqual([ref('a')]);
   });

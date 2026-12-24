@@ -36,7 +36,7 @@ export function useSummaryDeletion(snapshot: MemorySnapshot, preparation: StoryP
   const deletionHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (deletionTarget || reviewCurrent) deletionHeading.current?.focus(); }, [deletionTarget, reviewCurrent, reviewToken]);
   const manualDeletion = useMemo(() => deletionTarget && deletionTarget.revision === snapshot.revision
-    ? summaryDeletion(snapshot.context, deletionTarget.node) : null, [deletionTarget, snapshot.context, snapshot.revision]);
+    ? summaryDeletion(snapshot.context, snapshot.turnSources.map(source => source.turnId), deletionTarget.node) : null, [deletionTarget, snapshot]);
   const deletion = reviewToken ? preparationDeletion : manualDeletion;
   const restoring = new Set(deletion?.restoredTurnIds ?? []);
 

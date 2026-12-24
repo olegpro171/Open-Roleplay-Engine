@@ -1,5 +1,7 @@
 import { openStoryStore, createStoryApp } from './support/story-fixture.js';
 import { seedTranscript } from './support/transcript-fixture.js';
+import { sourceOf, selectedContext } from '../src/core/context.js';
+import { databaseSchemaVersion } from '../src/shared/build-info.js';
 import { Readable } from 'node:stream';
 import { semanticFingerprint } from '../src/core/lorebook.js';
 import { PreparationReplay } from '../src/core/context-replay.js';
@@ -36,6 +38,90 @@ async function exported(value: BackupService) { const file = await value.export(
 const command = (review: BackupReview) => ({ requestId: randomUUID(),digest: review.digest,token: review.token,overwrite: true });
 function requireValue<T>(value: T | null | undefined): T { if (value == null) throw new Error('Missing synthetic fixture.'); return value; }
 const model = { name: 'Synthetic',endpoint: 'http://localhost:1234/v1',model: 'synthetic',contextWindow: 100000,maxOutputTokens: 1000,customParameters: {} };
+
+it('upgrades only an uncovered archive suffix, then backs up and restores the surviving history', async () => {
+  const db = open('coverage');
+  const makeBranch = (title: string) => {
+    const id = db.createChat({ title, targetInputTokens: 8_000, connectionId: null, promptId: 'default',
+      characterId: null, personaId: null, contextPresetId: 'default-context' });
+    seedTranscript(db, db.chatHeader(id).revision, id, ['One', 'Two', 'Three'].map(user => ({
+      user, assistant: 'The keeper nodded.', complete: true,
+    })));
+    return id;
+  };
+  const broken = makeBranch('Partially repaired'), empty = makeBranch('No summaries left'), valid = makeBranch('Intact');
+  const insert = db.sqlite.prepare('INSERT INTO context_states VALUES (?, 7, ?)');
+  for (const id of [broken, empty, valid]) {
+    const [one, two] = db.readTurns(id);
+    const node: SummaryNode = { id: randomUUID(), revision: 1, text: 'A handwritten correction.', level: 1, approved: true,
+      turns: [sourceOf(one)], prior: [], children: [], manual: true, createdAt: new Date().toISOString() };
+    if (id !== empty) db.sqlite.prepare('INSERT INTO summaries(id, revision, chat_id, data) VALUES (?, 1, ?, ?)')
+      .run(node.id, id, JSON.stringify(node));
+    insert.run(id, JSON.stringify({
+      selected: id === empty ? [] : [{ id: node.id, revision: 1 }],
+      archivedTurnIds: id === valid ? [one.id] : [one.id, two.id],
+    }));
+  }
+  const intact = db.snapshot(valid);
+  const before = db.snapshot(broken);
+  const path = join(directory, 'coverage.sqlite');
+  db.sqlite.pragma('user_version = 29');
+  db.sqlite.exec(`CREATE TRIGGER fail_archive_update AFTER UPDATE ON context_states BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END`);
+  db.close();
+  expect(() => new Store(path)).toThrow('synthetic failure');
+  const rolledBack = new Database(path);
+  try {
+    expect(rolledBack.pragma('user_version', { simple: true })).toBe(29);
+    expect(rolledBack.prepare("SELECT json_array_length(data, '$.archivedTurnIds') FROM context_states WHERE chat_id=?")
+      .pluck().get(broken)).toBe(2);
+    rolledBack.exec('DROP TRIGGER fail_archive_update');
+  } finally { rolledBack.close(); }
+
+  const upgraded = open('coverage', false);
+  expect(upgraded.sqlite.pragma('user_version', { simple: true })).toBe(databaseSchemaVersion);
+  expect(readdirSync(directory).some(name => name.startsWith('coverage.sqlite.pre-schema-29-'))).toBe(true);
+  expect(upgraded.snapshot(valid)).toEqual(intact);
+  expect(upgraded.snapshot(empty).context.archivedTurnIds).toEqual([]);
+  const after = upgraded.snapshot(broken);
+  expect(after).toEqual({ ...before, context: { ...before.context, archivedTurnIds: [before.turns[0].id] } });
+  expect(selectedContext(after.turns, after.context).verbatim).toEqual(before.turns.slice(1));
+
+  const restored = open('recovered', false);
+  const target = backup(restored, 'recovered');
+  const file = await backup(upgraded, 'coverage').export();
+  try {
+    const review = await target.inspect(Readable.from([readFileSync(file.path)]), 'owner');
+    expect(review.blockers).toEqual([]);
+    target.commit(review.stageId, 'owner', command(review));
+  } finally { file.cleanup(); }
+  for (const id of [broken, empty, valid]) expect(restored.snapshot(id)).toEqual(upgraded.snapshot(id));
+});
+
+it('leaves ambiguous gaps, overlaps and missing approved versions untouched on upgrade', () => {
+  const db = open('ambiguous');
+  const states = () => db.sqlite.prepare('SELECT * FROM context_states ORDER BY chat_id').all();
+  for (const kind of ['gap', 'overlap', 'missing', 'pending', 'unapproved']) {
+    const id = db.createChat({ title: kind, targetInputTokens: 8_000, connectionId: null, promptId: 'default',
+      characterId: null, personaId: null, contextPresetId: 'default-context' });
+    seedTranscript(db, db.chatHeader(id).revision, id, ['One', 'Two', 'Three'].map((user, index) => ({
+      user, assistant: kind === 'pending' && index === 2 ? '' : 'A step closer.', complete: kind !== 'pending' || index < 2,
+    })));
+    const turns = db.readTurns(id);
+    const node: SummaryNode = { id: randomUUID(), revision: 1, text: 'A step.', level: 1, approved: kind !== 'unapproved',
+      turns: [sourceOf(turns[kind === 'gap' ? 1 : 0])], prior: [], children: [], manual: false, createdAt: new Date().toISOString() };
+    db.sqlite.prepare('INSERT INTO summaries(id, revision, chat_id, data) VALUES (?, 1, ?, ?)').run(node.id, id, JSON.stringify(node));
+    const ref = { id: node.id, revision: kind === 'missing' ? 0 : 1 };
+    db.sqlite.prepare('INSERT INTO context_states VALUES (?, 7, ?)').run(id, JSON.stringify({
+      selected: kind === 'overlap' ? [ref, ref] : [ref], archivedTurnIds: turns.map(turn => turn.id),
+    }));
+  }
+  const before = states();
+  db.sqlite.pragma('user_version = 29');
+  db.close();
+  const upgraded = open('ambiguous', false);
+  expect(upgraded.sqlite.pragma('user_version', { simple: true })).toBe(databaseSchemaVersion);
+  expect(upgraded.sqlite.prepare('SELECT * FROM context_states ORDER BY chat_id').all()).toEqual(before);
+});
 
 it('round trips variants, corrected selected memory, picture links, exact requests and approved preparation progress through wipe/import/restart',async () => {
   let db = open('roundtrip'), backups = backup(db,'roundtrip');

@@ -240,6 +240,7 @@ describe('portable backup persistence',() => {
   });
 
   it.each([
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 30 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 29 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 28 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 27 },
@@ -287,6 +288,12 @@ describe('portable backup persistence',() => {
     const expectedTurns = source.snapshot(chatId).turns;
     const path = join(directory,'input.sqlite');
     writeFileSync(path,await bytes(sourceBackups));
+    if (version === 29) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("PRAGMA user_version=29; UPDATE backup_metadata SET data=json_set(data,'$.schema',29)");
+      } finally { legacy.close(); }
+    }
     if (version < 29) {
       const legacy = new Database(path);
       try {

@@ -51,6 +51,8 @@ export class BackupService {
     try {
       this.template = factory.sqlite.serialize();
       this.schemas.set(databaseSchemaVersion, schemaEntries(factory.sqlite));
+      // Schema 30 repairs stored coverage without changing the SQL definitions.
+      this.schemas.set(29, schemaEntries(factory.sqlite));
       restoreSchema28Indexes(factory.sqlite);
       this.schemas.set(28, schemaEntries(factory.sqlite));
       factory.sqlite.exec('DROP TABLE regeneration_drafts');

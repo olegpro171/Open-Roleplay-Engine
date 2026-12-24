@@ -263,7 +263,7 @@ Import rechecks the branch revision and operation ownership and commits all vers
 
 <!-- ore:fact summaries.deletion -->
 
-Delete summary previews a reverse dependency cascade across every version, including child, prior, correction and based-on consumers. Keep the selected prefix before the earliest deleted active span and return its archived suffix to verbatim. Retained later summaries qualify for reuse only on an exact eligible step.
+Delete summary previews a reverse dependency cascade across every version, including child, prior, correction and based-on consumers. Keep the selected prefix before the earliest deleted active span and return its archived suffix to verbatim. During a partial repair, count only surviving source turns when determining that prefix. Retained later summaries qualify for reuse only on an exact eligible step.
 
 <!-- ore:end -->
 
