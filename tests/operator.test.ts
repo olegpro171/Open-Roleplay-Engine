@@ -286,7 +286,7 @@ test('a client can import its own character card and inspect the saved image wit
 
 test('MCP uses the reviewed binary card path for large files, permissions and exact retries', async () => {
   const { call } = await connect({ edit: false });
-  const data = { name: 'Keeper', character_book: { entries: [
+  const data = { name: 'Keeper', tags: ['Author tag'], character_book: { entries: [
     { keys: ['ship'], enabled: true, content: 'Harbor', insertion_order: 0, position: 2 },
     { keys: [], enabled: true, content: 'Mystery', insertion_order: 1, position: '10' },
   ] } };
@@ -311,6 +311,11 @@ test('MCP uses the reviewed binary card path for large files, permissions and ex
   expect(exported.value).toMatchObject({ spec: 'chara_card_v2', data: { character_book: { entries: [
     { enabled: true, extensions: { position: 2 } }, { enabled: false, extensions: { ore: { placement: 'unplaced' } } },
   ] } } });
+  const review = await call('ore_read', { action: 'export_record', kind: 'characters', id, input: { review: true } });
+  expect(review.value).toMatchObject({ value: exported.value, diagnostics: expect.arrayContaining([
+    expect.objectContaining({ code: 'embedded_tags_included' }), expect.objectContaining({ code: 'picture_omitted' }),
+  ]) });
+  expect(exported.value).toMatchObject({ data: { tags: ['Author tag'] } });
   const json = Buffer.from(JSON.stringify({ name: 'Large JSON', extra: 'x'.repeat(2_000_000) }));
   expect((await call('ore_read', { action: 'preview_card', input: { base64: json.toString('base64') } })).value)
     .toMatchObject({ name: 'Large JSON', digest: expect.any(String) });

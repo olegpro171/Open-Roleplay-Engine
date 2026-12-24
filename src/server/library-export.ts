@@ -25,11 +25,16 @@ function record<T>(items: Saved<T>[], id: string) {
   return data;
 }
 
-function reviewExport(format: ExchangeReview['format'], value: Record<string, unknown>, book: Lorebook | null, archive: boolean, picture = false): ExchangeReview {
+type CharacterReview = { archive: boolean; picture: boolean; localMetadata: boolean; embeddedTags: boolean };
+
+function reviewExport(value: Record<string, unknown>, book: Lorebook | null, card?: CharacterReview): ExchangeReview {
+  const format = card ? 'chara_card_v2' : 'world_info';
   const diagnostics: LoreDiagnostic[] = [];
   const add = (code: string, key: MessageKey) => diagnostics.push({ code, ...diagnosticMessage(message(key)) });
-  if (archive || book?.source) add('archive_omitted', 'exchange.archive');
-  if (picture) add('picture_omitted', 'exchange.picture');
+  if (card?.archive || book?.source) add('archive_omitted', 'exchange.archive');
+  if (card?.embeddedTags) add('embedded_tags_included', 'exchange.embeddedTags');
+  if (card?.localMetadata) add('local_metadata_omitted', 'exchange.localMetadata');
+  if (card?.picture) add('picture_omitted', 'exchange.picture');
   if (format === 'chara_card_v2' && Buffer.byteLength(JSON.stringify(value)) > characterCardLimits.jsonBytes) {
     add('export_card_size', 'exchange.cardSize');
   }
@@ -62,12 +67,16 @@ export function libraryExport(library: LibrarySnapshot, kind: z.infer<typeof exp
     const card = record(library.characters, id);
     const book = card.lorebookId ? record(library.lorebooks, card.lorebookId) : null;
     const value = exportCharacter(card, book);
-    return review ? reviewExport('chara_card_v2', value, book, Boolean(card.source), library.characterPictures.some(p => p.characterId === id)) : value;
+    return review ? reviewExport(value, book, {
+      archive: Boolean(card.source), picture: library.characterPictures.some(p => p.characterId === id),
+      localMetadata: Boolean(card.titleComment || card.speechColor || library.characterTags.some(link => link.characterId === id)),
+      embeddedTags: value.data.tags.length > 0,
+    }) : value;
   }
   if (kind === 'lorebooks') {
     const book = record(library.lorebooks, id);
     const value = exportLorebook(book);
-    return review ? reviewExport('world_info', value, book, false) : value;
+    return review ? reviewExport(value, book) : value;
   }
   if (kind === 'personas') return exportPersona(record(library.personas, id));
   return kind === 'prompts' ? record(library.prompts, id) : record(library.contexts, id);

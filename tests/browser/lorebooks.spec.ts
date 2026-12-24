@@ -434,7 +434,7 @@ test('normalizes a card and a standalone book, corrects disabled placement and d
   await selectLibraryCategory(page, 'Characters');
   const name = 'Northern keeper';
   const title = name + "'s lorebook";
-  const source = { spec: 'chara_card_v3', data: { name, description: 'The harbor.', alternate_greetings: 'A greeting.',
+  const source = { spec: 'chara_card_v3', data: { name, description: 'The harbor.', alternate_greetings: 'A greeting.', tags: ['North'],
     extensions: { private_setting: 'omitted' }, character_book: { token_budget: '4096', entries: [
       { name: 'Lost dock', content: 'Docks.', position: '10', keys: ['pier'], enabled: true, insertion_order: 1 },
       { name: 'The bell', content: 'A bell.', position: 3, keys: ['bell'], enabled: true, insertion_order: 2, extensions: { group: 'group' } },
@@ -446,6 +446,7 @@ test('normalizes a card and a standalone book, corrects disabled placement and d
   await expect(review).toContainText('earlier or more often');
   await inspectExchange(page, 'import', review);
   await page.setViewportSize({ width: 390, height: 760 });
+  await review.getByRole('radio', { name: 'Skip tags' }).check();
   await review.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(review).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -490,6 +491,7 @@ test('normalizes a card and a standalone book, corrects disabled placement and d
   await openExport();
   const dialog = page.getByRole('dialog', { name: 'Export Character Card V2' });
   await expect(dialog).toContainText('unsupported extensions');
+  await expect(dialog).toContainText('embedded tags');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
   await openExport();
@@ -502,7 +504,7 @@ test('normalizes a card and a standalone book, corrects disabled placement and d
   const transfer = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Download JSON' }).click();
   const character = JSON.parse(await readFile(await (await transfer).path(), 'utf8'));
-  expect(character).toMatchObject({ spec: 'chara_card_v2', data: { alternate_greetings: ['A greeting.'],
+  expect(character).toMatchObject({ spec: 'chara_card_v2', data: { alternate_greetings: ['A greeting.'], tags: ['North'],
     character_book: { name: title, entries: [{ enabled: true, extensions: { position: 2 } }, { extensions: { position: 3 } }] } } });
   expect(character.data.extensions).not.toHaveProperty('private_setting');
   expect((await library(page)).lorebooks.find(item => item.id === id)?.name).toBe('A newer title');

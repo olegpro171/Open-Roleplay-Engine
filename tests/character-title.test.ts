@@ -153,5 +153,8 @@ it('keeps titles out of actual provider requests, greeting substitution and API 
     expect(exported.body).not.toContain('titleComment');
     expect(exported.body).not.toContain('Medieval version');
     expect(exported.body).not.toContain('synthetic-title-secret');
+    const review = await app.inject({ url: `/api/library/characters/${id}/export?review=true`, headers: { host: 'localhost', cookie } });
+    expect(review.json()).toMatchObject({ diagnostics: [{ code: 'local_metadata_omitted' }], value: exported.json() });
+    expect(review.body).not.toContain('Medieval version');
   } finally { mock.finishAll(); await app.close(); await mock.close(); }
 });

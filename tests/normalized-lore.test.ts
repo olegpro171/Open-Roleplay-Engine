@@ -95,6 +95,17 @@ describe('SillyTavern placements and normalization', () => {
     expect((await run(again)).lore.outcomes[4].reason).toBe('disabled');
   });
 
+  it('explains advanced numeric placements that SillyTavern only reads from extensions in arrays', () => {
+    const { book, diagnostics } = read(raw([1, 2, 3, 4].map(position => ({ position }))));
+    expect(book.entries.map(e => e.placement)).toEqual(['after_char', 'before_note', 'after_note', 'history']);
+    expect(diagnostics.find(d => d.code === 'bare_numeric_placement')?.localized?.params).toMatchObject({ positions: '2–4' });
+    for (const format of ['v2', 'world_info'] as const) {
+      const normalized = read(exportLorebook(book, format));
+      expect(normalized.diagnostics).toEqual([]);
+      expect(normalized.book.entries.map(e => e.placement)).toEqual(book.entries.map(e => e.placement));
+    }
+  });
+
   it('normalizes simple directives once and synchronizes external controls on edits', async () => {
     const input = raw([{ content: '@@depth 3\n@@role assistant\n@@scan_depth 1\nFacts', position: 'after_char', extensions: { position: 4, depth: 2, role: 1 } }]);
     const { book } = read(input);

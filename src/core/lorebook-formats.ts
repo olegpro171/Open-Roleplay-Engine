@@ -156,7 +156,9 @@ function standardPlacement(position: unknown, extension: unknown, notices: Compa
   }
   if (position === undefined || position === 'after_char') return 'after_char';
   if (position === 'before_char') return 'before_char';
-  return tavernPlacement(position) ?? 'unplaced';
+  const placement = tavernPlacement(position);
+  if (placement && placement !== 'after_char') notices.entry(index, 'bare_numeric_placement', 'importErrors.barePosition');
+  return placement ?? 'unplaced';
 }
 
 function readRole(role: unknown) {

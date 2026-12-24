@@ -132,7 +132,7 @@ export function importCharacter(value: unknown): LibraryCharacter {
 
 // Saved records predating normalization can still hold instructions and
 // attribution only in the archive. Never merge arbitrary keys into the export.
-export function exportCharacter(input: LibraryCharacter, linkedBook?: Lorebook | null): Record<string, unknown> {
+export function exportCharacter(input: LibraryCharacter, linkedBook?: Lorebook | null) {
   const card = libraryCharacterSchema.parse(input);
   const greetings = readCharacterAlternateGreetings(card);
   const system = readCardInstruction(card, 'system_prompt');
