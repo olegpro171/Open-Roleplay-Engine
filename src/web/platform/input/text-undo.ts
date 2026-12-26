@@ -113,7 +113,7 @@ function apply(field: TextField, history: History, command: Command): boolean {
   return Boolean(edit);
 }
 
-function historyCommand(inputType: string): Command | undefined {
+export function historyCommand(inputType: string): Command | undefined {
   if (inputType === 'historyUndo') return 'undo';
   if (inputType === 'historyRedo') return 'redo';
 }

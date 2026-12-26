@@ -124,7 +124,7 @@ export function StoryComposer({
           </div>}
           <ChatTextarea textIdentity={composerEdit ? `${composerEdit.turnId}:${composerEdit.part}` : snapshot.id} autoSize textScale={appearance.chatTextScale}
             speechColor={composerEdit?.part === 'assistant' ? characterSpeechColor : personaSpeechColor}
-            sharedScroll={isIOS} keyboardHeight={keyboardViewport?.height}
+            keyboardHeight={isIOS ? keyboardViewport?.height : undefined}
             rows={1} id="turn-input" enterKeyHint="enter"
             autoCapitalize="sentences" autoCorrect="on" spellCheck={true}
             aria-label={composerEdit ? t("app.edit_text", { part: stateLabel(composerEdit.part) }) : t("app.your_next_turn")}

@@ -401,6 +401,10 @@ Speech styling covers complete detected spans, including em dashes (`—`) insid
 
 Detection runs on inline prose after Markdown parsing. A quotation may cross emphasis, strong emphasis or link-label boundaries. Code, images, raw HTML and other non-prose nodes form barriers; code contents and link destinations are never restyled. Parsing is local to an inline block, so a quotation does not extend across blank paragraphs, table cells or unrelated list items.
 
+The Story composer highlights dialogue in the editable source. The native text field owns scrolling and selection in both drafts and turn edits. Selected text uses the system selection colors. Where the browser cannot highlight ranges directly in a textarea, the focused field temporarily shows plain text while a range is selected so the selection and surrounding lines move together. Dialogue colors return when the selection collapses or focus leaves the field. Highlighting pauses during input method composition and in forced colors mode.
+
+These are local display changes. The MCP operator can inspect and change saved appearance settings within its permissions, but cannot inspect or move a browser's selection or scroll position.
+
 <!-- ore:end -->
 
 ### Optional Russian dialogue

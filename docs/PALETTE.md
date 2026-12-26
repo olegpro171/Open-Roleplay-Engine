@@ -56,9 +56,10 @@ Use the same allocation and diff roles across views. Supplement memory states wi
   browser updates theme-color from the active chrome role on startup and live
   changes. The install manifest and touch icon follow the installation's icon preference. [Icon artwork](../artwork/README.md)
 
-- **System accessibility colors:** `Highlight`, `currentColor`, `transparent` and
-  inherited colors retain their CSS meaning. Do not replace forced-colors support
-  with a palette literal.
+- **System accessibility colors:** `Highlight`, `HighlightText`, `currentColor`,
+  `transparent` and inherited colors retain their CSS meaning. The Story composer
+  pairs the system selection background and text colors so a saved speech color
+  cannot hide selected text. Do not replace forced-colors support with a palette literal.
 
 Theme selection and application speech overrides are installation preferences. Preserve previously saved overrides and revisions across upgrades. A failed save keeps the last committed settings and recoverable local edits.
 

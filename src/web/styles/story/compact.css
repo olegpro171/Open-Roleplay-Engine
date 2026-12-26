@@ -69,7 +69,7 @@
     inset-inline-end: calc(var(--composer-button-inset) + var(--composer-control-height) + 4px);
   }
   .composer-field:has(.composer-edit-header) > .send-turn { grid-column: 3; }
-  .composer-field:has(.composer-edit-header) :is(.composer-scrollport,.composer-text > textarea) {
+  .composer-field:has(.composer-edit-header) .composer-text > textarea {
     max-height: var(--composer-control-height);
   }
 }

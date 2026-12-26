@@ -168,8 +168,7 @@ test.describe('iPhone composer', () => {
     const start = text.indexOf('\n');
     await draft.evaluate((node: HTMLTextAreaElement, offset) => node.setSelectionRange(offset, offset), start);
     const geometry = () => draft.evaluate((node: HTMLTextAreaElement) => {
-      const port = node.closest('.composer-scrollport')!;
-      return { height: port.clientHeight, hidden: node.scrollHeight - node.clientHeight,
+      return { height: node.clientHeight, hidden: node.scrollHeight - node.clientHeight,
         offset: node.selectionStart, scrollTop: node.scrollTop };
     });
     const before = await geometry();
@@ -188,40 +187,18 @@ test.describe('iPhone composer', () => {
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
     await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     const draft = page.getByRole('textbox', { name: 'Your next turn' });
-    const scrollport = page.locator('.composer-scrollport');
-    const text = '"Start here."\n' + 'She says "Until tomorrow."\n'.repeat(90);
+    const text = '"First step."\n' + 'She says "Until tomorrow."\n'.repeat(90);
     await draft.fill(text);
-    const offsets = async () => {
-      const speech = await draft.evaluate(composerTextBounds, '"Start here."');
-      return scrollport.evaluate((port, y) => {
-        const field = port.querySelector('textarea')!;
-        return { text: y - field.getBoundingClientRect().top,
-          field: field.getBoundingClientRect().top - port.getBoundingClientRect().top,
-          internalScroll: field.scrollTop, range: field.scrollHeight - field.clientHeight };
-      }, speech.y);
-    };
-    await scrollport.evaluate(port => { port.scrollTop = 0; });
-    const start = await offsets();
-    for (const fraction of [0.4, 1, 0]) {
-      const moved = await scrollport.evaluate((port, fraction) => {
-        port.scrollTop = fraction * (port.scrollHeight - port.clientHeight);
-        return port.scrollTop;
-      }, fraction);
-      if (fraction) expect(moved).toBeGreaterThan(0);
-      const current = await offsets();
-      expect(current.text).toBeCloseTo(start.text, 1);
-      expect(current.field).toBeCloseTo(start.field - moved, 1);
-      expect(current.internalScroll).toBe(0);
-      expect(current.range).toBeLessThanOrEqual(1);
-    }
+    await expectAlignedScroll(draft);
+    await draft.evaluate(node => { node.scrollTop = 0; });
     await draft.press('Meta+ArrowDown');
     await draft.press('Enter');
     const ending = 'Fin.';
     await draft.pressSequentially(ending);
     await expect(draft).toHaveValue(text + '\n' + ending);
     // WebKit can leave bottom padding below visible text. Allow one CSS pixel for layout rounding.
-    await expect.poll(() => scrollport.evaluate((port, ending) => {
-      const tail = port.querySelector('.composer-speech-text')?.lastChild;
+    await expect.poll(() => draft.evaluate((port, ending) => {
+      const tail = port.parentElement!.querySelector('.composer-speech-text')?.lastChild;
       if (!(tail instanceof Text) || !tail.data.endsWith(ending)) return Infinity;
       const range = document.createRange();
       range.setStart(tail, tail.length - ending.length);
@@ -320,10 +297,10 @@ test.describe('iPhone native text editing', () => {
     await draft.evaluate((field: HTMLTextAreaElement) => {
       field.focus();
       field.setSelectionRange(70, 76, 'backward');
-      field.closest('.composer-scrollport')!.scrollTop = 90;
+      field.scrollTop = 90;
     });
     const position = () => draft.evaluate((field: HTMLTextAreaElement) => [
-      field.selectionStart, field.selectionEnd, field.selectionDirection, field.closest('.composer-scrollport')!.scrollTop,
+      field.selectionStart, field.selectionEnd, field.selectionDirection, field.scrollTop,
     ]);
     await expect.poll(position).toEqual([70, 76, 'backward', 90]);
     await page.getByRole('button', { name: 'Edit response', exact: true }).tap();
@@ -400,10 +377,11 @@ test.describe('iPhone native text editing', () => {
 });
 
 for (const browserName of ['webkit', 'chromium'] as const) {
-  test(`lays out highlighted dialogue and narration on the native soft lines in ${browserName}`, async ({ playwright, browserApp }) => {
+  test(`lays out fallback dialogue and narration on the native soft lines in ${browserName}`, async ({ playwright, browserApp }) => {
     const browser = await playwright[browserName].launch();
     try {
       const page = await browser.newPage({ baseURL: browserApp.url, locale: 'en-US', userAgent, viewport, isMobile, hasTouch, deviceScaleFactor });
+      await page.addInitScript(() => Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'createValueRange'));
       await setupScene(page);
       const field = page.getByLabel('Your next turn');
       for (const [source, scale, width] of [

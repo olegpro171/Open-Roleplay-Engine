@@ -112,7 +112,7 @@
   place-items: center;
   border-radius: 50%;
 }
-.composer-field:has(.composer-edit-header) :is(textarea,.composer-scrollport) {
+.composer-field:has(.composer-edit-header) textarea {
   min-height: calc(1lh + 8px);
   max-height: min(calc(14lh + 8px), calc(var(--draft-height-limit) - var(--composer-edit-header-height) - 8px));
 }
@@ -168,8 +168,9 @@
 .composer-text-timeline > .composer-speech { --composer-speech-scroll-end: 0px; overflow: clip; }
 .composer-text-timeline .composer-speech-text {
   transform: translateY(var(--composer-speech-scroll-position,0px));
-  animation: composer-speech-scroll linear both;
-  animation-timeline: --composer-scroll;
+  /* This is the user's scroll offset, including under Reduce Motion. */
+  animation: composer-speech-scroll linear both !important;
+  animation-timeline: --composer-scroll !important;
 }
 
 @keyframes composer-speech-scroll {
@@ -178,10 +179,18 @@
 }
 
 @media (forced-colors:none) {
+  /* Add weight without changing character advances or line breaks. */
+  .composer-text textarea::highlight(composer-dialogue) {
+    color: var(--direct-speech-color);
+    text-shadow: .018em 0 currentColor, -.018em 0 currentColor;
+  }
   .composer-text:has(> .composer-speech) textarea { color: transparent; caret-color: var(--text); }
+  .composer-text:has(> .composer-speech[data-selection]) textarea:focus { color: var(--text); }
+  .composer-text textarea:focus ~ .composer-speech[data-selection] { visibility: hidden; }
   /* iOS derives its autocorrection underline from the caret hue. */
   .composer-ios .composer-text textarea { caret-color: var(--accent); }
-  .composer-text:has(> .composer-speech) textarea::selection { color: var(--text); background: var(--text-selection); }
+  /* A saved speech color can match the selection background. Use the system pair. */
+  .composer-text textarea::selection { color: HighlightText; background: Highlight; text-shadow: none; }
 }
 
 @media (forced-colors:active) {
@@ -202,23 +211,12 @@
   resize: none;
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   /* Reveal the whole last line, including its inset, when the caret moves to the end. */
   scroll-padding-block-end: 8px;
 }
-/* Size the empty field to its one-line minimum even when a translated
-   placeholder wraps. iOS keeps its existing shared scroll surface. */
-.composer:not(.composer-ios) textarea:placeholder-shown { height: 0; }
-.composer-scrollport {
-  min-width: 0;
-  min-height: calc(1lh + 8px);
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  font-size: calc(16px * var(--chat-text-scale,1));
-  line-height: calc(22px * var(--chat-text-scale,1));
-  max-height: min(calc(14lh + 8px), var(--draft-height-limit));
-}
-.composer-scrollport #turn-input { max-height: none; overflow: hidden; }
+/* A translated placeholder can wrap even when the draft is empty. */
+.composer textarea:placeholder-shown { height: 0; }
 .suggestion-panel {
   display: flex;
   flex-direction: column;

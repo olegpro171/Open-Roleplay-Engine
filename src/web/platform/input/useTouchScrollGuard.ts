@@ -28,11 +28,15 @@ export function useTouchScrollGuard(enabled: boolean) {
       gesture.x = touch.clientX;
       gesture.y = touch.clientY;
       gesture.moving = true;
+      // WebKit can report a collapsed document selection while a textarea
+      // has a range. A handle at the edge may hit the field's padding.
+      const editor = target instanceof HTMLTextAreaElement ? target
+        : target?.closest('.composer-field')?.querySelector<HTMLTextAreaElement>('textarea:focus');
       // Keep native selection handles, long-press selection, range controls and
       // application-owned drag surfaces (such as picture cropping) available.
       if (document.getSelection()?.isCollapsed === false
         || longPress
-        || (target instanceof HTMLTextAreaElement && target.selectionStart !== target.selectionEnd)
+        || (editor && editor.selectionStart !== editor.selectionEnd)
         || gesture.path.some(node => node instanceof HTMLInputElement && node.type === 'range')
         || gesture.path.some(node => getComputedStyle(node).touchAction === 'none')) {
         gesture = null;
@@ -53,7 +57,7 @@ export function useTouchScrollGuard(enabled: boolean) {
         const extent = horizontal ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight;
         // A long composer owns fresh outward swipes at either edge. Keep the
         // root-pan guard for short drafts while the keyboard is open.
-        if (!horizontal && extent > 0 && node.matches('.composer-scrollport') && style.overscrollBehaviorY === 'contain') return;
+        if (!horizontal && extent > 0 && node.matches('textarea#turn-input') && style.overscrollBehaviorY === 'contain') return;
         // A contained scroll area owns its boundary even without overflow.
         if (!/^(auto|scroll)$/.test(overflow)) continue;
         const position = horizontal ? node.scrollLeft : node.scrollTop;

@@ -1,4 +1,4 @@
-import { expectComposerInk } from './composer-paint';
+import { expectComposerInk, type MeasurableTextarea } from './composer-paint';
 import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect, type Page } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
@@ -345,7 +345,7 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
   const panel = page.getByRole('region', { name: 'Suggested turn' });
   const draft = page.getByRole('textbox', { name: 'Your next turn' });
-  const mirror = page.locator('.composer-speech');
+  const editor = page.locator('.composer-text');
   await expect(panel).toContainText(markdownReplyStart);
   await expect(panel.locator('.direct-speech')).toHaveCount(0);
   await f.write('/__test/finish', {});
@@ -359,22 +359,22 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(spoken).toHaveText('Stay close');
-      await expect(mirror).toHaveText(editable);
       const speechColor = await spoken.evaluate(el => getComputedStyle(el).color);
       await expectComposerInk(draft, '"Wait here."', speechColor);
       await expectComposerInk(draft, '— Да,', speechColor);
-      await expectComposerInk(draft, 'сказала она.', await mirror.evaluate(el => getComputedStyle(el).color));
+      await expectComposerInk(draft, 'сказала она.', await editor.evaluate(el => getComputedStyle(el).color));
       await expect(draft).toHaveValue(editable);
       await page.screenshot({ path: info.outputPath(`speech-${theme}-${width}.png`) });
     }
   }
 
+  const speechColor = await spoken.evaluate(el => getComputedStyle(el).color);
   await panel.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(panel).toBeHidden();
   await expect(draft).toBeFocused();
   await expect(draft).toHaveValue(markdownReplyStart + markdownReplyEnd);
-  await expect(mirror).toHaveText(markdownReplyStart + markdownReplyEnd);
-  await expect(mirror.locator('em, img')).toHaveCount(0);
+  await expect(editor.locator('em, img')).toHaveCount(0);
+  await expectComposerInk(draft, 'Stay close', speechColor);
 
   const long = ('*I pause.* "One more step." '.repeat(6) + '\n').repeat(24);
   await draft.fill(long);
@@ -383,12 +383,11 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
     field.scrollTop = field.scrollHeight;
   });
   await expect.poll(() => draft.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  const speechColor = await mirror.evaluate(el => getComputedStyle(el.querySelector('.composer-speech-text')!).color);
   await expectComposerInk(draft, '"One more step."', speechColor);
   await draft.pressSequentially('"Done."');
   await expectComposerInk(draft, '"Done."', speechColor);
   await draft.press('Backspace');
-  await expectComposerInk(draft, '"Done.', await mirror.evaluate(el => getComputedStyle(el).color));
+  await expectComposerInk(draft, '"Done.', await editor.evaluate(el => getComputedStyle(el).color));
   await expect(draft).toHaveValue(long + '"Done.');
 });
 
@@ -930,29 +929,35 @@ test('opens a long suggestion at its editable end in one frame even when Story r
   let releaseStory!: () => void;
   const storyGate = new Promise<void>(resolve => { releaseStory = resolve; });
   await page.route(`**/api/chats/${f.chatId}/story*`, async route => { await storyGate; await route.continue(); });
-  const transition = await composer.evaluateHandle((field: HTMLTextAreaElement) => {
+  const transition = await composer.evaluateHandle((field: MeasurableTextarea) => {
     const observed = { overlap: false, focused: false, caretAtEnd: false, lastQuoteVisible: false, distanceFromEnd: -1, overflow: 0 };
     const sample = () => {
       if (document.querySelector('.suggestion-panel')) {
         if (field.value) observed.overlap = true;
         requestAnimationFrame(sample);
       } else {
-        const port = field.closest('.composer-scrollport') ?? field;
-        const text = field.parentElement?.querySelector('.composer-speech-text')?.firstChild;
         const phrase = '"Right this way."';
-        const start = text instanceof Text ? text.data.lastIndexOf(phrase) : -1;
-        const range = document.createRange();
-        if (text && start >= 0) {
-          range.setStart(text, start);
-          range.setEnd(text, start + phrase.length);
+        const start = field.value.lastIndexOf(phrase);
+        let quote: DOMRect | undefined;
+        if (start >= 0 && field.createValueRange) {
+          const range = field.createValueRange(start, start + phrase.length);
+          quote = range.getBoundingClientRect();
+          range.disconnect();
+        } else if (start >= 0) {
+          const text = field.parentElement?.querySelector('.composer-speech-text')?.firstChild;
+          if (text instanceof Text && text.data === field.value) {
+            const range = document.createRange();
+            range.setStart(text, start);
+            range.setEnd(text, start + phrase.length);
+            quote = range.getBoundingClientRect();
+          }
         }
-        const quote = start >= 0 && range.getBoundingClientRect();
-        const bounds = port.getBoundingClientRect();
+        const bounds = field.getBoundingClientRect();
         observed.lastQuoteVisible = Boolean(quote && quote.top >= bounds.top && quote.bottom <= bounds.bottom);
         observed.focused = document.activeElement === field;
         observed.caretAtEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
-        observed.overflow = port.scrollHeight - port.clientHeight;
-        observed.distanceFromEnd = observed.overflow - port.scrollTop;
+        observed.overflow = field.scrollHeight - field.clientHeight;
+        observed.distanceFromEnd = observed.overflow - field.scrollTop;
       }
     };
     requestAnimationFrame(sample);

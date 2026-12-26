@@ -205,7 +205,7 @@ html,body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 :where(
   .login, .document-panel, .story-meta, .chat-details, .transcript,
   .library-workspace .library-layout, .library-workspace .library-tabs,
-  .composer-scrollport, .composer-notices, .composer-edit-preview, .suggestion-content,
+  .composer-notices, .composer-edit-preview, .suggestion-content,
   textarea, .cm-scroller, .cm-mergeView,
   .model-picker-list, .tag-options,
   .tag-catalog, .marker-picker-list, .lore-entry-list, .branch-manager-results,
@@ -222,7 +222,7 @@ html,body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .tag-filter-panel .tag-options { scrollbar-gutter: auto; }
 
 /* These wrappers delegate scrolling to a child. */
-:where(.composer-scrollport textarea, .request-picker, .library-deletion-dialog) { scrollbar-gutter: auto; }
+:where(.request-picker, .library-deletion-dialog) { scrollbar-gutter: auto; }
 
 @media (min-width:801px) {
   .application-settings .library-sidebar { scrollbar-gutter: stable; }

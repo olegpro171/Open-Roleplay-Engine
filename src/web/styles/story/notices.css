@@ -89,6 +89,8 @@
   height: 20px;
   background: currentColor;
   mask: url("../../assets/send-one-svgrepo-com.svg") center/contain no-repeat;
+  /* Paint the mask with the button's system foreground in forced colors. */
+  forced-color-adjust: preserve-parent-color;
   /* Visually center the diagonal artwork within Send. */
   transform: translate(-0.8px, 0.8px);
 }

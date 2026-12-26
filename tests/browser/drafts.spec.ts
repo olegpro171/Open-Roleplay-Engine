@@ -167,22 +167,21 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
     await expectAtKeyboard();
     await input.fill('Mira listens.\n'.repeat(24));
     await viewport(0);
-    const scrollport = platform === 'iPhone' ? page.locator('.composer-scrollport') : input;
-    const normalHeight = (await scrollport.boundingBox())!.height;
+    const normalHeight = (await input.boundingBox())!.height;
     await viewport(await page.evaluate(() => innerHeight - 510));
-    await expect.poll(async () => (await scrollport.boundingBox())!.height).toBeGreaterThanOrEqual(12 * 22 + 8);
+    await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThanOrEqual(12 * 22 + 8);
     // A shorter keyboard viewport still leaves space to read the scene.
     await viewport(await page.evaluate(() => innerHeight - 360));
-    await expect.poll(async () => (await scrollport.boundingBox())!.height).toBeLessThan(normalHeight);
+    await expect.poll(async () => (await input.boundingBox())!.height).toBeLessThan(normalHeight);
     const send = page.getByRole('button', { name: 'Send', exact: true });
     const target = (await send.boundingBox())!;
     expect(target.y + target.height).toBeLessThanOrEqual(360);
-    expect((await scrollport.boundingBox())!.height).toBeGreaterThanOrEqual(8 * 22 + 8);
+    expect((await input.boundingBox())!.height).toBeGreaterThanOrEqual(8 * 22 + 8);
     const transcriptTop = (await page.locator('.transcript').boundingBox())!.y;
     expect((await panel.boundingBox())!.y - transcriptTop).toBeGreaterThan(80);
     await expect(input).toBeFocused();
     await viewport(0);
-    await expect.poll(async () => (await scrollport.boundingBox())!.height).toBe(normalHeight);
+    await expect.poll(async () => (await input.boundingBox())!.height).toBe(normalHeight);
     await input.fill(draft);
 
     await viewport(0); // iOS can dismiss its keyboard without blurring the field.
@@ -220,18 +219,20 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
         target.dispatchEvent(new TouchEvent('touchend', { bubbles: true }));
         return move.defaultPrevented;
       };
-      const scrollport = field.closest('.composer-scrollport');
-      if (!scrollport) throw new Error('Missing composer scrollport');
       field.setSelectionRange(0, 0);
-      scrollport.scrollTop = 50;
+      field.scrollTop = 50;
       const inside = gesture(field, 0, -25);
-      scrollport.scrollTop = 0;
+      field.scrollTop = 0;
       const top = gesture(field, 0, 25);
-      scrollport.scrollTop = scrollport.scrollHeight;
+      field.scrollTop = field.scrollHeight;
       const bottom = gesture(field, 0, -25);
-      field.setSelectionRange(0, 5);
+      field.setSelectionRange(0, 35);
       const selection = gesture(field, 0, -25);
+      // The native handle can extend into the padding surrounding the textarea.
+      const edge = field.closest('.composer-field')!;
+      const handle = gesture(edge, 0, -25);
       field.setSelectionRange(0, 0);
+      const padding = gesture(edge, 0, -25);
       const staticControl = gesture(panel, 0, -25);
       const pinch = gesture(panel, 0, -25, 2);
       const range = document.createElement('input');
@@ -248,11 +249,12 @@ for (const platform of ['iPhone', 'iPad desktop mode', 'Android'] as const) test
       scroller.scrollLeft = -50;
       const horizontal = gesture(scroller, 25, 0);
       scroller.remove();
-      return { inside, top, bottom, selection, staticControl, pinch, slider, horizontal };
+      return { inside, top, bottom, selection, handle, padding, staticControl, pinch, slider, horizontal };
     });
-    expect(result).toEqual({ inside: false, top: false, bottom: false, selection: false, staticControl: true, pinch: false, slider: false, horizontal: false });
+    expect(result).toEqual({ inside: false, top: false, bottom: false, selection: false, handle: false,
+      padding: true, staticControl: true, pinch: false, slider: false, horizontal: false });
     // Exercise a real Chromium touch scroll as well as cancellation decisions.
-    const port = page.locator('.composer-scrollport');
+    const port = page.getByLabel('Your next turn');
     const transcript = page.locator('.transcript');
     const initialTranscriptTop = await transcript.evaluate(node => node.scrollTop);
     const bounds = await port.boundingBox();

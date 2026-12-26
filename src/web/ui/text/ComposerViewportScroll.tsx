@@ -1,8 +1,8 @@
-import { Component, createRef, type CSSProperties, type ReactNode } from 'react';
+import { Component, type ReactNode, type RefObject } from 'react';
 
 type Props = {
   children: ReactNode;
-  style: CSSProperties;
+  textarea: RefObject<HTMLTextAreaElement | null>;
   value: string;
   identity: string | undefined;
   keyboardHeight: number | undefined;
@@ -12,19 +12,16 @@ type Anchor = { field: HTMLTextAreaElement; offset: number; y: number };
 
 /** The iOS keyboard changes both the scrollport height and the text's wrap width. */
 export class ComposerViewportScroll extends Component<Props, object, Anchor | null> {
-  private port = createRef<HTMLDivElement>();
-
   getSnapshotBeforeUpdate(previous: Props): Anchor | null {
     if (previous.keyboardHeight === this.props.keyboardHeight ||
         previous.identity !== this.props.identity || previous.value !== this.props.value) return null;
-    const port = this.port.current;
-    const field = port?.querySelector('textarea');
-    if (!port || !field || !port.clientHeight || !field.value) return null;
-    const top = port.getBoundingClientRect().top + port.clientTop;
+    const field = this.props.textarea.current;
+    if (!field || !field.clientHeight || !field.value) return null;
+    const top = field.scrollTop;
     return withTextLines(field, (lineAt, halfLine) => {
       const caret = field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd;
       const caretY = lineAt(caret) - top;
-      if (field === document.activeElement && caretY >= 0 && caretY <= port.clientHeight) {
+      if (field === document.activeElement && caretY >= 0 && caretY <= field.clientHeight) {
         return { field, offset: caret, y: caretY };
       }
       // An unfocused field or a draft scrolled away from its caret should
@@ -41,23 +38,40 @@ export class ComposerViewportScroll extends Component<Props, object, Anchor | nu
   }
 
   componentDidUpdate(_previous: Props, _state: object, anchor: Anchor | null) {
-    const port = this.port.current;
-    if (!anchor || !port?.contains(anchor.field) || !port.clientHeight) return;
-    const top = port.getBoundingClientRect().top + port.clientTop;
-    withTextLines(anchor.field, (lineAt, halfLine) => {
-      const y = Math.max(halfLine, Math.min(port.clientHeight - halfLine, anchor.y));
-      const delta = lineAt(anchor.offset) - top - y;
-      if (Math.abs(delta) >= 1) port.scrollTop += delta;
+    const field = this.props.textarea.current;
+    if (!anchor || field !== anchor.field || !field.clientHeight) return;
+    withTextLines(field, (lineAt, halfLine) => {
+      const y = Math.max(halfLine, Math.min(field.clientHeight - halfLine, anchor.y));
+      const top = lineAt(anchor.offset) - y;
+      if (Math.abs(top - field.scrollTop) >= 1) field.scrollTop = top;
     });
   }
 
   render() {
-    return <div ref={this.port} className="composer-scrollport" style={this.props.style}>{this.props.children}</div>;
+    return this.props.children;
   }
 }
 
-/** Textarea text is not in the DOM. Measure character lines without disturbing selection or Undo. */
-export function withTextLines<T>(field: HTMLTextAreaElement, read: (lineAt: (offset: number) => number, halfLine: number, top: number) => T): T {
+// setRangeText can restore a caret or range offscreen. Move only as far as
+// needed to reveal it, keeping the active end when the range is too tall.
+export function revealRestoredSelection(field: HTMLTextAreaElement) {
+  const height = field.clientHeight;
+  if (field !== document.activeElement || field.scrollHeight <= height) return;
+  withTextLines(field, (lineAt, halfLine) => {
+    const { selectionStart, selectionEnd, selectionDirection, scrollTop } = field;
+    const first = lineAt(selectionStart);
+    const last = selectionStart === selectionEnd ? first : lineAt(selectionEnd);
+    const fits = last - first + 2 * halfLine <= height;
+    const caret = selectionDirection === 'backward' ? first : last;
+    const minTop = (fits ? last : caret) + halfLine - height;
+    const maxTop = (fits ? first : caret) - halfLine;
+    const top = Math.max(minTop, Math.min(scrollTop, maxTop));
+    if (Math.abs(top - scrollTop) >= 1) field.scrollTop = top;
+  });
+}
+
+/** Measure character lines, including trailing blank lines, without disturbing selection or Undo. */
+export function withTextLines<T>(field: HTMLTextAreaElement, read: (lineAt: (offset: number) => number, halfLine: number) => T): T {
   const box = document.createElement('div');
   const css = getComputedStyle(field);
   Object.assign(box.style, {
@@ -74,6 +88,7 @@ export function withTextLines<T>(field: HTMLTextAreaElement, read: (lineAt: (off
   const halfLine = parseFloat(css.lineHeight) / 2;
   const range = document.createRange();
   try {
+    const top = box.getBoundingClientRect().top;
     return read(offset => {
       const previous = text.data.charCodeAt(offset - 1);
       const current = text.data.charCodeAt(offset);
@@ -81,7 +96,7 @@ export function withTextLines<T>(field: HTMLTextAreaElement, read: (lineAt: (off
       range.setStart(text, start);
       range.setEnd(text, start + ((text.data.codePointAt(start) ?? 0) > 0xffff ? 2 : 1));
       const rect = range.getBoundingClientRect();
-      return rect.top + rect.height / 2;
-    }, halfLine, box.getBoundingClientRect().top);
+      return rect.top - top + rect.height / 2;
+    }, halfLine);
   } finally { box.remove(); }
 }

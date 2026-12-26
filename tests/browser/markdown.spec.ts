@@ -1,5 +1,6 @@
 import { appearanceStatusSchema } from '../../src/shared/appearance';
 import { test, expect } from '@playwright/test';
+import { expectComposerInk } from './composer-paint';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import type { LibraryCharacter, LibrarySnapshot } from '../../src/shared/library';
 import { markdownReplyStart, markdownReplyEnd } from '../support/mock-provider';
@@ -83,7 +84,9 @@ for (const width of [1440, 390]) test(`renders Markdown and speech without chang
   // Edits and variant changes use the original Markdown, including after reload.
   await opening.getByRole('button', { name: 'Edit response', exact: true }).click();
   await expect(page.getByLabel('Edit assistant text')).toHaveValue(imageGreeting);
-  await expect(page.locator('.composer-speech-text')).toHaveCSS('color', 'rgb(238, 170, 136)');
+  const editor = page.getByLabel('Edit assistant text');
+  await editor.evaluate(node => { node.scrollTop = 0; });
+  await expectComposerInk(editor, 'How are', 'rgb(238, 170, 136)');
   await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
   await opening.getByRole('button', { name: 'Next response', exact: true }).click();
   await expect(prose.locator('strong').first()).toHaveText('Another opening.');
@@ -137,8 +140,8 @@ for (const width of [1440, 390]) test(`renders Markdown and speech without chang
     await expect(prose.locator('.chat-markdown')).toHaveCSS('font-size', '18px');
     await expect(prose.locator('pre')).toHaveCSS('font-size', '14.4px');
     await page.getByLabel('Your next turn').fill(input);
-    await expect(page.locator('.composer-speech-text')).toHaveCSS('color', 'rgb(136, 204, 153)');
-    await expect(page.locator('.composer-speech')).toHaveCSS('font-size', '19.2px');
+    await expectComposerInk(page.getByLabel('Your next turn'), 'You say', 'rgb(136, 204, 153)');
+    await expect(page.getByLabel('Your next turn')).toHaveCSS('font-size', '19.2px');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     const turn = page.getByRole('article', { name: 'Turn 2', exact: true });
     const reply = turn.locator('.part.assistant .prose');

@@ -71,16 +71,14 @@ test('opens a past turn at its visible caret and restores the position in the ne
     const saved = await draft.evaluate((field: HTMLTextAreaElement) => {
       field.focus();
       field.setSelectionRange(70, 76);
-      const port = field.closest('.composer-scrollport') ?? field;
-      port.scrollTop = 90;
-      return port.scrollTop;
+      field.scrollTop = 90;
+      return field.scrollTop;
     });
     await page.getByRole('button', { name: action, exact: true }).click();
     const editor = page.getByLabel(label);
     await expect(editor).toBeFocused();
     const position = await editor.evaluate((field: HTMLTextAreaElement) => {
-      const port = field.closest('.composer-scrollport') ?? field;
-      return { overflow: port.scrollHeight - port.clientHeight, top: port.scrollTop,
+      return { overflow: field.scrollHeight - field.clientHeight, top: field.scrollTop,
         caretAtEnd: field.selectionEnd === field.value.length };
     });
     expect(position.overflow).toBeGreaterThan(100);
@@ -89,7 +87,7 @@ test('opens a past turn at its visible caret and restores the position in the ne
     await page.getByRole('button', { name: 'Cancel edit' }).click();
     await expect(draft).toHaveValue(longText + ' My draft.');
     expect(await draft.evaluate((field: HTMLTextAreaElement) => [
-      field.selectionStart, field.selectionEnd, (field.closest('.composer-scrollport') ?? field).scrollTop,
+      field.selectionStart, field.selectionEnd, field.scrollTop,
     ])).toEqual([70, 76, saved]);
   }
 });
