@@ -45,6 +45,7 @@ const chat = '/chats/:chatId';
 const turn = chat + '/turns/:id';
 const memory = chat + '/context';
 const job = '/context/jobs/:id';
+const generation = '/generations/:id';
 const library = '/library';
 const request = chat + '/requests/:source/:id';
 const revision = '{revision}';
@@ -124,7 +125,7 @@ export const operatorGroups: Record<string, Group> = {
       restore_guidance: post(chat + '/guidance/versions/:version/restore', revision),
       dismiss_guidance: post(chat + '/guidance/:id/dismiss'),
       cancel_guidance: post(chat + '/guidance/:id/cancel'),
-      cancel_generation: post('/generations/:id/cancel'), cancel_job: post(job + '/cancel'),
+      cancel_generation: post(generation + '/cancel'), cancel_job: post(job + '/cancel'),
       edit_summary: patch(memory + '/summaries/:id', '{revision,summaryRevision,text}'),
       import_summaries: post(memory + '/summaries/import', summaryImportCommandSchema),
       repair_action: post(job + '/repair', repairCommand),
@@ -196,6 +197,15 @@ export const operatorGroups: Record<string, Group> = {
     },
   },
 };
+
+// Only the routed target determines ownership. A caller can also supply
+// unrelated identifiers in the shared tool envelope.
+export function groupTarget(tool: string, { path }: Action) {
+  if (tool === 'ore_read') return;
+  if (path === chat || path.startsWith(chat + '/')) return 'branch';
+  if (path.startsWith(job + '/')) return 'job';
+  if (path.startsWith(generation + '/')) return 'generation';
+}
 
 export function additionalPermissions(action: string, input: Record<string, unknown>): Permission[] {
   const result: Permission[] = [];

@@ -12,7 +12,7 @@ export const waitSchema = z.strictObject({
   timeoutSeconds: z.number().min(0).max(60).default(30),
 });
 
-function operation(store: Store, coordinator: GenerationCoordinator, { operationId, kind }: z.infer<typeof waitSchema>) {
+export function savedOperation(store: Store, operationId: string, kind?: z.infer<typeof waitSchema>['kind']) {
   const row = store.sqlite.prepare<[string, string, string], { kind: string; chatId: string; status: string; revision: number }>(`
     SELECT op.*, c.revision FROM (
       SELECT 'generation' AS kind, chat_id AS chatId, status FROM generations WHERE id=?
@@ -20,6 +20,11 @@ function operation(store: Store, coordinator: GenerationCoordinator, { operation
       UNION ALL SELECT 'guidance', chat_id, status FROM guidance_operations WHERE id=?
     ) op JOIN chats c ON c.id=op.chatId`).all(operationId, operationId, operationId).find(item => !kind || item.kind === kind);
   if (!row) throw new AppError(404, 'operation_not_found', message('errors.saved_response_request_not_found'));
+  return row;
+}
+
+function operation(store: Store, coordinator: GenerationCoordinator, { operationId, kind }: z.infer<typeof waitSchema>) {
+  const row = savedOperation(store, operationId, kind);
   const jobId = row.kind === 'job' ? operationId : row.kind === 'generation' && row.status === 'running'
     ? store.sqlite.prepare<[string, string], { id: string }>(`SELECT id FROM context_jobs WHERE chat_id=?
         AND json_extract(data,'$.status')='running' AND json_extract(data,'$.generationId')=? ORDER BY rowid DESC LIMIT 1`)

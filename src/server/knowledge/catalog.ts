@@ -147,7 +147,7 @@ export const technicalTopics: Record<string, {
   operator: {
     title: 'ChatGPT desktop operator and permissions',
     labels: ['operator.heading', 'operator.permissions'],
-    actions: ['overview', 'story', 'memory', 'wait_for_operation', 'list_library', 'compare_generations'],
+    actions: ['list_chats', 'overview', 'story', 'memory', 'wait_for_operation', 'list_library', 'compare_generations'],
   },
   data: {
     title: 'Local data, backups and wipe',

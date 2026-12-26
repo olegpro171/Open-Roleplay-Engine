@@ -7,6 +7,52 @@ import { seedTranscript } from './support/transcript-fixture.js';
 
 const acceptedGeneration = z.object({ generationId: z.uuid() });
 const apiDenied = { isError: true, value: { code: 'permission_denied', missing: ['api'] } };
+const wrongGroup = { isError: true, value: { code: 'group_mismatch' } };
+
+test('expectedGroupId checks the saved branch before staging a turn, preparing memory or replaying a generation', async () => {
+  const { store, mock, revision, connect, configure, idle } = await fixture(4);
+  const { call } = await connect(false);
+  const fork = await call('ore_edit', { action: 'fork_branch', chatId: 'main',
+    input: { revision: revision(), requestId: randomUUID(), name: 'Copy' } });
+  const { id: chatId } = z.object({ id: z.uuid() }).parse(fork.value);
+  const other = await call('ore_edit', { action: 'create_chat', input: { title: 'Other', characterId: null, personaId: null } });
+  const { id: otherBranch } = z.object({ id: z.uuid() }).parse(other.value);
+  const otherGroup = store.chatHeader(otherBranch).groupId;
+  const before = store.snapshot(chatId);
+  expect(store.chatHeader(chatId).groupId).toBe('main');
+  const command = { action: 'send', chatId, input: { revision: before.revision, requestId: randomUUID(), text: 'I enter.' } };
+  const mismatch = { ...command, expectedGroupId: otherGroup };
+  expect(await call('ore_generate', mismatch)).toMatchObject(apiDenied);
+  await configure(true);
+  expect(await call('ore_generate', { ...mismatch, epoch: 'outdated' })).toMatchObject({ isError: true, value: { code: 'dataset_changed' } });
+  expect(await call('ore_generate', mismatch)).toMatchObject(wrongGroup);
+  expect(await call('ore_generate', { ...command, expectedGroupId: chatId })).toMatchObject(wrongGroup);
+  expect((await call('ore_generate', { ...command, expectedGroupId: '' })).isError).toBe(true);
+  expect(await call('ore_generate', { ...command, input: { ...command.input, expectedGroupId: otherGroup } }))
+    .toMatchObject({ isError: true, value: { code: 'invalid_input' } });
+  expect(await call('ore_generate', { ...command, chatId: randomUUID(), expectedGroupId: 'main' }))
+    .toMatchObject({ isError: true, value: { code: 'chat_not_found' } });
+  const latest = before.turns[before.turns.length - 1];
+  for (const action of ['regenerate', 'continue']) {
+    expect(await call('ore_generate', { action, chatId, id: latest.id, expectedGroupId: otherGroup,
+      input: { revision: before.revision, requestId: randomUUID() } })).toMatchObject(wrongGroup);
+  }
+  await idle();
+  expect(store.snapshot(chatId)).toEqual(before);
+  expect(mock.requests).toHaveLength(0);
+
+  const accepted = await call('ore_generate', { ...command, expectedGroupId: 'main' });
+  const { generationId } = acceptedGeneration.parse(accepted.value);
+  await idle();
+  expect(store.generation(generationId)).toMatchObject({ chatId, status: 'succeeded' });
+  expect(store.readTurns(chatId).at(-1)?.user.text).toBe(command.input.text);
+  expect(store.readTurns('main')).toHaveLength(4);
+  expect(store.readTurns(otherBranch)).toHaveLength(0);
+  expect(await call('ore_generate', mismatch)).toMatchObject(wrongGroup);
+  expect(await call('ore_generate', command)).toEqual(accepted);
+  expect(mock.requests.map(request => request.body.model)).toEqual(['summary', 'story']);
+  expect(JSON.stringify(mock.requests)).not.toContain('expectedGroupId');
+});
 
 test('API permission covers automatic memory and the reply once, even when disabled during preparation', async () => {
   const { store, coordinator, mock, revision, configure, connect, idle } = await fixture(4);
@@ -88,7 +134,16 @@ test('approving a repair can start another model request and requires API permis
   expect(store.contexts.job(jobId).status).toBe('awaiting_review');
   expect(mock.requests).toHaveLength(3);
   await configure(true);
-  expect((await client.call('ore_edit', approve)).isError).not.toBe(true);
+  const other = await client.call('ore_edit', { action: 'create_chat', input: { title: 'Other', characterId: null, personaId: null } });
+  const { id: unrelated } = z.object({ id: z.uuid() }).parse(other.value);
+  // The job owns the branch, even if an extra chatId points at the expected group.
+  expect(await client.call('ore_edit', { ...approve, chatId: unrelated, expectedGroupId: store.chatHeader(unrelated).groupId }))
+    .toMatchObject(wrongGroup);
+  await idle();
+  expect(store.contexts.job(jobId).status).toBe('awaiting_review');
+  expect(mock.requests).toHaveLength(3);
+  const accepted = await client.call('ore_edit', { ...approve, chatId: unrelated, expectedGroupId: 'main' });
+  expect(accepted).toEqual({ isError: false, value: { jobId } });
   await idle();
   expect(store.contexts.job(jobId).status).toBe('awaiting_review');
   expect(mock.requests).toHaveLength(4);
@@ -115,7 +170,11 @@ test('edits leave automatic guidance configured and only request it while API pe
   await configure(true);
   mock.setMode('guidance-change');
   const command = edit('assistant', 'Two chimes.');
-  expect((await client.call('ore_edit', command)).isError).not.toBe(true);
+  expect(await client.call('ore_edit', { ...command, expectedGroupId: randomUUID() })).toMatchObject(wrongGroup);
+  await idle();
+  expect(store.readTurns('main')[0].assistant.text).toBe('The bell rings twice.');
+  expect(mock.requests).toHaveLength(0);
+  expect((await client.call('ore_edit', { ...command, expectedGroupId: 'main' })).isError).toBe(false);
   await idle();
   expect(store.guidance.text('main')).toBe('Use shorter sentences.');
   expect(mock.requests[0].body.messages).toMatchObject([
@@ -154,6 +213,9 @@ test('a failed provider stream stays inspectable and requires an authorized expl
   expect(mock.requests).toHaveLength(1);
   await configure(true);
   mock.setMode('normal');
+  expect(await client.call('ore_generate', { ...retry, expectedGroupId: randomUUID() })).toMatchObject(wrongGroup);
+  expect(store.readTurns('main')[0].complete).toBe(false);
+  expect(mock.requests).toHaveLength(1);
   expect((await client.call('ore_generate', retry)).isError).not.toBe(true);
   await idle();
   expect(mock.requests).toHaveLength(2);
@@ -195,6 +257,8 @@ test('a bounded wait releases the observer, preserves the running call and repor
     action: 'wait_for_operation', input: { operationId: generationId, timeoutSeconds },
   });
   await expect.poll(() => mock.requests.length).toBe(1);
+  expect(await client.call('ore_edit', { action: 'cancel_generation', id: generationId, expectedGroupId: randomUUID() }))
+    .toMatchObject(wrongGroup);
   expect(await wait(0.025)).toMatchObject({ isError: false, value: { timedOut: true, status: 'running' } });
   const observation = wait(5);
   expect(await wait(0)).toMatchObject({ value: { timedOut: true } });

@@ -261,6 +261,14 @@ Story and memory reads default to compact pages with selectable fields and turn 
 
 <!-- ore:end -->
 
+<!-- ore:fact operator.expected-group -->
+
+In MCP, `chatId` identifies a branch. `list_chats` returns its `id` and the owning chat’s `groupId`. Branch writes and generation commands accept an optional top-level `expectedGroupId` alongside `action`. `ore_help` lists it in `optionalArguments` for supported actions. For commands addressed by generation or memory job ID, ORE checks the branch that owns the saved operation.
+
+ORE checks membership on every guarded call, including retries. A mismatch returns `group_mismatch` before returning a previous result, changing story state or starting provider work. The check does not distinguish branches of the same chat. Omitting the argument preserves the usual command and retry rules.
+
+<!-- ore:end -->
+
 <!-- ore:fact library.operator -->
 
 Targeted library edits preserve unrelated fields. Changing a lorebook entry checks that entry’s revision, so work on a different entry can proceed independently. Removing entries, prompt blocks or alternative greetings requires deletion permission even through whole-record replacement.

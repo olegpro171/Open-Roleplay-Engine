@@ -11,10 +11,13 @@ import { transcriptQuerySchema } from '../shared/transcript.js';
 import { compactRead, detailInput, libraryResult, providerResult, type OperatorWrite } from './operator-output.js';
 import { message } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
+import { checkBranchGroup } from '../persistence/operator-branch.js';
+import type { Store } from '../persistence/store.js';
 import { operatorCardUpload } from './operator-cards.js';
 import { patchRecord } from './operator-library.js';
 import type { LocalCommand } from './operator-local.js';
-import { additionalPermissions, operatorGroups, type Action } from './operator-actions.js';
+import { additionalPermissions, groupTarget, operatorGroups, type Action } from './operator-actions.js';
+import { savedOperation } from './operator-wait.js';
 import { queryKnowledge } from './knowledge/runtime.js';
 import { searchQuery } from './knowledge/index.js';
 
@@ -29,21 +32,39 @@ export type OperatorHost = {
   record: (action: string, outcome: OperatorStatus['history'][number]['outcome']) => void;
 };
 
+type GroupCheck = { target: NonNullable<ReturnType<typeof groupTarget>>; expectedGroupId: string };
+
 // Only Fastify's in-process injection can supply this request prototype. Verify
 // the precise handler too, even when the router normalizes a path.
 abstract class LocalRequest extends Readable {
   abstract get route(): string;
+  abstract get groupCheck(): GroupCheck | undefined;
 }
 export function isOperatorRequest(raw: unknown, route: string) {
   return raw instanceof LocalRequest && raw.route === route;
 }
-function requestFor(route: string) {
-  return class extends LocalRequest { get route() { return route; } };
+function requestFor(route: string, groupCheck?: GroupCheck) {
+  return class extends LocalRequest {
+    get route() { return route; }
+    get groupCheck() { return groupCheck; }
+  };
 }
 
 const identity = z.string().min(1).max(100);
+export function checkOperatorGroup(store: Store, raw: unknown, params: unknown) {
+  if (!(raw instanceof LocalRequest) || !raw.groupCheck) return;
+  const { target, expectedGroupId } = raw.groupCheck;
+  const chatId = target === 'branch'
+    ? z.object({ chatId: identity }).parse(params).chatId
+    : savedOperation(store, z.object({ id: z.uuid() }).parse(params).id, target).chatId;
+  checkBranchGroup(store, chatId, expectedGroupId);
+}
+
 const parameters = z.strictObject({
-  chatId: identity.optional(), groupId: identity.optional(), id: identity.optional(),
+  chatId: identity.optional().describe('Branch ID (id in list_chats).'),
+  groupId: identity.optional().describe('Destination chat ID for import_branch only.'),
+  expectedGroupId: identity.optional().describe('Expected groupId from list_chats or overview. ORE rejects a mismatch before any changes or provider calls. See ore_help for supported actions.'),
+  id: identity.optional(),
   part: z.enum(['user', 'assistant']).optional(), kind: libraryKindSchema.or(z.enum(['thumbnail', 'preview', 'original'])).optional(),
   key: z.uuid().optional(),
   source: z.enum(['generation', 'memory', 'guidance']).optional(), variantId: identity.optional(),
@@ -74,12 +95,13 @@ function query(input: Record<string, unknown>) {
   return result.size ? '?' + result.toString() : '';
 }
 
-function describe(spec: Action, kind?: z.infer<typeof libraryKindSchema>) {
+function describe(tool: string, spec: Action, kind?: z.infer<typeof libraryKindSchema>) {
   let schema = spec.input;
   if (schema === patchRecord && kind) schema = patchRecord.options.find(option => option.shape.kind.value === kind);
   if (schema === libraryCommandSchema && kind) schema = libraryCommandSchema.options.find(option => option.shape.kind.value === kind);
   return {
     requiredArguments: pathKeys(spec.path),
+    ...(groupTarget(tool, spec) && { optionalArguments: ['expectedGroupId'] }),
     input: schema === undefined || typeof schema === 'string' ? schema ?? {} : z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }),
   };
 }
@@ -159,7 +181,7 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
         if (!Object.hasOwn(group.actions, action)) continue;
         const spec = group.actions[action];
         const requiredPermissions = [...group.permissions, ...(spec.permissions ?? []), ...additionalPermissions(action, { kind })];
-        return result({ ...status, tool, action, requiredPermissions, ...describe(spec, kind) });
+        return result({ ...status, tool, action, requiredPermissions, ...describe(tool, spec, kind) });
       }
       return textResult({ code: 'unknown_action' }, true);
     }
@@ -167,13 +189,14 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
   });
 
   for (const [tool, group] of Object.entries(operatorGroups)) {
+    const supportsGroupCheck = Object.values(group.actions).some(spec => groupTarget(tool, spec));
     const schema = parameters.extend({ action: z.enum(Object.keys(group.actions)) });
     server.registerTool(tool, {
       description: group.description + ' Call ore_help with the action for its input schema.',
-      inputSchema: schema,
+      inputSchema: supportsGroupCheck ? schema : schema.omit({ expectedGroupId: true }),
       annotations: tool === 'ore_read' ? readonly : { readOnlyHint: false, destructiveHint: tool !== 'ore_provider', openWorldHint: true },
-    }, async (args, extra) => {
-      const { action, input = {} } = args;
+    }, async (args: z.infer<typeof schema>, extra) => {
+      const { action, input = {}, expectedGroupId } = args;
       const spec = group.actions[action];
       const permissions = host.permissions();
       const required = [...group.permissions, ...(spec.permissions ?? []), ...additionalPermissions(action, input)];
@@ -183,6 +206,12 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
         return textResult({ code: 'permission_denied', missing }, true);
       }
       try {
+        const target = groupTarget(tool, spec);
+        if (Object.hasOwn(input, 'expectedGroupId') || (expectedGroupId !== undefined && !target)) {
+          host.record(action, 'failed');
+          return textResult({ code: 'invalid_input', argument: 'expectedGroupId' }, true);
+        }
+        const groupCheck: GroupCheck | undefined = target && expectedGroupId !== undefined ? { target, expectedGroupId } : undefined;
         if (spec.path === '/library' && tool === 'ore_read') {
           const output = libraryResult(host.library(action === 'list_chats'), action, input);
           host.record(action, 'ok');
@@ -220,7 +249,7 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
         const card = operatorCardUpload(action, input);
         const queryString = card ? query(card.fields) : spec.method === 'GET' ? query(fields) : '';
         const response = await host.execute({
-          Request: requestFor('/api' + route), method: spec.method, url: path + queryString,
+          Request: requestFor('/api' + route, groupCheck), method: spec.method, url: path + queryString,
           headers: { 'x-ore-epoch': epoch, prefer: 'return=minimal' },
           ...(spec.method === 'GET' ? {} : { payload: card?.payload ?? JSON.stringify(body) }),
         });
@@ -236,7 +265,8 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
         let output = action === 'export_connection' ? { base64: response.rawPayload.toString('base64') }
           : (compact ? compactRead : providerResult)(action, <T>() => response.json<T>());
         if (epoch === host.epoch() && (tool === 'ore_edit' || tool === 'ore_delete') && response.statusCode !== 202) {
-          output = host.writeResult(args, output, route.startsWith('/library'));
+          const chatId = target === 'branch' ? args.chatId : undefined;
+          output = host.writeResult({ action, id: args.id, chatId }, output, route.startsWith('/library'));
         }
         if (action === 'export_transcript' || action === 'export_summaries') {
           const { url, filename } = preparedDownloadSchema.parse(output);

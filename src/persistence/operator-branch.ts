@@ -9,9 +9,20 @@ import { checkSelectedReply, type Store } from './store.js';
 import { StoryReader } from './story-reader.js';
 import { chats, connections, generations, generationKind, responseVariants, turns } from './schema.js';
 
-export function branchRevision(store: Store, chatId: string, expected?: number) {
-  const chat = store.db.select({ revision: chats.revision }).from(chats).where(eq(chats.id, chatId)).get();
+function branchIdentity(store: Store, chatId: string) {
+  const chat = store.db.select({ groupId: chats.groupId, revision: chats.revision }).from(chats).where(eq(chats.id, chatId)).get();
   if (!chat) throw new AppError(404, 'chat_not_found', message('errors.chat_not_found'));
+  return chat;
+}
+
+export function checkBranchGroup(store: Store, chatId: string, expectedGroupId: string) {
+  if (branchIdentity(store, chatId).groupId !== expectedGroupId) {
+    throw new AppError(409, 'group_mismatch', message('errors.branch_group_mismatch'));
+  }
+}
+
+export function branchRevision(store: Store, chatId: string, expected?: number) {
+  const chat = branchIdentity(store, chatId);
   if (expected !== undefined) store.checkRevision(expected, chatId);
   return chat.revision;
 }

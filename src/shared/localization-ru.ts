@@ -2310,6 +2310,7 @@ export const russianMessages = {
   "errors.the_saved_picture_changed_review_it_before_applying": "Сохранённое изображение изменилось. Проверьте его перед применением кадрирования.",
   "errors.the_imported_lorebook_could_not_be_read": "Не удалось прочитать импортированный лорбук.",
   "errors.chat_not_found": "Чат не найден.",
+  "errors.branch_group_mismatch": "Ветка не принадлежит указанному чату.",
   "errors.a_selected_library_item_no_longer_exists": "Выбранная запись библиотеки больше не существует.",
   "errors.the_saved_response_selection_is_inconsistent_the_transcript": "Сохранённый выбор ответа несогласован. Переписка сохранена; проверьте базу данных, прежде чем продолжить.",
   "errors.the_chat_changed_on_another_device_review_the": "Чат изменился на другом устройстве. Проверьте текущее состояние и повторите попытку.",

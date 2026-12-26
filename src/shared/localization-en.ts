@@ -2240,6 +2240,7 @@ export const englishMessages = {
   "errors.the_saved_picture_changed_review_it_before_applying": "The saved picture changed. Review it before applying this crop.",
   "errors.the_imported_lorebook_could_not_be_read": "The imported lorebook could not be read.",
   "errors.chat_not_found": "Chat not found.",
+  "errors.branch_group_mismatch": "The branch does not belong to the expected chat.",
   "errors.a_selected_library_item_no_longer_exists": "A selected library item no longer exists.",
   "errors.the_saved_response_selection_is_inconsistent_the_transcript": "The saved response selection is inconsistent. The transcript has been preserved; inspect the database before continuing.",
   "errors.the_chat_changed_on_another_device_review_the": "The chat changed on another device. Review the latest state and try again.",

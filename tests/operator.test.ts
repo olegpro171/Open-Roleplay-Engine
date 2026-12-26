@@ -62,14 +62,27 @@ async function connect(permissions?: Partial<OperatorPermissions>) {
 test('a read-only desktop agent discovers knowledge, follows search results to facts and gets live action schemas', async () => {
   const client = await connect({ edit: false });
   expect(client.initialization).toMatchObject({ instructions: expect.stringMatching(/ore_help.*search.*topic.*fact/i) });
-  expect(await client.rpc('tools/list', {})).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({
+  const listing = await client.rpc('tools/list', {});
+  expect(listing).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({
     name: 'ore_help', description: expect.stringMatching(/search.*topic.*fact/i),
     inputSchema: expect.objectContaining({ properties: {
       action: expect.anything(), kind: expect.anything(), list: expect.anything(),
       search: expect.anything(), topic: expect.anything(), fact: expect.anything(),
     } }),
   })]) });
+  const { tools } = z.object({ tools: z.array(z.object({ name: z.string(), inputSchema: z.unknown() })) }).parse(listing);
+  for (const name of ['ore_edit', 'ore_delete', 'ore_generate']) {
+    expect(tools.find(tool => tool.name === name)?.inputSchema).toMatchObject({ properties: { expectedGroupId: { type: 'string' } } });
+  }
   const help = async (args: Record<string, unknown>) => client.call('ore_help', args);
+  for (const action of ['add_turn', 'delete_turn', 'send', 'cancel_generation', 'repair_action', 'confirm_job_deletion']) {
+    expect((await help({ action })).value).toMatchObject({ optionalArguments: ['expectedGroupId'] });
+  }
+  for (const action of ['story', 'create_chat']) {
+    const { value } = await help({ action });
+    expect(value).toMatchObject({ action });
+    expect(value).not.toHaveProperty('optionalArguments');
+  }
   const original = await help({});
   expect(original.value).toMatchObject({ epoch: 'initial', permissions: { edit: false },
     tools: { ore_read: expect.arrayContaining(['inspect_lore']), ore_edit: expect.arrayContaining(['create_record']) } });
@@ -231,6 +244,34 @@ test('the operator imports a story, finds and edits a turn, forks it and exports
   await configure({ delete: true });
   expect((await call('ore_delete', remove)).isError).toBe(false);
   expect((await call('ore_read', { action: 'list_chats' })).value).toMatchObject({ chats: [{ id: chatId, turnCount: 2 }] });
+});
+
+test('expectedGroupId guards manual writes, replays and deletions and rejects unrelated actions', async () => {
+  const { call } = await connect({ delete: true });
+  const create = { action: 'create_chat', input: { title: 'Harbor', characterId: null, personaId: null } };
+  const { id: chatId } = identity.parse((await call('ore_edit', create)).value);
+  const { groupId, revision: before } = revision.extend({ groupId: z.string() })
+    .parse((await call('ore_read', { action: 'overview', chatId })).value);
+  const target = { chatId, expectedGroupId: groupId };
+  const wrong = { expectedGroupId: randomUUID() };
+  const mismatch = { isError: true, value: { code: 'group_mismatch' } };
+  const story = async () => (await call('ore_read', { action: 'story', chatId })).value;
+  expect(await call('ore_edit', { ...create, ...target })).toMatchObject({ isError: true, value: { code: 'invalid_input' } });
+  expect((await call('ore_read', { action: 'list_chats' })).value).toMatchObject({ chats: [{ id: chatId, groupId }] });
+
+  const add = { action: 'add_turn', ...target, input: { revision: before, requestId: randomUUID(), assistant: 'Fog gathers.' } };
+  expect(await call('ore_edit', { ...add, ...wrong })).toMatchObject(mismatch);
+  expect(await story()).toMatchObject({ revision: before, totalTurns: 0 });
+  const saved = await call('ore_edit', add);
+  const { turnId, revision: after } = revision.extend({ turnId: z.uuid() }).parse(saved.value);
+  expect(await call('ore_edit', { ...add, ...wrong })).toMatchObject(mismatch);
+  expect(await call('ore_edit', add)).toEqual(saved);
+
+  const remove = { action: 'delete_turn', ...target, id: turnId, input: { revision: after } };
+  expect(await call('ore_delete', { ...remove, ...wrong })).toMatchObject(mismatch);
+  expect(await story()).toMatchObject({ revision: after, totalTurns: 1, latestTurn: { id: turnId } });
+  expect((await call('ore_delete', remove)).isError).toBe(false);
+  expect(await story()).toMatchObject({ totalTurns: 0 });
 });
 
 test('Connection writes, ordinary preferences and phone security use separate live permissions', async () => {

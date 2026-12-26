@@ -75,7 +75,7 @@ import { writeResult } from './operator-output.js';
 import { executeLocal } from './operator-local.js';
 import { removesLibraryItems } from './operator-library.js';
 import { Operator } from './operator.js';
-import { isOperatorRequest } from './operator-tools.js';
+import { checkOperatorGroup, isOperatorRequest } from './operator-tools.js';
 import { GenerationCoordinator } from './coordinator.js';
 import { contextPlan } from '../core/context-plan.js';
 import { inspectPreparation, replayChangesSelection } from '../core/context-replay.js';
@@ -242,6 +242,8 @@ export async function createApp(options: {
       chatDefaults.recoverReplacement(store);
       // Recheck after body parsing/prehandlers, including interrupted ingress.
       checkEpoch(request);
+      // Use the routed target before any command receipt, write or provider work.
+      checkOperatorGroup(store, request.raw, request.params);
       executingMutations.add(request.id);
       mutations.add(request.id);
       try { return await handler.call(this,request,reply); }
