@@ -174,7 +174,6 @@ button.turn-action, .turn-actions > .action-menu-trigger {
 }
 
 .chat-markdown { white-space: normal; min-width: 0; }
-.chat-markdown > p:has(+ .cursor) { display: inline; }
 .chat-markdown > :first-child { margin-top: 0; }
 .chat-markdown > :last-child { margin-bottom: 0; }
 .chat-markdown p { margin: 0 0 .8em; }

@@ -127,7 +127,7 @@ function StoryTurn({ turn, selectedGeneration, state, summariesEnabled, transcri
     generationId: reasoningGeneration.id, length: reasoningGeneration.reasoningLength ?? 0,
   } : null;
   const showLiveReasoning = appearance.showReasoningDuringGeneration && reasoning && generating && !(continuing ? streamedAddition : responseText);
-  const progress = generating && <GenerationProgress streaming={Boolean(continuing ? streamedAddition : visibleResponse)}
+  const progress = generating && <GenerationProgress
     preparing={preparing?.generationId === active.id} phase={active.phase} />;
   const inputVisible = !((turn.complete || turn.ordinal === 1) && turn.user.text === '' && turn.user.revision === 0);
   const match = locatedTurn?.id === turn.id && locatedTurn.partRevision === turn[locatedTurn.part].revision
@@ -156,16 +156,14 @@ function StoryTurn({ turn, selectedGeneration, state, summariesEnabled, transcri
           <ChatMarkdown textScale={appearance.chatTextScale} text={turn.assistant.text} match={match} speechColor={characterSpeechColor} />}
         {continuing
           ? <><ChatMarkdown textScale={appearance.chatTextScale} text={streamedAddition ? appendContinuation(turn.assistant.text, streamedAddition) : turn.assistant.text}
-              match={match?.part === 'assistant' ? match : undefined} speechColor={characterSpeechColor}>
-              {streamedAddition && progress}
-            </ChatMarkdown>
+              match={match?.part === 'assistant' ? match : undefined} speechColor={characterSpeechColor} streaming={Boolean(streamedAddition)} />
             {!streamedAddition && <div className="continuation-progress">
               {showLiveReasoning && <ReasoningPreview text={reasoning.text} />}
               {progress}
             </div>}</>
           : !turn.complete || generating
             ? visibleResponse
-              ? <ChatMarkdown textScale={appearance.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor}>{progress}</ChatMarkdown>
+              ? <ChatMarkdown textScale={appearance.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor} streaming={generating} />
               : <>{!pendingFailure && pendingStatus && <span className="muted" role="status">{pendingStatus}</span>}{progress}</>
             : turn.assistant.text ? <ChatMarkdown textScale={appearance.chatTextScale} text={turn.assistant.text}
                 match={match?.part === 'assistant' ? match : undefined} speechColor={characterSpeechColor} /> : <span className="muted blank">{t('app.blank')}</span>}

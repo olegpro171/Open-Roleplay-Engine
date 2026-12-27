@@ -20,16 +20,15 @@ const progressLabels = {
   generating: 'repair_review.phase_generating',
 } as const;
 
-export function GenerationProgress({ streaming, preparing, phase = 'connecting' }: {
-  streaming: boolean; preparing?: boolean; phase?: StreamPhase;
+export function GenerationProgress({ preparing, phase = 'connecting' }: {
+  preparing?: boolean; phase?: StreamPhase;
 }) {
   useLocale();
-  const showCaret = streaming || (!preparing && phase === 'reasoning');
   return <>
-    {!streaming && <span className="muted" role="status">
+    <span className="muted" role="status">
       {t(preparing ? 'app.preparing_memory' : progressLabels[phase])}
-    </span>}
-    {showCaret && <span className="cursor" aria-label={t('app.generating')} />}
+    </span>
+    {!preparing && phase === 'reasoning' && <span className="cursor" aria-label={t('app.generating')} />}
   </>;
 }
 

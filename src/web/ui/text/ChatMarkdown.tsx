@@ -1,7 +1,8 @@
 import { t, useLocale } from '../../localization/localization';
-import { memo, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useState, type CSSProperties } from 'react';
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import type { Element, Root } from 'hast';
 import type { SpeechOptions } from './direct-speech';
 import { remarkDirectSpeech } from './remark-direct-speech';
 import { remarkSearchMatch, type SearchRange } from './remark-search-match';
@@ -30,12 +31,25 @@ function safeUrl(url: string, key: string): string {
   return /^(?:https?:|mailto:|#)/iu.test(url) ? defaultUrlTransform(url) : '';
 }
 
-export const ChatMarkdown = memo(function ChatMarkdown({ text, speech = defaultSpeechOptions, speechColor = 'var(--speech-character)', textScale = 100, children, match }: { children?: ReactNode; text: string; speech?: SpeechOptions; speechColor?: string; textScale?: ChatTextScale; match?: SearchRange }) {
+function rehypeGenerationCaret(label: string) {
+  return (tree: Root) => {
+    const caret: Element = { type: 'element', tagName: 'span', properties: { className: ['cursor'], ariaLabel: label }, children: [] };
+    const lastBlock = tree.children.at(-1);
+    // Keep every paragraph block-level. WebKit can retain stale inline styles when the caret's sibling changes.
+    if (lastBlock?.type === 'element' && lastBlock.tagName === 'p') lastBlock.children.push(caret);
+    else tree.children.push(caret);
+  };
+}
+
+export const ChatMarkdown = memo(function ChatMarkdown({ text, speech = defaultSpeechOptions, speechColor = 'var(--speech-character)', textScale = 100, streaming = false, match }: {
+  text: string; speech?: SpeechOptions; speechColor?: string; textScale?: ChatTextScale; streaming?: boolean; match?: SearchRange;
+}) {
   useLocale();
   const style: CSSProperties & { '--direct-speech-color': string } = { '--direct-speech-color': speechColor, fontSize: `${15 * textScale / 100}px` };
   return <div className="chat-markdown" style={style}><Markdown
     remarkPlugins={match ? [remarkGfm, [remarkSearchMatch, match], [remarkDirectSpeech, speech]] : [remarkGfm, [remarkDirectSpeech, speech]]}
+    rehypePlugins={streaming ? [[rehypeGenerationCaret, t('app.generating')]] : undefined}
     components={components}
     urlTransform={safeUrl}
-  >{text}</Markdown>{children}</div>;
+  >{text}</Markdown></div>;
 });

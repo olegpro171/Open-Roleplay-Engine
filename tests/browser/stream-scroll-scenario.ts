@@ -7,6 +7,16 @@ export const test = mergeTests(isolatedTest, appearanceTest);
 const scrollTop = (scroller: Locator) => scroller.evaluate(node => node.scrollTop);
 const distanceFromEnd = (scroller: Locator) => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
 
+async function expectSeparateParagraphs(reply: Locator) {
+  const paragraphs = reply.locator('.chat-markdown > p');
+  expect(await paragraphs.count()).toBeGreaterThan(1);
+  expect(await paragraphs.evaluateAll(nodes => nodes.every((node, index) => {
+    const previous = nodes[index - 1];
+    return getComputedStyle(node).display === 'block'
+      && (!previous || previous.getBoundingClientRect().bottom <= node.getBoundingClientRect().top);
+  }))).toBe(true);
+}
+
 export function checkStoryScroll(theme: Appearance['theme'], width: number) {
   test(`Story releases scroll follow during reasoning and reply in ${theme} at ${width}px`, async ({ page, request, setAppearance, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
@@ -56,6 +66,9 @@ export function checkStoryScroll(theme: Appearance['theme'], width: number) {
 
     await advance();
     await expect(reply).toContainText('First response section');
+    const caret = reply.getByLabel('Generating', { exact: true });
+    await expect(caret).toHaveCount(1);
+    await expectSeparateParagraphs(reply);
     await expect(reasoning).toHaveCount(0);
     expect(await scrollTop(story)).toBeCloseTo(reasoningTop, 0);
     await expect(latest).toBeInViewport();
@@ -67,6 +80,7 @@ export function checkStoryScroll(theme: Appearance['theme'], width: number) {
     const responseTop = await scrollUp(24);
     await advance();
     await expect(reply).toContainText('Third response section');
+    await expectSeparateParagraphs(reply);
     expect(await scrollTop(story)).toBeCloseTo(responseTop, 0);
     await expect(latest).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('paused-reply.png') });
@@ -80,6 +94,8 @@ export function checkStoryScroll(theme: Appearance['theme'], width: number) {
     await expect.poll(() => distanceFromEnd(story)).toBeLessThan(2);
     await advance();
     await expect(story.getByRole('button', { name: 'Regenerate…', exact: true })).toBeEnabled();
+    await expect(caret).toHaveCount(0);
+    await expectSeparateParagraphs(reply);
     await expect.poll(() => distanceFromEnd(story)).toBeLessThan(2);
   });
 }

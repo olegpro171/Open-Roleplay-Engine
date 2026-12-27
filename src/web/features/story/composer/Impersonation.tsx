@@ -96,7 +96,6 @@ export function SuggestionPanel({ retained, chatId, attempt, generation, showRea
     if (follow.following) follow.scrollToEnd(node);
   }, [follow, view, running, text, preview, loadingText]);
 
-  const progress = running && <GenerationProgress streaming={Boolean(partial)} preparing={preparing} phase={generation?.phase} />;
   const selectedChoice = ready && !running ? visibleChoice : null;
   const actionableChoice = actionsBlocked ? null : selectedChoice;
   const selectedText = selectedChoice?.text;
@@ -122,7 +121,8 @@ export function SuggestionPanel({ retained, chatId, attempt, generation, showRea
       onLoadCapture={event => { if (follow.following) follow.scrollToEnd(event.currentTarget); }} onScroll={event => follow.readMovement(event.currentTarget)}>
       {preview && <ReasoningPreview text={preview} />}
       <div className="suggestion-prose">
-        {text ? <ChatMarkdown text={text} speechColor={speechColor} textScale={textScale}>{progress}</ChatMarkdown> : progress}
+        {text ? <ChatMarkdown text={text} speechColor={speechColor} textScale={textScale} streaming={running} />
+          : running && <GenerationProgress preparing={preparing} phase={generation?.phase} />}
         {loadingText && <span className="muted" role="status">{t('impersonate.loading')}</span>}
       </div>
     </div>
