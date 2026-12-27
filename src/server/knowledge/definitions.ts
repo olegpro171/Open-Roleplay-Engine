@@ -8,6 +8,9 @@ import { builtInParametersSchema, reasoningEffortSchema, stopSequenceLimit } fro
 import { newContextPresetDefaults } from '../../shared/default-context-preset.js';
 import { characterFields, libraryKindSchema, markers, singlePromptMarkers } from '../../shared/library.js';
 import { LOREBOOK_ENTRY_LIMIT, LOREBOOK_FILE_LIMIT, lorePlacements, newLorebook, newLoreEntry } from '../../shared/lorebook.js';
+import { operatorTurnPictureBytes } from '../operator-turn-pictures.js';
+import { pictureLimits } from '../../shared/pictures.js';
+import { maxTurnPicturesPerUpload } from '../../shared/turn-pictures.js';
 import { memoryModeSchema } from '../../shared/memory-mode.js';
 import { standardOperatorPermissions } from '../../shared/operator.js';
 import { standardPresets, type StandardPreset } from '../../shared/standard-presets.js';
@@ -34,6 +37,7 @@ export function applicationDefinitions() {
       newPreset: { minTail: context.minTail, minTailTokens: context.minTailTokens, batchSize: context.batchSize,
         summaryTokens: context.summaryTokens, promotionGroup: context.promotionGroup, retainedPerLevel: context.retainedPerLevel },
     },
+    pictures: { maxTurnPicturesPerUpload, operatorTurnPictureBytes, maxBytesPerPicture: pictureLimits.bytes, previewEdge: pictureLimits.previewEdge },
     characters: { fields: [...characterFields], cardLimits: characterCardLimits },
     'author-note': { defaults: defaultAuthorNote, roles: authorNoteSettingsSchema.shape.role.options },
     connections: { parameters: Object.keys(builtInParametersSchema.shape), reasoningEffort: reasoningEffortSchema.options, stopSequenceLimit },

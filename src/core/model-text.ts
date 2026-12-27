@@ -2,9 +2,11 @@ import type { Nodes } from 'mdast';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
+import { turnPictureKey } from '../shared/turn-pictures.js';
 import { trimBoundaryNewlines } from '../shared/text.js';
 
 const parser = unified().use(remarkParse).use(remarkGfm);
+export const parseMarkdown = (text: string) => parser.parse(text);
 const cache = new Map<string, string>();
 let cachedCharacters = 0;
 
@@ -38,7 +40,7 @@ export function modelText(text: string): string {
     cache.set(text, saved);
     return saved;
   }
-  const tree = parser.parse(text);
+  const tree = parseMarkdown(text);
   const imageLinks = new Set<Nodes>();
   const imageReferences = new Set<string>();
   const linkReferences = new Set<string>();
@@ -50,6 +52,7 @@ export function modelText(text: string): string {
     if ('children' in node) node.children.forEach(references);
   }
   references(tree);
+  let onlyAppendedPictures = true;
   const ranges: { start: number; end: number }[] = [];
   function visit(node: Nodes) {
     const image = node.type === 'image' || node.type === 'imageReference';
@@ -57,7 +60,14 @@ export function modelText(text: string): string {
     if (image || imageLinks.has(node) || imageDefinition) {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
-      if (start !== undefined && end !== undefined) ranges.push({ start, end });
+      if (start !== undefined && end !== undefined) {
+        // An uploaded picture adds exactly one paragraph separator. Remove
+        // that separator without trimming earlier imported blank lines.
+        const appended = node.type === 'image' && turnPictureKey(node.url)
+          && text.endsWith('\n\n', start) && (end === text.length || text.startsWith('\n\n', end));
+        if (!appended) onlyAppendedPictures = false;
+        ranges.push({ start: appended ? start - 2 : start, end });
+      }
     } else if ('children' in node) node.children.forEach(visit);
   }
   visit(tree);
@@ -68,7 +78,8 @@ export function modelText(text: string): string {
     cursor = range.end;
   }
   pieces.push(text.slice(cursor));
-  const stripped = ranges.length ? trimBoundaryNewlines(pieces.join('')) : text;
+  const joined = pieces.join('');
+  const stripped = onlyAppendedPictures ? joined : trimBoundaryNewlines(joined);
   const result = ranges.length && !stripped.trim() ? '' : stripped;
   // Repeated previews/preparation reuse bounded results rather than reparsing entire histories.
   if (text.length + result.length <= 100_000) {

@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { modelText } from '../core/model-text.js';
+import { turnPictureKeys } from '../core/turn-pictures.js';
+import { trimBoundaryNewlines } from '../shared/text.js';
 import { AppError } from '../core/errors.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
 import { guideTextSchema, guidanceOutcomeSchema, guideVersionSchema, type EditedPart, type TurnEditCommand, type GuidanceOutcome } from '../shared/guidance.js';
@@ -83,7 +86,7 @@ export class GuidanceStore {
     const receipt = row && skippedEditReceipt(row);
     return receipt?.chatId === chat ? receipt : null;
   }
-  editTurn(chat: string, turnId: string, part: EditedPart, input: TurnEditCommand, allowLearning = true) {
+  editTurn(chat: string, turnId: string, part: EditedPart, input: TurnEditCommand, allowLearning = true, allowDelete = true) {
     // Keep existing assistant command receipts replayable across the change to automatic learning.
     const command = [turnId, input.revision, input.text];
     if (part === 'user') command.push(part);
@@ -99,9 +102,15 @@ export class GuidanceStore {
       // Edits without a learning attempt need their own receipt, without creating a guidance notice.
       const receipt = 'turn-edit:' + JSON.stringify([chat, fingerprint]);
       if (this.store.branchReceipt(input.requestId, receipt) !== null) return null;
+      if (!allowDelete && this.store.turnPictures.removesPictures(chat, turnId, part, input.text)) {
+        throw new AppError(403, 'permission_denied', message('turn_pictures.permission'));
+      }
       const saved = this.store.editPart(input.revision, turnId, part, input.text, chat, input.partRevision);
       const unchanged = saved.original === saved.text;
-      if (unchanged || !allowLearning || input.skipGuidance || !this.store.authorNote(chat).settings.automaticGuidanceEnabled) {
+      const learn = !unchanged && allowLearning && !input.skipGuidance && this.store.authorNote(chat).settings.automaticGuidanceEnabled;
+      // Picture-only edits advance source revisions but offer no new prose to learn from.
+      if (!learn || (turnPictureKeys(saved.original).size > 0
+          && trimBoundaryNewlines(modelText(saved.original)) === trimBoundaryNewlines(modelText(saved.text)))) {
         this.db.prepare('INSERT INTO branch_commands (id,command,result) VALUES (?,?,?)')
           .run(input.requestId, receipt, String(saved.revision));
         return unchanged ? null : { revision: saved.revision };

@@ -74,6 +74,8 @@ Generation belongs to the server. Closing a browser leaves accepted work running
 
 <!-- ore:end -->
 
+[Pictures on saved messages](docs/COMPATIBILITY.md#saved-message-pictures) belong to player input or a specific response variant. They are for the reader and are excluded from model input.
+
 ## Prompt authority
 
 <!-- ore:fact prompts.sources -->
@@ -321,6 +323,6 @@ Revocation blocks new commands immediately. An accepted operation retains its no
 
 ## Open decisions and scope
 
-These remain open/future decisions, not tasks or permanent prohibitions: earlier-turn regeneration, product agents/triggers, retrieval and scene detection, character-specific memory permissions, broad provider adaptation, multimedia/multiplayer/plugins, additional formats/bounded CHARX extraction, persona portraits/current-artwork PNG export, semantic authority for conflicting manual additions, handwritten memory with new coverage, accepting partial/empty generated responses, automatic restoration, future summary schemas/strategies, pruning/backup schedules, HTTPS provisioning, stronger local credential protection, signing/platform qualification, and optional startup at login.
+These remain open/future decisions, not tasks or permanent prohibitions: earlier-turn regeneration, product agents/triggers, retrieval and scene detection, character-specific memory permissions, broad provider adaptation, model-facing multimedia, multiplayer, plugins, additional formats/bounded CHARX extraction, persona portraits/current-artwork PNG export, semantic authority for conflicting manual additions, handwritten memory with new coverage, accepting partial/empty generated responses, automatic restoration, future summary schemas/strategies, pruning/backup schedules, HTTPS provisioning, stronger local credential protection, signing/platform qualification, and optional startup at login.
 
 Do not infer acceptance from an old proposal or implement an unresolved policy merely because related code exists. Ask only when the missing decision materially affects behavior, compatibility, preservation or scope. For platform evidence, see [release qualification limits](docs/RELEASES.md#qualification-limits). Synthetic fixtures cannot establish real-model quality or actual phone behavior.

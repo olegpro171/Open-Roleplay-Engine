@@ -1,4 +1,5 @@
 import { restoreSchema28Indexes } from '../src/persistence/legacy-indexes.js';
+import { restoreLegacyPictureSchema as restoreSchema30Pictures } from '../src/persistence/legacy-pictures.js';
 import { attemptRecorder } from '../src/persistence/request-history.js';
 import { openStoryStore, createStoryApp } from './support/story-fixture.js';
 import { seedTranscript } from './support/transcript-fixture.js';
@@ -270,6 +271,7 @@ describe('portable backup persistence',() => {
   });
 
   it.each([
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 31 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 30 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 29 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 28 },
@@ -318,6 +320,13 @@ describe('portable backup persistence',() => {
     const expectedTurns = source.snapshot(chatId).turns;
     const path = join(directory,'input.sqlite');
     writeFileSync(path,await bytes(sourceBackups));
+    if (version < 31) {
+      const legacy = new Database(path);
+      try {
+        restoreSchema30Pictures(legacy);
+        legacy.exec("PRAGMA user_version=30; UPDATE backup_metadata SET data=json_set(data,'$.schema',30)");
+      } finally { legacy.close(); }
+    }
     if (version === 29) {
       const legacy = new Database(path);
       try {

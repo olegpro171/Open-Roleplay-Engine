@@ -1,6 +1,6 @@
 import { storyShortcutProps, useStoryCommands } from '../../../platform/input/story-shortcuts';
 import { RegenerationDialog, type RegenerationDialogOptions } from '../generation/RegenerationDialog';
-import { useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { t, useLocale } from '../../../localization/localization';
 import type { TranscriptTurn } from '../../../../shared/transcript';
 import { ActionMenu } from '../../../ui/controls/ActionMenu';
@@ -10,7 +10,7 @@ import { ResponseVariants } from './ResponseVariants';
 import { useTurnLayout } from './useTurnLayout';
 import { TurnActionButton } from './TurnActionButton';
 
-export function TurnControls({ latest, turn, revision, transcriptFrame, locked, editing, inputVisible, action, regenerateShortcut, continuing, reasoning, select, edit, remove, fork, pin, write }: {
+export function TurnControls({ latest, turn, revision, transcriptFrame, locked, editing, inputVisible, action, regenerateShortcut, continuing, reasoning, select, edit, remove, fork, pin, write, attachInput, attachResponse }: {
   latest: boolean;
   turn: TranscriptTurn;
   revision: number;
@@ -18,6 +18,8 @@ export function TurnControls({ latest, turn, revision, transcriptFrame, locked, 
   locked: boolean;
   editing: boolean;
   inputVisible: boolean;
+  attachInput?: (files: File[]) => void;
+  attachResponse?: (files: File[]) => void;
   action: { kind: 'regenerate' | 'cancel'; disabled: boolean; run: () => void;
     options?: RegenerationDialogOptions } | null;
   regenerateShortcut?: 'regenerate';
@@ -31,6 +33,13 @@ export function TurnControls({ latest, turn, revision, transcriptFrame, locked, 
   fork?: { disabled: boolean; open: () => void };
 }) {
   useLocale();
+  const picker = useRef<HTMLInputElement>(null);
+  const picked = useRef<((files: File[]) => void) | undefined>(undefined);
+  function choose(attach: typeof picked.current) {
+    // Capture the selected response and revisions before the picker opens.
+    picked.current = attach;
+    picker.current?.click();
+  }
   const [optionsOpen, setOptionsOpen] = useState(false);
   if (optionsOpen && !action?.options) setOptionsOpen(false);
   const [inspectedGeneration, setInspectedGeneration] = useState<string | null>(null);
@@ -69,10 +78,21 @@ export function TurnControls({ latest, turn, revision, transcriptFrame, locked, 
           disabled={locked || editing || fork.disabled} onClick={fork.open}><Icon name="GitBranch" />{t('branches.fork')}</button>}
         <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
           disabled={!write} onClick={write}><Icon name="Plus" />{t(turn.complete ? 'manual.variant' : 'manual.pending')}</button>
+        {inputVisible && <button type="button" className="secondary" role="menuitem" tabIndex={-1}
+          disabled={!attachInput} onClick={() => choose(attachInput)}><Icon name="Import" />{t('turn_controls.attach_input')}</button>}
+        {turn.complete && <button type="button" className="secondary" role="menuitem" tabIndex={-1}
+          disabled={!attachResponse} onClick={() => choose(attachResponse)}><Icon name="Import" />{t('turn_controls.attach_response')}</button>}
         <button {...storyShortcutProps(latest ? 'remove' : undefined)} type="button" className="secondary turn-action-delete" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
           disabled={locked} onClick={remove}><Icon name="TrashOutline" />{t('app.delete_turn_2')}</button>
       </ActionMenu>
     </div>
+    <input ref={picker} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" aria-label={t('pictures.choose_picture')}
+      onChange={event => {
+        const files = Array.from(event.currentTarget.files ?? []);
+        event.currentTarget.value = '';
+        if (attachInput || attachResponse) picked.current?.(files);
+        picked.current = undefined;
+      }} />
     {optionsOpen && action?.options && <RegenerationDialog {...action.options} disabled={action.disabled} close={() => setOptionsOpen(false)} />}
     {reasoning && inspectedGeneration === reasoning.generationId &&
       <ReasoningDialog {...reasoning} close={() => setInspectedGeneration(null)} />}

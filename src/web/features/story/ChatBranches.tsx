@@ -121,9 +121,10 @@ export function ChatBranches({ current, branches, fork, locked, close, open, cre
               onClick={() => begin({ kind: 'rename', branch, name })}><Icon name="EditOutline" />{t('branches.rename')}</button>
             <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={branch.running || (locked && branch.id === current.id)}
               onClick={() => begin({ kind: 'copy', branch, name: t('branches.copy_name', { name }).slice(0, 100), requestId: newId() })}><Icon name="CopyOutline" />{t('branches.duplicate')}</button>
-            <button type="button" className="secondary" role="menuitem" tabIndex={-1} onClick={() => void perform(async () => {
+            <button type="button" className="secondary" role="menuitem" tabIndex={-1}
+              aria-label={t('libraries.export_chat_jsonl')} aria-description={t('turn_controls.picture_export')} onClick={() => void perform(async () => {
               startDownload(await api(`/chats/${encodeURIComponent(branch.id)}/export`, 'POST', { revision: branch.revision }));
-            })}><Icon name="Upload" />{t('libraries.export_chat_jsonl')}</button>
+            })}><Icon name="Upload" /><span>{t('libraries.export_chat_jsonl')}<span className="branch-export-note muted">{t('turn_controls.picture_export')}</span></span></button>
             <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog" disabled={branch.running || branches.length === 1}
               onClick={() => void reviewDeletion({ kind: 'branch', branch, name, deleted })}><Icon name="TrashOutline" />{t('branches.delete')}</button>
           </ActionMenu>} />

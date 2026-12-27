@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { localizedMessageSchema } from './localization.js';
 
 export const backupLimits = { rows: 100_000, textBytes: 16 * 1024 * 1024, page: 40, ttlMs: 30 * 60_000 } as const;
-export const backupTables = ['connections', 'library', 'builtin_presets', 'tags', 'chat_groups', 'chats', 'guidance_versions', 'guidance_operations', 'turns', 'generations', 'response_variants', 'context_states', 'summaries', 'context_jobs', 'context_steps', 'lore_epochs', 'lore_states', 'lore_operations', 'character_tags', 'picture_assets', 'character_pictures', 'credentials'] as const;
+export const backupTables = ['connections', 'library', 'builtin_presets', 'tags', 'chat_groups', 'chats', 'guidance_versions', 'guidance_operations', 'turns', 'generations', 'response_variants', 'context_states', 'summaries', 'context_jobs', 'context_steps', 'lore_epochs', 'lore_states', 'lore_operations', 'character_tags', 'picture_assets', 'character_pictures', 'turn_picture_refs', 'credentials'] as const;
 export type BackupTable = typeof backupTables[number];
 export const backupTableSchema = z.enum(backupTables);
 export const backupMetadataSchema = z.object({

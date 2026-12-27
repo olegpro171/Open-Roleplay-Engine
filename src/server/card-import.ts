@@ -3,7 +3,8 @@ import type { LoreDiagnostic } from '../shared/lorebook.js';
 import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { AppError } from '../core/errors.js';
-import { PassThrough, type Readable } from 'node:stream';
+import type { Readable } from 'node:stream';
+import { withUploadStream } from './binary-upload.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { pictureLimits } from '../shared/pictures.js';
 import { assertCharacterSourceDepth } from '../core/cards.js';
@@ -30,21 +31,8 @@ function readBase64Card(base64: string, fileLimit: number) {
 export async function readCharacterCardUpload(stream: Readable, declaredLength: string | undefined, shutdown: AbortSignal) {
   const length = declaredLength === undefined ? undefined : Number(declaredLength);
   if (length !== undefined && (!Number.isSafeInteger(length) || length < 0 || length > pngBytes)) throw cardSizeError(pngBytes);
-  // Keep the HTTP stream alive long enough for an upload rejection to reach the client.
-  const input = new PassThrough();
   const interrupted = () => new AppError(400, 'card_upload_interrupted', message('errors.character_card_upload_interrupted'));
-  const onError = () => { input.destroy(interrupted()); };
-  const onClose = () => { if (!stream.readableEnded) onError(); };
-  const onShutdown = () => { input.destroy(new AppError(503, 'server_stopping', message('errors.the_server_is_stopping'))); };
-  const timer = setTimeout(() => input.destroy(interrupted()), 5 * 60_000);
-  timer.unref();
-  stream.once('error', onError);
-  stream.once('close', onClose);
-  shutdown.addEventListener('abort', onShutdown, { once: true });
-  stream.pipe(input);
-  if (shutdown.aborted) onShutdown();
-  else if (stream.destroyed && !stream.readableEnded) onError();
-  try {
+  return withUploadStream(stream, shutdown, interrupted, async input => {
     const header = Buffer.alloc(pngSignature.length);
     let received = 0;
     let limit: number = pngBytes;
@@ -72,14 +60,7 @@ export async function readCharacterCardUpload(stream: Readable, declaredLength: 
     const parsed = readCardBytes(file);
     assertCharacterSourceDepth(parsed.value);
     return { ...parsed, digest: createHash('sha256').update(file).digest('hex') };
-  } finally {
-    clearTimeout(timer);
-    stream.unpipe(input);
-    stream.off('error', onError);
-    stream.off('close', onClose);
-    shutdown.removeEventListener('abort', onShutdown);
-    input.destroy();
-  }
+  });
 }
 
 function readCardBytes(bytes: Buffer): { value: unknown; artwork?: Buffer; diagnostics: LoreDiagnostic[] } {

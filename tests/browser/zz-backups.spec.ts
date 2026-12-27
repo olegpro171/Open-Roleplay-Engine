@@ -7,6 +7,7 @@ import type { BackupProgress } from '../../src/shared/backups';
 import { themeSchema, appearanceStatusSchema } from '../../src/shared/appearance';
 import { readFile } from 'node:fs/promises';
 import { selectLibraryCategory } from './library-card-helpers';
+import { quadrantPicture } from '../support/pictures';
 
 async function login(page: Page) {
   const session = await page.request.get('/api/session').then(response => response.json());
@@ -38,6 +39,48 @@ async function openChat(page: Page,title: string) {
   await page.getByRole('article').filter({ has: page.getByRole('heading',{ name: title,exact: true }) }).click();
   await expect(page.getByLabel('Your next turn')).toBeVisible();
 }
+
+test('reviews saved turn pictures through the private backup preview', async ({ page, browserApp }, testInfo) => {
+  const { store } = browserApp;
+  const turn = store.writeManual('main', { requestId: crypto.randomUUID(), revision: store.chatHeader('main').revision,
+    user: 'A garden', assistant: 'A gate opens.' });
+  await login(page);
+  const image = await quadrantPicture();
+  const auth = await headers(page);
+  const command = { requestId: crypto.randomUUID(), revision: turn.revision, part: 'user',
+    partRevision: 0, variantId: null, sizes: [image.length] };
+  const upload = await page.request.post(`/api/chats/main/turns/${turn.turnId}/pictures`, {
+    params: { command: JSON.stringify(command) }, headers: { ...auth, 'Content-Type': 'application/octet-stream' }, data: image,
+  });
+  expect(upload.ok(), await upload.text()).toBe(true);
+  const backup = await page.request.post('/api/data/backup', { headers: auth, data: { password: '' } });
+  expect(backup.ok()).toBe(true);
+  await navigateWorkspace(page, 'Settings');
+  await page.getByLabel('Select file...', { exact: true }).setInputFiles({
+    name: 'turn-pictures.orebackup', mimeType: 'application/octet-stream', buffer: await backup.body(),
+  });
+  await page.getByRole('dialog').getByRole('button', { name: 'Review backup', exact: true }).click();
+  await page.getByText('Browse backup contents', { exact: true }).click();
+  await page.getByText('Turn pictures', { exact: true }).click();
+  await page.locator('.backup-record summary').filter({ hasText: store.chatHeader('main').settings.title }).click();
+  const preview = page.getByRole('img', { name: 'Saved picture' });
+  await preview.scrollIntoViewIfNeeded();
+  await expect(preview).toHaveAttribute('src', /^\/api\/data\/stages\/[^/]+\/image\/picture_assets\//);
+  await expect(preview).toHaveJSProperty('naturalWidth', 400);
+  for (const theme of themeSchema.options) {
+    const path = '/api/application/appearance';
+    const current = appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
+    expect((await page.request.put(path, { headers: auth, data: { revision: current.revision, settings: { ...current.settings, theme } } })).ok()).toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await preview.evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await expect(preview).toBeInViewport({ ratio: 0.99 });
+      expect(await page.locator('.backup-tree').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`turn-picture-${theme}-${width}.png`) });
+    }
+  }
+});
 
 test('backup dialogs cancel without requests and clear transient passwords', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

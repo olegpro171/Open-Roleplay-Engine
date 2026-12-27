@@ -22,6 +22,7 @@ import type { ManualTarget } from '../composer/ManualTurnDialog';
 import { GenerationProgress, ReasoningPreview } from './Reasoning';
 import { ChatMessage } from '../../../ui/text/ChatMessage';
 import { ChatMarkdown } from '../../../ui/text/ChatMarkdown';
+import { turnPicturesPath, type AttachPictures } from './useTurnPictures';
 
 type Props = Pick<WorkspaceCommands, 'command' | 'branchCommand'> & {
   snapshot: StorySnapshot;
@@ -34,6 +35,7 @@ type Props = Pick<WorkspaceCommands, 'command' | 'branchCommand'> & {
   locatedTurn: TurnHit | null;
   editing: boolean;
   locked: boolean;
+  attach?: AttachPictures;
   dataChanged: boolean;
   authorNotePending: boolean;
   hasSuggestionPanel: boolean;
@@ -133,6 +135,15 @@ function StoryTurn({ turn, selectedGeneration, state, summariesEnabled, transcri
   const match = locatedTurn?.id === turn.id && locatedTurn.partRevision === turn[locatedTurn.part].revision
     && turn[locatedTurn.part].text.slice(locatedTurn.start, locatedTurn.end) === locatedTurn.match ? locatedTurn : null;
 
+  const picturePath = '/api' + turnPicturesPath(snapshot.id, turn.id);
+  const replyPictures = { picturePath, variantId: turn.assistant.variantId };
+  const attach = transcript.attach;
+  const target = { turnId: turn.id, ordinal: turn.ordinal, revision: snapshot.revision };
+  const attachInput = attach && (turn.user.text || turn.user.revision) ? (files: File[]) =>
+    attach({ ...target, part: 'user', partRevision: turn.user.revision, variantId: null }, files) : undefined;
+  const variantId = turn.assistant.variantId;
+  const attachResponse = attach && turn.complete && variantId ? (files: File[]) =>
+    attach({ ...target, part: 'assistant', partRevision: turn.assistant.revision, variantId }, files) : undefined;
   return <article className="turn" data-turn-id={turn.id} aria-label={t('app.turn', { ordinal: turn.ordinal })}>
     <div className="turn-heading">
       <span className="turn-number">
@@ -143,19 +154,19 @@ function StoryTurn({ turn, selectedGeneration, state, summariesEnabled, transcri
       {usageGeneration && <TurnUsage usage={usageGeneration.usage}
         title={t(usageGeneration.kind === 'continuation' ? 'continue.usage' : 'app.provider_reported_counts_for_the_saved_response')} />}
     </div>
-    {inputVisible && <ChatMessage role="user" speaker={personaSpeaker}>
+    {inputVisible && <ChatMessage role="user" speaker={personaSpeaker} dropFiles={attachInput}>
       <div className="prose">
-        {turn.user.text ? <ChatMarkdown textScale={appearance.chatTextScale} text={turn.user.text}
+        {turn.user.text ? <ChatMarkdown picturePath={picturePath} textScale={appearance.chatTextScale} text={turn.user.text}
           match={match?.part === 'user' ? match : undefined} speechColor={personaSpeechColor} /> : <span className="muted blank">{t('app.blank')}</span>}
       </div>
     </ChatMessage>}
-    <ChatMessage role="assistant" speaker={characterSpeaker}>
+    <ChatMessage role="assistant" speaker={characterSpeaker} dropFiles={attachResponse}>
       {showLiveReasoning && !continuing && <ReasoningPreview text={reasoning.text} />}
       <div className="prose">
         {match?.part === 'assistant' && generating && !continuing &&
-          <ChatMarkdown textScale={appearance.chatTextScale} text={turn.assistant.text} match={match} speechColor={characterSpeechColor} />}
+          <ChatMarkdown {...replyPictures} textScale={appearance.chatTextScale} text={turn.assistant.text} match={match} speechColor={characterSpeechColor} />}
         {continuing
-          ? <><ChatMarkdown textScale={appearance.chatTextScale} text={streamedAddition ? appendContinuation(turn.assistant.text, streamedAddition) : turn.assistant.text}
+          ? <><ChatMarkdown {...replyPictures} textScale={appearance.chatTextScale} text={streamedAddition ? appendContinuation(turn.assistant.text, streamedAddition) : turn.assistant.text}
               match={match?.part === 'assistant' ? match : undefined} speechColor={characterSpeechColor} streaming={Boolean(streamedAddition)} />
             {!streamedAddition && <div className="continuation-progress">
               {showLiveReasoning && <ReasoningPreview text={reasoning.text} />}
@@ -165,7 +176,7 @@ function StoryTurn({ turn, selectedGeneration, state, summariesEnabled, transcri
             ? visibleResponse
               ? <ChatMarkdown textScale={appearance.chatTextScale} text={visibleResponse} speechColor={characterSpeechColor} streaming={generating} />
               : <>{!pendingFailure && pendingStatus && <span className="muted" role="status">{pendingStatus}</span>}{progress}</>
-            : turn.assistant.text ? <ChatMarkdown textScale={appearance.chatTextScale} text={turn.assistant.text}
+            : turn.assistant.text ? <ChatMarkdown {...replyPictures} textScale={appearance.chatTextScale} text={turn.assistant.text}
                 match={match?.part === 'assistant' ? match : undefined} speechColor={characterSpeechColor} /> : <span className="muted blank">{t('app.blank')}</span>}
       </div>
       {pendingFailure && !generating && <InlineNotice role="status" title={t('notice.reply')} message={latestError} />}
@@ -173,6 +184,7 @@ function StoryTurn({ turn, selectedGeneration, state, summariesEnabled, transcri
       {!editing && continuationError && <InlineNotice role="status" title={t('notice.continuation')} message={continuationError} />}
     </ChatMessage>
     <TurnControls latest={turn.id === snapshot.latestTurn?.id} turn={turn} revision={snapshot.revision} transcriptFrame={transcriptFrame} locked={locked} editing={editing} inputVisible={inputVisible} reasoning={reasoning}
+      attachInput={attachInput} attachResponse={attachResponse}
       regenerateShortcut={hasSuggestionPanel ? undefined : 'regenerate'} continuing={continuing}
       pin={turn.complete ? {
         disabled: dataChanged || snapshot.memory.awaitingReview,

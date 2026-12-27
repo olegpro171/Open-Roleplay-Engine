@@ -14,6 +14,7 @@ import { message } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { checkBranchGroup } from '../persistence/operator-branch.js';
 import type { Store } from '../persistence/store.js';
+import { operatorPictureUpload } from './operator-turn-pictures.js';
 import { operatorCardUpload } from './operator-cards.js';
 import { patchRecord } from './operator-library.js';
 import type { LocalCommand } from './operator-local.js';
@@ -282,19 +283,19 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
           const { detail, ...options } = input;
           fields = action === 'memory' ? { ...z.strictObject({}).parse(options), detail: 'memory' } : transcriptQuerySchema.parse(options);
         }
-        const card = operatorCardUpload(action, input);
-        const queryString = card ? query(card.fields) : spec.method === 'GET' ? query(fields) : '';
+        const upload = operatorPictureUpload(action, input) ?? operatorCardUpload(action, input);
+        const queryString = upload ? query(upload.fields) : spec.method === 'GET' ? query(fields) : '';
         const response = await host.execute({
           Request: requestFor('/api' + route, groupCheck, permissions), method: spec.method, url: path + queryString,
           headers: { 'x-ore-epoch': epoch, prefer: 'return=minimal' },
-          ...(spec.method === 'GET' ? {} : { payload: card?.payload ?? JSON.stringify(body) }),
+          ...(spec.method === 'GET' ? {} : { payload: upload?.payload ?? JSON.stringify(body) }),
         });
         checkReadEpoch();
         if (response.statusCode >= 400) {
           host.record(action, 'failed');
           return textResult(response.json<unknown>(), true);
         }
-        if (action === 'character_picture') {
+        if (action === 'character_picture' || action === 'turn_picture') {
           const mimeType = z.string().startsWith('image/').parse(response.headers['content-type']);
           host.record(action, 'ok');
           return { content: [{ type: 'image' as const, mimeType, data: response.rawPayload.toString('base64') }] };

@@ -4,6 +4,8 @@ import { authorNoteStatusSchema } from '../shared/author-note.js';
 import { dataCommandSchema } from '../shared/backups.js';
 import { analysisInput, compareInput, loreInput } from './operator-inspection.js';
 import { libraryFilter, detailInput } from './operator-output.js';
+import { turnPictureQuery } from '../shared/turn-pictures.js';
+import { operatorTurnPictures } from './operator-turn-pictures.js';
 import { previewCardCommand, operatorCardCommand } from './operator-cards.js';
 import { exportOptions } from './library-export.js';
 import { readActions } from './operator-reads.js';
@@ -74,6 +76,8 @@ export const operatorGroups: Record<string, Group> = {
       wait_for_operation: read('/operator/wait', waitSchema),
       request_status: read('/operator/request-status', commands.requestStatus),
       search: read('/operator/:chatId/search', operatorSearch), search_library: read('/operator/search-library', librarySearch),
+      list_turn_pictures: read(turn + '/pictures', noInput.describe('Lists attached keys and their reply variants for one turn. A null variantId identifies player input.')),
+      turn_picture: read(turn + '/pictures/:key', turnPictureQuery),
       pins: read(chat + '/pins', detailInput), turn_source: read(turn + '/source', revision),
       draft: read(chat + '/draft'), regeneration_draft: read(chat + '/regeneration-draft'),
       suggestion: read(chat + '/suggestions/:sessionId', commands.suggestionQuery),
@@ -121,6 +125,7 @@ export const operatorGroups: Record<string, Group> = {
       import_chat: post('/chats/import', importChatSchema),
       import_branch: post('/chat-groups/:groupId/branches/import', importBranchSchema),
       fork_branch: post(chat + '/branches', copyBranchSchema), rename_branch: patch(chat + '/branch', renameBranchSchema),
+      attach_turn_pictures: post(turn + '/pictures', operatorTurnPictures),
       edit_turn: patch(turn + '/:part', turnEditCommandSchema), pin_turn: put(turn + '/pin', turnPinSchema),
       select_variant: post(turn + '/variants/:variantId/select', revision),
       save_draft: put(chat + '/draft', composerDraftSaveSchema.extend({

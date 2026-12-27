@@ -7,6 +7,7 @@ import type { SpeechOptions } from './direct-speech';
 import { remarkDirectSpeech } from './remark-direct-speech';
 import { remarkSearchMatch, type SearchRange } from './remark-search-match';
 import type { ChatTextScale } from '../../../shared/appearance';
+import { turnPictureKey } from '../../../shared/turn-pictures';
 
 // Russian detection can be disabled here independently of quotation styling.
 const defaultSpeechOptions: SpeechOptions = { quotes: true, russianDialogue: true };
@@ -15,7 +16,7 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
   const [failed, setFailed] = useState(false);
   useLocale();
   if (!src || failed) return <span className="markdown-image">{t('chat_markdown.image', { value: alt || t('interface.image') })}</span>;
-  return <img className="chat-inline-image" src={src} alt={alt ?? ''} title={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+  return <img className="chat-inline-image" src={src} alt={alt || (src.startsWith('/') ? t('interface.image') : '')} title={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
 }
 
 const components: Components = {
@@ -41,8 +42,9 @@ function rehypeGenerationCaret(label: string) {
   };
 }
 
-export const ChatMarkdown = memo(function ChatMarkdown({ text, speech = defaultSpeechOptions, speechColor = 'var(--speech-character)', textScale = 100, streaming = false, match }: {
+export const ChatMarkdown = memo(function ChatMarkdown({ text, speech = defaultSpeechOptions, speechColor = 'var(--speech-character)', textScale = 100, streaming = false, match, picturePath, variantId }: {
   text: string; speech?: SpeechOptions; speechColor?: string; textScale?: ChatTextScale; streaming?: boolean; match?: SearchRange;
+  picturePath?: string; variantId?: string;
 }) {
   useLocale();
   const style: CSSProperties & { '--direct-speech-color': string } = { '--direct-speech-color': speechColor, fontSize: `${15 * textScale / 100}px` };
@@ -50,6 +52,11 @@ export const ChatMarkdown = memo(function ChatMarkdown({ text, speech = defaultS
     remarkPlugins={match ? [remarkGfm, [remarkSearchMatch, match], [remarkDirectSpeech, speech]] : [remarkGfm, [remarkDirectSpeech, speech]]}
     rehypePlugins={streaming ? [[rehypeGenerationCaret, t('app.generating')]] : undefined}
     components={components}
-    urlTransform={safeUrl}
+    urlTransform={(url, attribute) => {
+      // Only the owning saved message may resolve an attachment. Never allow
+      // arbitrary relative paths or custom protocols from Markdown.
+      const key = picturePath && attribute === 'src' && turnPictureKey(url);
+      return key ? `${picturePath}/${key}${variantId ? '?variantId=' + encodeURIComponent(variantId) : ''}` : safeUrl(url, attribute);
+    }}
   >{text}</Markdown></div>;
 });

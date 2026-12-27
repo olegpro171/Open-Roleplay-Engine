@@ -1,4 +1,4 @@
-import { Component, type ReactNode, type RefObject } from 'react';
+import { Component, type DragEvent, type ReactNode, type RefObject } from 'react';
 import type { StorySnapshot } from '../../../../shared/transcript';
 
 type Props = {
@@ -14,6 +14,15 @@ type Props = {
 };
 
 type ScrollUpdate = { restore: boolean; alignRegeneration?: boolean };
+
+// A file dropped beside a message or over the composer must not navigate
+// away from the open Story and discard the writer's work.
+function preventFileNavigation(event: DragEvent) {
+  if (!event.defaultPrevented && event.dataTransfer.types.includes('Files')) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'none';
+  }
+}
 
 export class TranscriptScrollBoundary extends Component<Props, object, ScrollUpdate> {
   getSnapshotBeforeUpdate(previous: Props) {
@@ -42,6 +51,7 @@ export class TranscriptScrollBoundary extends Component<Props, object, ScrollUpd
   }
 
   render() {
-    return <section className="conversation" aria-label={this.props.label}>{this.props.children}</section>;
+    return <section className="conversation" aria-label={this.props.label}
+      onDragOver={preventFileNavigation} onDrop={preventFileNavigation}>{this.props.children}</section>;
   }
 }

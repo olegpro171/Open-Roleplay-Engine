@@ -21,6 +21,7 @@ import { backupLimits, backupTables, type BackupTable, type ReportBackupProgress
 import { localizedMessageSchema } from '../shared/localization.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { withinJsonDepth } from '../core/json-depth.js';
+import { turnPictureKeys } from '../core/turn-pictures.js';
 
 export type BackupRow = Record<string, string | number | null | Buffer>;
 export const rowSchema = z.record(z.string(), z.union([z.string(), z.number().finite(), z.null(), z.instanceof(Buffer)]));
@@ -160,6 +161,26 @@ function validateRendition(bytes: Buffer, edge: number) {
 
 export function portableRowCount(db: Database.Database, tables: readonly BackupTable[] = backupTables) {
   return tables.reduce((total, table) => total + z.number().parse(db.prepare(`SELECT count(*) FROM "${table}"`).pluck().get()), 0);
+}
+
+// An imported transcript may contain unbound image syntax. Only explicit links
+// can grant access, and each one must still be rendered by its own message.
+function validateTurnPictures(db: Database.Database) {
+  const owners = db.prepare('SELECT DISTINCT turn_id, variant_id FROM turn_picture_refs');
+  const user = db.prepare('SELECT user_text FROM turns WHERE id = ?').pluck();
+  const assistant = db.prepare('SELECT text FROM response_variants WHERE turn_id = ? AND id = ?').pluck();
+  const pictures = db.prepare(`SELECT p.key, length(a.original) AS bytes FROM turn_picture_refs p
+    JOIN picture_assets a ON a.id = p.asset_id WHERE p.turn_id = ? AND p.variant_id IS ?`);
+  const owner = z.object({ turn_id: id, variant_id: id.nullable() });
+  const picture = z.object({ key: z.uuid(), bytes: integer.max(pictureLimits.bytes) });
+  for (const row of owners.iterate()) {
+    const { turn_id, variant_id } = owner.parse(row);
+    const text = variant_id === null ? user.get(turn_id) : assistant.get(turn_id, variant_id);
+    const keys = turnPictureKeys(z.string().max(transcriptPartLimit).parse(text));
+    for (const ref of pictures.iterate(turn_id, variant_id)) {
+      if (!keys.has(picture.parse(ref).key)) throw invalidBackup('A turn picture is absent from its saved message.');
+    }
+  }
 }
 
 const validationPhases = {
@@ -439,4 +460,5 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
     if (!asset.success) throw invalidBackup('A character picture references a missing asset.');
     cropPixels({ width: num(asset.data,'width'), height: num(asset.data,'height') }, cropSchema.parse(json(row,'crop')));
   }
+  validateTurnPictures(db);
 }

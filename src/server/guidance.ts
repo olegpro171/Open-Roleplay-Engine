@@ -23,9 +23,9 @@ export class GuidanceCoordinator {
   private stopping = false;
   constructor(private store: Store, private provider: Provider, private changed: (chat: string) => void) {}
   hasActiveWork() { return this.active.size > 0; }
-  editTurn(chat: string, turn: string, part: EditedPart, command: TurnEditCommand, allowLearning = true) {
+  editTurn(chat: string, turn: string, part: EditedPart, command: TurnEditCommand, allowLearning = true, allowDelete = true) {
     if (this.stopping) throw new AppError(503, 'server_stopping', message('errors.the_server_is_stopping_retry_after_it_restarts'));
-    const result = this.store.guidance.editTurn(chat, turn, part, command, allowLearning);
+    const result = this.store.guidance.editTurn(chat, turn, part, command, allowLearning, allowDelete);
     if (result?.learning) {
       const controller = new AbortController();
       const id = command.requestId;

@@ -1,4 +1,5 @@
 import type { ComposerActions, ComposerSync } from './useComposerActions';
+import type { ReactNode } from 'react';
 import type { StoryEditor } from './useStoryEditor';
 import type { SuggestionDraft } from './useSuggestionDraft';
 import type { ComposerShortcuts } from './useComposerShortcuts';
@@ -26,6 +27,7 @@ type Props = {
   shortcuts: ComposerShortcuts;
   suggestions: SuggestionDraft;
   composerNotices: ReturnType<typeof useStoryNotices>;
+  pictureNotice: ReactNode;
   sync: Pick<ComposerSync, 'commands' | 'drafts'>;
   dataChanged: boolean;
   connectionWarning: boolean;
@@ -38,7 +40,7 @@ type Props = {
 };
 
 export function StoryComposer({
-  snapshot, editor, actions, shortcuts, suggestions, composerNotices, sync, dataChanged, connectionWarning,
+  snapshot, editor, actions, shortcuts, suggestions, composerNotices, pictureNotice, sync, dataChanged, connectionWarning,
   appearance, personaSpeechColor, characterSpeechColor, keyboardViewport, setManualTarget, closePeek,
 }: Props) {
   useLocale();
@@ -56,6 +58,7 @@ export function StoryComposer({
 
   return <>
     <div className="composer-notices" ref={composerNotices.stack}>
+      {pictureNotice}
       {preparing && <PreparationStatus key={preparing.id} preparation={preparing} disabled={busy || dataChanged}
         forSuggestion={active?.kind === 'impersonate' && preparing.generationId === active.id}
         openMemory={() => openStoryTool('memory')}

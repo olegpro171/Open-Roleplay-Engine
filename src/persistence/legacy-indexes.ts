@@ -1,8 +1,10 @@
 import type Database from 'better-sqlite3';
+import { restoreLegacyPictureSchema } from './legacy-pictures.js';
 
 // Only for trusted, disposable schema templates and historical upgrade fixtures.
 // Backup validation compares the exact SQL shipped in migrations 16 and 26.
 export function restoreSchema28Indexes(db: Database.Database) {
+  if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name='turn_picture_refs'").get()) restoreLegacyPictureSchema(db);
   db.exec(`
     DROP INDEX generations_turn;
     DROP INDEX response_variants_generation;

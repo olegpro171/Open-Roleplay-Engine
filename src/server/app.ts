@@ -31,6 +31,8 @@ import { exportConnection, importConnection } from './connection-files.js';
 import { createReadStream } from 'node:fs';
 import { createHash, X509Certificate } from 'node:crypto';
 import { promptDiagnostics } from '../core/prompt-diagnostics.js';
+import { TurnPictureUploads, turnPicturesRoute } from './turn-pictures.js';
+import { turnPictureQuery } from '../shared/turn-pictures.js';
 import { PictureProcessor, pictureAnalysis, pictureBytes, pictureDigest } from './pictures.js';
 import { pictureBase64Schema, pictureBase64Limit } from '../shared/pictures.js';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
@@ -98,7 +100,7 @@ import { portableDownloadFilename } from '../shared/downloads.js';
 
 const contentSecurityPolicy = (styleNonce?: string, startupScriptHash?: string) => `default-src 'self'; script-src 'self'${startupScriptHash ? ` 'sha256-${startupScriptHash}'` : ''}; style-src 'self'${styleNonce ? ` 'nonce-${styleNonce}'` : ''}; connect-src 'self'; img-src 'self' data: https: http:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
 const isBinaryUpload = (request: FastifyRequest) => request.headers['content-type'] === 'application/octet-stream';
-const binaryRoutes = new Set(['/api/data/stages', '/api/library/characters/preview', '/api/library/import']);
+const binaryRoutes = new Set([turnPicturesRoute, '/api/data/stages', '/api/library/characters/preview', '/api/library/import']);
 const sessionCommands = new Set(['/api/setup', '/api/login', '/api/logout']);
 function isApiMutation(method: string, route: string) {
   return route.startsWith('/api/') && method !== 'GET' && method !== 'HEAD'
@@ -115,7 +117,8 @@ export async function createApp(options: {
 }) {
   const launcherUpdates = options.launcherUpdate && new LauncherUpdateObserver(options.launcherUpdate);
   const pictures = new PictureProcessor();
-  const cardUploadShutdown = new AbortController();
+  const uploadShutdown = new AbortController();
+  const turnUploads = new TurnPictureUploads(pictures, uploadShutdown.signal);
   let processingCard = false;
   async function withCardProcessing<T>(run: () => Promise<T>): Promise<T> {
     if (processingCard) throw new AppError(429, 'card_processing_busy', message('errors.character_card_processing_busy'));
@@ -184,6 +187,11 @@ export async function createApp(options: {
   const operator = new Operator(options.database, {
     epoch: () => backups.persistence.epoch,
     writeResult: (args, output, library) => writeResult(store, args, output, library),
+    removesPictures: (chat, turn, part, input) => {
+      const command = turnEditCommandSchema.safeParse(input);
+      return command.success && !store.guidance.editReceipt(chat, command.data.requestId)
+        && store.turnPictures.removesPictures(chat, turn, part, command.data.text);
+    },
     removesItems: (id, input) => removesLibraryItems(store, id, input),
     bookmarked: (kind, id) => chatDefaults.status().settings[kind] === id,
     local: async command => {
@@ -762,7 +770,7 @@ export async function createApp(options: {
     try {
       return await withCardProcessing(async () => {
         const stream = z.instanceof(Readable).parse(request.body);
-        const parsed = await readCharacterCardUpload(stream, request.headers['content-length'], cardUploadShutdown.signal);
+        const parsed = await readCharacterCardUpload(stream, request.headers['content-length'], uploadShutdown.signal);
         checkEpoch(request);
         return action(parsed);
       });
@@ -1105,6 +1113,31 @@ export async function createApp(options: {
     return { dismissed };
   });
   app.get('/api/chats/:chatId/pins', async request => storyReader.pins(chatId(request.params)));
+  app.post(turnPicturesRoute, async (request, reply) => {
+    const branch = chatId(request.params);
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    try {
+      const result = await turnUploads.save(store, branch, id, request.query, request.body, request.headers['content-length']);
+      coordinator.changed({ kind: 'chat', chatId: branch, detail: 'state' });
+      return result;
+    } catch (error) {
+      if (!request.raw.complete) reply.header('Connection', 'close');
+      throw error;
+    }
+  });
+  app.get(turnPicturesRoute, async request => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    return { pictures: store.turnPictures.list(chatId(request.params), id) };
+  });
+  app.get(turnPicturesRoute + '/:key', async (request, reply) => {
+    const { id, key } = z.object({ id: z.uuid(), key: z.uuid() }).parse(request.params);
+    const { variantId } = turnPictureQuery.parse(request.query);
+    const preview = store.turnPictures.preview(chatId(request.params), id, variantId ?? null, key);
+    const etag = `"${key}-preview-${backups.persistence.epoch}"`;
+    reply.type('image/png').header('Cache-Control', 'private, no-cache').header('ETag', etag);
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+    return reply.send(preview);
+  });
   app.put('/api/chats/:chatId/turns/:id/pin', async request => {
     const branch = chatId(request.params);
     const { id } = z.object({ id: identity }).parse(request.params);
@@ -1358,7 +1391,7 @@ export async function createApp(options: {
       const branch = chatId(request.params);
       const permissions = operatorPermissions(request.raw);
       const requestId = input.requestId ?? randomUUID();
-      const result = coordinator.guidance.editTurn(branch, id, part, { ...input, requestId }, permissions?.api);
+      const result = coordinator.guidance.editTurn(branch, id, part, { ...input, requestId }, permissions?.api, permissions?.delete);
       if (permissions) return { ok: true, ...result, ...store.guidance.editReceipt(branch, requestId) };
       if (storyWindow) {
         try { return readStory(branch, storyWindow); }
@@ -1454,7 +1487,7 @@ export async function createApp(options: {
     app.setNotFoundHandler(sendIndex);
   }
   app.addHook('preClose', async () => {
-    cardUploadShutdown.abort();
+    uploadShutdown.abort();
     registration?.close();
     regexSearch.close();
     await operator.close();

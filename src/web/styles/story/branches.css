@@ -143,6 +143,7 @@
 }
 .branch-row button.chat-card-activity::after { content: ""; position: absolute; inset: -12px -4px; }
 .branch-row:has([aria-current]) :is(.branch-meta,.action-menu-trigger) { color: var(--text-secondary); }
+.branch-export-note { display: block; max-inline-size: 25ch; margin-block-start: 3px; font-size: 12px; }
 .branch-row .chat-card-open:focus-visible { outline: none; }
 .branch-row .chat-card-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover:hover) {

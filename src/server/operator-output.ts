@@ -95,7 +95,7 @@ export function writeResult(store: Store, args: OperatorWrite, output: unknown, 
   if (!chatId || action === 'delete_chat') return body;
   // A manual command may replay a stored receipt after another write. Its
   // revision is the one committed with that response, even on a late retry.
-  if (action === 'add_turn' || action === 'add_variant') return { chatId, chatRevision: body.revision, ...body };
+  if (action === 'add_turn' || action === 'add_variant' || action === 'attach_turn_pictures') return { chatId, chatRevision: body.revision, ...body };
   const chat = store.sqlite.prepare<[string], { revision: number }>('SELECT revision FROM chats WHERE id=?').get(chatId);
   if (action === 'delete_branch') return { ...body, chatId, chatRevision: chat?.revision, deletedBranchId: args.chatId, remainingBranchId: chatId };
   if (!chat) return body;

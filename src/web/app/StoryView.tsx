@@ -117,7 +117,7 @@ export function StoryView({
           {snapshot.page.hasOlder && historyControl('older')}
           {snapshot.totalTurns === 0 && <EmptyTranscript connected={Boolean(snapshot.connection)}
             canGenerate={canGenerateOpening} generate={() => void generateOpening()} openSettings={() => openStoryTool('settings')} />}
-          <TranscriptTurns snapshot={snapshot} appearance={appearance} transcriptFrame={transcriptFrame}
+          <TranscriptTurns snapshot={snapshot} appearance={appearance} transcriptFrame={transcriptFrame} attach={composer.pictures.attach}
             characterName={selectedCharacter?.name} personaName={selectedPersona?.name}
             characterSpeechColor={characterSpeechColor} personaSpeechColor={personaSpeechColor}
             locatedTurn={locatedTurn} editing={Boolean(edit)} locked={working || busy} dataChanged={dataChanged}
@@ -140,7 +140,7 @@ export function StoryView({
         </button>}
       </div>
       <StoryComposer snapshot={snapshot} editor={editor} actions={actions} shortcuts={shortcuts} suggestions={suggestions}
-        composerNotices={composerNotices} sync={sync} dataChanged={dataChanged} connectionWarning={Boolean(connectionWarning)}
+        composerNotices={composerNotices} pictureNotice={composer.pictures.notice} sync={sync} dataChanged={dataChanged} connectionWarning={Boolean(connectionWarning)}
         appearance={appearance} personaSpeechColor={personaSpeechColor} characterSpeechColor={characterSpeechColor}
         keyboardViewport={keyboardViewport} setManualTarget={setManualTarget} closePeek={closePeek} />
     </TranscriptScrollBoundary>

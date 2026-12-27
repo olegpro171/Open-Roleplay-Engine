@@ -4,14 +4,16 @@ import type { Permission } from './operator-actions.js';
 
 type Input = Record<string, unknown>;
 export type PermissionReads = {
+  removesPictures: (chatId: string, turn: string, part: 'user' | 'assistant', input: Input) => boolean;
   removesItems: (id: string, input: Input) => boolean;
   bookmarked: (kind: 'contexts' | 'prompts', id: string) => boolean;
 };
+type Target = { chatId?: string; part?: 'user' | 'assistant'; id?: string; input?: Input };
 type Condition = {
   permission: Permission;
   when: string;
   kinds?: string[];
-  applies: (input: Input, id: string | undefined, reads?: PermissionReads) => boolean;
+  applies: (input: Input, id: string | undefined, reads: PermissionReads | undefined, target: Target) => boolean;
 };
 
 const connection: Condition = {
@@ -24,6 +26,10 @@ const memoryImpact: Condition = {
   applies: input => input.memoryImpactToken !== undefined,
 };
 const conditions: Record<string, Condition[]> = {
+  edit_turn: [{
+    permission: 'delete', when: 'An edit removes the last occurrence of a saved picture from this message.',
+    applies: (input, id, reads, { chatId, part }) => Boolean(id && chatId && part && reads?.removesPictures(chatId, id, part, input)),
+  }],
   create_record: [connection],
   update_record: [connection, memoryImpact, {
     kinds: ['characters', 'prompts', 'lorebooks'],
@@ -67,7 +73,7 @@ export function describePermissions(action: string, base: Permission[], kind?: s
   return { requiredPermissions, conditionalPermissions };
 }
 
-export function checkPermissions(action: string, base: Permission[], args: { id?: string; input?: Input },
+export function checkPermissions(action: string, base: Permission[], args: Target,
   grants: OperatorPermissions | null, reads: PermissionReads, preview = false) {
   const required = new Set(base);
   // A denied command must not fail on an absent record before the grant
@@ -77,14 +83,14 @@ export function checkPermissions(action: string, base: Permission[], args: { id?
     // Actual execution can skip state reads for a grant the caller already
     // has. An exact retry may refer to an item which no longer exists.
     if (!preview && grants?.[rule.permission]) continue;
-    if (rule.applies(args.input ?? {}, args.id, state)) required.add(rule.permission);
+    if (rule.applies(args.input ?? {}, args.id, state, args)) required.add(rule.permission);
   }
   const missing = [...required].filter(key => !grants?.[key]);
   return { allowed: Boolean(grants) && !missing.length, missing, requiredPermissions: [...required] };
 }
 
 const recorded = new Set([
-  'add_turn', 'add_variant', 'edit_turn', 'fork_branch', 'create_chat', 'import_chat', 'import_branch',
+  'add_turn', 'add_variant', 'edit_turn', 'attach_turn_pictures', 'fork_branch', 'create_chat', 'import_chat', 'import_branch',
   'import_lorebook', 'extract_lorebook', 'delete_record',
 ]);
 export function retryPolicy(tool: string, action: string) {

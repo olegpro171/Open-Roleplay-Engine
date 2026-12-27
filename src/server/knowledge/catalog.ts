@@ -24,7 +24,7 @@ export const technicalTopics: Record<string, {
   turns: {
     title: 'Turns, variants and drafts',
     labels: ['memory_timeline.turns', 'response_variants.response_versions', 'manual.turn'],
-    actions: ['story', 'turn_source', 'add_turn', 'add_variant', 'edit_turn', 'request_status', 'select_variant', 'turn_deletion_impact',
+    actions: ['story', 'turn_source', 'list_turn_pictures', 'turn_picture', 'attach_turn_pictures', 'add_turn', 'add_variant', 'edit_turn', 'request_status', 'select_variant', 'turn_deletion_impact',
       'delete_turn', 'draft', 'save_draft', 'regeneration_draft', 'save_regeneration_draft'],
   },
   generation: {
@@ -63,9 +63,9 @@ export const technicalTopics: Record<string, {
     actions: ['tag_preview', 'create_tag', 'rename_tag', 'set_tags', 'apply_tags', 'delete_tags', 'search_library'],
   },
   pictures: {
-    title: 'Character pictures',
-    labels: ['pictures.character_picture'],
-    actions: ['character_picture', 'preview_picture', 'preview_card', 'import_card', 'patch_record'],
+    title: 'Character and turn pictures',
+    labels: ['pictures.character_picture', 'turn_controls.attach_input', 'turn_controls.attach_response'],
+    actions: ['list_turn_pictures', 'turn_picture', 'attach_turn_pictures', 'edit_turn', 'character_picture', 'preview_picture', 'preview_card', 'import_card', 'patch_record'],
   },
   pins: {
     title: 'Pinned turns',

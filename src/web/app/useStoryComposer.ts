@@ -8,6 +8,8 @@ import { useSuggestionDraft } from '../features/story/composer/useSuggestionDraf
 import { useComposerActions } from '../features/story/composer/useComposerActions';
 import { useComposerShortcuts } from '../features/story/composer/useComposerShortcuts';
 import { useStoryNotices } from '../features/story/composer/useStoryNotices';
+import { useTurnPictures } from '../features/story/transcript/useTurnPictures';
+import { generationState } from '../features/story/generation/generation-state';
 import type { useBranchSelection } from '../workspace/useBranchSelection';
 import type { useApplicationPreferences } from '../features/settings/useApplicationPreferences';
 import type { BranchReads } from '../workspace/sync/retained-reads';
@@ -38,6 +40,8 @@ export function useStoryComposer({
   const { session, connectionWarning } = access;
   const { commands: { busy }, drafts, refresh } = sync;
   const { snapshot, composerForm } = editor;
+  const pictures = useTurnPictures(chatId, sync.commands.command, busy || access.dataChanged || Boolean(editor.edit)
+    || snapshot?.id !== chatId || generationState(snapshot).working);
   const { appearance, chatBehavior, chatBehaviorError } = preferences;
   const suggestions = useSuggestionDraft({ chatId, selectedChat, snapshot, composerForm, drafts, branchReads, commands: sync.commands, refresh });
   const actions = useComposerActions({ editor, suggestions, sync, authorNote, selection, access, view, setPeek, scrollToLatest });
@@ -50,7 +54,7 @@ export function useStoryComposer({
     selectedChat, snapshotRef, chatId, view, access, sync,
   });
 
-  return { suggestions, actions, shortcuts, composerNotices };
+  return { suggestions, actions, shortcuts, composerNotices, pictures };
 }
 
 export type StoryComposerState = ReturnType<typeof useStoryComposer>;

@@ -2,6 +2,7 @@ import { openStoryStore, createStoryApp } from './support/story-fixture.js';
 import { seedTranscript } from './support/transcript-fixture.js';
 import { sourceOf, selectedContext } from '../src/core/context.js';
 import { databaseSchemaVersion } from '../src/shared/build-info.js';
+import { restoreLegacyPictureSchema } from '../src/persistence/legacy-pictures.js';
 import { Readable } from 'node:stream';
 import { semanticFingerprint } from '../src/core/lorebook.js';
 import { PreparationReplay } from '../src/core/context-replay.js';
@@ -65,6 +66,7 @@ it('upgrades only an uncovered archive suffix, then backs up and restores the su
   const intact = db.snapshot(valid);
   const before = db.snapshot(broken);
   const path = join(directory, 'coverage.sqlite');
+  restoreLegacyPictureSchema(db.sqlite);
   db.sqlite.pragma('user_version = 29');
   db.sqlite.exec(`CREATE TRIGGER fail_archive_update AFTER UPDATE ON context_states BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END`);
   db.close();
@@ -116,6 +118,7 @@ it('leaves ambiguous gaps, overlaps and missing approved versions untouched on u
     }));
   }
   const before = states();
+  restoreLegacyPictureSchema(db.sqlite);
   db.sqlite.pragma('user_version = 29');
   db.close();
   const upgraded = open('ambiguous', false);
@@ -210,6 +213,71 @@ it('restores summary attempt numbers and rejects invalid retry metadata before i
   expect(read()).toEqual(history());
   expect(calls).toBe(2);
 });
+
+it('restores player and inactive variant pictures across collisions, overwrite and wipe without rebinding retained images', async () => {
+  const processor = new PictureProcessor();
+  processors.push(processor);
+  const image = await processor.process(await quadrantPicture('webp'));
+  const other = await processor.process(await quadrantPicture('jpeg'));
+  const source = open('picture-source'), input = backup(source, 'picture-source');
+  const destination = open('picture-target'), target = backup(destination, 'picture-target');
+  const retained = destination.createChat({ title: 'Retained', targetInputTokens: 8000, connectionId: null,
+    promptId: 'default', characterId: null, personaId: null, contextPresetId: null });
+  const addPlayerPicture = (db: Store, id: string, picture: typeof image) => {
+    const turn = db.writeManual(id, { requestId: randomUUID(), revision: db.chatHeader(id).revision, user: 'The garden.', assistant: 'It blooms.' });
+    const saved = db.turnPictures.attach(id, turn.turnId, { requestId: randomUUID(), revision: turn.revision,
+      part: 'user', partRevision: 0, variantId: null }, [picture]);
+    return { ...turn, ...saved };
+  };
+  const kept = addPlayerPicture(destination, retained, other);
+  const baseline = await exported(input);
+  const turn = addPlayerPicture(source, 'main', image);
+  const reply = source.turnPictures.attach('main', turn.turnId, { requestId: randomUUID(), revision: turn.revision,
+    part: 'assistant', partRevision: source.readTurns('main')[0].assistant.revision, variantId: turn.variantId }, [image]);
+  source.writeManual('main', { requestId: randomUUID(), revision: reply.revision, turnId: turn.turnId, text: 'Not yet.', select: true });
+  // Simulate independent installations assigning the same asset ID to different pictures.
+  const collision = z.string().parse(destination.sqlite.prepare('SELECT id FROM picture_assets').pluck().get());
+  source.sqlite.transaction(() => {
+    source.sqlite.pragma('defer_foreign_keys=ON');
+    source.sqlite.prepare('UPDATE picture_assets SET id=?').run(collision);
+    source.sqlite.prepare('UPDATE turn_picture_refs SET asset_id=?').run(collision);
+  })();
+  const bytes = await exported(input);
+  const inspect = (buffer: Buffer) => target.inspect(Readable.from([buffer]), 'owner');
+  const review = await inspect(bytes);
+  expect(review.blockers).toEqual([]);
+  const refs = target.page(review.stageId, 'owner', 'turn_picture_refs', 0, 'main');
+  expect(refs.total).toBe(2);
+  expect(target.page(review.stageId, 'owner', 'turn_picture_refs', 0, retained).total).toBe(0);
+  const leaf = target.leaf(review.stageId, 'owner', 'turn_picture_refs', refs.items[0].key, 0);
+  const row = Number(leaf.imageUrl?.split('/').at(-1));
+  expect(target.image(review.stageId, 'owner', 'picture_assets', row)).toEqual(image.preview);
+  target.commit(review.stageId, 'owner', command(review));
+  const readKept = () => destination.turnPictures.preview(retained, kept.turnId, null, kept.keys[0]);
+  const readReply = () => destination.turnPictures.preview('main', turn.turnId, turn.variantId, reply.keys[0]);
+  expect(readKept()).toEqual(other.preview);
+  expect(readReply()).toEqual(image.preview);
+  expect(destination.turnPictures.preview('main', turn.turnId, null, turn.keys[0])).toEqual(image.preview);
+  expect(destination.readTurns('main')).toEqual(source.readTurns('main'));
+  const old = await inspect(baseline);
+  target.commit(old.stageId, 'owner', command(old));
+  expect(destination.sqlite.prepare('SELECT id FROM picture_assets').pluck().all()).toEqual([collision]);
+  expect(readKept()).toEqual(other.preview);
+  const persistence = target.persistence;
+  persistence.commit({ requestId: randomUUID(), digest: '0'.repeat(64), token: persistence.token, overwrite: true });
+  expect(destination.sqlite.prepare('SELECT * FROM turn_picture_refs').all()).toEqual([]);
+  expect(destination.sqlite.prepare('SELECT id FROM picture_assets').all()).toEqual([]);
+  const restored = await inspect(bytes);
+  target.commit(restored.stageId, 'owner', command(restored));
+  expect(readReply()).toEqual(image.preview);
+  const path = join(directory, 'invalid-picture.sqlite');
+  writeFileSync(path, bytes);
+  const corrupted = new Database(path);
+  try { corrupted.prepare('UPDATE turn_picture_refs SET key=? WHERE variant_id IS NULL').run(randomUUID()); }
+  finally { corrupted.close(); }
+  await expect(inspect(readFileSync(path))).rejects.toMatchObject({ code: 'invalid_backup', details: expect.stringContaining('absent from its saved message') });
+  expect(readReply()).toEqual(image.preview);
+}, 20_000);
 
 it('clears absent incoming credentials/art and preserves immutable bytes referenced by a retained character during an asset-ID collision',async () => {
   const source = open('assets-source'), input = backup(source,'assets-source');

@@ -6,6 +6,8 @@ import { inspectorHistory } from './request-history.js';
 import type { InspectorHistoryPage } from '../shared/request-history.js';
 import { message } from '../shared/localization.js';
 import { PictureStore } from './picture-store.js';
+import { TurnPictureStore } from './turn-picture-store.js';
+import { appendTurnPictures } from '../core/turn-pictures.js';
 import type { PictureImportIntent } from '../shared/pictures.js';
 import type { PreparedPicture } from './picture-data.js';
 import type { CharacterSaveCommand, ImportBranch, ImportChat } from '../shared/library.js';
@@ -129,6 +131,7 @@ export class Store {
   readonly regenerationDrafts: RegenerationDraftStore;
   readonly tags: TagStore;
   readonly pictures: PictureStore;
+  readonly turnPictures: TurnPictureStore;
   private readonly ownerToken: string;
 
   constructor(filename: string, migrationsDirectory = defaultMigrationsDirectory, options: { mustExist?: boolean } = {}) {
@@ -447,10 +450,18 @@ export class Store {
         })();
         version = 30;
       }
+      if (version === 30) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0031_turn_pictures.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 31');
+        })();
+        version = 31;
+      }
       this.guidance = new GuidanceStore(this);
       this.operatorRequests = new OperatorRequests(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
+      this.turnPictures = new TurnPictureStore(this);
       this.contexts = new ContextStore(this);
       this.regenerationDrafts = new RegenerationDraftStore(this);
       this.drafts = new ComposerDraftStore(this.db, this.sqlite, id => this.chat(id).revision);
@@ -1532,6 +1543,7 @@ export class Store {
       const target = this.chatDeletionTarget(chatId, expected, branches, 'delete');
       checkStoryDeletionReview(this.chatReview(target), token);
       this.db.delete(schema.chatGroups).where(eq(schema.chatGroups.id, target.groupId)).run();
+      this.pictures.cleanup();
       this.bumpLibrary();
       return { deletedChatId: target.groupId, deletedBranchIds: target.branches.map(branch => branch.id) };
     }).immediate();
@@ -1615,6 +1627,7 @@ export class Store {
       const target = this.branchDeletionTarget(chatId, revision);
       checkStoryDeletionReview(this.branchReview(target), token);
       this.db.delete(schema.chats).where(eq(schema.chats.id, chatId)).run();
+      this.pictures.cleanup();
       this.bumpLibrary();
       return target.remainingBranchId;
     }).immediate();
@@ -2022,6 +2035,9 @@ export class Store {
         } else if (generation.request?.lore) this.commitLoreState(generation.chatId, generation.request.lore);
         const variantId = turn.selectedVariantId ? randomUUID() : `original-${turn.id}`;
         this.appendVariant(turn, { id: variantId, text: reply, generationId: id, createdAt: generation.createdAt }, true);
+        if (generation.continuationVariantId !== null) {
+          this.turnPictures.copyContinuation(turn.id, generation.continuationVariantId, variantId, reply);
+        }
       }
       const discardOutput = status === 'cancelled' && (continuation || generation.turnId === null);
       this.db.update(schema.generations).set({
@@ -2051,7 +2067,7 @@ export class Store {
       this.contexts.recover();
     })();
   }
-  editPart(expected: number, turnId: string, part: 'user' | 'assistant', submitted: string, chatId = 'main', partRevision?: number) {
+  editPart(expected: number, turnId: string, part: 'user' | 'assistant', submitted: string | { appendPictures: string[] }, chatId = 'main', partRevision?: number) {
     return this.sqlite.transaction(() => {
       // Older clients still supply only the branch revision. A message revision
       // protects this message independently of settings and the rest of the chat.
@@ -2064,18 +2080,23 @@ export class Store {
       }
       if (part === 'assistant' && !turn.complete) throw new AppError(409, 'pending_response', message("errors.a_pending_response_cannot_be_completed_by_editing"));
       const original = part === 'assistant' ? turn.assistantText : turn.userText;
-      // Imported turns can already have boundary lines. Preserve them on an untouched save.
-      const text = submitted === original ? original : trimBoundaryNewlines(submitted);
-      if (text === original) return { revision: this.chat(chatId).revision, text, original, position: turn.position };
+      // Imported turns can already have boundary lines. Appending a picture preserves them.
+      const text = typeof submitted !== 'string' ? appendTurnPictures(original, submitted.appendPictures)
+        : submitted === original ? original : trimBoundaryNewlines(submitted);
+      const currentRevision = part === 'user' ? turn.userRevision : turn.assistantRevision;
+      if (text === original) return { revision: this.chat(chatId).revision, partRevision: currentRevision, text, original, position: turn.position };
+      if (typeof submitted === 'string') {
+        this.turnPictures.reconcile(turn.id, part === 'user' ? null : turn.selectedVariantId, original, text);
+      }
+      const revision = part === 'user' ? turn.userRevision + 1 : this.nextReplyRevision(turn);
       if (part === 'user') {
-        this.db.update(schema.turns).set({ userText: text, userRevision: turn.userRevision + 1 }).where(eq(schema.turns.id, turnId)).run();
+        this.db.update(schema.turns).set({ userText: text, userRevision: revision }).where(eq(schema.turns.id, turnId)).run();
       } else {
-        const revision = this.nextReplyRevision(turn);
         this.db.update(schema.turns).set({ assistantText: text, assistantRevision: revision }).where(eq(schema.turns.id, turnId)).run();
         if (turn.selectedVariantId) this.db.update(schema.responseVariants).set({ text, sourceRevision: revision }).where(eq(schema.responseVariants.id, turn.selectedVariantId)).run();
       }
       this.resetLoreEpoch(chatId);
-      return { revision: this.bumpRevision(chatId), text, original, position: turn.position };
+      return { revision: this.bumpRevision(chatId), partRevision: revision, text, original, position: turn.position };
     })();
   }
   private turnDeletionMemoryReview(turnId: string, chatId: string) {
@@ -2114,6 +2135,7 @@ export class Store {
       if (review.deletingLatest) this.regenerationDrafts.resetTarget(chatId);
       this.sqlite.prepare('DELETE FROM lore_operations WHERE chat_id = ? AND operation_id IN (SELECT id FROM generations WHERE chat_id = ? AND turn_id = ?)').run(chatId, chatId, turnId);
       if (!this.db.delete(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).run().changes) throw new AppError(404, 'turn_not_found', message("errors.turn_not_found"));
+      this.pictures.cleanup();
       this.resetLoreEpoch(chatId);
       this.bumpRevision(chatId);
     })();

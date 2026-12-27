@@ -1,5 +1,10 @@
 .turn { container-type: inline-size; }
 .turn:last-child { border-bottom: 0; padding-bottom: 0; }
+.turn .part[data-drop-target] {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  background: var(--surface-raised);
+}
 .turn-controls {
   display: flex;
   flex-wrap: wrap;

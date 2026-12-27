@@ -11,6 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { defaultMigrationsDirectory, Store } from '../persistence/store.js';
 import { restoreSchema28Indexes } from '../persistence/legacy-indexes.js';
+import { restoreLegacyPictureSchema } from '../persistence/legacy-pictures.js';
 import { restoreLegacyGenerationSchema } from '../persistence/legacy-generation-schema.js';
 import { BackupStore } from '../persistence/backup-store.js';
 import { invalidBackup, rowSchema } from '../persistence/backup-validation.js';
@@ -51,6 +52,8 @@ export class BackupService {
     try {
       this.template = factory.sqlite.serialize();
       this.schemas.set(databaseSchemaVersion, schemaEntries(factory.sqlite));
+      restoreLegacyPictureSchema(factory.sqlite);
+      this.schemas.set(30, schemaEntries(factory.sqlite));
       // Schema 30 repairs stored coverage without changing the SQL definitions.
       this.schemas.set(29, schemaEntries(factory.sqlite));
       restoreSchema28Indexes(factory.sqlite);
@@ -297,7 +300,10 @@ export class BackupService {
   page(id: string, owner: string, table: BackupTable, offset: number, chat?: string): BackupPage {
     const stage = this.stage(id,owner), db = new Database(stage.path,{ readonly: true });
     try {
-      const where = !chat ? '' : ['turns','guidance_versions','guidance_operations','generations','summaries','context_states','context_jobs','lore_states','lore_epochs','lore_operations'].includes(table) ? ' WHERE chat_id = ?' : table === 'response_variants' ? ' WHERE turn_id IN (SELECT id FROM turns WHERE chat_id = ?)' : table === 'context_steps' ? ' WHERE job_id IN (SELECT id FROM context_jobs WHERE chat_id = ?)' : '';
+      const where = !chat ? ''
+        : ['turns','guidance_versions','guidance_operations','generations','summaries','context_states','context_jobs','lore_states','lore_epochs','lore_operations'].includes(table) ? ' WHERE chat_id = ?'
+        : table === 'response_variants' || table === 'turn_picture_refs' ? ' WHERE turn_id IN (SELECT id FROM turns WHERE chat_id = ?)'
+        : table === 'context_steps' ? ' WHERE job_id IN (SELECT id FROM context_jobs WHERE chat_id = ?)' : '';
       const params = where ? [chat] : [];
       const total = z.object({ n: z.number() }).parse(db.prepare(`SELECT count(*) n FROM "${table}"${where}`).get(...params)).n;
       const labelExpression = table === 'chat_groups' ? "json_extract(settings,'$.title')"
@@ -311,6 +317,12 @@ export class BackupService {
         : table === 'character_tags' ? "character_id || ' — ' || tag_id"
         : table === 'lore_states' ? "chat_id || ' — ' || book_id"
         : table === 'character_pictures' ? 'character_id'
+        : table === 'turn_picture_refs' ? `(SELECT substr(json_extract(g.settings,'$.title'),1,100)
+            || coalesce(' — ' || substr(c.branch_name,1,50), '') || ' · #'
+            || (SELECT count(*) FROM turns h WHERE h.chat_id=t.chat_id AND h.position<=t.position)
+            || ' · ' || substr(turn_picture_refs.key,1,8)
+            FROM turns t JOIN chats c ON c.id=t.chat_id JOIN chat_groups g ON g.id=c.group_id
+            WHERE t.id=turn_picture_refs.turn_id)`
         : table === 'context_states' || table === 'lore_epochs' ? 'chat_id'
         : table === 'lore_operations' ? 'operation_id' : 'id';
       // Branches never fetch transcript bodies, request JSON or image BLOBs.
@@ -341,8 +353,14 @@ export class BackupService {
       const fields = columns.map((column,index) => ({ name: column.name,value: summary[`value${index}`] !== null ? String(summary[`value${index}`]) : summary[`bytes${index}`] !== null ? `${summary[`bytes${index}`]} bytes` : 'None' }));
       let text: string | null = null;
       if (selectedField) text = z.object({ text: z.string().nullable() }).parse(db.prepare(`SELECT "${selectedField}" AS text FROM "${table}" WHERE rowid = ?`).get(key)).text;
-      return { label: table,text: text?.slice(offset,offset+8192) ?? null,fields,textFields,field: selectedField,offset,total: text?.length ?? 0,
-        ...(table === 'picture_assets' || table === 'character_pictures' ? { imageUrl: `/api/data/stages/${id}/image/${table}/${key}` } : {}) };
+      let imageUrl: string | undefined;
+      if (table === 'turn_picture_refs') {
+        const asset = db.prepare('SELECT a.rowid FROM picture_assets a JOIN turn_picture_refs p ON p.asset_id=a.id WHERE p.rowid=?').pluck().get(key);
+        imageUrl = `/api/data/stages/${id}/image/picture_assets/${z.number().int().positive().parse(asset)}`;
+      } else if (table === 'picture_assets' || table === 'character_pictures') {
+        imageUrl = `/api/data/stages/${id}/image/${table}/${key}`;
+      }
+      return { label: table,text: text?.slice(offset,offset+8192) ?? null,fields,textFields,field: selectedField,offset,total: text?.length ?? 0,imageUrl };
     } finally { db.close(); }
   }
   image(id: string, owner: string, table: 'picture_assets' | 'character_pictures', key: number): Buffer {

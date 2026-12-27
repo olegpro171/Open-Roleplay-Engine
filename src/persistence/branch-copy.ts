@@ -42,6 +42,7 @@ export function copyBranchContent(db: Database.Database, source: EngineSnapshot,
   const retainedOperations = new Map<string, string>();
   const getTurn = db.prepare('SELECT * FROM turns WHERE id = ?');
   const getVariants = db.prepare('SELECT * FROM response_variants WHERE turn_id = ? ORDER BY rowid');
+  const getPictures = db.prepare('SELECT * FROM turn_picture_refs WHERE turn_id = ? ORDER BY rowid');
   const getGeneration = db.prepare('SELECT * FROM generations WHERE id = ?');
   const generations = z.array(z.object({ id: z.string(), turn_id: z.string().nullable() })).parse(
     db.prepare('SELECT id, turn_id FROM generations WHERE chat_id = ? ORDER BY rowid').all(source.id),
@@ -69,6 +70,11 @@ export function copyBranchContent(db: Database.Database, source: EngineSnapshot,
       const row = rowSchema.parse(raw);
       const generation = typeof row.generation_id === 'string' ? retainedOperations.get(row.generation_id) ?? null : null;
       insertRow(db, 'response_variants', { ...row, id: variantId(str(row, 'id')), turn_id: turnId(turn.id), generation_id: generation });
+    }
+    for (const raw of getPictures.all(turn.id)) {
+      const row = rowSchema.parse(raw);
+      insertRow(db, 'turn_picture_refs', { ...row, turn_id: turnId(turn.id),
+        variant_id: row.variant_id === null ? null : variantId(str(row, 'variant_id')) });
     }
   }
   insertRow(db, 'context_states', { chat_id: destination, revision: state.revision, data: JSON.stringify(copySelection(state)) });

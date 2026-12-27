@@ -9,6 +9,7 @@ import { responseUsageSchema } from '../shared/request-response.js';
 import { datasetEpoch } from './backup-store.js';
 import { requestSchema } from './backup-validation.js';
 import { skippedEditReceipt } from './guidance-store.js';
+import { pictureReceipt } from './turn-picture-store.js';
 import type { Store } from './store.js';
 
 const creation = z.strictObject({ id: z.uuid(), connectionId: z.string().nullable(), chatRevision: revisionSchema });
@@ -113,6 +114,8 @@ export class OperatorRequests {
       return { kind: 'create_chat', status, chatId, chatRevision, connectionId, exists };
     }
     if (command.startsWith('manual:')) return { kind: 'manual', status, ...manualResultSchema.parse(JSON.parse(result)) };
+    const pictures = pictureReceipt(epoch, command, result);
+    if (pictures) return { kind: 'attach_turn_pictures', status, ...pictures };
     const edit = skippedEditReceipt(row);
     if (edit) return { kind: 'edit_turn', status, ...edit };
     if (command.startsWith('transcript:') || command.startsWith('{')) {
