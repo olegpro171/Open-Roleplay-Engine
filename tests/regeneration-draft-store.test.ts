@@ -48,7 +48,9 @@ test('a turn retains its independent guidance across variants, edits and earlier
     const empty = store.regenerationDrafts.read(sibling);
     expect(empty.text).toBe('');
     store.regenerationDrafts.save(sibling, { turnId: store.snapshot(sibling).turns[1].id, baseRevision: empty.revision, text: 'Different.' });
-    store.deleteBranch(sibling, store.snapshot(sibling).revision);
+    const branchRevision = store.snapshot(sibling).revision;
+    expect(() => store.deleteBranch(sibling, branchRevision)).toThrow(expect.objectContaining({ code: 'deletion_review_changed' }));
+    store.deleteBranch(sibling, branchRevision, store.reviewBranchDeletion(sibling, branchRevision).token);
     expect(store.sqlite.prepare('SELECT chat_id FROM regeneration_drafts').all()).toEqual([{ chat_id: 'main' }]);
     store.deleteTurn(revision(), first.id);
     expect(read()).toEqual(saved);

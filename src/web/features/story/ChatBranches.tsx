@@ -3,7 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ChatSummary } from '../../../shared/library';
 import { api, ApiError } from '../../platform/api';
-import { useConfirmation } from '../../ui/dialogs/Confirmation';
+import { useChatDeletion } from '../../workspace/useChatDeletion';
 import { openModal } from '../../ui/dialogs/dialog-focus';
 import { ModalDialog } from '../../ui/dialogs/ModalDialog';
 import { DialogActions } from '../../ui/dialogs/DialogActions';
@@ -30,7 +30,7 @@ export function ChatBranches({ current, branches, fork, locked, close, open, cre
   open: (id: string) => void; created: (id: string) => void; refresh: () => Promise<void>;
 }) {
   useLocale();
-  const confirmAction = useConfirmation(current.id);
+  const reviewDeletion = useChatDeletion(perform, current.id);
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [search, setSearch] = useState<{ text: string; height?: number }>({ text: '' });
@@ -74,20 +74,10 @@ export function ChatBranches({ current, branches, fork, locked, close, open, cre
     setEdit(null);
     await refresh();
   }
-  function confirmDelete(branch: ChatSummary) {
-    const { id, revision } = branch;
-    confirmAction({
-      confirmOnEnter: true,
-      title: t('branches.delete_title'),
-      message: t('branches.delete_prompt', { name: branchName(branch) }),
-      actionLabel: t('branches.delete'),
-      onConfirm: () => { void perform(async () => {
-        await api(`/chats/${encodeURIComponent(id)}/branch`, 'DELETE', { revision });
-        if (!dialog.current) return;
-        setEdit(null);
-        await refresh();
-      }); },
-    });
+  async function deleted() {
+    if (!dialog.current) return;
+    setEdit(null);
+    await refresh();
   }
   function dismiss() { if (!inFlight.current) close(); }
 
@@ -134,8 +124,8 @@ export function ChatBranches({ current, branches, fork, locked, close, open, cre
             <button type="button" className="secondary" role="menuitem" tabIndex={-1} onClick={() => void perform(async () => {
               startDownload(await api(`/chats/${encodeURIComponent(branch.id)}/export`, 'POST', { revision: branch.revision }));
             })}><Icon name="Upload" />{t('libraries.export_chat_jsonl')}</button>
-            <button type="button" className="secondary" role="menuitem" tabIndex={-1} disabled={branch.running || branches.length === 1}
-              onClick={() => confirmDelete(branch)}><Icon name="TrashOutline" />{t('branches.delete')}</button>
+            <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog" disabled={branch.running || branches.length === 1}
+              onClick={() => void reviewDeletion({ kind: 'branch', branch, name, deleted })}><Icon name="TrashOutline" />{t('branches.delete')}</button>
           </ActionMenu>} />
       </div>}
     </div>

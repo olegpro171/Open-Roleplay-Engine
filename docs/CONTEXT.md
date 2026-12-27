@@ -221,6 +221,8 @@ Saved refusal checks change quality metadata only, not source/text revisions or 
 - Consumer minimal repair supplies corrected sources while withholding refused baselines with neutral `beforeOmitted: unusable_summary` provenance. Withheld inputs cannot qualify for known-unchanged shortcuts. Exclude refused summary text from previous/current summary fields, earlier context and corrections; unresolved current inputs fail. Original transcript/model instructions are not censored.
 - Delete from here onward previews all identities with any version crossing the earliest covered finding plus dependency cascade, including crossing parents. Confirm atomically deletes those versions and keeps only a surviving selected prefix; original turns/requests remain. Cancel changes nothing. Subsequent Prepare is ordinary rebuilding.
 
+For MCP, `refusal_deletion_impact` reviews the exact findings, filter version and branch revision. `resolve_refusals` with action `delete` requires that review's token. Keep and regenerate take no deletion token.
+
 <!-- ore:end -->
 
 Quality/reconstruction metadata uses optional summary JSON preserved by backup validation. Resolution commands recheck current approved revisions, filter version, chat and ownership transactionally. Stale previews must reopen. Restart retains decisions/reconstruction reasons without model calls.
@@ -265,6 +267,8 @@ Import rechecks the branch revision and operation ownership and commits all vers
 
 Delete summary previews a reverse dependency cascade across every version, including child, prior, correction and based-on consumers. Keep the selected prefix before the earliest deleted active span and return its archived suffix to verbatim. During a partial repair, count only surviving source turns when determining that prefix. Retained later summaries qualify for reuse only on an exact eligible step.
 
+In MCP, `summary_dependencies` follows a specific version. Use `summary_deletion_impact` on the current approved version to review the entire cascade, including the affected identities, saved versions, manual corrections and turns returning to verbatim context. `delete_summary` requires the returned token. Deletion reviews are specific to the action, branch, revision and impact. ORE validates them in the transaction that applies the deletion. An unreviewed or changed command cannot delete memory.
+
 <!-- ore:end -->
 
 <!-- ore:fact turns.deletion -->
@@ -276,6 +280,8 @@ Whole-turn deletion at the end of a branch keeps the longest valid prefix of who
 <!-- ore:fact memory.clear -->
 
 Clear memory explicitly deletes all summary versions, candidates and preparation records while preserving original turns, selected memory preset and story requests. It is distinct from deleting transcript turns or application data.
+
+The MCP read `clear_memory_impact` includes the versions and manual corrections along with counts of preparation jobs, steps and saved preparation requests. Only surviving archived turns return to verbatim context, even when a deleted source still awaits repair. `clear_memory` requires the review token even when there are no active summaries.
 
 <!-- ore:end -->
 

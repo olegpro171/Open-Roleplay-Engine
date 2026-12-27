@@ -40,6 +40,14 @@ function isId(value: unknown): value is Id {
   return typeof value === 'string' || Number.isSafeInteger(value);
 }
 
+function supportsToolUpdates(result: unknown) {
+  if (!result || typeof result !== 'object' || !('capabilities' in result)) return false;
+  const { capabilities } = result;
+  if (!capabilities || typeof capabilities !== 'object' || !('tools' in capabilities)) return false;
+  const { tools } = capabilities;
+  return Boolean(tools && typeof tools === 'object' && 'listChanged' in tools && tools.listChanged === true);
+}
+
 function packet(line: string) {
   try {
     const value: unknown = JSON.parse(line);
@@ -53,7 +61,8 @@ function packet(line: string) {
       ? params.requestId : undefined;
     const result = 'result' in value ? value.result : undefined;
     const version = result && typeof result === 'object' && 'protocolVersion' in result ? result.protocolVersion : undefined;
-    return { line, id, method, cancel: isId(cancel) ? cancel : undefined, version: typeof version === 'string' ? version : undefined };
+    return { line, id, method, cancel: isId(cancel) ? cancel : undefined, version: typeof version === 'string' ? version : undefined,
+      toolUpdates: supportsToolUpdates(result) };
   } catch { return; }
 }
 type Packet = NonNullable<ReturnType<typeof packet>>;
@@ -67,7 +76,7 @@ function reject(id: Id, outcome: 'unknown' | 'unsent') {
 
 // Only a successful MCP negotiation may cross sessions. Newer clients with
 // self-contained requests need no initialize exchange.
-let negotiation: { id: Id; line: string; version: string } | undefined;
+let negotiation: { id: Id; line: string; version: string; toolUpdates: boolean } | undefined;
 let initialized = false;
 let current: Session | undefined;
 let lastAttempt: { token: string; retryAt: number } | undefined;
@@ -152,12 +161,17 @@ class Session {
     if (this.phase === 'initializing') {
       if (!negotiation || method !== undefined || id !== negotiation.id || version !== negotiation.version) return this.disconnect();
       if (initialized) this.socket.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+      // The desktop session outlives ORE. A compatible server restart can
+      // change the available actions and schemas without a new client handshake.
+      if (initialized && negotiation.toolUpdates && response.toolUpdates) {
+        process.stdout.write('{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n');
+      }
       return this.ready();
     }
     if (id !== undefined && method === undefined) {
       this.pending.delete(id);
       if (this.opening?.id === id) {
-        if (version) negotiation = { ...this.opening, version };
+        if (version) negotiation = { ...this.opening, version, toolUpdates: response.toolUpdates };
         this.opening = undefined;
       }
     }

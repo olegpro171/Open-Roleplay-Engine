@@ -3,7 +3,8 @@ import type { ConnectionDiagnostic, RequestPreview } from '../shared/contracts.j
 import { z } from 'zod';
 import type { Store } from '../persistence/store.js';
 import type { ContextInspection, ContextJobDetails, ContextHistory } from '../shared/context.js';
-import { libraryKindSchema, type LibrarySnapshot, type UnchangedLibrary } from '../shared/library.js';
+import { libraryKindSchema } from '../shared/library.js';
+import { libraryNames, librarySection } from '../persistence/library-reads.js';
 import type { InspectorSavedRequest } from '../shared/request-history.js';
 import type { PinList } from '../shared/transcript.js';
 import { analyzePrompt } from './operator-inspection.js';
@@ -15,18 +16,13 @@ export const libraryFilter = detailInput.extend({
   id: identity.optional(), fields: z.array(identity).min(1).max(100).optional(),
 }).describe('Records return identifiers, names and revisions. Specify fields for selected properties or detail full for a complete record before update_record.');
 
-export function libraryResult(snapshot: LibrarySnapshot | UnchangedLibrary, name: string, input: Record<string, unknown>) {
-  const { revision } = snapshot;
-  if ('unchanged' in snapshot || name === 'list_chats') return { revision, chats: snapshot.chats };
-  if (name === 'list_library') {
-    return { revision, builtinPresetCatalog: snapshot.builtinPresetCatalog,
-      ...Object.fromEntries(libraryKindSchema.options.map(kind => [kind, snapshot[kind].map(({ id, name, revision }) => ({ id, name, revision }))])) };
-  }
+export function libraryResult(store: Store, name: string, input: Record<string, unknown>) {
+  const revision = store.libraryRevision();
+  if (name === 'list_chats') return { revision, chats: store.libraryUpdate(revision).chats };
+  if (name === 'list_library') return { revision, ...libraryNames(store.db) };
   const { kind, id, fields, detail } = libraryFilter.parse(input);
-  const items = snapshot[kind];
-  if (!Array.isArray(items)) return { revision, [kind]: !id ? items : items && Object.hasOwn(items, id) ? items[id] : null };
-  const selected = items.filter(item => !id || ('id' in item && item.id === id) || ('characterId' in item && item.characterId === id)
-    || ('bookId' in item && item.bookId === id));
+  const selected = librarySection(store, kind, id);
+  if (!Array.isArray(selected)) return { revision, [kind]: !id ? selected : Object.hasOwn(selected, id) ? selected[id] : null };
   const keys = fields ?? (detail === 'full' || !libraryKindSchema.safeParse(kind).success ? undefined
     : ['name', 'titleComment', 'hasApiKey', 'model', 'lorebookId']);
   return { revision, [kind]: !keys ? selected : selected.map(item =>
@@ -93,16 +89,19 @@ export function writeResult(store: Store, args: OperatorWrite, output: unknown, 
       'SELECT revision FROM library WHERE id=? UNION ALL SELECT revision FROM connections WHERE id=?').get(id, id)?.revision;
     return { id, libraryRevision: store.libraryRevision(), recordRevision, ...body };
   }
-  const created = ['create_chat', 'import_chat', 'import_branch', 'fork_branch', 'delete_branch'].includes(action);
+  if (action === 'create_chat') return body;
+  const created = ['import_chat', 'import_branch', 'fork_branch', 'delete_branch'].includes(action);
   const chatId = created ? id : args.chatId;
   if (!chatId || action === 'delete_chat') return body;
   // A manual command may replay a stored receipt after another write. Its
   // revision is the one committed with that response, even on a late retry.
   if (action === 'add_turn' || action === 'add_variant') return { chatId, chatRevision: body.revision, ...body };
   const chat = store.sqlite.prepare<[string], { revision: number }>('SELECT revision FROM chats WHERE id=?').get(chatId);
+  if (action === 'delete_branch') return { ...body, chatId, chatRevision: chat?.revision, deletedBranchId: args.chatId, remainingBranchId: chatId };
   if (!chat) return body;
   const header = { chatId, chatRevision: chat.revision };
-  if (['save_draft', 'save_regeneration_draft', 'save_author_note'].includes(action)) return { ...header, revision: body.revision };
+  if (action === 'save_draft') return { ...header, revision: body.revision, outcome: body.outcome };
+  if (['save_regeneration_draft', 'save_author_note'].includes(action)) return { ...header, revision: body.revision };
   if (action === 'edit_summary') return { ...header, ...body, summaryRevision: body.revision };
   if (id && ['select_variant', 'edit_turn', 'pin_turn'].includes(action)) {
     const part = store.sqlite.prepare<[string, string], { userRevision: number; assistantRevision: number; variantId: string | null }>(

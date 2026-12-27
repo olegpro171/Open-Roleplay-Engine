@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect } from 'vitest';
 import { defaultContextPreset } from '../../src/shared/context.js';
-import { operatorStatusSchema, standardOperatorPermissions } from '../../src/shared/operator.js';
+import { operatorStatusSchema, standardOperatorPermissions, type OperatorPermissions } from '../../src/shared/operator.js';
 import { compactPrompt } from './compact-prompt.js';
 import { startMockProvider } from './mock-provider.js';
 import { connectOperator } from './operator.js';
@@ -18,7 +18,8 @@ export async function fixture(memoryTurns = 0) {
   cleanup.push(async () => rmSync(folder, { recursive: true, force: true }));
   const mock = await startMockProvider();
   cleanup.push(() => mock.close());
-  const { app, store, coordinator } = await createStoryApp({ database: join(folder, 'story.sqlite') });
+  const database = join(folder, 'story.sqlite');
+  const { app, store, coordinator } = await createStoryApp({ database });
   cleanup.push(() => app.close());
   const host = { host: 'localhost', origin: 'http://localhost' };
   const owner = await app.inject({ method: 'POST', url: '/api/setup', headers: host, payload: { password: 'synthetic-owner-password' } });
@@ -43,10 +44,10 @@ export async function fixture(memoryTurns = 0) {
   }
 
   let settingsRevision = 0;
-  async function configure(api: boolean, enabled = true) {
+  async function configure(api: boolean, enabled = true, overrides: Partial<OperatorPermissions> = {}) {
     const response = await app.inject({
       method: 'PUT', url: '/api/application/operator', headers,
-      payload: { revision: settingsRevision, settings: { enabled, permissions: { ...standardOperatorPermissions, api } } },
+      payload: { revision: settingsRevision, settings: { enabled, permissions: { ...standardOperatorPermissions, api, ...overrides } } },
     });
     expect(response.statusCode, response.body).toBe(200);
     const status = operatorStatusSchema.parse(response.json());
@@ -61,5 +62,5 @@ export async function fixture(memoryTurns = 0) {
     return client;
   }
   const idle = () => expect.poll(() => coordinator.hasActiveWork()).toBe(false);
-  return { store, coordinator, mock, revision, connection, configure, connect, idle };
+  return { database, app, store, coordinator, mock, revision, connection, configure, connect, idle, headers };
 }

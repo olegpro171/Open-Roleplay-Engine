@@ -66,7 +66,7 @@ test('a read-only desktop agent discovers knowledge, follows search results to f
   expect(listing).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({
     name: 'ore_help', description: expect.stringMatching(/search.*topic.*fact/i),
     inputSchema: expect.objectContaining({ properties: {
-      action: expect.anything(), kind: expect.anything(), list: expect.anything(),
+      action: expect.anything(), kind: expect.anything(), list: expect.anything(), check: expect.anything(),
       search: expect.anything(), topic: expect.anything(), fact: expect.anything(),
     } }),
   })]) });
@@ -109,6 +109,68 @@ test('a read-only desktop agent discovers knowledge, follows search results to f
   expect(await help({ fact: 'no.such.fact' })).toMatchObject({ isError: true, value: { code: 'unknown_fact' } });
   expect(await help({ action: 'unknown' })).toMatchObject({ isError: true, value: { code: 'unknown_action' } });
   expect((await status()).history).toEqual([]);
+});
+
+test('every named action advertises structured inputs and retry behavior, including destructive commands', async () => {
+  const { call, rpc } = await connect({ edit: false });
+  const { tools } = z.object({ tools: z.record(z.string(), z.array(z.string())) }).parse((await call('ore_help', {})).value);
+  const discovery = z.object({ tools: z.array(z.object({ name: z.string(), inputSchema: z.unknown() })) })
+    .parse(await rpc('tools/list', {}));
+  expect(tools.ore_read).toContain('chat_deletion_impact');
+  for (const [tool, actions] of Object.entries(tools)) {
+    expect(discovery.tools.find(item => item.name === tool)?.inputSchema, tool)
+      .toMatchObject({ properties: { action: { enum: actions } } });
+    for (const action of actions) {
+      const result = await call('ore_help', { action });
+      expect(result.isError, action).not.toBe(true);
+      expect(result.value, action).toMatchObject({ action, tool, input: expect.any(Object), retry: expect.any(String) });
+    }
+  }
+  const remove = await call('ore_help', { action: 'delete_turn' });
+  expect(remove.value).toMatchObject({ input: { required: ['revision'], properties: { memoryImpactToken: { type: 'string' } } } });
+  expect((await call('ore_help', { action: 'delete_chat' })).value).toMatchObject({
+    reviewAction: 'chat_deletion_impact', requiredArguments: ['chatId'], optionalArguments: ['expectedGroupId'],
+    input: { required: expect.arrayContaining(['revision', 'token']) },
+  });
+  const parameters = { type: 'object', properties: {
+    temperature: { minimum: 0, maximum: 2 }, top_p: { minimum: 0, maximum: 1 }, stop: expect.any(Object),
+  } };
+  for (const action of ['patch_record', 'create_record', 'update_record']) {
+    const field = action === 'patch_record' ? 'changes' : 'data';
+    const help = await call('ore_help', { action, kind: 'connections' });
+    expect(help.value).toMatchObject({ input: { properties: { [field]: { properties: { customParameters: parameters } } } } });
+  }
+  const help = await call('ore_help', { action: 'diagnose' });
+  const { oneOf } = z.object({ input: z.object({ oneOf: z.array(z.unknown()).length(2) }) }).parse(help.value).input;
+  for (const choice of oneOf) expect(choice).toMatchObject({ properties: { connection: { properties: { customParameters: parameters } } } });
+  expect((await status()).history).toEqual([]);
+});
+
+test('permission checks distinguish repair choices and indirect removals without running or logging commands', async () => {
+  const { call } = await connect();
+  const help = async (action: string, check?: object) => (await call('ore_help', { action, check })).value;
+  const repair = { id: randomUUID(), input: { requestId: randomUUID(), revision: 0, action: 'close' } };
+  expect(await help('repair_action')).toMatchObject({ requiredPermissions: ['edit'], conditionalPermissions: [{ permission: 'api' }] });
+  expect(await help('repair_action', repair)).toMatchObject({ permissionCheck: { allowed: true, missing: [] } });
+  expect(await help('repair_action', { ...repair, input: { ...repair.input, action: 'regenerate' } }))
+    .toMatchObject({ permissionCheck: { allowed: false, missing: ['api'] } });
+  for (const action of ['resolve_refusals', 'import_summaries']) {
+    expect(await help(action)).toMatchObject({ requiredPermissions: ['edit'], conditionalPermissions: [{ permission: 'delete' }] });
+  }
+  const update = { id: 'default', input: { kind: 'prompts', revision: 0, data: { name: 'New', blocks: [] } } };
+  expect(await help('update_record', update)).toMatchObject({ permissionCheck: { allowed: false, missing: ['delete'] } });
+  const proposed = { input: { kind: 'connections', revision: 0, data: { name: 'Mock', endpoint: 'https://example.invalid/v1',
+    model: 'mock', contextWindow: 8000, maxOutputTokens: 512, customParameters: {} }, apiKey: 'synthetic-secret' } };
+  const result = await help('create_record', proposed);
+  expect(result).toMatchObject({ permissionCheck: { allowed: false, missing: ['connections'] } });
+  expect(JSON.stringify(result)).not.toContain('synthetic-secret');
+  expect((await status()).history).toEqual([]);
+  expect((await call('ore_read', { action: 'list_library' })).value).toMatchObject({ connections: [] });
+  expect(await call('ore_edit', { action: 'update_record', ...update })).toMatchObject({ isError: true, value: { missing: ['delete'] } });
+  await configure({ edit: false });
+  const denied = await call('ore_edit', { action: 'update_record', ...update, id: randomUUID() });
+  expect(denied).toMatchObject({ isError: true, value: { code: 'permission_denied', missing: ['edit'] } });
+  expect((await status()).history[0]).toMatchObject({ action: 'update_record', outcome: 'denied' });
 });
 
 test('only local owners can enable the connector, and revocation blocks existing and newly launched clients', async () => {
@@ -169,12 +231,16 @@ test('two open desktop clients can read the same story across ORE restarts witho
   const story = await read(first);
   expect(story.value).toMatchObject({ totalTurns: 1, page: { turns: [{ assistant: { text: 'Fog.' } }] } });
   expect(await read(second)).toEqual(story);
+  const tools = await first.rpc('tools/list', {});
+  expect([first.toolUpdates, second.toolUpdates]).toEqual([0, 0]);
   for (let restart = 0; restart < 2; restart++) {
     const { token } = endpoint();
     await app.close();
     ({ app } = await createApp({ database, databaseMustExist: true }));
     expect(endpoint().token).not.toBe(token);
     expect(await Promise.all([read(first), read(second)])).toEqual([story, story]);
+    expect([first.toolUpdates, second.toolUpdates]).toEqual([restart + 1, restart + 1]);
+    expect(await first.rpc('tools/list', {})).toEqual(tools);
   }
 });
 
@@ -241,14 +307,18 @@ test('the operator imports a story, finds and edits a turn, forks it and exports
   expect(exported.value).toMatchObject({ text: expect.stringContaining('Rain.') });
   const remove = { action: 'delete_branch', chatId: branch, input: { revision: branchRevision } };
   expect(await call('ore_delete', remove)).toMatchObject({ isError: true, value: { missing: ['delete'] } });
+  const review = await call('ore_read', { ...remove, action: 'branch_deletion_impact' });
+  const { token } = z.object({ token: z.string() }).parse(review.value);
   await configure({ delete: true });
-  expect((await call('ore_delete', remove)).isError).toBe(false);
+  expect(await call('ore_delete', remove)).toMatchObject({ isError: true, value: { code: 'invalid_input' } });
+  expect(await call('ore_delete', { ...remove, input: { ...remove.input, token } }))
+    .toMatchObject({ isError: false, value: { deletedBranchId: branch, remainingBranchId: chatId, id: chatId, chatId } });
   expect((await call('ore_read', { action: 'list_chats' })).value).toMatchObject({ chats: [{ id: chatId, turnCount: 2 }] });
 });
 
 test('expectedGroupId guards manual writes, replays and deletions and rejects unrelated actions', async () => {
   const { call } = await connect({ delete: true });
-  const create = { action: 'create_chat', input: { title: 'Harbor', characterId: null, personaId: null } };
+  const create = { action: 'create_chat', input: { requestId: randomUUID(), title: 'Harbor', characterId: null, personaId: null } };
   const { id: chatId } = identity.parse((await call('ore_edit', create)).value);
   const { groupId, revision: before } = revision.extend({ groupId: z.string() })
     .parse((await call('ore_read', { action: 'overview', chatId })).value);
@@ -272,6 +342,80 @@ test('expectedGroupId guards manual writes, replays and deletions and rejects un
   expect(await story()).toMatchObject({ revision: after, totalTurns: 1, latestTurn: { id: turnId } });
   expect((await call('ore_delete', remove)).isError).toBe(false);
   expect(await story()).toMatchObject({ totalTurns: 0 });
+});
+
+test('conflicting targets cannot select a sibling branch or turn one record read into a collection read', async () => {
+  const { call } = await connect({ delete: true });
+  const create = await call('ore_edit', { action: 'import_chat', input: { requestId: randomUUID(), title: 'Harbor',
+    turns: [{ user: 'A lantern.', assistant: 'Fog gathers.', complete: true }] } });
+  const chatId = identity.parse(create.value).id;
+  const { groupId, revision: before } = revision.extend({ groupId: z.string() })
+    .parse((await call('ore_read', { action: 'overview', chatId })).value);
+  const copy = await call('ore_edit', { action: 'fork_branch', chatId, input: { revision: before, requestId: randomUUID(), name: 'Other ending' } });
+  const alternate = identity.parse(copy.value).id;
+  const invalid = { isError: true, value: { code: 'invalid_input' } };
+  const list = async () => (await call('ore_read', { action: 'list_chats' })).value;
+  const both = await list();
+  const review = await call('ore_read', { action: 'branch_deletion_impact', chatId, input: { revision: before } });
+  const { token } = z.object({ token: z.string() }).parse(review.value);
+  const remove = { action: 'delete_branch', chatId, expectedGroupId: groupId, input: { revision: before, token } };
+  expect(await call('ore_delete', { ...remove, id: alternate })).toMatchObject(invalid);
+  expect(await call('ore_delete', { ...remove, input: { ...remove.input, id: alternate } })).toMatchObject(invalid);
+  expect(await call('ore_delete', { ...remove, chatId: alternate })).toMatchObject({ isError: true, value: { code: 'deletion_review_changed' } });
+  const save = await call('ore_edit', { action: 'save_draft', chatId, input: {
+    baseRevision: 0, text: 'Unsent ending', edit: { editorId: randomUUID(), sequence: 1 },
+  } });
+  expect(save.isError).toBe(false);
+  expect(await call('ore_delete', remove)).toMatchObject({ isError: true, value: { code: 'deletion_review_changed' } });
+  const next = await call('ore_read', { action: 'branch_deletion_impact', chatId, input: { revision: before } });
+  expect(next.value).toMatchObject({ deletedBranchId: chatId, remainingBranchId: alternate, turnCount: 1,
+    draft: { revision: 1, hasText: true }, regenerationDraft: { hasText: false } });
+  expect(JSON.stringify(next)).not.toContain('Unsent ending');
+  const { latestTurnId, token: current } = z.object({ latestTurnId: z.uuid(), token: z.string() }).parse(next.value);
+  const regeneration = await call('ore_edit', { action: 'save_regeneration_draft', chatId, input: {
+    baseRevision: 0, turnId: latestTurnId, text: 'Keep this, too.',
+  } });
+  expect(regeneration.isError).toBe(false);
+  expect(await call('ore_delete', { ...remove, input: { revision: before, token: current } }))
+    .toMatchObject({ isError: true, value: { code: 'deletion_review_changed' } });
+  expect(await list()).toEqual(both);
+  const input = { kind: 'prompts', fields: ['blocks'] };
+  const misdirected = await call('ore_read', { action: 'library', id: 'default', input });
+  expect(misdirected).toMatchObject(invalid);
+  expect(misdirected.value).not.toHaveProperty('prompts');
+  expect((await call('ore_read', { action: 'library', input: { ...input, id: 'default' } })).value)
+    .toMatchObject({ prompts: [{ id: 'default', blocks: expect.any(Array) }] });
+  expect(await call('ore_read', { action: 'list_library', input: { id: 'default' } })).toMatchObject(invalid);
+});
+
+test('MCP draft replacement protects newer browser text and distinguishes replays from superseded sequences', async () => {
+  const { call } = await connect();
+  const created = await call('ore_edit', { action: 'import_chat', input: { requestId: randomUUID(), title: 'Harbor',
+    turns: [{ user: 'A lantern.', assistant: 'Fog gathers.', complete: true }] } });
+  const chatId = identity.parse(created.value).id;
+  const save = (input: object) => call('ore_edit', { action: 'save_draft', chatId, input });
+  const draft = async () => (await call('ore_read', { action: 'draft', chatId })).value;
+  const edit = { editorId: randomUUID(), sequence: 2 };
+  const first = { edit, baseRevision: 0, text: 'I signal.' };
+  const applied = await save(first);
+  const replay = await save(first);
+  const old = await save({ ...first, edit: { ...edit, sequence: 1 }, baseRevision: 1, text: 'Late save' });
+  expect(old).toMatchObject({ isError: true, value: { code: 'draft_superseded' } });
+  expect((await status()).history.slice(0, 3)).toMatchObject([
+    { action: 'save_draft', outcome: 'failed' }, { action: 'save_draft', outcome: 'ok' }, { action: 'save_draft', outcome: 'ok' },
+  ]);
+  expect(await draft()).toMatchObject({ text: first.text, revision: 1 });
+  const browser = { baseRevision: 0, edit: { editorId: randomUUID(), sequence: 1 }, text: 'I lower the lantern.' };
+  const response = await app.inject({ method: 'PUT', url: '/api/chats/' + chatId + '/draft', headers, payload: browser });
+  expect(response.statusCode).toBe(200);
+  expect(response.json()).toMatchObject({ revision: 2, text: browser.text });
+  expect(await save(first)).toMatchObject({ isError: true, value: { code: 'draft_changed' } });
+  expect(await save({ ...first, baseRevision: null })).toMatchObject({ isError: true, value: { code: 'invalid_input' } });
+  expect(await draft()).toMatchObject({ revision: 2, text: browser.text });
+  expect(applied.value).toMatchObject({ revision: 1, outcome: 'applied' });
+  expect(replay.value).toMatchObject({ revision: 1, outcome: 'already_saved' });
+  expect(old.value).toMatchObject({ revision: 1, outcome: 'superseded' });
+  expect(JSON.stringify([applied, replay, old])).not.toContain(first.text);
 });
 
 test('Connection writes, ordinary preferences and phone security use separate live permissions', async () => {
@@ -417,6 +561,8 @@ test('a read-only agent can review extraction from a saved card before an idempo
   await configure({ edit: true });
   const result = await call('ore_edit', commit);
   const { bookId } = z.object({ bookId: z.string() }).parse(result.value);
+  expect((await call('ore_read', { action: 'request_status', input: { requestId: commit.input.requestId } })).value)
+    .toMatchObject({ matches: [{ kind: 'library', status: 'succeeded', bookId }] });
   const after = await rev();
   expect((await call('ore_edit', commit)).value).toEqual(result.value);
   expect((await call('ore_read', read)).value).toMatchObject({ revision: after, book: null, linkedBookId: bookId });
@@ -436,9 +582,22 @@ test('large results page without another command, and a wipe invalidates old cur
   const first = await call('ore_read', { action: 'library', input: { kind: 'personas', id, detail: 'full' } });
   const { cursor, nextOffset, chunk } = z.object({ cursor: z.string(), nextOffset: z.number(), chunk: z.string() }).parse(first.value);
   const more = { cursor, offset: nextOffset };
+  const another = await call('ore_read', { action: 'library', input: { kind: 'personas', id, fields: ['description'] } });
+  const other = z.object({ cursor: z.string(), nextOffset: z.number() }).parse(another.value);
+  expect(other.cursor).not.toBe(cursor);
   const second = await call('ore_read_more', more);
   const rest = z.object({ chunk: z.string(), nextOffset: z.null() }).parse(second.value);
   expect(JSON.parse(chunk + rest.chunk)).toMatchObject({ personas: [{ id, description: text }] });
+  const otherMore = { cursor: other.cursor, offset: other.nextOffset };
+  expect((await call('ore_read_more', otherMore)).value).toMatchObject({ nextOffset: null });
+  const outsider = await connect({ delete: true });
+  expect(await outsider.call('ore_read_more', more)).toMatchObject({ isError: true, value: { code: 'expired_cursor' } });
+  for (let i = 0; i < 3; i++) {
+    const large = await call('ore_read', { action: 'library', input: { kind: 'personas', id, detail: 'full' } });
+    expect(large.value).toMatchObject({ cursor: expect.any(String) });
+  }
+  expect(await call('ore_read_more', more)).toMatchObject({ isError: true, value: { code: 'expired_cursor' } });
+  expect((await call('ore_read_more', otherMore)).value).toMatchObject({ nextOffset: null });
   expect(await call('ore_read', { action: 'wipe_preview' })).toMatchObject({ isError: true, value: { missing: ['wipe'] } });
   await configure({ delete: true, wipe: true });
   const review = await call('ore_read', { action: 'wipe_preview' });
@@ -446,9 +605,12 @@ test('large results page without another command, and a wipe invalidates old cur
   const wipe = { action: 'wipe', input: { ...tokens, requestId: randomUUID(), overwrite: true } };
   const result = await call('ore_delete', wipe);
   const { epoch } = z.object({ epoch: z.string(), kind: z.literal('wipe') }).parse(result.value);
+  expect((await call('ore_read', { action: 'request_status', input: { requestId: wipe.input.requestId } })).value)
+    .toMatchObject({ matches: [{ kind: 'wipe', status: 'succeeded', epoch }] });
   expect((await call('ore_read_more', more)).isError).toBe(true);
+  expect((await call('ore_read_more', otherMore)).isError).toBe(true);
   expect((await call('ore_read', { action: 'list_library' })).value).toMatchObject({ personas: [] });
-  const create = { action: 'create_chat', input: { title: 'After', characterId: null, personaId: null } };
+  const create = { action: 'create_chat', input: { requestId: randomUUID(), title: 'After', characterId: null, personaId: null } };
   expect(await call('ore_edit', create)).toMatchObject({ isError: true, value: { code: 'dataset_changed' } });
   expect((await call('ore_edit', { ...create, epoch })).value).toMatchObject({ id: expect.any(String) });
 });

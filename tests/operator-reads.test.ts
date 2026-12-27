@@ -136,7 +136,9 @@ test('knowledge lookup leaves story and lorebook searches in the language of the
   const knowledge = await client.call('ore_help', { search: 'Lorebooks' });
   expect(knowledge.value).toMatchObject({ results: expect.arrayContaining([expect.objectContaining({ topic: 'lorebooks' })]) });
   expect((await read('search', { query })).value).toMatchObject({ total: 1, hits: [{ match: query, part: 'user' }] });
-  expect((await read('search_library', { query, kind: 'lorebooks' })).value).toMatchObject({
+  const input = { query, kind: 'lorebooks' };
+  expect(await read('search_library', input)).toMatchObject({ isError: true, value: { code: 'invalid_input', argument: 'chatId' } });
+  expect((await client.call('ore_read', { action: 'search_library', input })).value).toMatchObject({
     total: 1, hits: [{ id, field: 'keys.0', excerpt: query }],
   });
 });

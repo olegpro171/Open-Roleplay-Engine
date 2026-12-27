@@ -5,6 +5,7 @@ import type { Store } from '../persistence/store.js';
 import { revisionSchema } from '../shared/contracts.js';
 import { transcriptInitialSize, transcriptQuerySchema, transcriptWindowLimit } from '../shared/transcript.js';
 import type { Action } from './operator-actions.js';
+import * as commands from './command-schemas.js';
 import { textChanges } from './operator-diff.js';
 
 const identity = z.string().min(1).max(100);
@@ -45,6 +46,11 @@ export const readActions: Record<string, Action> = {
   story: read(z.union([story, transcriptQuerySchema.safeExtend({ detail: full })])),
   memory: read(z.union([memory, z.strictObject({ detail: full })])),
   overview: read(overview),
+  chat_deletion_impact: read(commands.chatDeletionReview),
+  branch_deletion_impact: read(commands.revisionCommand),
+  summary_deletion_impact: read(commands.summaryCommand, true),
+  refusal_deletion_impact: read(commands.refusalTargets),
+  clear_memory_impact: read(commands.revisionCommand),
   get_summary: read(summary, true),
   summary_versions: read(versions, true),
   compare_summaries: read(compare, true),
@@ -55,9 +61,22 @@ export const readActions: Record<string, Action> = {
 export function executeRead(store: Store, action: string, args: { chatId?: string; id?: string; input: Record<string, unknown> }) {
   const { input } = args;
   const chatId = identity.parse(args.chatId);
+  if (action === 'chat_deletion_impact') return store.reviewChatDeletion(chatId, commands.chatDeletionReview.parse(input));
   return store.sqlite.transaction(() => {
     const revision = branchRevision(store, chatId, revisionSchema.optional().parse(input.revision));
     const header = { id: chatId, revision };
+    if (action === 'branch_deletion_impact') return store.reviewBranchDeletion(chatId, revision);
+    if (action === 'clear_memory_impact') return store.contexts.reviewClearMemory(chatId, revision);
+    if (action === 'summary_deletion_impact') {
+      const { summaryRevision } = commands.summaryCommand.parse(input);
+      return store.contexts.reviewSummaryDeletion(chatId, revision, {
+        kind: 'summary', ref: { id: z.uuid().parse(args.id), revision: summaryRevision },
+      });
+    }
+    if (action === 'refusal_deletion_impact') {
+      const { filterVersion, summaries } = commands.refusalTargets.parse(input);
+      return store.contexts.reviewSummaryDeletion(chatId, revision, { kind: 'refusals', filterVersion, refs: summaries });
+    }
     if (action === 'story') {
       const query = story.parse(input);
       const limit = query.limit ?? (query.fromTurn && query.toTurn ? transcriptWindowLimit : transcriptInitialSize);

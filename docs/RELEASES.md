@@ -97,6 +97,8 @@ The pinned [Node 24 platform contract](https://github.com/nodejs/node/blob/v24.1
 
 If ORE restarts while the conversation stays open, the next request reconnects once ORE is running with access enabled. Requests made while offline are never queued for later execution. If a call lost its reply, check the saved branch or operation before retrying. A generation may already have started. If the desktop client has already lost its stdio transport (`Transport closed`), it must launch the updated bridge once. Restarting ORE alone cannot revive a terminated bridge.
 
+After a negotiated reconnect, the updated bridge signals `notifications/tools/list_changed` when both servers advertise tool updates. A client can refresh its action list and argument schemas with `tools/list`. If the client still displays an older list than `ore_help`, relaunch the bridge and refresh discovery. An already running copy of an older bridge keeps its original behavior.
+
 <!-- ore:end -->
 
 The link uses the desktop app’s [local plugin link format](https://learn.chatgpt.com/docs/app/commands). If the link does not open the plugin, expand **Manual setup**. In a desktop client with [local MCP support](https://learn.chatgpt.com/docs/extend/mcp?surface=app), add a STDIO server named `ore`, copy the command and argument into their separate fields, save and restart the client. Repeat setup if moving the installation changes those paths. Client policies and confirmation prompts still apply. No public URL or tunnel is needed.

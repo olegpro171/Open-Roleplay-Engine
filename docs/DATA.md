@@ -32,6 +32,16 @@ Clients can supply supported import content directly. The connector does not ope
 
 <!-- ore:end -->
 
+<!-- ore:fact operator.recovery -->
+
+MCP requires a client UUID in `input.requestId` for `create_chat` and for `diagnose` with action `test`. A chat and its receipt commit together. An identical retry returns the original identity and creation revision, even if the chat was later edited or deleted. ORE reserves a paid test before dispatch. Repeating the identical command can recover its saved result or failure. A running or interrupted test cannot be dispatched again with the same ID. An interruption may have incurred a charge. Model discovery and diagnostic `check` contact the provider on every call.
+
+After a lost reply, `ore_read` action `request_status` looks up the original request ID without starting work. It reports matching receipts and operation IDs across command families. Supply `input.jobId` as well to check a repair action on that job. A lookup omits command bodies, story text, provider replies and keys. An empty result cannot establish that a request never ran. Deleting the underlying operation may also delete its receipt. Check the action's retry rules in `ore_help`. Never use a new ID to resolve an uncertain paid request.
+
+Chat creation and diagnostic receipts are local to the dataset. A successful test retains its credential-free request, reply and available usage for exact replay. A failure retains the public diagnostic. These receipts stay out of portable backups and are removed by a wipe.
+
+<!-- ore:end -->
+
 ## Content backups
 
 ### Save and inspect
@@ -40,7 +50,7 @@ Clients can supply supported import content directly. The connector does not ope
 
 Use **Settings → Data → Data backup** to save a consistent SQLite snapshot, including committed WAL pages, pictures and saved model keys. ORE encrypts the whole portable snapshot. Keep a nonempty password separately. A blank password deters generic key scanners and allows anyone with the file to open it. The browser reports download completion. [Protected portable files](#protected-portable-files)
 
-The artifact excludes owner password hashes, login sessions, process ownership, library command receipts, branch creation and transcript import receipts, and data-management command receipts. Removed data is securely deleted from the private snapshot and its pages are rebuilt before download. Runtime state is never removed from the live database by exporting.
+The artifact excludes owner password hashes, login sessions, process ownership, library command receipts, branch and transcript import receipts, local [operator receipts](#local-operator-access) and data-management command receipts. Removed data is securely deleted from the private snapshot and its pages are rebuilt before download. Runtime state is never removed from the live database by exporting.
 
 <!-- ore:end -->
 

@@ -9,6 +9,7 @@ import { t, message as msg, useLocale, locale, currentPack } from '../../localiz
 import { libraryLabel } from '../../localization/localization-labels';
 import { sortLibraryItems } from '../../workspace/library/library-sorting';
 import { chatGroupId, preferredBranch } from '../../workspace/chat-selection';
+import { useChatDeletion } from '../../workspace/useChatDeletion';
 import { ActivityTime } from '../../ui/ActivityTime';
 import { newId } from '../../platform/uuid';
 import { Icon } from '../../ui/Icon';
@@ -78,7 +79,7 @@ export function LibraryChats({ library, browse, busy, run, currentBranchId, bran
   openChat: (id: string) => void;
 }) {
   useLocale();
-  const confirmAction = useConfirmation();
+  const reviewDeletion = useChatDeletion(run);
   const pictureIndex = usePictures(library);
   const { sort, query } = browse;
   const displayLanguage = currentPack();
@@ -127,16 +128,8 @@ export function LibraryChats({ library, browse, busy, run, currentBranchId, bran
             <span className="chat-card-activity">{t('libraries.chat_no_messages')}</span>}
         <div className="chat-card-actions">
           <ActionMenu label={t('libraries.actions_for', { name: branch.title })} disabled={busy || running} revision={branch.revision}>
-            <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog" onClick={() => {
-              confirmAction({
-                confirmOnEnter: true, title: msg('libraries.delete_chat'),
-                message: msg(branches.length > 1 ? 'branches.delete_chat' : 'libraries.delete_and_all_its_turns_and_requests', { title: branch.title }),
-                actionLabel: msg('libraries.delete_chat_2'),
-                onConfirm: () => { void run(() => api(`/chats/${branch.id}`, 'DELETE', {
-                  revision: branch.revision, branches: branches.map(({ id, revision }) => ({ id, revision })),
-                })); },
-              });
-            }}><Icon name="TrashOutline" />{t('libraries.delete_chat_2')}</button>
+            <button type="button" className="secondary" role="menuitem" tabIndex={-1} aria-haspopup="dialog"
+              onClick={() => void reviewDeletion({ kind: 'chat', branch, branches })}><Icon name="TrashOutline" />{t('libraries.delete_chat_2')}</button>
           </ActionMenu>
         </div>
       </article>;

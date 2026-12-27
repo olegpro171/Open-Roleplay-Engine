@@ -1,14 +1,19 @@
 import { message } from '../shared/localization.js';
 import { AppError } from './errors.js';
 import { latestApproved, summaryDependencies } from './context-corrections.js';
-import { refKey, type ContextState, type SummaryRef } from '../shared/context.js';
+import { refKey, type ContextState, type SummaryNode, type SummaryRef } from '../shared/context.js';
+
+// Computing a cascade needs provenance, never the saved prose. The browser
+// can retain complete nodes while server reviews read only metadata.
+type Metadata = Omit<SummaryNode, 'text'>;
+type State<T extends Metadata> = Omit<ContextState, 'summaries'> & { summaries: T[] };
 
 /** Delete whole identities, including consumers of any of their saved versions. */
-export function summaryDeletion(state: ContextState, turnIds: string[], ref: SummaryRef) {
+export function summaryDeletion<T extends Metadata>(state: State<T>, turnIds: string[], ref: SummaryRef) {
   return summariesDeletion(state, turnIds, [ref]);
 }
 
-function assertCurrentSummaryRefs(state: ContextState, refs: SummaryRef[]) {
+function assertCurrentSummaryRefs(state: State<Metadata>, refs: SummaryRef[]) {
   const latest = new Map(latestApproved(state).map(node => [node.id, node]));
   for (const ref of refs) {
     const current = latest.get(ref.id);
@@ -18,7 +23,7 @@ function assertCurrentSummaryRefs(state: ContextState, refs: SummaryRef[]) {
   }
 }
 
-export function summariesDeletion(state: ContextState, turnIds: string[], refs: SummaryRef[]) {
+export function summariesDeletion<T extends Metadata>(state: State<T>, turnIds: string[], refs: SummaryRef[]) {
   assertCurrentSummaryRefs(state, refs);
   const consumers = new Map<string, Set<string>>();
   for (const node of state.summaries) {
@@ -57,7 +62,7 @@ export function summariesDeletion(state: ContextState, turnIds: string[], refs: 
     }
   }
   const deleted = state.summaries.filter(node => deletedIds.has(node.id));
-  const after: ContextState = {
+  const after: State<T> = {
     revision: state.revision + 1, selected, archivedTurnIds,
     summaries: state.summaries.filter(node => !deletedIds.has(node.id)),
   };
@@ -65,7 +70,7 @@ export function summariesDeletion(state: ContextState, turnIds: string[], refs: 
 }
 
 /** A chronological suffix across every layer, including parents crossing its start. */
-export function summarySuffixDeletion(state: ContextState, turnIds: string[], refs: SummaryRef[]) {
+export function summarySuffixDeletion<T extends Metadata>(state: State<T>, turnIds: string[], refs: SummaryRef[]) {
   assertCurrentSummaryRefs(state, refs);
   const positions = new Map(turnIds.map((id, index) => [id, index]));
   const targets = new Set(refs.map(refKey));

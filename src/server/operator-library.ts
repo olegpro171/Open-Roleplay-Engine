@@ -6,6 +6,7 @@ import { connections, library } from '../persistence/schema.js';
 import type { Store } from '../persistence/store.js';
 import { contextPresetSchema } from '../shared/context.js';
 import { connectionRecordSchema, revisionSchema } from '../shared/contracts.js';
+import { removedParameterNamesSchema } from '../shared/connection-parameters.js';
 import {
   libraryApiKeySchema, libraryCharacterSchema, libraryCommandSchema, libraryPersonaSchema, librarySaveRequestLimit, promptBlockSchema, promptSchema,
   readCharacterAlternateGreetings, type LibraryKind, type PromptBlock,
@@ -61,7 +62,12 @@ export const patchRecord = z.discriminatedUnion('kind', [
   z.strictObject({ ...patchBase, kind: z.literal('prompts'), changes: z.strictObject(promptSchema.shape).omit({ blocks: true }).partial() }),
   z.strictObject({ ...patchBase, kind: z.literal('lorebooks'), changes: z.strictObject(lorebookSchema.shape).omit({ entries: true, source: true }).partial() }),
   z.strictObject({ ...patchBase, kind: z.literal('contexts'), changes: contextChanges, memoryImpactToken: memoryImpactTokenSchema.optional() }),
-  z.strictObject({ ...patchBase, kind: z.literal('connections'), changes: connectionChanges, apiKey: libraryApiKeySchema }),
+  z.strictObject({
+    ...patchBase, kind: z.literal('connections'), changes: connectionChanges, apiKey: libraryApiKeySchema,
+    removeCustomParameters: removedParameterNamesSchema.optional(),
+  }).refine(patch => !patch.removeCustomParameters?.some(key => Object.hasOwn(patch.changes.customParameters ?? {}, key)), {
+    path: ['removeCustomParameters'], message: 'A parameter cannot be set and removed in the same patch.',
+  }),
 ]);
 
 function action(method: Action['method'], input: z.ZodType): Action {
@@ -173,15 +179,30 @@ export function executeLibrary(store: Store, name: string, args: Arguments) {
 
     if (name === 'patch_record') {
       const patch = patchRecord.parse(input);
-      const data = { ...recordData(store, patch.kind, id), ...patch.changes };
+      const saved = recordData(store, patch.kind, id);
+      if (patch.kind === 'prompts') {
+        const prompt = promptSchema.parse(saved);
+        const changes = patch.changes;
+        return save(patch.kind, patch.revision, {
+          ...prompt, ...changes,
+          ...(changes.regenerationInstructions && {
+            regenerationInstructions: { ...prompt.regenerationInstructions, ...changes.regenerationInstructions },
+          }),
+        });
+      }
       if (patch.kind === 'connections') {
+        const current = connectionRecordSchema.parse(saved);
+        const customParameters = { ...current.customParameters, ...patch.changes.customParameters };
+        for (const key of patch.removeCustomParameters ?? []) delete customParameters[key];
+        const data = { ...current, ...patch.changes, customParameters };
         if ('reasoningReport' in data && (!data.reasoningReport || data.reasoningReport.accountId !== data.chatgptAccountId
           || data.reasoningReport.model !== data.model)) delete data.reasoningReport;
         if ('pricing' in data && data.pricing === null) delete data.pricing;
         if ('modelWindowReport' in data && data.modelWindowReport === null) delete data.modelWindowReport;
         return save(patch.kind, patch.revision, data, { apiKey: patch.apiKey });
       }
-      return save(patch.kind, patch.revision, data, patch.kind === 'contexts' ? { memoryImpactToken: patch.memoryImpactToken } : undefined);
+      return save(patch.kind, patch.revision, { ...saved, ...patch.changes },
+        patch.kind === 'contexts' ? { memoryImpactToken: patch.memoryImpactToken } : undefined);
     }
 
     if (name === 'list_lorebook_entries' || name.endsWith('_lorebook_entry')) {

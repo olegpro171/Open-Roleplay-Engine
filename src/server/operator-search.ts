@@ -6,7 +6,8 @@ import type { Store } from '../persistence/store.js';
 import { filteredSearchSchema, type BranchSearchPage } from '../shared/branch-search.js';
 import { generationIdentitySchema as identity } from '../shared/contracts.js';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions.js';
-import { readCharacterAlternateGreetings, type LibrarySnapshot } from '../shared/library.js';
+import { readCharacterAlternateGreetings } from '../shared/library.js';
+import { recordsByKind } from '../persistence/library-reads.js';
 import { message } from '../shared/localization.js';
 import type { BranchRegexSearch } from './branch-search-work.js';
 
@@ -67,19 +68,19 @@ export const librarySearch = z.strictObject({
   kind: z.enum(['characters', 'lorebooks']).optional(), id: identity.optional(),
   offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(100).default(20),
 });
-export function searchLibrary(snapshot: LibrarySnapshot, input: unknown) {
+export function searchLibrary(store: Store, input: unknown) {
   const { query, kind, id, matchCase, offset, limit } = librarySearch.parse(input);
+  const snapshot = recordsByKind(store.db, kind ? [kind] : ['characters', 'lorebooks'], id);
   const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), matchCase ? 'u' : 'iu');
-  const hits: { kind: string; id: string; name: string; entryId?: string; field: string; excerpt: string }[] = [];
+  const hits: { kind: string; id: string; name: string; entryId?: string; position?: number; field: string; excerpt: string }[] = [];
   let total = 0;
-  function check(kind: string, id: string, name: string, field: string, text?: string, entryId?: string) {
+  function check(kind: string, id: string, name: string, field: string, text?: string, entryId?: string, position?: number) {
     if (!text) return;
     const match = pattern.exec(text);
     if (!match || total++ < offset || hits.length === limit) return;
-    hits.push({ kind, id, name, entryId, field, excerpt: text.slice(Math.max(0, match.index - 65), match.index + match[0].length + 85) });
+    hits.push({ kind, id, name, entryId, position, field, excerpt: text.slice(Math.max(0, match.index - 65), match.index + match[0].length + 85) });
   }
-  if (kind !== 'lorebooks') for (const card of snapshot.characters) {
-    if (id && id !== card.id) continue;
+  for (const card of snapshot.characters) {
     for (const field of ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example'] as const) {
       check('characters', card.id, card.name, field, card[field]);
     }
@@ -88,12 +89,12 @@ export function searchLibrary(snapshot: LibrarySnapshot, input: unknown) {
       if (instruction.success) check('characters', card.id, card.name, field, instruction.data);
     }
     const greetings = readCharacterAlternateGreetings(card);
-    if (greetings.success) greetings.data.forEach((text, index) => check('characters', card.id, card.name, 'alternate_greetings.' + index, text));
+    if (greetings.success) greetings.data.forEach((text, index) =>
+      check('characters', card.id, card.name, 'alternate_greetings.' + index, text, undefined, index + 1));
     const depth = readCharacterDepthPrompt(card);
     if (depth.success) check('characters', card.id, card.name, 'depth_prompt', depth.data.prompt);
   }
-  if (kind !== 'characters') for (const book of snapshot.lorebooks) {
-    if (id && id !== book.id) continue;
+  for (const book of snapshot.lorebooks) {
     for (const field of ['name', 'description'] as const) check('lorebooks', book.id, book.name, field, book[field]);
     for (const entry of book.entries) {
       for (const field of ['name', 'comment', 'content'] as const) check('lorebooks', book.id, entry.name, field, entry[field], entry.id);
@@ -102,5 +103,5 @@ export function searchLibrary(snapshot: LibrarySnapshot, input: unknown) {
       }
     }
   }
-  return { revision: snapshot.revision, total, offset, hits };
+  return { revision: store.libraryRevision(), total, offset, hits };
 }

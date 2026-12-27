@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { localeSchema } from './localization.js';
-import { libraryKindSchema } from './library.js';
+import { libraryKindSchema, type LibraryKind } from './library.js';
 
 const identity = z.string().min(1).max(100);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -52,3 +52,11 @@ export const libraryDeletionResultSchema = z.object({ ok: z.literal(true) }).str
 export type LibraryDeletionReview = z.infer<typeof libraryDeletionReviewSchema>;
 export type LibraryDeletionChoice = z.infer<typeof libraryDeletionChoiceSchema>;
 export type LibraryDeletionCommand = z.infer<typeof libraryDeletionCommandSchema>;
+
+// A Connection keeps its stored bookmark and resolves to a fallback. Only an
+// explicit prompt or memory bookmark moves with a replacement.
+export function presetBookmarkChange(kind: LibraryKind, review: LibraryDeletionReview) {
+  const { choice } = review.action;
+  return (kind === 'prompts' || kind === 'contexts') && review.bookmark && choice.mode === 'replace'
+    ? { kind, from: review.target.id, to: choice.replacementId } : null;
+}

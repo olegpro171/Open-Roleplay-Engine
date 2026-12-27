@@ -8,6 +8,9 @@ export const lanSettingsSchema = z.object({
   port: z.number().int().min(1024).max(65535),
 }).strict();
 export const lanCommandSchema = lanSettingsSchema.extend({ revision: z.number().int().nonnegative() }).strict();
+export const certificateCommandSchema = z.strictObject({
+  action: z.enum(['create', 'replace', 'delete']), revision: lanCommandSchema.shape.revision,
+});
 export const lanInterfaceSchema = z.object({
   id: z.string(), name: z.string(), address: z.ipv4(), netmask: z.ipv4(), prefix: z.number().int().min(8).max(30),
 }).strict();

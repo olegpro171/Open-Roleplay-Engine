@@ -14,6 +14,7 @@ export async function connectOperator(setup: NonNullable<OperatorStatus['setup']
   const child = spawn(setup.command, setup.args, { stdio: 'pipe' });
   const lines = createInterface({ input: child.stdout });
   let sequence = 0;
+  let toolUpdates = 0;
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   const stopped = new Promise<void>(resolve => {
     child.once('close', () => {
@@ -25,7 +26,12 @@ export async function connectOperator(setup: NonNullable<OperatorStatus['setup']
   child.on('error', () => child.kill());
   child.stdin.on('error', () => child.kill());
   lines.on('line', line => {
-    const packet = response.safeParse(JSON.parse(line));
+    const value: unknown = JSON.parse(line);
+    if (value && typeof value === 'object' && 'method' in value && value.method === 'notifications/tools/list_changed') {
+      toolUpdates++;
+      return;
+    }
+    const packet = response.safeParse(value);
     if (!packet.success) return;
     const { id } = packet.data;
     const request = pending.get(id);
@@ -50,7 +56,7 @@ export async function connectOperator(setup: NonNullable<OperatorStatus['setup']
     write('notifications/initialized', {});
   } catch (error) { child.kill(); throw error; }
   return {
-    rpc, initialization,
+    rpc, initialization, get toolUpdates() { return toolUpdates; },
     async call(name: string, args: Record<string, unknown>) {
       const { content, isError } = result.parse(await rpc('tools/call', { name, arguments: args }));
       const text = content[0].text;
@@ -60,4 +66,20 @@ export async function connectOperator(setup: NonNullable<OperatorStatus['setup']
     },
     async close() { child.stdin.end(); await stopped; },
   };
+}
+
+/** Assemble a single result, without ever repeating the original command. */
+export async function completeResult(client: Awaited<ReturnType<typeof connectOperator>>, value: unknown): Promise<unknown> {
+  const page = z.object({ cursor: z.uuid(), chunk: z.string(), offset: z.number(), nextOffset: z.number().nullable() });
+  const first = page.safeParse(value);
+  if (!first.success) return value;
+  let { chunk, nextOffset, cursor } = first.data;
+  while (nextOffset !== null) {
+    const result = await client.call('ore_read_more', { cursor, offset: nextOffset });
+    const next = page.parse(result.value);
+    if (next.offset !== chunk.length || next.cursor !== cursor || !next.chunk) throw new Error('Invalid continuation page');
+    chunk += next.chunk;
+    nextOffset = next.nextOffset;
+  }
+  return JSON.parse(chunk);
 }

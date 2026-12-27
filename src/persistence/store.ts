@@ -10,9 +10,11 @@ import type { PictureImportIntent } from '../shared/pictures.js';
 import type { PreparedPicture } from './picture-data.js';
 import type { CharacterSaveCommand, ImportBranch, ImportChat } from '../shared/library.js';
 import { defaultChatInputTarget, resolveChatDefaults, roleplayConnectionId, type ChatDefaultsStatus } from '../shared/chat-defaults.js';
-import { libraryDeletionResultSchema, type LibraryDeletionChoice, type LibraryDeletionCommand, type LibraryDeletionReview } from '../shared/library-deletion.js';
+import { libraryDeletionResultSchema, presetBookmarkChange, type LibraryDeletionChoice, type LibraryDeletionCommand, type LibraryDeletionReview } from '../shared/library-deletion.js';
 import { hasLibraryDependencies, libraryItemLabels, resolveLibraryDependencies, selectionKeys } from './library-dependencies.js';
 import { datasetEpoch } from './backup-store.js';
+import { branchDeletionEffects, branchMemoryCounts, checkStoryDeletionReview, deletedVersions, deletionReview } from './deletion-review.js';
+import { lorebookUses, publicConnections, publicRecords } from './library-reads.js';
 import { clearConnectionCache } from './cache-events.js';
 import Database from 'better-sqlite3';
 import databaseOwner from '#database-owner';
@@ -63,10 +65,11 @@ import { characterImportResultSchema, tagPolicySchema, type TagPolicy, type Char
 import { upgradePrompt } from '../core/prompt-upgrade.js';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions.js';
 import { GuidanceStore } from './guidance-store.js';
+import { OperatorRequests } from './operator-requests.js';
 import { authorNoteSettingsSchema, authorNoteSchema, defaultAuthorNote, type AuthorNoteStatus } from '../shared/author-note.js';
 import { contextAtFork } from '../core/branch-context.js';
 import { copyBranchContent } from './branch-copy.js';
-import type { CopyBranch } from '../shared/branches.js';
+import type { ChatDeletion, CopyBranch } from '../shared/branches.js';
 import type { ContextState } from '../shared/context.js';
 import { tokenTailTurns } from '../core/memory-tail.js';
 import { changedMemoryShape, resizedMemoryLayout, shortenedMemoryLayout } from '../core/memory-layout.js';
@@ -120,6 +123,7 @@ export class Store {
   readonly sqlite: Database.Database;
   readonly db;
   readonly guidance: GuidanceStore;
+  readonly operatorRequests: OperatorRequests;
   readonly contexts: ContextStore;
   readonly drafts: ComposerDraftStore;
   readonly regenerationDrafts: RegenerationDraftStore;
@@ -444,6 +448,7 @@ export class Store {
         version = 30;
       }
       this.guidance = new GuidanceStore(this);
+      this.operatorRequests = new OperatorRequests(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
       this.contexts = new ContextStore(this);
@@ -729,7 +734,7 @@ export class Store {
   private layoutReview(chat: ReturnType<Store['chat']>, before: ContextState, cleanup: MemoryLayoutReview['cleanup']): MemoryLayoutReview {
     return { id: chat.id, title: chat.settings.title, branchName: chat.branchName, revision: chat.revision, before, cleanup };
   }
-  private memoryTurnMembership(chatId: string) {
+  memoryTurnMembership(chatId: string) {
     return this.db.select({ id: schema.turns.id, complete: schema.turns.complete })
       .from(schema.turns).where(eq(schema.turns.chatId, chatId)).orderBy(asc(schema.turns.position)).all();
   }
@@ -811,7 +816,7 @@ export class Store {
   libraries(includeLorebookUses: boolean): LibrarySnapshot;
   libraries(includeLorebookUses = true): LibrarySnapshot {
     const rows = this.db.select().from(schema.library).all();
-    const list = <T>(kind: string) => rows.filter(r => r.kind === kind).map(r => ({ ...r.data, id: r.id, revision: r.revision })) as unknown as Saved<T>[];
+    const records = publicRecords(rows);
     return {
       builtinPresets: builtinStatuses(this.sqlite, rows), builtinPresetCatalog: builtinCatalogToken,
       characterPictures: this.pictures.list(),
@@ -820,13 +825,9 @@ export class Store {
         ...rows.map(row => [row.id, { createdAt: row.createdAt, updatedAt: row.updatedAt }]),
         ...this.db.select().from(schema.connections).all().map(row => [row.id, { createdAt: row.createdAt, updatedAt: row.updatedAt }]),
       ]),
-      revision: this.libraryRevision(), personas: list<LibraryPersona>('personas'), characters: list<LibraryCharacter>('characters'), prompts: list<PromptPreset>('prompts'),
-      contexts: list<ContextPreset>('contexts').map(preset => ({ ...preset, repairPrompt: preset.repairPrompt ?? defaultRepairPrompt })),
-      lorebooks: list<Lorebook>('lorebooks'),
-      ...(includeLorebookUses ? { lorebookUses: this.legacyLorebookUses(list<Lorebook>('lorebooks'), list<LibraryCharacter>('characters')) } : {}),
-      connections: this.db.select().from(schema.connections).orderBy(sql`rowid`).all().map(({ id, revision, settings: { requestUsage: _legacyUsage, ...settings } }) => ({
-        ...settings, id, revision, hasApiKey: Boolean(this.db.select().from(schema.credentials).where(eq(schema.credentials.id, id)).get()?.apiKey),
-      })),
+      revision: this.libraryRevision(), ...records,
+      ...(includeLorebookUses ? { lorebookUses: lorebookUses(this.db, records.lorebooks, records.characters) } : {}),
+      connections: publicConnections(this.db),
       chats: this.chatSummaries(),
     };
   }
@@ -874,19 +875,6 @@ export class Store {
       }
       if (changed) this.bumpLibrary();
     }).immediate();
-  }
-  private legacyLorebookUses(books: Saved<Lorebook>[], characters: Saved<LibraryCharacter>[]) {
-    const uses = new Map(books.map(book => [book.id, {
-      bookId: book.id, characters: new Array<{ id: string; name: string; titleComment?: string }>(),
-      chats: new Array<{ id: string; title: string }>(),
-    }]));
-    for (const { id, name, titleComment, lorebookId } of characters) {
-      if (lorebookId) uses.get(lorebookId)?.characters.push({ id, name, ...(titleComment ? { titleComment } : {}) });
-    }
-    for (const { id, settings } of this.db.select().from(schema.chatGroups).all()) {
-      if (settings.lorebookId) uses.get(settings.lorebookId)?.chats.push({ id, title: settings.title });
-    }
-    return [...uses.values()];
   }
   importContextPreset(revision: number, preset: ContextPreset) {
     return this.sqlite.transaction(() => {
@@ -1391,9 +1379,10 @@ export class Store {
         if (review.action.token !== token) throw new AppError(409, 'library_deletion_stale', message('library_delete.stale'));
         const blocker = [...review.blockers, ...review.action.blockers][0];
         if (blocker) throw new AppError(409, 'library_deletion_blocked', message(`library_delete.${blocker.reason}`));
-        if (review.bookmark && (kind === 'contexts' || kind === 'prompts') && replacementId) {
+        const move = presetBookmarkChange(kind, review);
+        if (move) {
           if (!stageBookmark) throw new Error('Missing bookmark transaction participant');
-          stageBookmark(kind, replacementId, fingerprint);
+          stageBookmark(move.kind, move.to, fingerprint);
         }
         this.applyLibraryDeletionSelections(kind, dependencies, replacementId);
         if (hasLibraryDependencies(resolveLibraryDependencies(this.db, kind, id))) {
@@ -1511,21 +1500,41 @@ export class Store {
       return this.authorNote(chatId);
     })();
   }
-  deleteChat(expected: number, chatId: string, branches?: { id: string; revision: number }[]) {
-    this.sqlite.transaction(() => {
-      this.checkRevision(expected, chatId); this.ensureIdle(chatId);
-      const { groupId } = this.chat(chatId);
-      const siblings = this.siblingIds(groupId);
-      if (siblings.length > 1 || branches !== undefined) {
-        const revisions = new Map(branches?.map(branch => [branch.id, branch.revision]));
-        if (revisions.size !== siblings.length || siblings.some(id => revisions.get(id) !== this.chat(id).revision)) {
-          throw new AppError(409, 'branch_list_changed', message('branches.delete_stale'));
-        }
+  private chatDeletionTarget(chatId: string, expected: number, branches: ChatDeletion['branches'], operation: 'review' | 'delete') {
+    this.checkRevision(expected, chatId);
+    this.ensureIdle(chatId);
+    const { groupId, settings } = this.chat(chatId);
+    const siblings = this.db.select({ id: schema.chats.id, revision: schema.chats.revision, branchName: schema.chats.branchName })
+      .from(schema.chats).where(eq(schema.chats.groupId, groupId)).orderBy(asc(schema.chats.id)).all();
+    // The read can discover membership. A multi-branch delete must still
+    // explicitly name every branch, independently of the review token.
+    if (branches !== undefined || (operation === 'delete' && siblings.length > 1)) {
+      const revisions = new Map(branches?.map(branch => [branch.id, branch.revision]));
+      if (branches?.length !== siblings.length || siblings.some(({ id, revision }) => revisions.get(id) !== revision)) {
+        throw new AppError(409, 'branch_list_changed', message('branches.delete_stale'));
       }
-      for (const id of siblings) this.ensureIdle(id);
-      this.db.delete(schema.chatGroups).where(eq(schema.chatGroups.id, groupId)).run();
+    }
+    for (const { id } of siblings) if (id !== chatId) this.ensureIdle(id);
+    return { chatId, groupId, title: settings.title, revision: expected, branches: siblings };
+  }
+  private chatReview(target: ReturnType<Store['chatDeletionTarget']>) {
+    return deletionReview(this.sqlite, 'delete_chat', {
+      ...target, branches: target.branches.map(branch => ({
+        ...branch, ...branchDeletionEffects(this.sqlite, branch.id), memory: branchMemoryCounts(this.sqlite, branch.id),
+      })),
+    });
+  }
+  reviewChatDeletion(chatId: string, input: ChatDeletion) {
+    return this.sqlite.transaction(() => this.chatReview(this.chatDeletionTarget(chatId, input.revision, input.branches, 'review')))();
+  }
+  deleteChat(expected: number, chatId: string, branches?: ChatDeletion['branches'], token?: string) {
+    return this.sqlite.transaction(() => {
+      const target = this.chatDeletionTarget(chatId, expected, branches, 'delete');
+      checkStoryDeletionReview(this.chatReview(target), token);
+      this.db.delete(schema.chatGroups).where(eq(schema.chatGroups.id, target.groupId)).run();
       this.bumpLibrary();
-    })();
+      return { deletedChatId: target.groupId, deletedBranchIds: target.branches.map(branch => branch.id) };
+    }).immediate();
   }
   private checkBranchIdle(chatId: string) {
     this.ensureIdle(chatId);
@@ -1582,16 +1591,33 @@ export class Store {
       this.bumpLibrary();
     })();
   }
-  deleteBranch(chatId: string, revision: number) {
+  private branchDeletionTarget(chatId: string, revision: number) {
+    this.checkRevision(revision, chatId);
+    this.checkBranchIdle(chatId);
+    const { groupId, settings, branchName } = this.chat(chatId);
+    const remainingBranchId = this.siblingIds(groupId).find(id => id !== chatId);
+    if (!remainingBranchId) throw new AppError(409, 'last_branch', message('branches.last_branch'));
+    return { groupId, title: settings.title, branchName, deletedBranchId: chatId, revision, remainingBranchId };
+  }
+  private branchReview(target: ReturnType<Store['branchDeletionTarget']>) {
+    const chatId = target.deletedBranchId;
+    const nodes = this.contexts.summaryMetadata(chatId);
+    return deletionReview(this.sqlite, 'delete_branch', {
+      ...target, ...branchDeletionEffects(this.sqlite, chatId),
+      memory: { summaryCount: new Set(nodes.map(node => node.id)).size, ...deletedVersions(nodes) },
+    });
+  }
+  reviewBranchDeletion(chatId: string, revision: number) {
+    return this.sqlite.transaction(() => this.branchReview(this.branchDeletionTarget(chatId, revision)))();
+  }
+  deleteBranch(chatId: string, revision: number, token?: string) {
     return this.sqlite.transaction(() => {
-      this.checkRevision(revision, chatId);
-      this.checkBranchIdle(chatId);
-      const sibling = this.siblingIds(this.chat(chatId).groupId).find(id => id !== chatId);
-      if (!sibling) throw new AppError(409, 'last_branch', message('branches.last_branch'));
+      const target = this.branchDeletionTarget(chatId, revision);
+      checkStoryDeletionReview(this.branchReview(target), token);
       this.db.delete(schema.chats).where(eq(schema.chats.id, chatId)).run();
       this.bumpLibrary();
-      return sibling;
-    })();
+      return target.remainingBranchId;
+    }).immediate();
   }
   private insertTurn(chatId: string, position: number, turn: ImportedTurn, alternatives: string[] = []) {
     const id = randomUUID(), variantId = turn.complete ? `original-${id}` : null;
@@ -1677,9 +1703,9 @@ export class Store {
       eq(schema.generations.status, 'succeeded'),
     )).get());
   }
-  saveComposerDraft(chatId: string, input: ComposerDraftSave) {
+  saveComposerDraft(chatId: string, input: ComposerDraftSave, mode: 'autosave' | 'replace' = 'autosave') {
     const dismiss = input.dismissSuggestionId;
-    if (!dismiss) return { ...this.drafts.save(chatId, input), suggestionDismissed: false };
+    if (!dismiss) return { ...this.drafts.save(chatId, input, mode), suggestionDismissed: false };
     return this.sqlite.transaction(() => {
       const result = this.drafts.save(chatId, input);
       if (!sameComposerEdit(result.draft.edit, input.edit) || result.draft.text !== input.text) {

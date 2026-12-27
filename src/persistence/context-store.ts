@@ -25,6 +25,12 @@ import { hasPromptMarker } from '../shared/library.js';
 import type { LoreResolution } from '../shared/lorebook.js';
 import { exportSelectedSummaryText, exportSummaryFile, importSummaryState } from '../core/summary-file.js';
 import type { SummaryFile, SummaryImportPreview } from '../shared/summary-file.js';
+import { checkDeletionReview, deletedVersions, deletionReview, preparationHistory } from './deletion-review.js';
+
+type SummaryRemoval = { kind: 'summary'; ref: SummaryRef }
+  | { kind: 'refusals'; filterVersion: number; refs: SummaryRef[] };
+type Selection = Omit<ContextState, 'summaries'>;
+type SavedCleanup = Omit<MemoryLayoutCleanup, 'after'> & { after: Selection };
 
 type JsonRow = { data: string };
 type ReplayRevisions = { sourceRevision: number; selectionRevision: number };
@@ -190,7 +196,7 @@ export class ContextStore {
   private isRegenerating(job: ContextJob) {
     return job.generationId !== null && this.store.generation(job.generationId)?.kind === 'regeneration';
   }
-  private saveState(chatId: string, state: ContextState, generationId?: string | null) {
+  private saveState(chatId: string, state: Selection, generationId?: string | null) {
     if (generationId && this.store.generation(generationId)?.kind === 'regeneration') {
       this.store.saveGenerationContext(generationId, state);
       return;
@@ -594,22 +600,54 @@ export class ContextStore {
       return { fresh: true, job: this.job(id) };
     })();
   }
-  deleteSummary(chatId: string, revision: number, ref: SummaryRef) {
+  private checkedRefusals(chatId: string, summaries: Omit<SummaryNode, 'text'>[], filterVersion: number, refs: SummaryRef[]) {
+    const latest = new Map(latestApproved({ summaries }).map(node => [node.id, node]));
+    const stale = () => new AppError(409, 'stale_refusal_review', message('refusals.review_changed'));
+    if (filterVersion !== summaryRefusalFilterVersion) throw stale();
+    return refs.map(ref => {
+      const item = latest.get(ref.id);
+      if (!item || item.revision !== ref.revision) throw stale();
+      latest.delete(ref.id);
+      const node = { ...item, text: this.approvedSummaryText(chatId, ref) };
+      if (!unresolvedRefusal(node)) throw stale();
+      return node;
+    });
+  }
+  private deletionPlan(chatId: string, revision: number, target: SummaryRemoval) {
+    this.store.checkRevision(revision, chatId);
+    this.store.ensureIdle(chatId);
+    this.ensureLayoutReviewClosed(chatId, target.kind === 'refusals');
+    const state = { ...this.savedSelection(chatId), summaries: this.summaryMetadata(chatId) };
+    const turns = this.store.memoryTurnMembership(chatId).map(turn => turn.id);
+    if (target.kind === 'refusals') this.checkedRefusals(chatId, state.summaries, target.filterVersion, target.refs);
+    const deletion = target.kind === 'summary' ? summaryDeletion(state, turns, target.ref)
+      : summarySuffixDeletion(state, turns, target.refs);
+    const review = () => deletionReview(this.sqlite, target.kind, {
+      chatId, revision, target, memoryRevision: state.revision, deletedIds: [...deletion.deletedIds],
+      ...deletedVersions(deletion.deleted), restoredTurnIds: deletion.restoredTurnIds,
+    });
+    return { deletion, review };
+  }
+  reviewSummaryDeletion(chatId: string, revision: number, target: SummaryRemoval) {
+    return this.sqlite.transaction(() => this.deletionPlan(chatId, revision, target).review())();
+  }
+  private removeSummaries(chatId: string, revision: number, target: SummaryRemoval, token?: string) {
     return this.sqlite.transaction(() => {
-      this.store.checkRevision(revision, chatId);
-      this.store.ensureIdle(chatId);
-      this.ensureLayoutReviewClosed(chatId);
-      const snapshot = this.store.engineSnapshot(chatId);
-      const deletion = summaryDeletion(snapshot.context, snapshot.turns.map(turn => turn.id), ref);
+      const { deletion, review } = this.deletionPlan(chatId, revision, target);
+      if (token !== undefined) checkDeletionReview(review(), token);
       return this.commitDeletion(chatId, deletion);
     })();
+  }
+  deleteSummary(chatId: string, revision: number, ref: SummaryRef, token?: string) {
+    return this.removeSummaries(chatId, revision, { kind: 'summary', ref }, token);
   }
   hasOpenLayoutReview(chatId: string) {
     return Boolean(this.sqlite.prepare("SELECT id FROM context_jobs WHERE chat_id = ? AND json_extract(data, '$.status') = 'awaiting_review'").get(chatId));
   }
-  ensureLayoutReviewClosed(chatId: string) {
+  ensureLayoutReviewClosed(chatId: string, resolvingRefusals = false) {
     if (this.hasOpenLayoutReview(chatId)) {
-      throw new AppError(409, 'context_review_pending', message('memory.close_the_repair_review_before_deleting_summaries'));
+      throw new AppError(409, 'context_review_pending', message(resolvingRefusals
+        ? 'refusals.close_repair_first' : 'memory.close_the_repair_review_before_deleting_summaries'));
     }
   }
   private deleteSummaryRecords(chatId: string, deletedIds: Set<string>) {
@@ -620,11 +658,11 @@ export class ContextStore {
       .run(chatId, ids);
     this.sqlite.prepare('DELETE FROM summaries WHERE chat_id = ? AND id IN (SELECT value FROM json_each(?))').run(chatId, ids);
   }
-  applyLayoutCleanup(chatId: string, deletion: MemoryLayoutCleanup) {
+  applyLayoutCleanup(chatId: string, deletion: SavedCleanup) {
     if (deletion.deletedIds.size) this.deleteSummaryRecords(chatId, deletion.deletedIds);
     this.saveState(chatId, deletion.after);
   }
-  private commitDeletion(chatId: string, deletion: MemoryLayoutCleanup) {
+  private commitDeletion(chatId: string, deletion: SavedCleanup) {
     this.applyLayoutCleanup(chatId, deletion);
     this.store.bumpRevision(chatId);
     return { deletedIds: [...deletion.deletedIds], restoredTurnIds: deletion.restoredTurnIds };
@@ -693,23 +731,13 @@ export class ContextStore {
       return preview;
     })();
   }
-  resolveRefusals(chatId: string, revision: number, filterVersion: number, refs: SummaryRef[], action: 'keep' | 'regenerate' | 'delete') {
+  resolveRefusals(chatId: string, revision: number, filterVersion: number, refs: SummaryRef[], action: 'keep' | 'regenerate' | 'delete', token?: string) {
+    if (action === 'delete') return this.removeSummaries(chatId, revision, { kind: 'refusals', filterVersion, refs }, token);
     return this.sqlite.transaction(() => {
       this.store.checkRevision(revision, chatId);
       this.store.ensureIdle(chatId);
-      if (this.sqlite.prepare("SELECT id FROM context_jobs WHERE chat_id = ? AND json_extract(data, '$.status') = 'awaiting_review'").get(chatId)) {
-        throw new AppError(409, 'context_review_pending', message('refusals.close_repair_first'));
-      }
-      const snapshot = this.store.engineSnapshot(chatId);
-      const latest = new Map(latestApproved(snapshot.context).map(node => [node.id, node]));
-      const nodes = refs.map(ref => {
-        const node = latest.get(ref.id);
-        if (filterVersion !== summaryRefusalFilterVersion || !node || node.revision !== ref.revision || !unresolvedRefusal(node)) {
-          throw new AppError(409, 'stale_refusal_review', message('refusals.review_changed'));
-        }
-        return node;
-      });
-      if (action === 'delete') return this.commitDeletion(chatId, summarySuffixDeletion(snapshot.context, snapshot.turns.map(turn => turn.id), refs));
+      this.ensureLayoutReviewClosed(chatId, true);
+      const nodes = this.checkedRefusals(chatId, this.summaryMetadata(chatId), filterVersion, refs);
       for (const node of nodes) {
         if (action === 'keep') {
           const check = summaryRefusalCheck(node);
@@ -722,9 +750,29 @@ export class ContextStore {
       return { ok: true };
     })();
   }
-  clearMemory(chatId: string, revision: number) {
+  private clearReview(chatId: string, revision: number) {
+    const state = this.savedSelection(chatId);
+    const nodes = this.summaryMetadata(chatId);
+    // A deleted source may remain in the archive until repair. Clearing
+    // memory can only return turns that still exist to verbatim context.
+    const surviving = new Set(state.archivedTurnIds.length ? this.store.memoryTurnMembership(chatId).map(turn => turn.id) : []);
+    return deletionReview(this.sqlite, 'clear_memory', {
+      chatId, revision, memoryRevision: state.revision, deletedIds: [...new Set(nodes.map(node => node.id))],
+      ...deletedVersions(nodes), restoredTurnIds: state.archivedTurnIds.filter(id => surviving.has(id)),
+      preparation: preparationHistory(this.sqlite, chatId),
+    });
+  }
+  reviewClearMemory(chatId: string, revision: number) {
+    return this.sqlite.transaction(() => {
+      this.store.checkRevision(revision, chatId);
+      this.store.ensureIdle(chatId);
+      return this.clearReview(chatId, revision);
+    })();
+  }
+  clearMemory(chatId: string, revision: number, token?: string) {
     this.sqlite.transaction(() => {
       this.store.checkRevision(revision, chatId); this.store.ensureIdle(chatId);
+      if (token !== undefined) checkDeletionReview(this.clearReview(chatId, revision), token);
       this.clear(chatId);
       this.store.bumpRevision(chatId);
     })();

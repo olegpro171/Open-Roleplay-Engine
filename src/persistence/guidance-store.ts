@@ -6,6 +6,12 @@ import { guideTextSchema, guidanceOutcomeSchema, guideVersionSchema, type Edited
 import type { RequestPreview, TokenUsage } from '../shared/contracts.js';
 import type { Store } from './store.js';
 
+export function skippedEditReceipt(row: { command: string; result: string }) {
+  if (!row.command.startsWith('turn-edit:')) return null;
+  const [chatId] = z.tuple([z.string(), z.string()]).parse(JSON.parse(row.command.slice('turn-edit:'.length)));
+  return { chatId, acceptedRevision: z.coerce.number().int().nonnegative().parse(row.result), guidanceStarted: false, guidanceId: null };
+}
+
 export class GuidanceStore {
   constructor(private store: Store) {}
   private get db() { return this.store.sqlite; }
@@ -68,7 +74,16 @@ export class GuidanceStore {
     return Boolean(chat ? this.db.prepare("SELECT 1 FROM guidance_operations WHERE status='running' AND chat_id=?").get(chat)
       : this.db.prepare("SELECT 1 FROM guidance_operations WHERE status='running'").get());
   }
-  editTurn(chat: string, turnId: string, part: EditedPart, input: TurnEditCommand) {
+  editReceipt(chat: string, requestId: string) {
+    const operation = this.db.prepare<[string, string], { acceptedRevision: number }>(
+      'SELECT source_revision AS acceptedRevision FROM guidance_operations WHERE chat_id=? AND id=?').get(chat, requestId);
+    if (operation) return { ...operation, guidanceStarted: true, guidanceId: requestId };
+    const row = this.db.prepare<[string], { command: string; result: string }>(
+      'SELECT command, result FROM branch_commands WHERE id=?').get(requestId);
+    const receipt = row && skippedEditReceipt(row);
+    return receipt?.chatId === chat ? receipt : null;
+  }
+  editTurn(chat: string, turnId: string, part: EditedPart, input: TurnEditCommand, allowLearning = true) {
     // Keep existing assistant command receipts replayable across the change to automatic learning.
     const command = [turnId, input.revision, input.text];
     if (part === 'user') command.push(part);
@@ -86,7 +101,7 @@ export class GuidanceStore {
       if (this.store.branchReceipt(input.requestId, receipt) !== null) return null;
       const saved = this.store.editPart(input.revision, turnId, part, input.text, chat, input.partRevision);
       const unchanged = saved.original === saved.text;
-      if (unchanged || input.skipGuidance || !this.store.authorNote(chat).settings.automaticGuidanceEnabled) {
+      if (unchanged || !allowLearning || input.skipGuidance || !this.store.authorNote(chat).settings.automaticGuidanceEnabled) {
         this.db.prepare('INSERT INTO branch_commands (id,command,result) VALUES (?,?,?)')
           .run(input.requestId, receipt, String(saved.revision));
         return unchanged ? null : { revision: saved.revision };

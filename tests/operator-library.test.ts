@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +8,7 @@ import { createApp } from '../src/server/app.js';
 import { defaultContextPreset } from '../src/shared/context.js';
 import { newLorebook, newLoreEntry } from '../src/shared/lorebook.js';
 import { operatorStatusSchema, standardOperatorPermissions, type OperatorPermissions } from '../src/shared/operator.js';
-import { connectOperator } from './support/operator.js';
+import { completeResult, connectOperator } from './support/operator.js';
 
 let directory: string;
 let runtime: Awaited<ReturnType<typeof createApp>>;
@@ -45,6 +46,118 @@ const call = (action: string, id: string, input: object = {}) => client.call(
   { action, id, input },
 );
 const entry = z.object({ id: z.string(), revision: z.string() });
+
+test.each(['prompts', 'contexts'] as const)('moving the new-chat bookmark for %s requires Settings and Delete, including on the permission check', async kind => {
+  const { store, app } = runtime;
+  const id = kind === 'prompts' ? 'default' : 'default-context';
+  const replacementId = id + '-en';
+  const bookmark = await app.inject({ method: 'PUT', url: '/api/application/chat-defaults', headers,
+    payload: { revision: 0, libraryRevision: revision(), kind, id } });
+  expect(bookmark.statusCode).toBe(200);
+  const read = async () => (await client.call('ore_read', { action: 'chat_defaults' })).value;
+  const before = await read();
+  const version = revision();
+  const preview = await client.call('ore_read', { action: 'library_deletion', id, input: { kind, replacementId } });
+  const { action } = z.object({ action: z.object({ token: z.string(), choice: z.object({ mode: z.literal('replace'), replacementId: z.string() }) }) }).parse(preview.value);
+  const input = { kind, requestId: randomUUID(), ...action };
+  const check = () => client.call('ore_help', { action: 'delete_record', check: { id, input } });
+  const remove = () => call('delete_record', id, input);
+  await permissions({ delete: true });
+  expect(await remove()).toMatchObject({ isError: true, value: { code: 'permission_denied', missing: ['settings'] } });
+  expect(await check()).toMatchObject({ value: { permissionCheck: { allowed: false, requiredPermissions: ['delete', 'settings'], missing: ['settings'] } } });
+  expect(preview.value).toMatchObject({ bookmarkChange: { from: id, to: replacementId, requires: 'settings' } });
+  await permissions({ settings: true });
+  expect(await remove()).toMatchObject({ isError: true, value: { missing: ['delete'] } });
+  expect(await read()).toEqual(before);
+  expect(revision()).toBe(version);
+  expect(store.libraries()[kind].some(record => record.id === id)).toBe(true);
+  await permissions({ settings: true, delete: true });
+  expect(await check()).toMatchObject({ value: { permissionCheck: { allowed: true, missing: [] } } });
+  expect((await remove()).isError).toBe(false);
+  expect(await read()).toMatchObject({ settings: { [kind]: replacementId } });
+  expect(store.libraries()[kind].some(record => record.id === id)).toBe(false);
+  await permissions({ delete: true });
+  expect((await remove()).isError).toBe(false);
+  expect(revision()).toBe(version + 1);
+});
+
+test('a replacement that only updates a chat does not require Settings', async () => {
+  const { store } = runtime;
+  const id = store.saveLibrary(revision(), 'prompts', { name: 'Unbookmarked', blocks: [] });
+  const chatId = store.createChat({ title: 'Test', promptId: id, contextPresetId: null, characterId: null, personaId: null,
+    connectionId: null, targetInputTokens: 2500 });
+  const choice = { mode: 'replace', replacementId: 'default' };
+  const kind = 'prompts';
+  const preview = await client.call('ore_read', { action: 'library_deletion', id, input: { kind, replacementId: choice.replacementId } });
+  expect(preview.value).not.toHaveProperty('bookmarkChange');
+  const { action: { token } } = z.object({ action: z.object({ token: z.string() }) }).parse(preview.value);
+  await permissions({ delete: true });
+  expect((await call('delete_record', id, { kind, requestId: randomUUID(), choice, token })).isError).toBe(false);
+  expect(store.chatHeader(chatId).settings.promptId).toBe(choice.replacementId);
+});
+
+test('scoped library reads match the public snapshot across records, links and metadata without exposing saved keys', async () => {
+  const { store } = runtime;
+  const book = store.saveLibrary(revision(), 'lorebooks', newLorebook());
+  const tag = store.tags.create(revision(), 'Coast');
+  const character = store.saveLibrary(revision(), 'characters', {
+    name: 'Keeper', titleComment: 'Tower', description: 'Fog', personality: '', scenario: '', first_mes: '', mes_example: '', lorebookId: book,
+  });
+  store.tags.setAssignments(revision(), character, [tag]);
+  const other = store.saveLibrary(revision(), 'characters', {
+    name: 'Other', description: 'A hidden path', personality: '', scenario: '', first_mes: '', mes_example: '',
+  });
+  const key = 'synthetic-key-for-library-projection';
+  const connection = store.saveLibrary(revision(), 'connections', {
+    name: 'A', model: 'test', endpoint: 'http://localhost:1/v1', contextWindow: 8000, maxOutputTokens: 300, customParameters: {},
+  }, undefined, key);
+  const snapshot = store.libraries();
+  const read = async (kind: string, id?: string) => {
+    const response = await client.call('ore_read', { action: 'library', input: { kind, id, detail: 'full' } });
+    expect(response.isError, kind).toBe(false);
+    const value = await completeResult(client, response.value);
+    expect(JSON.stringify(value)).not.toContain(key);
+    return value;
+  };
+  for (const kind of ['prompts', 'contexts', 'characters', 'personas', 'lorebooks', 'connections', 'characterTags',
+    'tags', 'dates', 'builtinPresets', 'lorebookUses', 'characterPictures'] as const) {
+    expect(await read(kind)).toEqual({ revision: revision(), [kind]: snapshot[kind] });
+  }
+  expect(await read('characters', character)).toMatchObject({ characters: [{ id: character, titleComment: 'Tower' }] });
+  expect(await read('lorebookUses', book)).toMatchObject({ lorebookUses: [{ bookId: book, characters: [{ id: character }] }] });
+  expect(await read('characterTags', other)).toMatchObject({ characterTags: [] });
+  expect(await read('tags', tag)).toMatchObject({ tags: [{ id: tag, usageCount: 1 }] });
+  expect(await read('connections', connection)).toMatchObject({ connections: [{ id: connection, hasApiKey: true }] });
+  expect(await read('dates', connection)).toEqual({ revision: revision(), dates: snapshot.dates[connection] });
+  expect(await read('prompts', other)).toMatchObject({ prompts: [] });
+  const names = (await client.call('ore_read', { action: 'list_library' })).value;
+  expect(names).toMatchObject({ characters: [{ id: character, name: 'Keeper' }, { id: other, name: 'Other' }] });
+  expect(JSON.stringify(names)).not.toContain('A hidden path');
+  expect(JSON.stringify(names)).not.toContain(key);
+});
+
+test('partial regeneration changes keep the instructions around the response', async () => {
+  const instructions = { before: 'Before', after: 'After', guidance: 'Initial' };
+  const id = runtime.store.saveLibrary(revision(), 'prompts', { name: 'Storm', blocks: [], regenerationInstructions: instructions });
+  const update = (changes: object) => call('patch_record', id, {
+    kind: 'prompts', revision: revision(), changes: { regenerationInstructions: changes },
+  });
+  expect((await update({ guidance: 'New guidance' })).isError).toBe(false);
+  expect((await update({ after: '' })).isError).toBe(false);
+  const saved = await client.call('ore_read', { action: 'library', input: { kind: 'prompts', id, detail: 'full' } });
+  expect(saved.value).toMatchObject({ prompts: [{ id, regenerationInstructions: { before: 'Before', after: '', guidance: 'New guidance' } }] });
+});
+
+test('an alternate greeting search hit can be used directly to edit the matching position', async () => {
+  const id = runtime.store.saveLibrary(revision(), 'characters', {
+    name: 'Voice', description: '', personality: '', scenario: '', first_mes: 'Hello', mes_example: '', alternate_greetings: ['Fog', 'Fire'],
+  });
+  const result = await client.call('ore_read', { action: 'search_library', input: { kind: 'characters', id, query: 'Fire' } });
+  const { hits: [hit] } = z.object({ hits: z.array(z.object({ position: z.number() })) }).parse(result.value);
+  expect(hit.position).toBe(2);
+  expect((await call('update_alternate_greeting', id, { position: hit.position, revision: revision(), text: 'Smoke' })).isError).toBe(false);
+  expect(runtime.store.libraries().characters[0].alternate_greetings).toEqual(['Fog', 'Smoke']);
+});
 
 test('entry revisions reject stale editorial changes independently while preserving unrelated imported data', async () => {
   const text = 'The envelope';
@@ -170,4 +283,31 @@ test('Connection patches require permission and retain the credential binding to
   expect(JSON.stringify(failed)).not.toContain(key);
   expect(runtime.store.connection(id)).toMatchObject({ ...settings, name: 'B' });
   expect(runtime.store.connectionApiKey(id)).toBe(key);
+});
+
+test('Connection parameter patches preserve omitted siblings and only remove explicitly named keys', async () => {
+  const initial = { temperature: 0.3, top_p: 0.8, response_format: { type: 'text', nested: { enabled: true } }, optional: null };
+  const id = runtime.store.saveLibrary(revision(), 'connections', {
+    name: 'Story', model: 'demo', contextWindow: 8000, maxOutputTokens: 200, endpoint: 'https://example.invalid/v1', customParameters: initial,
+  }, undefined, 'synthetic-test-key');
+  const patch = (customParameters: object, removeCustomParameters?: string[]) => call('patch_record', id, {
+    kind: 'connections', revision: revision(), changes: { customParameters }, removeCustomParameters,
+  });
+  await permissions({ connections: true });
+  expect((await patch({ temperature: 0.7 })).isError).toBe(false);
+  expect(runtime.store.connection(id)?.customParameters).toEqual({ ...initial, temperature: 0.7 });
+  const before = revision();
+  const invalid: [object, string[]?][] = [
+    [{ top_p: 0.5 }, ['top_p']], [{ temperature: -1 }], [{ n: 2 }], [{}, ['constructor']],
+    [{}, ['api_key']], [{}, ['top_p', 'top_p']],
+  ];
+  for (const [changes, remove] of invalid) {
+    expect(await patch(changes, remove)).toMatchObject({ isError: true, value: { code: 'invalid_input' } });
+  }
+  expect(revision()).toBe(before);
+  expect((await patch({ response_format: { type: 'json_object' } }, ['top_p', 'optional'])).isError).toBe(false);
+  expect(runtime.store.connection(id)?.customParameters).toEqual({ temperature: 0.7, response_format: { type: 'json_object' } });
+  expect((await call('patch_record', id, { kind: 'connections', revision: revision(), changes: {}, removeCustomParameters: ['temperature'] })).isError).toBe(false);
+  expect(runtime.store.connection(id)?.customParameters).toEqual({ response_format: { type: 'json_object' } });
+  expect(runtime.store.connectionApiKey(id)).toBe('synthetic-test-key');
 });

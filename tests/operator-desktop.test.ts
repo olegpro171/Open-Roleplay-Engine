@@ -108,7 +108,7 @@ function call(id: string | number, name: string) {
   return JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: { text: 'private story' } } }) + '\n';
 }
 
-async function negotiatedClient() {
+async function negotiatedClient(answer = negotiated) {
   const setup = prepareDesktop(directory);
   publishEndpoint(directory, port, 'old-token');
   const channel = acceptConnection();
@@ -119,12 +119,46 @@ async function negotiatedClient() {
   expect(await read()).toBe('old-token');
   first.write('OK\n');
   expect(await read()).toBe(initialize);
-  first.write(negotiated + '\n');
-  expect(await client.read()).toBe(negotiated);
+  first.write(answer + '\n');
+  expect(await client.read()).toBe(answer);
   client.input.write(initialized + '\n');
   expect(await read()).toBe(initialized);
   return { setup, client, first, read };
 }
+
+it('invalidates cached discovery after a negotiated reconnect without replaying an unresolved call', async () => {
+  const answer = JSON.stringify({ jsonrpc: '2.0', id: 0, result: {
+    protocolVersion: '2025-03-26', capabilities: { tools: { listChanged: true } },
+  } });
+  const { client, first, read } = await negotiatedClient(answer);
+  const list = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
+  client.input.write(list + '\n');
+  expect(await read()).toBe(list);
+  first.write('{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}\n');
+  expect(JSON.parse(await client.read())).toMatchObject({ id: 1 });
+  client.input.write(call(2, 'ore_generate'));
+  expect(await read()).toBe(call(2, 'ore_generate').trim());
+  first.destroy();
+  expect(JSON.parse(await client.read())).toMatchObject({ id: 2, error: { code: -32070 } });
+
+  publishEndpoint(directory, port, 'new-token');
+  const next = acceptConnection();
+  const help = call(3, 'ore_help');
+  client.input.write(help);
+  const second = await next;
+  const receive = reader(second);
+  expect(await receive()).toBe('new-token');
+  second.write('OK\n');
+  expect(await receive()).toBe(initialize);
+  second.write(answer + '\n');
+  expect(await receive()).toBe(initialized);
+  expect(await receive()).toBe(help.trim());
+  second.write('{"jsonrpc":"2.0","id":3,"result":{}}\n');
+  expect(JSON.parse(await client.read())).toEqual({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+  expect(JSON.parse(await client.read())).toMatchObject({ id: 3 });
+  client.input.end();
+  expect(await client.result).toMatchObject({ code: 0, errors: '' });
+});
 
 it('repeats only negotiation after losing concurrent calls and a partial reply', async () => {
   const { setup, client, first, read } = await negotiatedClient();

@@ -15,9 +15,10 @@ export class TagStore {
   constructor(private readonly sqlite: Database.Database, private readonly check: (revision: number) => void, private readonly bump: () => void) {
     this.db = drizzle(sqlite, { schema });
   }
-  catalog() {
+  catalog(id?: string) {
     return this.db.select({ id: schema.tags.id, name: schema.tags.name, revision: schema.tags.revision, usageCount: sql<number>`count(${schema.characterTags.characterId})` })
-      .from(schema.tags).leftJoin(schema.characterTags, eq(schema.tags.id, schema.characterTags.tagId)).groupBy(schema.tags.id).all();
+      .from(schema.tags).leftJoin(schema.characterTags, eq(schema.tags.id, schema.characterTags.tagId))
+      .where(id === undefined ? undefined : eq(schema.tags.id, id)).groupBy(schema.tags.id).all();
   }
   links() { return this.db.select().from(schema.characterTags).all(); }
   assigned(characterId: string) {

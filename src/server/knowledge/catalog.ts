@@ -12,26 +12,26 @@ export const technicalTopics: Record<string, {
     actions: ['overview', 'list_chats', 'list_library'],
   },
   chats: {
-    title: 'Chat creation and selections',
-    labels: ['labels.library.chats', 'libraries.new_chat', 'app.chat_settings'],
-    actions: ['list_chats', 'overview', 'create_chat', 'change_selections', 'selection_impact', 'delete_chat'],
+    title: 'Chat creation, selections and deletion',
+    labels: ['labels.library.chats', 'libraries.new_chat', 'app.chat_settings', 'libraries.delete_chat_2'],
+    actions: ['list_chats', 'overview', 'create_chat', 'request_status', 'change_selections', 'selection_impact', 'chat_deletion_impact', 'delete_chat'],
   },
   branches: {
     title: 'Branches and story search',
-    labels: ['branches.title', 'search.title'],
-    actions: ['list_chats', 'overview', 'story', 'search', 'fork_branch', 'import_branch', 'rename_branch', 'delete_branch'],
+    labels: ['branches.title', 'branches.delete', 'search.title'],
+    actions: ['list_chats', 'overview', 'story', 'search', 'fork_branch', 'import_branch', 'request_status', 'rename_branch', 'branch_deletion_impact', 'delete_branch'],
   },
   turns: {
     title: 'Turns, variants and drafts',
     labels: ['memory_timeline.turns', 'response_variants.response_versions', 'manual.turn'],
-    actions: ['story', 'turn_source', 'add_turn', 'add_variant', 'edit_turn', 'select_variant', 'turn_deletion_impact',
+    actions: ['story', 'turn_source', 'add_turn', 'add_variant', 'edit_turn', 'request_status', 'select_variant', 'turn_deletion_impact',
       'delete_turn', 'draft', 'save_draft', 'regeneration_draft', 'save_regeneration_draft'],
   },
   generation: {
     title: 'Story generation and retries',
     labels: ['chat_setup.generation', 'app.send', 'turn_controls.regenerate', 'continue.action', 'impersonate.action'],
     actions: ['send', 'retry', 'generate_opening', 'regenerate', 'continue', 'impersonate', 'suggestion', 'dismiss_suggestion',
-      'cancel_generation', 'wait_for_operation', 'generations', 'regeneration_draft', 'save_regeneration_draft'],
+      'cancel_generation', 'request_status', 'wait_for_operation', 'generations', 'regeneration_draft', 'save_regeneration_draft'],
   },
   prompts: {
     title: 'Prompt presets, blocks and roles',
@@ -49,7 +49,7 @@ export const technicalTopics: Record<string, {
   characters: {
     title: 'Character cards and greetings',
     labels: ['labels.library.characters', 'app.character', 'character_editor.opening_messages'],
-    actions: ['preview_card', 'import_card', 'preview_lorebook_extraction', 'extract_lorebook', 'duplicate_character', 'list_alternate_greetings', 'append_alternate_greeting',
+    actions: ['preview_card', 'import_card', 'search_library', 'preview_lorebook_extraction', 'extract_lorebook', 'duplicate_character', 'list_alternate_greetings', 'append_alternate_greeting',
       'update_alternate_greeting', 'delete_alternate_greeting', 'library', 'patch_record', 'export_record'],
   },
   personas: {
@@ -81,25 +81,25 @@ export const technicalTopics: Record<string, {
     title: 'Automatic guidance and writing preferences',
     labels: ['guidance.title'],
     actions: ['author_note', 'save_author_note', 'guidance_versions', 'compare_guidance', 'restore_guidance',
-      'dismiss_guidance', 'cancel_guidance', 'edit_turn'],
+      'dismiss_guidance', 'cancel_guidance', 'edit_turn', 'request_status', 'wait_for_operation'],
   },
   memory: {
     title: 'Memory modes and preparation',
     labels: ['memory.memory', 'memory.mode', 'labels.library.contexts', 'memory.prepare_chat'],
-    actions: ['memory', 'memory_plan', 'prepare_memory', 'job', 'job_progress', 'job_frames', 'cancel_job', 'job_deletion',
-      'confirm_job_deletion', 'selection_impact', 'context_impact', 'import_context', 'clear_memory', 'change_selections'],
+    actions: ['memory', 'memory_plan', 'prepare_memory', 'request_status', 'wait_for_operation', 'job', 'job_progress', 'job_frames', 'cancel_job', 'job_deletion',
+      'confirm_job_deletion', 'selection_impact', 'context_impact', 'import_context', 'clear_memory_impact', 'clear_memory', 'change_selections'],
   },
   summaries: {
     title: 'Summary versions and coverage',
     labels: ['marker_picker.summary', 'memory.summary_layers', 'summary_inspection.summary_version'],
     actions: ['memory', 'get_summary', 'summary_versions', 'compare_summaries', 'summary_sources', 'summary_dependencies',
-      'summary_tokens', 'edit_summary', 'import_summaries', 'export_summaries', 'delete_summary'],
+      'summary_tokens', 'edit_summary', 'import_summaries', 'export_summaries', 'summary_deletion_impact', 'delete_summary'],
   },
   repair: {
     title: 'Stale memory, refusals and repair',
     labels: ['libraries.repair_heading', 'repair_review.repair_review'],
-    actions: ['repair_action', 'resolve_refusals', 'summary_sources', 'summary_dependencies', 'compare_summaries',
-      'job', 'job_progress', 'cancel_job', 'wait_for_operation'],
+    actions: ['repair_action', 'refusal_deletion_impact', 'resolve_refusals', 'summary_sources', 'summary_dependencies', 'compare_summaries',
+      'job', 'job_progress', 'cancel_job', 'request_status', 'wait_for_operation'],
   },
   budgets: {
     title: 'Token estimates and input limits',
@@ -114,7 +114,7 @@ export const technicalTopics: Record<string, {
   connections: {
     title: 'Model providers and Connections',
     labels: ['labels.library.connections', 'libraries.connection', 'libraries.request_parameters'],
-    actions: ['models', 'diagnose', 'library', 'create_record', 'patch_record', 'duplicate_connection', 'import_connection',
+    actions: ['models', 'diagnose', 'request_status', 'library', 'create_record', 'patch_record', 'duplicate_connection', 'import_connection',
       'export_connection', 'change_selections'],
   },
   inspection: {
@@ -127,12 +127,12 @@ export const technicalTopics: Record<string, {
     title: 'Shared library records and standard presets',
     labels: ['app.libraries', 'builtin_presets.restore'],
     actions: ['list_library', 'search_library', 'library', 'create_record', 'patch_record', 'update_record', 'export_record',
-      'library_deletion', 'delete_record', 'restore_builtins', 'update_builtin', 'context_impact'],
+      'library_deletion', 'delete_record', 'request_status', 'restore_builtins', 'update_builtin', 'context_impact'],
   },
   transcripts: {
     title: 'Transcript import and export',
     labels: ['transcript_import.chat', 'transcript_import.branch', 'libraries.export_chat_jsonl'],
-    actions: ['import_chat', 'import_branch', 'export_transcript'],
+    actions: ['import_chat', 'import_branch', 'request_status', 'export_transcript'],
   },
   appearance: {
     title: 'Chat appearance, Markdown and speech',
@@ -147,12 +147,12 @@ export const technicalTopics: Record<string, {
   operator: {
     title: 'ChatGPT desktop operator and permissions',
     labels: ['operator.heading', 'operator.permissions'],
-    actions: ['list_chats', 'overview', 'story', 'memory', 'wait_for_operation', 'list_library', 'compare_generations'],
+    actions: ['list_chats', 'overview', 'story', 'memory', 'request_status', 'wait_for_operation', 'list_library', 'compare_generations'],
   },
   data: {
     title: 'Local data, backups and wipe',
     labels: ['application_settings.data_backup', 'application_settings.wipe_application_data'],
-    actions: ['wipe_preview', 'wipe'],
+    actions: ['wipe_preview', 'wipe', 'request_status'],
   },
   phone: {
     title: 'Phone access and HTTPS certificates',

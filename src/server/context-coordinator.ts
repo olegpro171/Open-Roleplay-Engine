@@ -34,6 +34,8 @@ type ActivePreparation = {
   recordingFailure: boolean;
 };
 
+const afterReplyId = (generationId: string) => `after:${generationId}`;
+
 export class ContextCoordinator {
   private active = new Map<string, ActivePreparation>();
   private phases = new Map<string, SummaryPhase>();
@@ -224,6 +226,13 @@ export class ContextCoordinator {
     const completed = this.store.contexts.job(id);
     if (completed.status !== 'succeeded') throw new AppError(422, 'context_failed', completed.errorMessage ?? completed.error ?? message('memory.preparation_did_not_finish'));
   }
+  afterReplyJob(chatId: string, generationId: string) {
+    // A later Send can take ownership of this job. Its original request
+    // identity still identifies the reply that triggered it.
+    return this.store.sqlite.prepare<[string, string], { jobId: string; status: string }>(`
+      SELECT id AS jobId, json_extract(data,'$.status') AS status FROM context_jobs
+      WHERE chat_id=? AND request_id=?`).get(chatId, afterReplyId(generationId));
+  }
   async prepareAfterGeneration(chatId: string, generationId: string, behavior: ChatBehavior) {
     const snapshot = this.store.engineSnapshot(chatId);
     if (this.stopping || snapshot.settings.memoryMode === 'cache' || !snapshot.connection || !snapshot.context.preset || !hasPromptMarker(snapshot.sources.prompt, 'summary')) return;
@@ -243,7 +252,7 @@ export class ContextCoordinator {
     // in that interval; its own Send/completion checks will govern preparation.
     if (!this.postResponseStillCurrent(snapshot, generationId)) return;
     const retry = behavior.autoRetryMemory ? { maxRetries: behavior.memoryMaxRetries } : undefined;
-    const { job, fresh } = this.store.contexts.begin(chatId, snapshot.revision, `after:${generationId}`, 'prepare', null, lore, retry, true);
+    const { job, fresh } = this.store.contexts.begin(chatId, snapshot.revision, afterReplyId(generationId), 'prepare', null, lore, retry, true);
     if (fresh) void this.dispatch(job, { failure });
   }
   private postResponseStillCurrent(snapshot: EngineSnapshot, generationId: string): boolean {

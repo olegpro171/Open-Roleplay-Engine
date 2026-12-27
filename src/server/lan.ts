@@ -4,7 +4,7 @@ import { existsSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../core/errors.js';
-import { lanCommandSchema, lanInterfaceSchema, lanSettingsSchema, type LanInterface, type LanSettings, type LanStatus } from '../shared/lan.js';
+import { certificateCommandSchema, lanCommandSchema, lanInterfaceSchema, lanSettingsSchema, type LanInterface, type LanSettings, type LanStatus } from '../shared/lan.js';
 import { allowedLanHost, allowedLanPeer, lanInterfaces, lanSubnet, sameInterface } from './lan-policy.js';
 import { localLanHostname, normalizeLocalHostname } from './lan-hostname.js';
 import { createLanCertificates } from './lan-certificates.js';
@@ -167,7 +167,7 @@ export class LanAccess {
   }
 
   manageCertificate(value: unknown) {
-    const { action, revision } = z.object({ action: z.enum(['create', 'replace', 'delete']), revision: z.number().int().nonnegative() }).strict().parse(value);
+    const { action, revision } = certificateCommandSchema.parse(value);
     return this.exclusive(async () => {
       if (!this.started || this.closed || this.options.unavailable || this.invalidFile || revision !== this.saved.revision)
         throw new AppError(409, 'lan_conflict', message('errors.lan_settings_changed_reload_lan_settings_before_saving'));

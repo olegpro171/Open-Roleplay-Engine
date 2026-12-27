@@ -3,12 +3,13 @@ import { Readable } from 'node:stream';
 import { McpServer } from '@modelcontextprotocol/server';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { z } from 'zod';
+import { builtInParametersSchema, customParametersSchema } from '../shared/connection-parameters.js';
 import { preparedDownloadSchema } from '../shared/downloads.js';
-import { libraryCommandSchema, libraryKindSchema, type LibrarySnapshot, type UnchangedLibrary } from '../shared/library.js';
+import { libraryCommandSchema, libraryKindSchema } from '../shared/library.js';
 import { protectedFilePasswordSchema } from '../shared/protected-files.js';
 import type { OperatorPermissions, OperatorStatus } from '../shared/operator.js';
 import { transcriptQuerySchema } from '../shared/transcript.js';
-import { compactRead, detailInput, libraryResult, providerResult, type OperatorWrite } from './operator-output.js';
+import { compactRead, detailInput, providerResult, type OperatorWrite } from './operator-output.js';
 import { message } from '../shared/localization.js';
 import { AppError } from '../core/errors.js';
 import { checkBranchGroup } from '../persistence/operator-branch.js';
@@ -16,17 +17,19 @@ import type { Store } from '../persistence/store.js';
 import { operatorCardUpload } from './operator-cards.js';
 import { patchRecord } from './operator-library.js';
 import type { LocalCommand } from './operator-local.js';
-import { additionalPermissions, groupTarget, operatorGroups, type Action } from './operator-actions.js';
+import { groupTarget, operatorGroups, type Action } from './operator-actions.js';
+import { deletionReviews } from './command-schemas.js';
+import { checkPermissions, describePermissions, retryPolicy, type PermissionReads } from './operator-policy.js';
 import { savedOperation } from './operator-wait.js';
+import { operatorPages, textResult } from './operator-pages.js';
 import { queryKnowledge } from './knowledge/runtime.js';
 import { searchQuery } from './knowledge/index.js';
 
-export type OperatorHost = {
+export type OperatorHost = PermissionReads & {
   epoch: () => string;
   local: (command: LocalCommand) => Promise<unknown>;
   writeResult: (args: OperatorWrite, output: unknown, library: boolean) => unknown;
-  removesItems: (id: string, input: Record<string, unknown>) => boolean;
-  library: (chatsOnly: boolean) => LibrarySnapshot | UnchangedLibrary;
+  library: (name: string, input: Record<string, unknown>) => unknown;
   execute: (command: InjectOptions) => Promise<LightMyRequestResponse>;
   permissions: () => OperatorPermissions | null;
   record: (action: string, outcome: OperatorStatus['history'][number]['outcome']) => void;
@@ -39,14 +42,21 @@ type GroupCheck = { target: NonNullable<ReturnType<typeof groupTarget>>; expecte
 abstract class LocalRequest extends Readable {
   abstract get route(): string;
   abstract get groupCheck(): GroupCheck | undefined;
+  abstract get permissions(): OperatorPermissions | undefined;
 }
 export function isOperatorRequest(raw: unknown, route: string) {
   return raw instanceof LocalRequest && raw.route === route;
 }
-function requestFor(route: string, groupCheck?: GroupCheck) {
+// Keep the grant that authorized this invocation separate from the submitted
+// command. A permission change must not alter an accepted command's identity.
+export function operatorPermissions(raw: unknown) {
+  return raw instanceof LocalRequest ? raw.permissions : undefined;
+}
+function requestFor(route: string, groupCheck?: GroupCheck, permissions?: OperatorPermissions) {
   return class extends LocalRequest {
     get route() { return route; }
     get groupCheck() { return groupCheck; }
+    get permissions() { return permissions; }
   };
 }
 
@@ -78,6 +88,25 @@ function pathKeys(path: string) {
   return Array.from(path.matchAll(/:(\w+)/g), match => match[1]);
 }
 
+// The MCP tools share an envelope, but an individual action may use only
+// the identifiers on its route. Never silently broaden a read or retarget a write.
+function invalidArguments(tool: string, spec: Action, args: z.infer<typeof parameters>) {
+  const keys = pathKeys(spec.path);
+  const unused = Object.keys(args).find(key => !['action', 'input', 'epoch', 'expectedGroupId'].includes(key) && !keys.includes(key));
+  const supplied: Record<string, unknown> = args;
+  const missing = keys.find(key => !Object.hasOwn(supplied, key) || supplied[key] === '.' || supplied[key] === '..');
+  const input = args.input ?? {};
+  if (unused || missing || Object.hasOwn(input, 'expectedGroupId') || (args.expectedGroupId !== undefined && !groupTarget(tool, spec))) {
+    return { code: 'invalid_input', argument: unused ?? missing ?? 'expectedGroupId', requiredArguments: keys };
+  }
+  // HTTP may accept additional browser fields. Validate the advertised
+  // command before forwarding the original wire input to its owning parser.
+  const parsed = spec.input.safeParse(input);
+  if (!parsed.success) return { code: 'invalid_input', issues: parsed.error.issues.slice(0, 20).map(issue => ({
+    path: issue.path.join('.'), message: issue.message,
+  })) };
+}
+
 function buildPath(path: string, args: z.infer<typeof parameters>) {
   return '/api' + path.replace(/:(\w+)/g, (_, key: keyof typeof args) => {
     const value = args[key];
@@ -95,20 +124,26 @@ function query(input: Record<string, unknown>) {
   return result.size ? '?' + result.toString() : '';
 }
 
+// Raw-key validation must run before Zod parses parameter objects. JSON
+// Schema sees only that custom validator at the input end of the pipeline.
+const parameterProperties = z.toJSONSchema(builtInParametersSchema, { io: 'input' }).properties;
 function describe(tool: string, spec: Action, kind?: z.infer<typeof libraryKindSchema>) {
   let schema = spec.input;
-  if (schema === patchRecord && kind) schema = patchRecord.options.find(option => option.shape.kind.value === kind);
-  if (schema === libraryCommandSchema && kind) schema = libraryCommandSchema.options.find(option => option.shape.kind.value === kind);
+  if (schema === patchRecord && kind) schema = patchRecord.options.find(option => option.shape.kind.value === kind) ?? schema;
+  if (schema === libraryCommandSchema && kind) schema = libraryCommandSchema.options.find(option => option.shape.kind.value === kind) ?? schema;
   return {
     requiredArguments: pathKeys(spec.path),
     ...(groupTarget(tool, spec) && { optionalArguments: ['expectedGroupId'] }),
-    input: schema === undefined || typeof schema === 'string' ? schema ?? {} : z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }),
+    input: z.toJSONSchema(schema, {
+      io: 'input', unrepresentable: 'any',
+      override({ zodSchema, jsonSchema }) {
+        if (zodSchema === customParametersSchema) Object.assign(jsonSchema, {
+          type: 'object', properties: parameterProperties,
+          description: 'Additional provider parameters may be JSON values. ORE reserves request control and credential fields. ChatGPT accepts only reasoning_effort.',
+        });
+      },
+    }),
   };
-}
-
-const pageSize = 24_000;
-function textResult(value: unknown, isError = false) {
-  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], isError };
 }
 
 const knowledgeGuidance = [
@@ -120,6 +155,7 @@ const knowledgeGuidance = [
   "Always explain the results in the user's language.",
   'For messages, lorebooks and other user data, search in the original language of the content.',
 ].join(' ');
+const reviewActions = new Map(Object.entries(deletionReviews));
 
 export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal) {
   const server = new McpServer({ name: 'ore', version: '1.0.0' }, {
@@ -130,42 +166,33 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
       'Recheck state after a conflict. Never repeat a paid operation with a new requestId to resolve an uncertain result.',
     ].join(' '),
   });
-  // Continuation reads never replay a mutation or regenerate a changing snapshot.
-  let last: { cursor: string; text: string; epoch: string } | undefined;
-  function page(value: NonNullable<typeof last>, offset: number) {
-    const chunk = value.text.slice(offset, offset + pageSize);
-    return textResult({ cursor: value.cursor, offset, chunk, nextOffset: offset + chunk.length < value.text.length ? offset + chunk.length : null });
-  }
-  function result(value: unknown) {
-    const text = JSON.stringify(value);
-    if (text.length <= pageSize) return { content: [{ type: 'text' as const, text }], isError: false };
-    last = { cursor: randomUUID(), text, epoch: host.epoch() };
-    return page(last, 0);
-  }
+  const { result, more } = operatorPages(host.epoch);
   const readonly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
   server.registerTool('ore_read_more', {
     inputSchema: z.strictObject({ cursor: z.uuid(), offset: z.number().int().nonnegative() }),
-    description: 'Read the next chunk of the last large JSON result. Pass its cursor and nextOffset as offset. Concatenate chunks in order.', annotations: readonly,
+    description: 'Read a recent large result on this connection. Pass its cursor and nextOffset as offset. Concatenate chunks in order. Older results expire as the cache fills or the dataset changes.', annotations: readonly,
   }, ({ cursor, offset }) => {
-    if (!host.permissions() || !last || last.cursor !== cursor || offset >= last.text.length || last.epoch !== host.epoch()) return textResult({ code: 'expired_cursor' }, true);
-    return page(last, offset);
+    if (!host.permissions()) return textResult({ code: 'expired_cursor' }, true);
+    return more(cursor, offset);
   });
   server.registerTool('ore_help', {
     description: [
-      'Call without arguments for permissions, epoch and actions. Use action for identifiers and input schema, with kind for create_record, patch_record or update_record.',
+      'Call without arguments for permissions, epoch and actions. Use action for identifiers, input schema, conditional permissions and retry rules. For record commands, kind narrows the result.',
+      'For a permission check, supply action and check containing the proposed arguments except action. This does not execute the command or reserve its target.',
       'Before advising, always search the knowledge base in English. Describe the goal, problem or observed behavior without assuming a solution.',
       'If needed, rephrase in English or try relevant feature names. List topics or facts, or fetch a topic or fact by ID.',
       'Read relevant topics before recommending changes. Follow relatedInstructions by topic only as needed. Factory definitions may differ from saved settings.',
       "Explain results in the user's language. Search user data in its original language.",
     ].join(' '),
     inputSchema: z.strictObject({
-      action: z.string().optional(), kind: libraryKindSchema.optional(),
+      action: z.string().optional(), kind: libraryKindSchema.optional(), check: parameters.optional(),
       search: searchQuery.optional(), topic: z.string().min(1).optional(), fact: z.string().min(1).optional(),
       list: z.enum(['topics', 'facts']).optional(),
     }), annotations: readonly,
-  }, async ({ action, kind, ...knowledge }) => {
+  }, async ({ action, kind, check, ...knowledge }) => {
     const status = { permissions: host.permissions(), epoch: host.epoch(), freshRequestId: randomUUID() };
     const selectors = [knowledge.search, knowledge.list, knowledge.topic, knowledge.fact].filter(Boolean);
+    if (check && (!action || kind || selectors.length)) return textResult({ code: 'ambiguous_help' }, true);
     if (selectors.length) {
       if (selectors.length > 1 || action !== undefined || kind !== undefined) return textResult({ code: 'ambiguous_help' }, true);
       try {
@@ -180,8 +207,19 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
       for (const [tool, group] of Object.entries(operatorGroups)) {
         if (!Object.hasOwn(group.actions, action)) continue;
         const spec = group.actions[action];
-        const requiredPermissions = [...group.permissions, ...(spec.permissions ?? []), ...additionalPermissions(action, { kind })];
-        return result({ ...status, tool, action, requiredPermissions, ...describe(tool, spec, kind) });
+        const base = [...group.permissions, ...(spec.permissions ?? [])];
+        const summary = { ...status, tool, action, retry: retryPolicy(tool, action), reviewAction: reviewActions.get(action) };
+        if (check) {
+          const invalid = invalidArguments(tool, spec, check);
+          if (invalid) return textResult(invalid, true);
+          try {
+            return result({ ...summary, permissionCheck: checkPermissions(action, base, check, status.permissions, host, true) });
+          } catch (error) {
+            return textResult({ code: error instanceof AppError ? error.code : 'permission_check_failed' }, true);
+          }
+        }
+        const recordKind = ['create_record', 'update_record', 'patch_record', 'delete_record'].includes(action) ? kind : undefined;
+        return result({ ...summary, ...describePermissions(action, base, recordKind), ...describe(tool, spec, recordKind) });
       }
       return textResult({ code: 'unknown_action' }, true);
     }
@@ -199,21 +237,21 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
       const { action, input = {}, expectedGroupId } = args;
       const spec = group.actions[action];
       const permissions = host.permissions();
-      const required = [...group.permissions, ...(spec.permissions ?? []), ...additionalPermissions(action, input)];
-      const missing = required.filter(key => !permissions?.[key]);
-      if (!permissions || missing.length) {
-        host.record(action, 'denied');
-        return textResult({ code: 'permission_denied', missing }, true);
-      }
       try {
+        const { missing } = checkPermissions(action, [...group.permissions, ...(spec.permissions ?? [])], args, permissions, host);
+        if (!permissions || missing.length) {
+          host.record(action, 'denied');
+          return textResult({ code: 'permission_denied', missing }, true);
+        }
         const target = groupTarget(tool, spec);
-        if (Object.hasOwn(input, 'expectedGroupId') || (expectedGroupId !== undefined && !target)) {
+        const invalid = invalidArguments(tool, spec, args);
+        if (invalid) {
           host.record(action, 'failed');
-          return textResult({ code: 'invalid_input', argument: 'expectedGroupId' }, true);
+          return textResult(invalid, true);
         }
         const groupCheck: GroupCheck | undefined = target && expectedGroupId !== undefined ? { target, expectedGroupId } : undefined;
         if (spec.path === '/library' && tool === 'ore_read') {
-          const output = libraryResult(host.library(action === 'list_chats'), action, input);
+          const output = host.library(action, input);
           host.record(action, 'ok');
           return result(output);
         }
@@ -222,23 +260,21 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
         const path = buildPath(route, args);
         const read = tool === 'ore_read';
         const epoch = read ? host.epoch() : args.epoch ?? 'initial';
+        function checkReadEpoch() {
+          if (read && host.epoch() !== epoch) throw new AppError(409, 'dataset_changed', message('errors.application_data_was_imported_or_wiped_reopen_the'));
+        }
         if (!read && epoch !== host.epoch()) {
           host.record(action, 'failed');
           return textResult({ code: 'dataset_changed' }, true);
         }
-        if (action === 'update_record' && !permissions.delete && args.id && host.removesItems(args.id, input)) {
-          host.record(action, 'denied');
-          return textResult({ code: 'permission_denied', missing: ['delete'] }, true);
-        }
         if (route.startsWith('/operator/')) {
           const output = await host.local({ action, write: !read, chatId: args.chatId, id: args.id, input, signal: AbortSignal.any([disconnect, extra.mcpReq.signal]) });
-          if (read && host.epoch() !== epoch) throw new AppError(409, 'dataset_changed', message('errors.application_data_was_imported_or_wiped_reopen_the'));
+          checkReadEpoch();
           host.record(action, 'ok');
           return result(output);
         }
         let body = input;
         if (action === 'preview' && (input.detail === undefined || input.detail === 'compact')) body = { ...input, detail: 'estimate' };
-        if (action === 'edit_turn' && !permissions.api) body = { ...input, skipGuidance: true };
         if (action === 'export_connection') body = { ...protectedFilePasswordSchema.parse(input), includeApiKey: false };
         const compact = spec.input === detailInput && detailInput.parse(input).detail === 'compact';
         let fields = spec.input === detailInput ? {} : input;
@@ -249,10 +285,11 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
         const card = operatorCardUpload(action, input);
         const queryString = card ? query(card.fields) : spec.method === 'GET' ? query(fields) : '';
         const response = await host.execute({
-          Request: requestFor('/api' + route, groupCheck), method: spec.method, url: path + queryString,
+          Request: requestFor('/api' + route, groupCheck, permissions), method: spec.method, url: path + queryString,
           headers: { 'x-ore-epoch': epoch, prefer: 'return=minimal' },
           ...(spec.method === 'GET' ? {} : { payload: card?.payload ?? JSON.stringify(body) }),
         });
+        checkReadEpoch();
         if (response.statusCode >= 400) {
           host.record(action, 'failed');
           return textResult(response.json<unknown>(), true);
@@ -271,6 +308,7 @@ export function createOperatorServer(host: OperatorHost, disconnect: AbortSignal
         if (action === 'export_transcript' || action === 'export_summaries') {
           const { url, filename } = preparedDownloadSchema.parse(output);
           const file = await host.execute({ Request: requestFor('/api/downloads/:token'), method: 'GET', url });
+          checkReadEpoch();
           if (file.statusCode !== 200) throw new Error('Export unavailable');
           output = { filename, text: file.body };
         }

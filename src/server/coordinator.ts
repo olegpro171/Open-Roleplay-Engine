@@ -23,6 +23,7 @@ type PreparationHandoff = { behavior: ChatBehavior; join: () => Promise<void> };
 
 export class GenerationCoordinator {
   readonly events = new EventEmitter();
+  private readonly checkingMemory = new Set<string>();
   private active = new Map<string, { controller: AbortController; task: Promise<void>; stream: RecordedStream }>();
   private stopping = false;
   readonly guidance: GuidanceCoordinator;
@@ -35,6 +36,10 @@ export class GenerationCoordinator {
     this.events.setMaxListeners(100);
   }
   hasActiveWork() { return this.guidance.hasActiveWork() || this.active.size > 0 || this.context.hasActiveWork(); }
+  followUp(chatId: string, generationId: string) {
+    return this.context.afterReplyJob(chatId, generationId)
+      ?? (this.checkingMemory.has(generationId) ? { status: 'checking' } : undefined);
+  }
   changed(change: Change = { kind: 'all' }) { this.events.emit('changed', change); }
   reasoningText(id: string) { return this.active.get(id)?.stream.reasoning ?? ''; }
   partialText(id: string) { return this.active.get(id)?.stream.text ?? ''; }
@@ -139,12 +144,17 @@ export class GenerationCoordinator {
       if (!this.stopping && !operation.controller.signal.aborted) {
         usage = completion?.usage ?? null;
         this.store.finish(id, 'succeeded', operation.stream.text, null, usage);
-        this.changed({ kind: 'chat', chatId, detail: 'state' });
-        if (drafting) return;
+        if (drafting) return this.changed({ kind: 'chat', chatId, detail: 'state' });
         // Even if the next Send takes ownership, this job cannot change
         // the response that was already committed.
-        await this.context.prepareAfterGeneration(chatId, id, behavior);
-        this.changed({ kind: 'chat', chatId, detail: 'state' });
+        this.checkingMemory.add(id);
+        try {
+          this.changed({ kind: 'chat', chatId, detail: 'state' });
+          await this.context.prepareAfterGeneration(chatId, id, behavior);
+        } finally {
+          this.checkingMemory.delete(id);
+          this.changed({ kind: 'chat', chatId, detail: 'state' });
+        }
       }
     } catch (error) {
       if (this.stopping || operation.controller.signal.aborted) return;

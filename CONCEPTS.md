@@ -160,9 +160,19 @@ Transcript import can create a standalone chat with optional participants or a b
 
 <!-- ore:fact branches.ownership -->
 
-Every chat has at least one branch. Shared settings apply across its branches. Each branch owns its transcript, variants, pins, memory, lore activation and running work. Each browser restores its selected branch when it still exists. With no saved selection, or when that branch has been deleted, Story opens the New chat page with no chat selected. Closing a chat clears the current browser’s selection while preserving drafts and active server work. Deleting the chat requires confirmation and checks every branch.
+Every chat has at least one branch. Shared settings apply across its branches. Each branch owns its transcript, variants, pins, memory, lore activation and running work. Each browser restores its selected branch when it still exists. With no saved selection, or when that branch has been deleted, Story opens the New chat page with no chat selected. Closing a chat clears the current browser’s selection while preserving drafts and active server work.
+
+**Delete chat** reviews every branch. **Delete branch** reviews only the branch being removed and identifies a survivor. Both browser confirmations warn when saved drafts will be deleted. Saving, editing or clearing a composer or regeneration draft on an affected branch after review blocks deletion. Review again to proceed. An older tab without a draft review must reload if either draft revision has advanced. These checks cover work that has reached the server.
 
 Duplicate copies committed story state, including memory, requests, pins, lore activation and the saved Author’s note. An earlier fork copies turns through the chosen completed turn and only memory versions whose full dependency chain survives. It starts fresh lore activation and reselects compatible memory under the chat’s mode. Reusing a higher-level summary must respect the current retention minimum even if the fork would otherwise exceed its input limit. Pins on copied turns become independent. Both operations preserve the source branch and make zero model calls. Branch copies start with empty composer and regeneration drafts.
+
+<!-- ore:end -->
+
+<!-- ore:fact chats.deletion -->
+
+MCP `delete_chat` deletes the entire parent chat, even when `chatId` names a different branch from the original. Read `chat_deletion_impact` with the chosen branch ID and its revision. The review identifies the parent and all branches. Each branch reports both draft revisions and whether each draft contains text. Counts cover turns, variants, pins, generations, guidance versions, retained requests, preparation history and memory versions, including candidates and manual corrections. The review omits draft text, story prose and request bodies.
+
+Supply the returned `token` in the deletion input even for a single branch. For multiple branches also supply `branches` with each reviewed `id` and `revision` exactly once. ORE rechecks the dataset, target, membership, revisions, active work and reviewed effects in the deletion transaction. Saving a composer or regeneration draft on any branch invalidates the review even if the story revision is unchanged. The result names the parent in `deletedChatId` and every removed branch in `deletedBranchIds`.
 
 <!-- ore:end -->
 
@@ -247,6 +257,10 @@ The desktop owner can enable a [local MCP connector](docs/RELEASES.md#chatgpt-de
 
 Standard access allows creation and editing. Deletion, provider calls, Connection management, application preferences, phone access and data wipe have separate controls. Full access enables every connector permission. ORE applies the choices without a per-command prompt. The API permission allows unlimited calls, including automatic memory work, retries and guidance. With that permission off, turn edits use the existing option to skip guidance. Normal revisions, memory impact checks and command recovery still apply.
 
+`ore_help` separates required permissions from conditions that depend on input or saved state. With an action and its proposed arguments in `check`, it validates the argument shape and reports the grants needed without executing, logging or reserving the command. Execution checks permissions again. A successful permission check gives no guarantee that the target or revision is still valid.
+
+Confirming a summary import or deleting a refusal suffix requires Delete as well as Edit. Closing a repair needs Edit alone. Approving or regenerating requires API access because the next repair can start immediately. When replacing a bookmarked prompt or memory preset, `library_deletion` reports the bookmark move and `delete_record` requires both Settings and Delete. The replacement and the move commit together. A missing Connection bookmark keeps its usual fallback behavior.
+
 <!-- ore:end -->
 
 <!-- ore:fact operator.reads -->
@@ -259,6 +273,8 @@ Technical facts remain available independently of guide articles, operator instr
 
 Story and memory reads default to compact pages with selectable fields and turn ranges. Memory starts with selected summaries. Inactive summaries, historical versions, sources and dependencies are available separately. Reading alternative responses leaves the selection intact. Full snapshots remain available on request.
 
+Each action has a structured input schema. ORE rejects identifiers outside the advertised argument positions, even if they agree with the intended target. A single `library` record uses `input.kind` and `input.id`. Large results have separate cursors for recent snapshots on the same connection. Use `ore_read_more` with the returned cursor and next offset. Older cursors expire as the cache fills. A disconnect, import or wipe invalidates them.
+
 <!-- ore:end -->
 
 <!-- ore:fact operator.expected-group -->
@@ -267,11 +283,23 @@ In MCP, `chatId` identifies a branch. `list_chats` returns its `id` and the owni
 
 ORE checks membership on every guarded call, including retries. A mismatch returns `group_mismatch` before returning a previous result, changing story state or starting provider work. The check does not distinguish branches of the same chat. Omitting the argument preserves the usual command and retry rules.
 
+For `delete_branch`, first read `branch_deletion_impact` with the target branch and revision. It identifies the branch, its latest turn, saved drafts, memory and the surviving branch. Supply its `token` in the deletion input. A different target or changed review, including a new draft on the same story revision, requires another review. The result identifies `deletedBranchId` and `remainingBranchId`. The older `id` and `chatId` result fields still identify the survivor.
+
+<!-- ore:end -->
+
+<!-- ore:fact turns.operator -->
+
+`save_draft` replaces the saved draft at a known `baseRevision` from `draft`. A changed draft blocks replacement. An applied edit returns `applied`, an identical replay of the still-current edit returns `already_saved`, and a superseded editor sequence returns a `superseded` conflict. Each result identifies the saved draft revision. Browser autosave still accepts edits from multiple devices and protects submitted text.
+
+The `edit_turn` receipt includes the accepted revision, whether guidance started and the guidance operation ID when present. A retry of the same edit recovers that decision even after API permission changes. An explicit `skipGuidance` remains part of the command. A new edit uses the current grant and branch settings.
+
 <!-- ore:end -->
 
 <!-- ore:fact library.operator -->
 
 Targeted library edits preserve unrelated fields. Changing a lorebook entry checks that entry’s revision, so work on a different entry can proceed independently. Removing entries, prompt blocks or alternative greetings requires deletion permission even through whole-record replacement.
+
+`patch_record` preserves omitted regeneration instructions and omitted top-level Connection parameters. Each supplied parameter replaces its entire value, including a nested object or array. List parameter names to remove in `input.removeCustomParameters` and omit them from `input.changes.customParameters`. Setting and removing the same name is invalid. `update_record` remains a complete replacement. Alternate greeting search hits include a one-based `position` for editing alongside the zero-based field path.
 
 <!-- ore:end -->
 
@@ -284,6 +312,8 @@ Prompt and lore inspection can preview a draft without changing the branch or co
 <!-- ore:fact operator.revocation -->
 
 Revocation blocks new commands immediately. An accepted operation retains its normal lifecycle, including any remaining provider calls. A wait can return for review, completion or timeout. Ending a wait or disconnecting the client leaves the work running. Signing out of the browser does not disable the connector.
+
+`wait_for_operation` distinguishes a finished reply from automatic memory work after that reply. A successful generation can have a separate `followUp` with a job ID and status. Wait on the job ID for its own outcome. A timeout can show `checking` while ORE decides whether to start the job. If an operation ID has several matches, supply its kind and branch ID in the wait input.
 
 <!-- ore:end -->
 
