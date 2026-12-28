@@ -21,8 +21,6 @@ export function checkStoryScroll(theme: Appearance['theme'], width: number) {
   test(`Story releases scroll follow during reasoning and reply in ${theme} at ${width}px`, async ({ page, request, setAppearance, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await setAppearance({ theme, showReasoningDuringGeneration: true });
     const command = async (url: string, data: unknown) => {
       const response = await page.request.post(url, { headers: { Origin: browserApp.url }, data });

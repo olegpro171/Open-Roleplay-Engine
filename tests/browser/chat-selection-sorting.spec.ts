@@ -15,8 +15,6 @@ for (const width of [1440, 390]) {
     test.setTimeout(60_000);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
 
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
 

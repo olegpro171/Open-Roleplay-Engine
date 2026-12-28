@@ -7,8 +7,6 @@ import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance
 for (const theme of themeSchema.options) {
   test(`character tag menu overlays the list and stays usable while scrolling in ${theme}`, async ({ page, browserApp }, testInfo) => {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     const headers = { Origin: browserApp.url };
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));

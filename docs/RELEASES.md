@@ -89,7 +89,7 @@ The pinned [Node 24 platform contract](https://github.com/nodejs/node/blob/v24.1
 
 ## ChatGPT desktop setup
 
-1. Start ORE and sign in on the same computer as ChatGPT Desktop. Open **Settings → Access → ChatGPT**.
+1. Open ORE at its local address on the same computer as ChatGPT Desktop. Open **Settings → Access → ChatGPT**.
 2. Read the sharing notice, review **Agent permissions** and enable **Enable ChatGPT access**. The [local operator contract](../CONCEPTS.md#chatgpt-as-a-local-operator) covers provider charges and what happens when you disable access.
 3. Choose **Connect to ChatGPT** and install **ORE** in the desktop app. Start a new local conversation and ask `@ORE list my chats`. Keep the ORE server running. You can close the browser.
 
@@ -107,11 +107,16 @@ The link uses the desktop app’s [local plugin link format](https://learn.chatg
 
 <!-- ore:fact phone.access -->
 
-1. On the desktop, sign in to ORE at its local address. Open **Settings → Access → Phone access** and select **Turn on phone access**. To prepare the phone before enabling access, open **Prepare a phone while access is off** and choose **Create certificate**.
-2. Under **Set up a new phone**, download the ORE root certificate and transfer it directly to the phone, for example over USB. On iPhone, install the certificate profile and enable full trust for the ORE root under **Settings → General → About → Certificate Trust Settings**. On Android, search Settings for **Install a certificate**, choose the **CA certificate** option and select the file. [Apple certificate trust instructions](https://support.apple.com/en-us/102390)
-3. With both devices on the same LAN, scan the QR in desktop Settings and sign in. Bookmark the HTTPS hostname. It follows the laptop’s address on networks that support local multicast DNS. If discovery is blocked, use the current HTTPS IPv4 address. It appears in place of the bookmark address when publication is unavailable, or under **Can’t connect?** when the hostname is available. A certificate warning means the phone could not verify the installation. Check the address and trusted root before entering the owner password.
+Open ORE on the server computer at its loopback address (normally `http://127.0.0.1:3000`). Anyone who can use that address has full owner access, including the ability to replace the password. Keep the computer and local account private. Setting a password does not lock the desktop.
 
-The desktop generates a dedicated CA for each installation. Ordinary server certificate renewals and IP changes use that same root. Upgrading from a plaintext-LAN release requires signing in again on both the desktop and phone. Replace any old HTTP bookmark with the HTTPS address.
+1. In **Settings → Access → Owner password**, choose **Set password** if needed. Enter the new password twice and save. To replace a forgotten password, choose **Change password** there. ORE cannot display the saved password. Replacing it signs out all remote devices immediately and keeps local sessions open.
+2. Under **Phone access**, select **Turn on phone access**. To prepare the phone before enabling access, open **Prepare a phone while access is off** and choose **Create certificate**.
+3. Under **Set up a new phone**, download the ORE root certificate and transfer it directly to the phone, for example over USB. On iPhone, install the certificate profile and enable full trust for the ORE root under **Settings → General → About → Certificate Trust Settings**. On Android, search Settings for **Install a certificate**, choose the **CA certificate** option and select the file. [Apple certificate trust instructions](https://support.apple.com/en-us/102390)
+4. With both devices on the same LAN, scan the QR in desktop Settings and sign in. Bookmark the HTTPS hostname. It follows the laptop’s address on networks that support local multicast DNS. If discovery is blocked, use the current HTTPS IPv4 address. It appears in place of the bookmark address when publication is unavailable, or under **Can’t connect?** when the hostname is available. A certificate warning means the phone could not verify the installation. Check the address and trusted root before entering the owner password.
+
+The desktop generates a dedicated CA for each installation. Ordinary server certificate renewals and IP changes use that same root. Upgrading from a plaintext-LAN release requires signing in again on the phone. Replace any old HTTP bookmark with the HTTPS address.
+
+The network permission lets an MCP client check `passwordSet` through `phone_access`. Enabling access through `set_phone_access` has the same password prerequisite. Owner passwords are private desktop credentials. MCP cannot read, create or replace them.
 
 <!-- ore:end -->
 
@@ -138,7 +143,7 @@ The Windows package launcher creates a private empty `ORE-internal/.env` only wh
 | `ROLEPLAY_PORT` | Local port, default 3000, integer 1–65535 |
 | `ROLEPLAY_DATABASE` | Explicit database override; use absolute paths for repeatability |
 | `ROLEPLAY_HOST` | Desktop loopback host by default. Enable managed phone access in Settings. |
-| `ROLEPLAY_TLS_CERT`, `ROLEPLAY_TLS_KEY` | Certificate and private key for the legacy startup listener. Managed phone access provisions its own certificates. |
+| `ROLEPLAY_TLS_CERT`, `ROLEPLAY_TLS_KEY` | Certificate and private key for the legacy startup listener. Loopback access remains passwordless. Remote clients must sign in with an existing password. If the selected address excludes loopback, start locally to set or replace it. Managed phone access provisions its own certificates. |
 | `ORE_NO_PAUSE=1` | Suppress Windows pause-on-failure for automation |
 
 Launcher settings saves the browser preference in `ORE-internal/launcher-settings.json` under the installation lease. The external batch opens the selected local `.lnk` through Windows Explorer after its own session signals readiness. The shortcut supplies its web app address and browser profile. Updates and version switches preserve this preference.
@@ -249,6 +254,8 @@ Before an existing older schema upgrade, Store owns the database and creates a p
 Future schemas fail before ownership/WAL mutation. Never downgrade schema pragmas or delete tables. Actual startup failure after activation never automatically launches old code against potentially upgraded data.
 
 Stop ORE. Run the installed `recover-app.bat --list` or `recover-app.bat --previous` on Windows, or `./recover.command --list` or `./recover.command --previous` from a Bash installation. Restart a Windows package installation with the external `ORE-launcher.bat`. For a separate Windows build, run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\start-windows.ps1` from its installation directory. For a Bash build, run `./start.command`. `--select APP_ID` chooses an explicitly listed retained app. Recovery checks live-owner/schema compatibility read-only, startup-probes the target on a temporary database, and preserves current launcher/database guards when selecting older payloads. It changes selection only after success and pauses updates. Resume explicitly with `--resume-updates`.
+
+Before switching to an older build that requires local sign-in, set an owner password in the current build. If you already switched without a password, reopen the current build to set one.
 
 If an older app cannot read the saved schema, preserve the upgraded database and its WAL/SHM companions together while stopped. Copy a consistent compatible snapshot to a **new filename** with no stale WAL companions, select that existing external copy via recovery, then select older code. Keep any `ROLEPLAY_DATABASE` override consistent across recovery/start, or unset it. Recovery never restores/overwrites data itself. Verify login, expected chats/memory/pictures/requests; changes after the snapshot are absent. Content-backup import and pre-upgrade snapshot restore are distinct operations.
 

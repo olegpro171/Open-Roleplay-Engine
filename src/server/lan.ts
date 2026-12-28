@@ -28,6 +28,7 @@ type Listener = {
   discoveryDue: number; lastMonitor: number; renewalCheckDue: number; bookmark: string | null;
 };
 type Options = {
+  passwordStatus: () => Pick<LanStatus, 'passwordSet' | 'passwordRevision'>;
   interfaces?: () => LanInterface[];
   hostname?: () => Promise<string>;
   publishHostname?: PublishLanHostname | null;
@@ -85,7 +86,7 @@ export class LanAccess {
 
   private certificates: ReturnType<typeof createLanCertificates>;
 
-  constructor(private file: string, private route: LanRoute, private options: Options = {}) {
+  constructor(private file: string, private route: LanRoute, private options: Options) {
     this.certificates = createLanCertificates(`${file}.tls`);
     this.interfaces = options.interfaces ?? lanInterfaces;
     this.hostname = options.hostname ?? localLanHostname;
@@ -124,6 +125,13 @@ export class LanAccess {
     return this.exclusive(async () => {
       if (this.started || this.closed) return;
       this.started = true;
+      // A fresh database can be beside a previous installation's LAN file.
+      // Setting a password later must never silently open a listener.
+      if (this.saved.settings.enabled && !this.options.passwordStatus().passwordSet) {
+        this.saved.settings.enabled = false;
+        this.saved.revision++;
+        this.upgradePending = true;
+      }
       if (this.upgradePending) {
         try { this.write(this.saved); this.upgradePending = false; }
         catch (error) { this.invalidFile = true; this.message = this.failure(error); }
@@ -226,7 +234,7 @@ export class LanAccess {
       try { fingerprint = this.certificates.fingerprint(); } catch { /* The owner can delete a damaged authority. */ }
     }
     const firewallHelp = canConfigure && (process.platform === 'win32' || process.platform === 'linux') ? process.platform : null;
-    return { firewallHelp, hasCertificate: !this.saved.certificateRequired && this.certificates.exists(), fingerprint, certificateRequired: !!this.saved.certificateRequired, revision: this.saved.revision, settings: { ...this.saved.settings }, interfaces: this.interfaces(), runtime, canConfigure: canConfigure && !this.options.unavailable };
+    return { ...this.options.passwordStatus(), firewallHelp, hasCertificate: !this.saved.certificateRequired && this.certificates.exists(), fingerprint, certificateRequired: !!this.saved.certificateRequired, revision: this.saved.revision, settings: { ...this.saved.settings }, interfaces: this.interfaces(), runtime, canConfigure: canConfigure && !this.options.unavailable };
   }
 
   save(value: unknown): Promise<LanStatus> {
@@ -235,6 +243,7 @@ export class LanAccess {
     return this.exclusive(async () => {
       if (this.closed || !this.started || this.options.unavailable) throw new AppError(409, 'lan_unavailable', this.options.unavailable ?? 'LAN settings are unavailable while ORE is starting or stopping.');
       if (revision !== this.saved.revision) throw new AppError(409, 'lan_conflict', message("errors.lan_settings_changed_reload_lan_settings_before_saving"));
+      if (settings.enabled && !this.options.passwordStatus().passwordSet) throw new AppError(409, 'password_required', message('errors.create_the_owner_account_locally_before_enabling_lan'));
       if (settings.enabled && this.saved.certificateRequired) throw new AppError(409, 'lan_certificate_required', message('lan_settings.create_first'));
       this.checkNetwork();
       let prepared: Listener | null = null;

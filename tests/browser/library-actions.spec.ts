@@ -15,10 +15,7 @@ async function bounds(locator: Locator) {
 }
 
 test('compact card actions center on two lines and keep their insets as cards grow', async ({ page, setAppearance }, testInfo) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 
   const connection = { endpoint: 'http://127.0.0.1:9999/v1', contextWindow: 10000, maxOutputTokens: 1000, customParameters: {} };
@@ -79,8 +76,6 @@ const libraryLayoutWidths = {
 for (const [layout, widths] of Object.entries(libraryLayoutWidths)) {
   isolatedTest(`library creation and import stay readable as category headers reflow on ${layout}`, async ({ page, browserApp }, testInfo) => {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     const fixtures = [
       { kind: 'personas', category: 'Personas', data: { description: 'Long preview. '.repeat(30) } },
@@ -199,10 +194,7 @@ for (const [layout, widths] of Object.entries(libraryLayoutWidths)) {
 }
 
 test('creation controls stay reachable while browsing long lists at desktop and phone sizes', async ({ page }, testInfo) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   for (let index = 0; index < 10; index++) {
     const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());

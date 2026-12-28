@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, datasetChanged } from '../../platform/api';
 
-export type Session = { desktop: boolean; setupRequired: boolean; authenticated: boolean };
+export type Session = { desktop: boolean; authenticated: boolean };
 
 export function useSession(invalidateSession: () => void) {
   const [dataChanged, setDataChanged] = useState(datasetChanged);
@@ -17,7 +17,7 @@ export function useSession(invalidateSession: () => void) {
   const sessionRead = useRef<Promise<boolean> | null>(null);
   const refreshSession = useCallback((afterAuthChange = false) => {
     if (sessionRead.current && !afterAuthChange) return sessionRead.current;
-    const read = api<Session>('/session', 'GET', undefined, AbortSignal.timeout(5_000)).then(current => {
+    const read = api<Session>('/session', 'POST', {}, AbortSignal.timeout(5_000)).then(current => {
       if (sessionRead.current !== read) return false;
       if (!current.authenticated) invalidateSession();
       setSession(current);

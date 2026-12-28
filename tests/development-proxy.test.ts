@@ -29,9 +29,9 @@ it('accepts commands from the Vite page and still rejects a different origin thr
     const address = dev.httpServer?.address();
     if (!address || typeof address === 'string') throw new Error('Missing development address');
     const page = `http://127.0.0.1:${address.port}`;
-    const setup = (origin: string) => fetch(`${page}/api/setup`, {
+    const setup = (origin: string) => fetch(`${page}/api/session`, {
       method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: 'synthetic-owner-password' }),
+      body: JSON.stringify({}),
     });
     for (const origin of ['https://other.example', target]) {
       const rejected = await setup(origin);
@@ -41,7 +41,7 @@ it('accepts commands from the Vite page and still rejects a different origin thr
     const accepted = await setup(page);
     expect(accepted.status).toBe(200);
     expect(accepted.headers.get('set-cookie')).toContain('session=');
-    expect(await accepted.json()).toEqual({ ok: true });
+    expect(await accepted.json()).toEqual({ desktop: true, authenticated: true });
   } finally {
     try { await Promise.all([dev?.close(), application?.app.close()]); }
     finally { rmSync(directory, { recursive: true, force: true }); }

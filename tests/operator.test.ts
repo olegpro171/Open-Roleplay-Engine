@@ -728,3 +728,29 @@ test('compact library discovery, field projection and literal card search exclud
   expect(hits.value).toMatchObject({ total: 1, hits: [{ id, field: 'description', excerpt: data.description }] });
   expect(JSON.stringify(hits)).not.toContain('Hidden');
 });
+
+test('network permission can inspect the password prerequisite but cannot set a password or enable access without one', async () => {
+  await app.close();
+  database = join(directory, 'no-password.sqlite');
+  ({ app } = await createApp({ database, lan: { interfaces: () => [] } }));
+  const session = await app.inject({ method: 'POST', url: '/api/session', headers: origin, payload: {} });
+  headers = { ...origin, cookie: 'session=' + session.cookies[0].value };
+  const { call } = await connect();
+  const read = () => call('ore_read', { action: 'phone_access' });
+  expect(await read()).toMatchObject({ isError: true, value: { missing: ['network'] } });
+  await configure({ network: true });
+  expect((await read()).value).toMatchObject({ passwordSet: false });
+  const input = { revision: 0, enabled: true, automatic: true, interfaceId: null, port: 3000 };
+  expect((await call('ore_network', { action: 'set_phone_access', input })).isError).toBe(true);
+  expect((await read()).value).toMatchObject({ revision: 0, settings: { enabled: false } });
+  expect((await call('ore_network', { action: 'set_phone_access', input: { ...input, password: 'forbidden' } })).isError).toBe(true);
+  const { passwordRevision } = (await app.inject({ url: '/api/application/lan', headers })).json();
+  const saved = await app.inject({ method: 'PUT', url: '/api/application/password', headers, payload: { passwordRevision, password: 'desktop-only' } });
+  expect(saved.statusCode).toBe(200);
+  const status = await read();
+  expect(status.value).toMatchObject({ passwordSet: true });
+  expect(JSON.stringify(status)).not.toContain('desktop-only');
+  const enabled = await call('ore_network', { action: 'set_phone_access', input });
+  expect(enabled.value).toMatchObject({ passwordSet: true, revision: 1, settings: { enabled: true } });
+  expect((await read()).value).toMatchObject({ revision: 1, settings: { enabled: true } });
+});

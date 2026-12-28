@@ -27,8 +27,6 @@ test('keeps branch order when switching and shows the last message of each branc
   await page.clock.install({ time: new Date(now - 60_000) });
   await page.clock.pauseAt(new Date(now));
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await openChatTool(page, 'Chat branches');
   const english = page.getByRole('dialog', { name: 'Chat branches' });
   await expect(english.locator('time')).toHaveText('2 minutes ago');
@@ -93,8 +91,6 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
     await button.click();
   }
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Chat settings', exact: true })).toBeVisible();
   const details = page.getByRole('complementary', { name: 'Current chat' });
   const settingsIcon = await details.getByRole('button', { name: 'Chat settings' }).locator('svg').boundingBox();
@@ -361,8 +357,6 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
 for (const viewport of [{ width: 844, height: 390 }, { width: 320, height: 568 }]) {
   test(`reveals the reason for retrying an interrupted transcript import at ${viewport.width}px`, async ({ page }) => {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account' }).click();
     await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Chats');
     await page.setViewportSize(viewport);
@@ -403,8 +397,6 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   const state = (id: string) => page.request.get(`/api/chats/${id}`).then(response => response.json() as Promise<ChatSnapshot>);
   const providerRequests = () => page.request.get('/__test/requests').then(response => response.json() as Promise<unknown[]>);
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account' }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
   const { id: connectionId } = await command('/api/library', {
@@ -613,8 +605,6 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
 test('branch actions stay open while the Story behind the dialog scrolls during generation', async ({ page, browserApp }) => {
   const headers = { Origin: browserApp.url };
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const library = async (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());

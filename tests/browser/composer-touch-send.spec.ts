@@ -24,8 +24,6 @@ async function setup(page: Page, origin: string, theme: Theme) {
     });
   });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const headers = { Origin: origin };
   const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(r => r.json()));

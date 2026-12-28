@@ -5,10 +5,8 @@ import { test, expect, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
 }

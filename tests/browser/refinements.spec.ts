@@ -10,13 +10,9 @@ import type { SummaryNode } from '../../src/shared/context';
 import { createCompactPrompt } from './compact-prompt';
 
 test('live input inspection, budget recovery, provider usage and clearing every memory layer', async ({ page, browser, request, setAppearance }, testInfo) => {
-  const password = 'browser-synthetic-password';
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill(password);
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await setAppearance({ theme: 'dark', showTurnTokenUsage: true });
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
@@ -166,8 +162,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
 
   const phoneContext = await browser.newContext({ ...devices['iPhone 13'] });
   const phone = await phoneContext.newPage();
-  await phone.goto('http://127.0.0.1:4173/'); await phone.getByLabel('Owner password').fill(password);
-  await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await phone.goto('http://127.0.0.1:4173/');
   await navigateWorkspace(phone, 'Libraries');
   await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Refinement proof', exact: true }) }).click();
   await navigateWorkspace(phone, 'Story');
@@ -192,12 +187,9 @@ test('live input inspection, budget recovery, provider usage and clearing every 
 
 test('keeps the reading turn during resize, jumps to latest, and makes dense memory readable', async ({ page, request, setAppearance }, testInfo) => {
   await page.setViewportSize({ width: 1380, height: 900 });
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await page.goto('/');
   await expect(page).toHaveTitle('ORE');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });

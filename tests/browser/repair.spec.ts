@@ -12,11 +12,9 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   test.setTimeout(60_000);
   const securityErrors: string[] = [];
   page.on('console', message => { if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) securityErrors.push(message.text()); });
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {

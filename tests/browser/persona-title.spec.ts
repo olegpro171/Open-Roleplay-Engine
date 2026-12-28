@@ -13,8 +13,6 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     const name = `Persona Alex ${width}`;
     const university = `${name} — University version`;

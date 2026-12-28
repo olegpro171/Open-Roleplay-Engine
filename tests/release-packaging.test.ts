@@ -164,7 +164,7 @@ describe.skipIf(process.platform === 'win32')('portable artifact boundaries', ()
           if (url) {
             const response = await fetch(url[0] + '/api/session');
             expect(response.status).toBe(200);
-            expect(await response.json()).toMatchObject({ setupRequired: true });
+            expect(await response.json()).toMatchObject({ desktop: true, authenticated: false });
             return url[1];
           }
         }

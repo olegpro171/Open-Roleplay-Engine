@@ -21,7 +21,7 @@ test('a running browser fixture can still open the app after its source build is
       // Vite clears its output directory at the start of a rebuild.
       await rm(clientDirectory, { recursive: true });
       await page.goto(app.url);
-      await expect(page.getByLabel('Owner password')).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     } finally {
       // Release browser and API connections before waiting for the server to drain.
       try { await page.context().close(); }
@@ -33,12 +33,9 @@ test('a running browser fixture can still open the app after its source build is
 });
 
 test('keeps chat and memory budget panels mounted during debounced and delayed refreshes', async ({ page, request }) => {
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
@@ -133,7 +130,6 @@ test('keeps chat and memory budget panels mounted during debounced and delayed r
 
 for (const width of [1280, 801, 800, 390, 320]) test(`automatically clears the server warning after initial and active-session outages at ${width}px`, async ({ page, request }) => {
   await page.setViewportSize({ width, height: 700 });
-  const session = await request.get('/api/session').then(response => response.json());
   const warning = 'Cannot reach the server. Check that it is running.';
   const popup = page.getByRole('dialog', { name: 'Warning', exact: true });
   await page.route('**/api/session', route => route.abort('failed'));
@@ -141,10 +137,8 @@ for (const width of [1280, 801, 800, 390, 320]) test(`automatically clears the s
   await expect(popup).toContainText(warning);
   await page.unroute('**/api/session');
   await expect(popup).toHaveCount(0);
-  await expect(page.getByLabel('Owner password')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await navigateWorkspace(page, 'Settings');
   await page.context().setOffline(true);

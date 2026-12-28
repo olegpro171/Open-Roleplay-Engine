@@ -12,8 +12,6 @@ test('inspects alternate identities and old versions without timeline collisions
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: browserApp.url }, data });

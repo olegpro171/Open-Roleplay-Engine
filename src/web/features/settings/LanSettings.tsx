@@ -181,9 +181,10 @@ export function LanSettings({ autosave, serverUnavailable, desktop }: { desktop:
       </div>
       {canManage && !enabled && <div className="lan-intro">
         <p>{t('lan_settings.use_ore_on_a_phone_connected_to')}</p>
+        {!status.passwordSet && <p>{t('errors.create_the_owner_account_locally_before_enabling_lan')}</p>}
         {!status.hasCertificate && <p>{t(required ? 'lan_settings.create_first' : 'lan_settings.enable_help')}</p>}
       </div>}
-      {canManage && (required && !enabled ? createButton : <button className={enabled ? 'secondary' : undefined} disabled={disabled || saving} onClick={() => {
+      {canManage && (required && !enabled ? createButton : <button className={enabled ? 'secondary' : undefined} disabled={disabled || saving || (!enabled && !status.passwordSet)} onClick={() => {
         setSetupOpen(!enabled);
         autosave.update({ enabled: !enabled });
       }}>{t(enabled ? 'lan_settings.turn_off' : 'lan_settings.enable_https')}</button>)}

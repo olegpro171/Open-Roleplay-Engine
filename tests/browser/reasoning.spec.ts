@@ -18,10 +18,7 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
     await page.addInitScript(userAgent => Object.defineProperty(navigator, 'userAgent', { get: () => userAgent }),
       devices['iPhone 13'].userAgent);
   }
-  const session = await request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (url: string, data: unknown) => {
     const response = await page.request.post(url, { headers: { Origin: 'http://127.0.0.1:4173' }, data });

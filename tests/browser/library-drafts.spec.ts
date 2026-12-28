@@ -1,3 +1,4 @@
+import { phoneTest, signInOnPhone } from './phone-access';
 import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { dismissWarning } from './warning-dialog';
 import { selectLibraryCategory } from './library-card-helpers';
@@ -16,9 +17,6 @@ const leave = (page: Page) => leaveDialog(page).getByRole('button', { name: 'Lea
 const description = (page: Page) => page.getByRole('textbox', { name: 'Persona description', exact: true });
 
 async function authenticate(page: Page) {
-  const { setupRequired } = await page.request.get('/api/session').then(response => response.json());
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(workspace(page)).toBeVisible();
 }
 
@@ -390,8 +388,6 @@ test('preserves a copyable draft when a dataset wipe revokes the editing session
       headers: { Origin: app.url }, data: { ...preview, overwrite: true, requestId: crypto.randomUUID() },
     });
     expect(wiped.ok(), await wiped.text()).toBe(true);
-    await editor.getByLabel('Owner password').fill('browser-synthetic-password');
-    await editor.getByRole('button', { name: 'Sign in', exact: true }).click();
     await editor.getByRole('button', { name: 'Reload current data', exact: true }).click();
     await expect(editor.getByText('The Library changed since this draft was opened.', { exact: false })).toBeVisible();
     await editor.getByRole('dialog', { name: 'Warning', exact: true }).getByRole('button', { name: 'Dismiss' }).click();
@@ -406,9 +402,9 @@ test('preserves a copyable draft when a dataset wipe revokes the editing session
   }
 });
 
-test('keeps drafts on failed save and cancelled navigation and preserves the sibling draft after sign-out', async ({ page, context }) => {
+phoneTest('keeps drafts on failed save and cancelled navigation and preserves the sibling draft after sign-out', async ({ page, context }) => {
   await page.goto('/');
-  await authenticate(page);
+  await signInOnPhone(page);
   const sibling = await context.newPage();
   try {
     await sibling.goto('/');
@@ -442,7 +438,7 @@ test('keeps drafts on failed save and cancelled navigation and preserves the sib
     await signOut.click();
     await expect(page.getByLabel('Owner password')).toBeVisible();
     await expect(sibling.getByLabel('Owner password')).toBeVisible();
-    await authenticate(sibling);
+    await signInOnPhone(sibling);
     await expect(description(sibling)).toHaveValue('Keep after sibling sign-out');
     await page.reload();
     await openCategory(page, 'Personas');

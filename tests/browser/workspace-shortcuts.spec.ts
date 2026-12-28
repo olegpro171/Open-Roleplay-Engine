@@ -109,8 +109,6 @@ test.describe('with no selected chat', () => {
   test('number shortcuts return to New chat from compact navigation', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 840 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account' }).click();
     const newChat = page.getByRole('main', { name: 'New chat', exact: true });
     await expect(newChat).toBeVisible();
     await page.getByRole('button', { name: 'Workspace', exact: true }).click();

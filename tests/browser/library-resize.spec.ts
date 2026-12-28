@@ -55,8 +55,6 @@ test('sizes the same Russian labels after gradual and direct resizes', async ({ 
   const resize = (width: number) => page.setViewportSize({ width, height: 1000 });
   await resize(1280);
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.reload();

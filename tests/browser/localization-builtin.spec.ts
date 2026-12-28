@@ -16,10 +16,7 @@ async function openTool(page: Page, name: string) {
 }
 
 test('complete built-in languages omit the English fallback warning', async ({ page }) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await navigateWorkspace(page, 'Settings');
   const languageStatus = page.waitForResponse(response => response.ok() && response.url().endsWith('/api/localization/reload'));
@@ -36,10 +33,7 @@ test('complete built-in languages omit the English fallback warning', async ({ p
 });
 
 test('chat sorting fits every localized option and its checkmark without resizing on selection', async ({ page }) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 
   async function checkLayout(language: typeof englishMessages | typeof russianMessages) {
@@ -102,10 +96,7 @@ test('chat sorting fits every localized option and its checkmark without resizin
 
 for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and preserves chat input at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const status = languageStatusSchema.parse(await page.request.get('/api/localization').then(response => response.json()));
   expect(status.languages.find(pack => pack.locale === 'ru')).toMatchObject({ custom: false, translationIssues: [] });
@@ -230,10 +221,7 @@ for (const width of [1440, 390, 320]) test(`built-in Russian needs no import and
 
 for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]] as const) {
   test(`import warnings explain invalid files in ${locale}`, async ({ page }) => {
-    const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     await page.evaluate(locale => localStorage.setItem('ore-interface-language', locale), locale);
     await page.reload();

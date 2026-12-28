@@ -17,10 +17,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(`automatic mem
     test.use({ userAgent, viewport, isMobile, hasTouch });
   }
   test('prepares after replies, preserves drafts on Stop, and uses the response status before generation', async ({ page }) => {
-    const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     const initial = await preferences(page);
     const updateBehavior = async (settings: typeof initial.settings) => {

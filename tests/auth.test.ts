@@ -75,7 +75,7 @@ it('renews the same cookie on session checks and API activity, including after r
 
   now = start + 29 * day;
   const check = await get('/api/session', original);
-  expect(check.json()).toEqual({ setupRequired: false, authenticated: true, desktop: true });
+  expect(check.json()).toEqual({ authenticated: true, desktop: true });
   expectRenewal(check, original);
 
   await app.close();
@@ -85,7 +85,7 @@ it('renews the same cookie on session checks and API activity, including after r
 
   now += 30 * day;
   const expired = await get('/api/session', original);
-  expect(expired.json()).toEqual({ setupRequired: false, authenticated: false, desktop: true });
+  expect(expired.json()).toEqual({ authenticated: false, desktop: true });
   expect(expired.cookies).toEqual([]);
   const denied = await get('/api/application/appearance', original);
   expect(denied.statusCode).toBe(401);
@@ -157,6 +157,9 @@ it('limits pre-login exceptions to the registered route and method', async () =>
 
 it('preserves the Secure attribute when refreshing a cookie in HTTPS mode', async () => {
   await open(true);
+  const local = await post('/api/session', {}, '', 'https://localhost');
+  expect(local.json()).toEqual({ desktop: true, authenticated: true });
+  expect(local.cookies[0].secure).toBe(true);
   const setup = await post('/api/setup', { password }, '', 'https://localhost');
   expect(setup.statusCode).toBe(200);
   const session = `session=${setup.cookies[0].value}`;
@@ -227,4 +230,111 @@ it('renews on the event stream handshake while outbound events leave inactivity 
     expect((await reader.read()).done).toBe(true);
     expect((await get('/api/session', session)).json().authenticated).toBe(false);
   } finally { observer.abort(); }
+});
+
+it('opens an origin-checked loopback session without a password and gates phone access', async () => {
+  const { app } = await open();
+  expect((await post('/api/session', {}, '', 'https://elsewhere.example')).statusCode).toBe(403);
+  const forged = await app.inject({ method: 'POST', url: '/api/session', remoteAddress: '192.168.1.8',
+    headers: { host: 'localhost', origin: 'http://localhost', 'x-forwarded-for': '127.0.0.1' }, payload: {} });
+  expect(forged.cookies).toHaveLength(0);
+  const local = await post('/api/session', {});
+  expect(local.json()).toMatchObject({ authenticated: true, desktop: true });
+  const cookie = 'session=' + local.cookies[0].value;
+  expectRenewal(await get('/api/application/appearance', cookie), cookie);
+  expect((await post('/api/login', { password })).statusCode).toBe(401);
+  const status = await get('/api/application/lan', cookie);
+  expect(status.json()).toMatchObject({ passwordSet: false });
+  const update = await app.inject({ method: 'PUT', url: '/api/application/lan', headers: { host: 'localhost', origin: 'http://localhost', cookie },
+    payload: { ...status.json().settings, revision: status.json().revision, enabled: true } });
+  expect(update.statusCode).toBe(409);
+  expect(update.json().code).toBe('password_required');
+  expect((await get('/api/application/lan', cookie)).json().settings.enabled).toBe(false);
+});
+
+it('keeps manual HTTPS loopback passwordless but never trusts a remote peer, a nonlocal Host or a forwarded address', async () => {
+  const { app } = await open(true);
+  const request = (host: string, remoteAddress: string, cookie = '', url = '/api/session', payload = {}) => app.inject({
+    method: 'POST', url, remoteAddress, payload, headers: { host, origin: 'https://' + host, cookie, 'x-forwarded-for': '127.0.0.1' },
+  });
+  const desktop = await request('[::1]:3000', '::1');
+  expect(desktop.json()).toEqual({ desktop: true, authenticated: true });
+  const local = 'session=' + desktop.cookies[0].value;
+  for (const [host, peer] of [['localhost', '192.168.1.4'], ['ore.local', '127.0.0.1'], ['ore.local', '192.168.1.4']]) {
+    const result = await request(host, peer, local);
+    expect(result.json()).toEqual({ desktop: false, authenticated: false });
+    expect(result.cookies).toHaveLength(0);
+    expect((await request(host, peer, '', '/api/setup', { password })).statusCode).toBe(403);
+    expect((await request(host, peer, '', '/api/login', { password })).statusCode).toBe(401);
+  }
+  expect((await request('localhost', '127.0.0.1', local, '/api/setup', { password })).statusCode).toBe(200);
+  expect((await request('ore.local', '192.168.1.4', local)).json().authenticated).toBe(false);
+  const remote = await request('ore.local', '192.168.1.4', '', '/api/login', { password });
+  expect(remote.cookies[0].secure).toBe(true);
+  expect((await request('ore.local', '192.168.1.4', 'session=' + remote.cookies[0].value)).json()).toEqual({ desktop: false, authenticated: true });
+});
+
+it('preserves an existing owner and all local sessions through concurrent password replacement and restart', async () => {
+  const { app, store } = await open();
+  const old = await signIn();
+  const identity = () => store.sqlite.prepare('SELECT salt FROM owners').pluck().get();
+  const original = identity();
+  const desktop = async () => 'session=' + (await post('/api/session', {})).cookies[0].value;
+  const first = await desktop(), second = await desktop();
+  const status = (await get('/api/application/lan', first)).json();
+  expect(status.passwordSet).toBe(true);
+  const replace = (value: string, cookie = first, origin = 'http://localhost') => app.inject({
+    method: 'PUT', url: '/api/application/password', headers: { host: 'localhost', origin, cookie },
+    payload: { password: value, passwordRevision: status.passwordRevision },
+  });
+  expect((await replace('short')).statusCode).toBe(400);
+  expect((await replace(password, '')).statusCode).toBe(401);
+  expect((await replace(password, first, 'http://unrelated.example')).statusCode).toBe(403);
+  store.sqlite.exec("CREATE TEMP TRIGGER fail_revoke BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+  expect((await replace('rollback-password')).statusCode).toBe(500);
+  store.sqlite.exec('DROP TRIGGER fail_revoke');
+  expectRenewal(await get('/api/application/appearance', old), old);
+  expect((await post('/api/login', { password })).statusCode).toBe(200);
+  const values = ['first-replacement', 'second-replacement'];
+  const saved = await Promise.all(values.map(value => replace(value)));
+  expect(saved.map(r => r.statusCode).sort()).toEqual([200, 409]);
+  const winner = values[saved.findIndex(r => r.statusCode === 200)];
+  for (const response of saved) {
+    expect(response.body).not.toContain(winner);
+    expect(response.body).not.toContain(original);
+  }
+  expect(identity()).toBe(original);
+  expect((await get('/api/application/appearance', old)).statusCode).toBe(401);
+  expect((await post('/api/login', { password })).statusCode).toBe(401);
+  expect((await replace('stale-password')).statusCode).toBe(409);
+  await app.close();
+  await open();
+  for (const cookie of [first, second]) expectRenewal(await get('/api/application/appearance', cookie), cookie);
+  expect((await post('/api/login', { password: winner })).statusCode).toBe(200);
+  expect((await post('/api/login', { password })).statusCode).toBe(401);
+});
+
+it('rejects a remote write still in prehandling when the password changes', async () => {
+  const { app } = await open(true);
+  let entered!: () => void, resume!: () => void;
+  const paused = new Promise<void>(resolve => { entered = resolve; });
+  const wait = new Promise<void>(resolve => { resume = resolve; });
+  const save = vi.fn(async () => ({ saved: true }));
+  app.put('/api/delayed-command', { preHandler: async () => { entered(); await wait; } }, save);
+  const origin = 'https://localhost';
+  const desktop = await post('/api/session', {}, '', origin);
+  const cookie = 'session=' + desktop.cookies[0].value;
+  await post('/api/setup', { password }, cookie, origin);
+  const remote = await post('/api/login', { password }, '', origin);
+  const pending = app.inject({ method: 'PUT', url: '/api/delayed-command', remoteAddress: '192.168.1.4',
+    headers: { host: 'ore.local', origin: 'https://ore.local', cookie: 'session=' + remote.cookies[0].value }, payload: {} });
+  try {
+    await paused;
+    const { passwordRevision } = (await get('/api/application/lan', cookie)).json();
+    const changed = await app.inject({ method: 'PUT', url: '/api/application/password', headers: { host: 'localhost', origin, cookie },
+      payload: { passwordRevision, password: 'replacement-password' } });
+    expect(changed.statusCode).toBe(200);
+  } finally { resume(); }
+  expect((await pending).statusCode).toBe(401);
+  expect(save).not.toHaveBeenCalled();
 });

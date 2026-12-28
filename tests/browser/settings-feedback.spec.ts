@@ -8,8 +8,6 @@ import { operatorStatusSchema } from '../../src/shared/operator';
 async function open(page: Page, width = 390, height = 690) {
   await page.setViewportSize({ width, height });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await navigateWorkspace(page, 'Settings');
   return page.getByRole('navigation', { name: 'Settings categories' });
 }

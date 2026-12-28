@@ -10,9 +10,7 @@ import { selectLibraryCategory } from './library-card-helpers';
 import { quadrantPicture } from '../support/pictures';
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button',{ name: session.setupRequired ? 'Create owner account' : 'Sign in',exact: true }).click();
+  await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 async function headers(page: Page) {

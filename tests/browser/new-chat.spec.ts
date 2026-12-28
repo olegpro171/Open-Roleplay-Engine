@@ -21,10 +21,7 @@ async function choose(page: Page, label: string, name: string) {
 for (const width of [1440, 390]) {
   test(`starts a chat from the library while preserving the previous chat at ${width}px`, async ({ page, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
-    const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     const composer = page.getByLabel('Your next turn');
     await composer.fill('Keep the draft from the previous chat.');
@@ -177,8 +174,6 @@ for (const width of [1440, 390]) {
 
 test('an empty Story guides the first send or offers help choosing a Connection', async ({ page, browserApp }, testInfo) => {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const conversation = page.getByRole('region', { name: 'Conversation', exact: true });
   const composer = conversation.getByLabel('Your next turn');
   const send = conversation.getByRole('button', { name: 'Send', exact: true });

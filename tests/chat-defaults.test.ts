@@ -36,11 +36,11 @@ it('applies current authenticated defaults only to new chats, preserves override
     expect((await instance.app.inject({ method: 'GET', url, headers })).statusCode).toBe(401);
     expect((await instance.app.inject({ method: 'PUT', url, headers, payload: {} })).statusCode).toBe(401);
     vi.mocked(fs.renameSync).mockImplementationOnce(() => { throw new Error('Synthetic rename failure'); });
-    const failedSetup = await instance.app.inject({ method: 'POST', url: '/api/setup', headers, payload: { password: 'synthetic-defaults-password' } });
+    const failedSetup = await instance.app.inject({ method: 'POST', url: '/api/session', headers, payload: {} });
     expect(failedSetup.statusCode).toBe(500);
     expect(failedSetup.json().code).toBe('chat_defaults_save_failed');
-    expect((await instance.app.inject({ url: '/api/session', headers })).json().setupRequired).toBe(true);
-    const login = await instance.app.inject({ method: 'POST', url: '/api/setup', headers, payload: { password: 'synthetic-defaults-password' } });
+    expect(instance.store.sqlite.prepare('SELECT * FROM owners').get()).toBeUndefined();
+    const login = await instance.app.inject({ method: 'POST', url: '/api/session', headers, payload: {} });
     const cookie = login.headers['set-cookie']?.toString().split(';')[0];
     if (!cookie) throw new Error('Missing session cookie');
     const auth = { ...headers, cookie };

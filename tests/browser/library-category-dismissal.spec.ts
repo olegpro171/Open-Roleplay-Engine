@@ -14,8 +14,6 @@ for (const [engine, input, width] of [['chromium', 'mouse', 800], ['chromium', '
       });
       try {
         await page.goto('/');
-        await page.getByLabel('Owner password').fill('browser-synthetic-password');
-        await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
         const nav = page.getByRole('navigation', { name: 'Workspace', exact: true });
         await expect(nav).toBeVisible();
         // Place the built-in prompt below the expanded picker.

@@ -98,7 +98,7 @@ export function App() {
   const failureDialog = !dataChanged && !connectionWarning && error && (failure?.kind === 'loading'
     ? <ConditionWarning message={error} recovery={{ label: t('app.retry_loading'), run: () => { setFailure(null); void refresh(); } }} />
     : <WarningDialog message={error} close={() => setFailure(null)} />);
-  if (session && !session.authenticated) return <Login session={session} onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
+  if (session && !session.authenticated) return <Login onLogin={async () => { setFailure(null); await refreshSession(true); }} />;
 
   function selectChat(id: string | null, destination: 'story' | 'settings') {
     const deferred = reads.retire();

@@ -13,8 +13,6 @@ for (const width of [1440, 390]) {
   test(`distinguishes same-name characters with local titles through editing and chat selection at ${width}px`, async ({ page, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Characters');
     const name = `Title Alice ${width}`;

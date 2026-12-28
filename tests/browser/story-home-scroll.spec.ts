@@ -8,8 +8,6 @@ test.use({ starterChat: false, browserName: 'webkit' });
 test('keeps the New chat scroll position when selecting and clearing participant previews', async ({ page, browserApp }) => {
   await page.setViewportSize({ width: 390, height: 540 });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const home = page.getByRole('main', { name: 'New chat' });
   await expect(home).toBeVisible();
 

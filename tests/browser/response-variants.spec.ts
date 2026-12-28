@@ -9,10 +9,8 @@ import { createCompactPrompt } from './compact-prompt';
 
 test('switches response versions with arrows and a textbox, restores summarized variants and survives reload on desktop and phone', async ({ page, browser, request, setAppearance }, testInfo) => {
   test.setTimeout(60000);
-  const session = await request.get('/api/session').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await setAppearance({ theme: 'dark' });
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
@@ -173,8 +171,6 @@ test('switches response versions with arrows and a textbox, restores summarized 
   try {
     const phone = await phoneContext.newPage();
     await phone.goto('/');
-    await phone.getByLabel('Owner password').fill('browser-synthetic-password');
-    await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
     await navigateWorkspace(phone, 'Libraries');
     await selectLibraryCategory(phone, 'Chats');
     await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Variant proof', exact: true }) }).tap();

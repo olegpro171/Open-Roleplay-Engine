@@ -10,10 +10,7 @@ import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
 const categories = ['Chats', 'Personas', 'Characters', 'Lorebooks', 'Prompts', 'Connections', 'Memory presets'];
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
 }
 

@@ -155,8 +155,8 @@ export const technicalTopics: Record<string, {
     actions: ['wipe_preview', 'wipe', 'request_status'],
   },
   phone: {
-    title: 'Phone access and HTTPS certificates',
-    labels: ['application_settings.phone_lan_access'],
+    title: 'Owner password, phone access and HTTPS certificates',
+    labels: ['application_settings.phone_lan_access', 'app.owner_password', 'access.create', 'access.change'],
     actions: ['phone_access', 'set_phone_access', 'manage_certificate'],
   },
 };

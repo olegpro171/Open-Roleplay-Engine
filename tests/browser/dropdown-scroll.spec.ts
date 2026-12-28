@@ -12,8 +12,6 @@ for (const width of [1280, 390]) {
     for (const theme of ['dark', 'light', 'midnight-black'] as const) {
       test(`${theme} opens a wrapped marker list without scrolling its editor`, async ({ page, browserApp }, testInfo) => {
         await page.goto('/');
-        await page.getByLabel('Owner password').fill('browser-synthetic-password');
-        await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
         await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
         const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
         const saved = await page.request.put('/api/application/appearance', {
@@ -66,8 +64,6 @@ for (const width of [1280, 390]) {
 
       test(`${theme} closes on outside scrolling`, async ({ page, browserApp }, testInfo) => {
         await page.goto('/');
-        await page.getByLabel('Owner password').fill('browser-synthetic-password');
-        await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
         await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
         const headers = { Origin: browserApp.url };
         const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));

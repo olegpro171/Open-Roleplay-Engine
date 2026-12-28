@@ -1,3 +1,4 @@
+import { phoneUrl } from './phone-access';
 import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, type Page } from '@playwright/test';
@@ -8,21 +9,22 @@ import { defaultContextPreset } from '../../src/shared/context';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { openChatTool, openNewChatSettings, openChatCreation, addChatModel } from './chat-tools';
 
+test.use({ ignoreHTTPSErrors: true });
 const password = 'synthetic-password-ноябрь';
 async function register(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Owner password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
 }
 
 for (const theme of ['dark', 'light', 'midnight-black'] as const) {
   test(`password visibility preserves authentication and fits in ${theme}`, async ({ page, browserApp }, testInfo) => {
     await page.goto('/');
-    const input = page.getByLabel('Owner password', { exact: true });
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    const input = page.getByLabel(/^(New|Owner) password$/).and(page.locator('input'));
     const show = page.getByRole('button', { name: 'Show password', exact: true });
     let submissions = 0;
-    page.on('request', request => { if (/\/api\/(setup|login)$/.test(request.url())) submissions++; });
+    page.on('request', request => { if (request.url().endsWith('/api/application/password')) submissions++; });
     await expect(input).toHaveAttribute('type', 'password');
     await expect(input).toHaveAttribute('autocomplete', 'new-password');
     await expect(input).toHaveAttribute('minlength', '8');
@@ -36,13 +38,14 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await expect(input).toHaveValue(password);
     await expect(input).toHaveAttribute('type', 'password');
     expect(submissions).toBe(0);
+    await page.getByLabel('Confirm password').fill(password);
     await input.press('Enter');
-    await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible();
     expect(submissions).toBe(1);
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     expect((await page.request.put('/api/application/appearance', { headers: { Origin: browserApp.url }, data: { revision: appearance.revision, settings: { ...appearance.settings, theme } } })).ok()).toBe(true);
-    await navigateWorkspace(page, 'Settings');
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.context().clearCookies();
+    await page.goto(await phoneUrl(browserApp.url));
     await expect(input).toHaveAttribute('type', 'password');
     await expect(input).toHaveAttribute('autocomplete', 'current-password');
     await expect(input).toHaveValue('');

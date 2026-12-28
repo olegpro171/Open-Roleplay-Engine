@@ -21,8 +21,6 @@ for (const theme of ['light', 'dark', 'midnight-black'] as const) {
     test.setTimeout(60_000);
     const headers = { Origin: browserApp.url };
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     const saved = await page.request.put('/api/application/appearance', { headers, data: { revision: appearance.revision, settings: { ...appearance.settings, theme } } });

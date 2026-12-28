@@ -37,8 +37,6 @@ async function openStory(page: Page, store: Store) {
   const { token } = store.contexts.importSummaries('main', revision, file);
   store.contexts.importSummaries('main', revision, file, token);
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Your next turn' })).toBeVisible();
 }
 
@@ -479,8 +477,6 @@ test('selects adjacent and separated hits in the same small area on a long branc
       : [3, 5, 7, 311].includes(index) ? 'Beacon ' + (index + 1) : 'Fog.', complete: true,
   })));
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Your next turn' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 640 });
   const { dialog, field } = await openSearch(page);

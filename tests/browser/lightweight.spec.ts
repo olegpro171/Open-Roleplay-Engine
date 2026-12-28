@@ -4,11 +4,8 @@ import type { StorySnapshot } from '../../src/shared/transcript';
 import { openChatTool, revealRequestJson } from './chat-tools';
 
 async function fixture(page: Page, title: string) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (path: string, data: unknown) => {
     const response = await page.request.post(`/api${path}`, { headers: { Origin: 'http://127.0.0.1:4173' }, data });

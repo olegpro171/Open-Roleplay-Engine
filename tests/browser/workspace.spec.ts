@@ -6,10 +6,7 @@ import { openChatTool, openNewChatSettings, openBlankChatFixture } from './chat-
 for (const width of [320, 390, 800]) {
   test(`mobile header details overlay preserves chat space and keyboard access at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 650 });
-    const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     await openBlankChatFixture(page);
     await openNewChatSettings(page);
@@ -72,10 +69,7 @@ for (const width of [320, 390, 800]) {
 for (const width of [1280, 820, 801, 800, 390, 320]) {
   test(`chat tools share the workspace and return safely at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
-    const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     await openBlankChatFixture(page);
     await openNewChatSettings(page);
@@ -187,10 +181,7 @@ for (const width of [1280, 820, 801, 800, 390, 320]) {
 for (const width of [1280, 390]) {
   test(`Context keeps its expanded and collapsed state across chat tools at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     await openBlankChatFixture(page);
     await openNewChatSettings(page);

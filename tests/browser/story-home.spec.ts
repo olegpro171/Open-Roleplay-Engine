@@ -79,8 +79,6 @@ async function addCharacter(page: Page, origin: string, name: string, first_mes 
 
 async function signIn(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await button(page, 'Create owner account').click();
   await expect(home(page)).toBeVisible();
   await expectCurrentWorkspace(page, 'New chat');
 }

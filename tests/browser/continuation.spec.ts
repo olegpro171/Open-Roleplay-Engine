@@ -17,8 +17,6 @@ const reply = 'The lantern flickers. 🕯';
 
 async function setup(page: Page, theme: typeof themeSchema.options[number], withMemory = false) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const headers = { Origin: new URL(page.url()).origin };
   const read = async (path: string) => page.request.get(path).then(response => response.json());

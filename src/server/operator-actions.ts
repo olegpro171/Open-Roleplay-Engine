@@ -201,7 +201,7 @@ export const operatorGroups: Record<string, Group> = {
     },
   },
   ore_network: {
-    description: 'Change ORE phone access and its local HTTPS certificate. Read phone_access first.',
+    description: 'Change ORE phone access and its local HTTPS certificate. Read phone_access first. Enabling requires passwordSet. Only the desktop owner can set or change the password.',
     permissions: ['network'],
     actions: {
       set_phone_access: put('/application/lan', lanCommandSchema),

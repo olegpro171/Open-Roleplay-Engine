@@ -8,6 +8,7 @@ import { DNSPacket } from '@homebridge/ciao/lib/coder/DNSPacket.js';
 import { ARecord } from '@homebridge/ciao/lib/coder/records/ARecord.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LanAccess } from '../src/server/lan.js';
+import { passwordStatus } from './support/lan-password.js';
 import { publishLanHostname } from '../src/server/lan-publication.js';
 
 const binding = { id: 'Wi-Fi:192.168.14.20', name: 'Wi-Fi', address: '192.168.14.20', netmask: '255.255.255.0', prefix: 24 };
@@ -119,7 +120,7 @@ it('publishes the same bookmark across restarts through the default LAN settings
   const file = join(directory, 'lan.json');
   const settings = { automatic: false, interfaceId: binding.id, port: 3000 };
   const listen = async () => ({ setIdentity: () => {}, close: async () => {} });
-  let lan = new LanAccess(file, () => {}, { listen });
+  let lan = new LanAccess(file, () => {}, { passwordStatus, listen });
   const readyUrl = () => vi.waitFor(() => {
     const runtime = lan.status(true).runtime;
     if (runtime.state !== 'listening' || runtime.hostname.state !== 'available') throw new Error('Waiting for LAN bookmark');
@@ -137,7 +138,7 @@ it('publishes the same bookmark across restarts through the default LAN settings
     await lan.close();
     expect(sockets.every(socket => socket.closed)).toBe(true);
 
-    lan = new LanAccess(file, () => {}, { listen });
+    lan = new LanAccess(file, () => {}, { passwordStatus, listen });
     await lan.start();
     expect(await readyUrl()).toBe(bookmark);
     expect(sockets.some(socket => !socket.closed && socket.membership === binding.address)).toBe(true);

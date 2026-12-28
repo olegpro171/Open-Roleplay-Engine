@@ -9,12 +9,9 @@ import { createCompactPrompt } from './compact-prompt';
 
 test('discovers saved refusals, keeps false positives, regenerates without refusal input, and previews suffix deletion on desktop and phone', async ({ page, request, setAppearance }, testInfo) => {
   test.setTimeout(60_000);
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {

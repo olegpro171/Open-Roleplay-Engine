@@ -11,10 +11,7 @@ import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance
 const categoryNames = ['Chats', 'Characters', 'Personas', 'Lorebooks', 'Prompts', 'Connections', 'Memory presets'];
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
 }
 
@@ -712,9 +709,6 @@ test('restores a customized standard memory preset from Settings and preserves a
 test('keeps both memory preset tabs readable across themes and panel widths', async ({ page }, testInfo) => {
   await page.addInitScript(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.goto('/');
-  const session = await page.request.get('/api/session').then(response => response.json());
-  await page.getByLabel('Пароль владельца').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Создать учётную запись владельца' : 'Войти', exact: true }).click();
   await navigateWorkspace(page, 'Библиотека');
   const presetName = 'Эпистемика 1.5-RU · Макет';
   const connectionName = 'Long-form narrative continuity editor';

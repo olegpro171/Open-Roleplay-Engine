@@ -71,7 +71,7 @@ import { impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revis
 import { regenerationDraftSaveSchema } from '../shared/regeneration-draft.js';
 import { composerDraftSaveSchema, sameComposerEdit } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
-import { Auth, sessionHash, sessionSeconds } from './auth.js';
+import { Auth, isLocalSession, sessionHash, sessionSeconds } from './auth.js';
 import { libraryResult, writeResult } from './operator-output.js';
 import { executeLocal } from './operator-local.js';
 import { removesLibraryItems } from './operator-library.js';
@@ -101,7 +101,7 @@ import { portableDownloadFilename } from '../shared/downloads.js';
 const contentSecurityPolicy = (styleNonce?: string, startupScriptHash?: string) => `default-src 'self'; script-src 'self'${startupScriptHash ? ` 'sha256-${startupScriptHash}'` : ''}; style-src 'self'${styleNonce ? ` 'nonce-${styleNonce}'` : ''}; connect-src 'self'; img-src 'self' data: https: http:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
 const isBinaryUpload = (request: FastifyRequest) => request.headers['content-type'] === 'application/octet-stream';
 const binaryRoutes = new Set([turnPicturesRoute, '/api/data/stages', '/api/library/characters/preview', '/api/library/import']);
-const sessionCommands = new Set(['/api/setup', '/api/login', '/api/logout']);
+const sessionCommands = new Set(['/api/session', '/api/setup', '/api/login', '/api/logout']);
 function isApiMutation(method: string, route: string) {
   return route.startsWith('/api/') && method !== 'GET' && method !== 'HEAD'
     && !(method === 'POST' && sessionCommands.has(route));
@@ -208,6 +208,11 @@ export async function createApp(options: {
     }),
   });
   const lan = new LanAccess(options.lan?.settingsFile ?? `${options.database}.lan.json`, (request, response) => app.routing(request, response), {
+    // LAN startup runs after database initialization, including on the bound-listener path.
+    passwordStatus: () => {
+      if (!services) throw new Error('Owner storage is unavailable.');
+      return services.auth.passwordStatus();
+    },
     interfaces: options.lan?.interfaces, hostname: options.lan?.hostname, publishHostname: options.lan?.publishHostname,
     unavailable: legacyHttps ? message('lan_settings.legacy_https') : undefined,
   });
@@ -246,6 +251,10 @@ export async function createApp(options: {
     route.handler = async function(request,reply) {
       if (!isApiMutation(request.method, route.url)) return handler.call(this,request,reply);
       chatDefaults.recoverReplacement(store);
+      // A password change can revoke a remote session during body parsing.
+      if (!isDesktopRequest(request) && !auth.authenticated(request.cookies.session)) {
+        throw new AppError(401, 'login_required', message('errors.sign_in_to_continue'));
+      }
       // Recheck after body parsing/prehandlers, including interrupted ingress.
       checkEpoch(request);
       // Use the routed target before any command receipt, write or provider work.
@@ -285,9 +294,14 @@ export async function createApp(options: {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Content-Security-Policy', contentSecurityPolicy());
-    const hostname = request.hostname;
-    if (!legacyHttps && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname) && !lan.isLanRequest(request.raw)) {
+    if (!legacyHttps && !localHost(request) && !lan.isLanRequest(request.raw)) {
       throw new AppError(403, 'lan_access_denied', message("errors.open_the_local_address_on_the_server_computer"));
+    }
+    // A desktop cookie must never authenticate on a phone listener, even when
+    // a browser sends it on a request to another port on the same host.
+    const cookie = request.cookies.session;
+    if (cookie && !isDesktopRequest(request) && (isLocalSession(cookie) || !auth.passwordStatus().passwordSet)) {
+      delete request.cookies.session;
     }
     // The router normalizes the wire URL before dispatch. Access rules must
     // follow the registered handler, including when URL spellings differ.
@@ -307,10 +321,13 @@ export async function createApp(options: {
     const token = request.cookies.session;
     const logout = request.method === 'POST' && path === '/api/logout';
     if (isOperatorRequest(request.raw, path)) {
-      if (auth.setupRequired()) throw new AppError(401, 'login_required', message('errors.sign_in_to_continue'));
+      if (!auth.hasOwner()) throw new AppError(401, 'login_required', message('errors.sign_in_to_continue'));
+    } else if (path === '/api/session' && request.method === 'POST' && isDesktopRequest(request)) {
+      // The handler opens or renews a desktop session after validating the body.
+      return;
     } else if (token && (logout ? auth.authenticated(token) : auth.renewSession(token))) {
       if (!logout) renewedSessions.set(request, token);
-    } else if (path !== '/api/session' || !['GET', 'HEAD'].includes(request.method)) {
+    } else if (path !== '/api/session' || !['GET', 'HEAD', 'POST'].includes(request.method)) {
       throw new AppError(401, 'login_required', message("errors.sign_in_to_continue"));
     }
     if (isApiMutation(request.method, path)) {
@@ -361,7 +378,8 @@ export async function createApp(options: {
     coordinator.changed({ kind: 'settings', setting: 'appearance' });
     return result;
   });
-  const isDesktopRequest = (request: FastifyRequest) => isLoopback(request.ip) && !lan.isLanRequest(request.raw);
+  const localHost = (request: FastifyRequest) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(request.hostname);
+  const isDesktopRequest = (request: FastifyRequest) => isLoopback(request.ip) && localHost(request) && !lan.isLanRequest(request.raw);
   function requireDesktop(request: FastifyRequest) {
     if (!isDesktopRequest(request)) throw new AppError(403, 'desktop_required', message('errors.desktop_required'));
   }
@@ -419,15 +437,36 @@ export async function createApp(options: {
   });
   app.put('/api/application/lan', async request => {
     if (!isDesktopRequest(request)) throw new AppError(403, 'local_settings_only', message("errors.change_lan_settings_from_the_local_address_on"));
-    if (auth.setupRequired()) throw new AppError(409, 'owner_required', message("errors.create_the_owner_account_locally_before_enabling_lan"));
     return lan.save(request.body);
   });
-  app.get('/api/session', async (request) => ({ setupRequired: auth.setupRequired(), authenticated: auth.authenticated(request.cookies.session), desktop: isDesktopRequest(request) }));
+  function initializeDefaults() {
+    // Retry a failed preferences write before establishing a new owner identity.
+    if (options.database !== ':memory:' && !auth.hasOwner()) chatDefaults.initialize();
+  }
+  function sessionStatus(request: FastifyRequest) {
+    return { authenticated: auth.authenticated(request.cookies.session), desktop: isDesktopRequest(request) };
+  }
+  app.get('/api/session', async request => sessionStatus(request));
+  app.post('/api/session', async (request, reply) => {
+    z.strictObject({}).parse(request.body);
+    if (!isDesktopRequest(request)) return sessionStatus(request);
+    initializeDefaults();
+    setSession(request, reply, auth.localSession(request.cookies.session));
+    return { authenticated: true, desktop: true };
+  });
+  app.put('/api/application/password', async request => {
+    requireDesktop(request);
+    if (operatorPermissions(request.raw)) throw new AppError(403, 'desktop_required', message('errors.desktop_required'));
+    const { password, passwordRevision } = passwordSchema.extend({ passwordRevision: z.uuid() }).parse(request.body);
+    await auth.setPassword(password, passwordRevision);
+    coordinator.changed();
+    return lan.status(true);
+  });
+  // Compatibility for clients that provision a first password together with a session.
   app.post('/api/setup', async (request, reply) => {
     if (!isDesktopRequest(request)) throw new AppError(403, 'local_setup_only', message("errors.create_the_owner_account_from_the_server_computer"));
     const { password } = passwordSchema.parse(request.body);
-    // Save the initial policy before committing the owner so a failed write can be retried through setup.
-    if (options.database !== ':memory:' && auth.setupRequired()) chatDefaults.initialize();
+    initializeDefaults();
     setSession(request, reply, await auth.setup(password));
     return { ok: true };
   });
@@ -1511,7 +1550,7 @@ export async function createApp(options: {
     throw error;
   }
   const { store, storyReader, auth, coordinator, backups } = services;
-  await operator.start(!auth.setupRequired());
+  await operator.start(auth.hasOwner());
   if (!options.listen?.signal.aborted) {
     try { prunePreUpgradeSnapshots(options.database); }
     catch (error) { console.warn('Pre-upgrade backup cleanup deferred.', error); }

@@ -8,8 +8,6 @@ const test = mergeTests(isolatedTest, appearanceTest).extend<{ priorAppearance: 
   // a save to an unrelated field made while the workflow owns the theme/colors.
   priorAppearance: [async ({ page, browserApp }, use) => {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     const read = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     const current = await read();

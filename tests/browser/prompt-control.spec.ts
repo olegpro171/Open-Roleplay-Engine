@@ -8,12 +8,9 @@ import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
 test('edits explicit markers, uses recent history, and enables preparation again without losing saved memory', async ({ page, request }) => {
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -107,9 +104,7 @@ test('edits explicit markers, uses recent history, and enables preparation again
 });
 
 test('saves a prompt with every block removed and shows generic advisory warnings', async ({ page, request }) => {
-  const session = await request.get('/api/session').then(response => response.json());
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
@@ -129,10 +124,7 @@ test('saves a prompt with every block removed and shows generic advisory warning
 });
 
 test('keeps prompt tools reachable midway through a long preset and focuses each appended block', async ({ page, setAppearance }, testInfo) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
   const name = 'Long prompt toolbar';
@@ -194,10 +186,7 @@ test('keeps prompt tools reachable midway through a long preset and focuses each
 });
 
 test('finds renamed and repeated sources and repairs missing coverage in the draft', async ({ page, setAppearance }, testInfo) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
   const name = 'Harbor placements';
@@ -307,10 +296,7 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
 });
 
 test('switches active single-instance marker placements only after the user chooses the replacement', async ({ page, setAppearance }, testInfo) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();

@@ -16,10 +16,7 @@ async function preference(page: Page, enterKeyBehavior: EnterKeyBehavior) {
   expect(response.ok(), await response.text()).toBe(true);
 }
 async function setup(page: Page, withLorebook = false) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const initial = await status(page);
   await preference(page, 'ctrl-enter');

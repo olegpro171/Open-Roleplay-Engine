@@ -5,10 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 test.use({ locale: 'en-US' });
 
 async function openPersonaDraft(page: Page, name: string) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
   await page.getByRole('button', { name: 'New persona', exact: true }).click();
@@ -131,12 +128,9 @@ test('keeps a dismissed outage visible across workspaces and clears it even when
   await page.setViewportSize({ width: 320, height: 844 });
   await page.addInitScript(() => localStorage.setItem('ore-interface-language', 'ru'));
   await page.route('**/api/events', route => route.abort('connectionrefused'));
-  const session = await page.request.get('/api/session').then(response => response.json());
-  await page.goto('/');
-  await page.getByLabel('Пароль владельца').fill('browser-synthetic-password');
   await Promise.all([
     page.waitForEvent('requestfailed', request => request.url().endsWith('/api/events')),
-    page.getByRole('button', { name: session.setupRequired ? 'Создать учётную запись владельца' : 'Войти', exact: true }).click(),
+    page.goto('/'),
   ]);
   const header = page.getByRole('banner');
   const details = header.getByRole('button', { name: /О чате/ });
@@ -201,7 +195,7 @@ test('reports an unanswered session check on startup and recovers without reload
   const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
   await expect(warning).toContainText('Cannot reach the server', { timeout: 10_000 });
   await page.unroute('**/api/session');
-  await expect(page.getByLabel('Owner password')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   await expect(warning).toHaveCount(0);
 });
 

@@ -10,10 +10,7 @@ async function paragraphWidths(region: Locator) {
 
 for (const theme of themeSchema.options) test(`adjusts the chat column and previews the reading width in ${theme}`, async ({ page, setAppearance }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const headers = { Origin: new URL(page.url()).origin };
   const chat = await page.request.post('/api/chats', { headers, data: { title: 'Reading width', targetInputTokens: 32000,

@@ -65,8 +65,6 @@ for (const mode of ['native timeline', 'fallback'] as const) {
       });
     }
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     const draft = page.getByRole('textbox', { name: 'Your next turn' });
     const text = '"First step."\n' + 'I wait at the edge of the platform. "One more step," she says, looking over her shoulder.\n'.repeat(60);
     await draft.fill(text);
@@ -144,8 +142,6 @@ test.describe('iPhone composer', () => {
   test.use({ userAgent, viewport, isMobile, hasTouch, deviceScaleFactor });
   for (const sizing of ['native', 'fallback'] as const) test(`keeps both paragraphs visible after deleting a character with ${sizing} sizing`, async ({ page }) => {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     const draft = page.getByRole('textbox', { name: 'Your next turn' });
     const text = 'I walked over to the empty shelf and looked at the little gray lamp testtt\n\nTesting test test test test and she said it';
     const changed = text.replace('testtt', 'testt');
@@ -184,8 +180,6 @@ test.describe('iPhone composer', () => {
 
   test('scrolls the native editor and highlighted lines together and keeps typing in view', async ({ page }) => {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     const draft = page.getByRole('textbox', { name: 'Your next turn' });
     const text = '"First step."\n' + 'She says "Until tomorrow."\n'.repeat(90);
     await draft.fill(text);

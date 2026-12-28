@@ -79,8 +79,6 @@ for (const [language, view] of [['en', 'story'], ['ru', 'story'], ['ru', 'new-ch
 test('header fits workspace navigation beside the chat title and keeps chat details accessible at each width', async ({ page, browserApp }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account' }).click();
   const header = page.getByRole('banner');
   const short = header.getByRole('button', { name: 'A new story — Chat details', exact: true });
   await expect(short).toBeVisible();
@@ -220,8 +218,8 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
           await page.screenshot({ path: testInfo.outputPath(theme + '-mobile-settings.png') });
         } else await expect(settingsEyebrow).toBeVisible();
         await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
-        const session = page.getByRole('region', { name: 'Session', exact: true });
-        await expect(session.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
+        const session = page.getByRole('region', { name: 'Owner password', exact: true });
+        await expect(session.getByRole('button', { name: 'Set password' })).toBeInViewport({ ratio: 1 });
         if (width <= 800) expect((await session.getByRole('button').boundingBox())!.height).toBeGreaterThanOrEqual(44);
         await session.screenshot({ path: testInfo.outputPath(theme + '-session-' + width + '.png') });
         await navigateWorkspace(page, 'Story');
@@ -261,8 +259,6 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
 test('remembers the desktop Story sidebar while mobile details and chat tools stay accessible', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account' }).click();
   const header = page.getByRole('banner');
   const hide = header.getByRole('button', { name: 'Hide chat sidebar' });
   const show = header.getByRole('button', { name: 'Show chat sidebar' });

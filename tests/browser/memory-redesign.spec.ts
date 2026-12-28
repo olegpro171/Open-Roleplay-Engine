@@ -41,8 +41,6 @@ async function memoryStory(page: Page, url: string, title: string, length: numbe
     return response.json();
   };
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const promptId = await createCompactPrompt(page);
   const { endpoint } = await read<{ endpoint: string }>('/__test/endpoint');

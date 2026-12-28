@@ -53,8 +53,6 @@ async function outerPosition(page: Page) {
 for (const width of [390, 800, 801, 1440]) test(`Chat details keeps native vertical gestures contained at ${width}px`, async ({ page, browserApp }, testInfo) => {
   await page.setViewportSize({ width, height: 1100 });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const created = await page.request.post('/api/chats', {
     headers: { Origin: browserApp.url }, data: {

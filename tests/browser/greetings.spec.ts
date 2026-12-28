@@ -14,8 +14,6 @@ for (const width of [1440, 390]) {
   test(`edits card alternatives and selects durable opening response versions at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Characters');
     const name = `Greeting keeper ${width}`;

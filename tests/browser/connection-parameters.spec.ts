@@ -12,8 +12,6 @@ function compactControlStyle(control: Locator) {
 
 test('edits saved built-ins and tests and saves provider fields alongside them', async ({ page, browserApp }, testInfo) => {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const headers = { Origin: browserApp.url };
   const library = async (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());

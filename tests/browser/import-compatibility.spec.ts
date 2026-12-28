@@ -13,8 +13,6 @@ async function library(page: Page): Promise<LibrarySnapshot> { return page.reque
 
 async function start(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
 }

@@ -4,10 +4,7 @@ import type { LibrarySnapshot } from '../../src/shared/library';
 import { openChatTool } from './chat-tools';
 
 async function setup(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());

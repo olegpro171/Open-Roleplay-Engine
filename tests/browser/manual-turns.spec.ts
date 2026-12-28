@@ -5,8 +5,6 @@ import { test } from './isolated-app';
 
 async function signIn(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Composer actions' })).toBeEnabled();
 }
 

@@ -11,8 +11,6 @@ import { navigateWorkspace } from './workspace-navigation';
 
 async function setup(page: Page, url: string) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const headers = { Origin: url };
   const read = async <T>(path: string): Promise<T> => {

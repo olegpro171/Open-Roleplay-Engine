@@ -10,8 +10,6 @@ for (const [width, input] of [[1280, 'mouse'], [390, 'touch'], [320, 'mouse']] a
   test(`outside ${input} activation only dismisses tag filters at ${width}px`, async ({ page, browserApp }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     const headers = { Origin: browserApp.url };
     const readLibrary = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());

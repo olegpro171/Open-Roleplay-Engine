@@ -144,7 +144,7 @@ A fresh installation starts without chats. Interactive creation requires a Conne
 
 <!-- ore:fact settings.bookmarks -->
 
-First-time owner setup selects **Maximum compression** for new chats. Existing installations retain their saved policy or the original **Fit input target** default if they never saved one.
+The first local session on a new installation selects **Maximum compression** for new chats. Existing installations retain their saved policy or the original **Fit input target** default if they never saved one.
 
 Before an explicit bookmark, standalone creation and transcript import select standard prompt and memory presets by the creating browser’s language (RU for Russian, EN otherwise). A bookmark pins the identity across languages. Clearing the prompt bookmark restores the language-based choice. Clearing the memory bookmark selects no memory preset. A deleted language-matched prompt requires a selection or bookmark. A missing memory preset leaves memory unselected. A missing Connection bookmark falls back to the first Connection or None. Changes to owner defaults apply to future standalone chats.
 
@@ -245,7 +245,9 @@ One local owner controls the installation. Credentials stay on the server except
 
 <!-- ore:fact data.sessions -->
 
-Owner sign-in expires after 30 days without an authenticated application request. Activity renews the browser cookie and the saved session, including the session check when reopening ORE and the connection to live updates. Live updates and heartbeats sent over an already open stream do not count as activity. A still-valid session from an older build picks up the longer window on its next request.
+The primary listener grants owner access without a password at a loopback address, including on first launch and with manually configured HTTPS. Remote sign-in and enabling phone access require a password. The desktop owner can replace a forgotten password locally. This signs out remote devices immediately and preserves local sessions.
+
+A browser session expires after 30 days without an authenticated application request. Activity renews the browser cookie and the saved session, including the session check when reopening ORE and the connection to live updates. Live updates and heartbeats sent over an already open stream do not count as activity. After expiry the loopback browser opens a new session automatically. Remote devices must sign in again.
 
 <!-- ore:end -->
 

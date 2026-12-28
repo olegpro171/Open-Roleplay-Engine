@@ -10,11 +10,8 @@ import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 async function choose(page: Page, label: string, name: string) {

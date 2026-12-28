@@ -17,10 +17,7 @@ async function chooseColor(page: Page, label: string, color: string, expectedFai
 
 for (const width of [1440, 390]) test(`saves speech colors from both editors and updates existing chat presentation at ${width}px`, async ({ page, setAppearance }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await setAppearance({ theme: 'dark', characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100 });
   const library = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const name = `Speech colors ${width}`;
@@ -100,10 +97,7 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
 
 for (const width of [1440, 390]) test(`uses app defaults for unset cards and clears overrides safely at ${width}px`, async ({ page, context, setAppearance }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   const baseline = await setAppearance({ theme: 'dark', characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100 });
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const headers = { Origin: 'http://127.0.0.1:4173' };
@@ -252,10 +246,7 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
 
 for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validates and cancels safely at ${width}px`, async ({ page, setAppearance }, testInfo) => {
   await page.setViewportSize({ width, height: width === 320 ? 640 : 900 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await setAppearance({ theme: 'dark', characterSpeechColor: '#c9a8f0', personaSpeechColor: null, chatTextScale: 100 });
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');

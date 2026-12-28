@@ -17,8 +17,6 @@ function copyButtonLayout(button: Locator) {
 test('copies the whole assembled prompt and offers selection when the browser denies copying', async ({ page, browserApp, context }, testInfo) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: browserApp.url });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByLabel('Your next turn')).toBeVisible();
   const command = async (url: string, data: object, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: browserApp.url }, data });

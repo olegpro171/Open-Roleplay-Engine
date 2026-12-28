@@ -14,17 +14,14 @@ const test = isolatedTest.extend<{ phone: Page }>({
   },
 });
 
-const password = 'browser-synthetic-password';
 
 async function choose(page: Page, label: string, option: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
-async function createOwner(page: Page) {
+async function openWorkspace(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill(password);
-  await page.getByRole('button', { name: 'Create owner account' }).click();
   await expect(page.getByRole('region', { name: 'Conversation', exact: true }).getByRole('button', { name: 'Open chat settings', exact: true })).toBeVisible();
 }
 
@@ -41,7 +38,7 @@ async function createTowerConnection(page: Page) {
 }
 
 test('desktop and phone share streaming, recovery, edits, and inspectable requests', async ({ page, phone, request }) => {
-  await createOwner(page);
+  await openWorkspace(page);
   await createTowerConnection(page);
   await selectLibraryCategory(page, 'Characters');
   await page.getByRole('button', { name: 'New character', exact: true }).click();
@@ -63,8 +60,6 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await expect(page.getByRole('heading', { name: 'The Lantern Tower' })).toBeVisible();
 
   await phone.goto('/');
-  await phone.getByLabel('Owner password').fill(password);
-  await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(phone.getByLabel('Your next turn')).toBeVisible();
 
   await request.post('/__test/mode', { data: { mode: 'hold-first-token' } });
@@ -199,7 +194,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
 });
 
 test('libraries, name substitution, greetings, prompt restoration and reviewed JSONL chat import', async ({ page }) => {
-  await createOwner(page);
+  await openWorkspace(page);
   await createTowerConnection(page);
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
@@ -330,7 +325,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
 
 
 test('UI controls, prompt collapse and drop position, model completion, and repeated chat deletion', async ({ page }) => {
-  await createOwner(page);
+  await openWorkspace(page);
   await createTowerConnection(page);
   await expect(page.getByRole('combobox', { name: 'Current chat', exact: true })).toHaveCount(0);
   await expect(page.locator('.topbar .tabs button')).toHaveText(['Story', 'Libraries', 'Settings']);

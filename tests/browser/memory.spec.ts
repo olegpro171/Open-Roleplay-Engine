@@ -15,12 +15,9 @@ async function choose(page: Page, label: string, option: string) {
 }
 
 test('prepares an imported chat, rejects a placeholder, inspects layers and reviews a targeted repair on desktop and phone', async ({ page, browser, request, setAppearance }, testInfo) => {
-  const password = 'browser-synthetic-password';
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
-  await page.goto('/'); await page.getByLabel('Owner password').fill(password);
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const behaviorUrl = '/api/application/chat-behavior';
   const initialBehavior = await page.request.get(behaviorUrl).then(response => response.json());
@@ -240,7 +237,6 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
 
   const phoneContext = await browser.newContext({ ...devices['iPhone 13'] });
   const phone = await phoneContext.newPage(); await phone.goto('/');
-  await phone.getByLabel('Owner password').fill(password); await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
   await navigateWorkspace(phone, 'Libraries');
   await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Imported compaction proof', exact: true }) }).click();
   await navigateWorkspace(phone, 'Story');

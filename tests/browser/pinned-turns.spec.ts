@@ -68,8 +68,6 @@ test('bounds pinned previews with repeated breaks and long wrapped text while ke
 test('manages and jumps to off-page pins with stable estimates and prompt warnings', async ({ page, browserApp }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const headers = { Origin: browserApp.url };
   const command = async (method: string, url: string, data: unknown) => {
@@ -290,8 +288,6 @@ test('manages and jumps to off-page pins with stable estimates and prompt warnin
 
 for (const mode of ['target', 'cache'] as const) test(`an over-limit ${mode} request with pins prepares on Send without a Story panel`, async ({ page, browserApp }) => {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const headers = { Origin: browserApp.url };
   const command = async (method: string, url: string, data: unknown) => {

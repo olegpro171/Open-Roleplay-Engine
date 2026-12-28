@@ -1,6 +1,6 @@
+import { freeLanPort, setPhonePassword } from './phone-access';
 import { openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 import { navigateWorkspace } from './workspace-navigation';
-import { createServer } from 'node:http';
 import { createHash, X509Certificate } from 'node:crypto';
 import { connect } from 'node:tls';
 import { readFile } from 'node:fs/promises';
@@ -13,10 +13,7 @@ import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance
 import { startBrowserApp } from '../support/browser-app';
 
 test('enables LAN from Application Settings and uses the app over HTTPS with its downloaded CA', async ({ page, browser, request, setAppearance }, testInfo) => {
-  const session = await request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const command = async (path: string, data: unknown) => {
     const response = await page.request.post(path, { headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -30,6 +27,7 @@ test('enables LAN from Application Settings and uses the app over HTTPS with its
   await navigateWorkspace(page, 'Settings');
   const settings = page.getByRole('region', { name: 'Phone access', exact: true });
   await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
+  await setPhonePassword(page);
   const turnOn = settings.getByRole('button', { name: 'Turn on phone access' });
   const turnOff = settings.getByRole('button', { name: 'Turn off access' });
   const network = settings.getByText('Network settings', { exact: true });
@@ -265,15 +263,6 @@ test('enables LAN from Application Settings and uses the app over HTTPS with its
 });
 
 
-async function freeLanPort() {
-  const server = createServer();
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing LAN test port');
-  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return address.port;
-}
-
 test('Windows bookmark appears after publication recovers while IPv4 stays available', async ({ page }, testInfo) => {
   test.setTimeout(85_000);
   const attempts: { name: string; closed: boolean; report: (name: string | null) => void }[] = [];
@@ -285,9 +274,10 @@ test('Windows bookmark appears after publication recovers while IPv4 stays avail
   try {
     app.setLanHostname('fixture-pc');
     await page.goto(app.url);
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+    await navigateWorkspace(page, 'Settings');
+    await setPhonePassword(page);
+    await navigateWorkspace(page, 'Libraries');
     const headers = { Origin: app.url };
     const lan = `${app.url}/api/application/lan`;
     const before = lanStatusSchema.parse(await page.request.get(lan).then(response => response.json()));
@@ -355,9 +345,10 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) {
   isolatedTest(`LAN addresses, hostname failure and mounted languages in ${theme} at ${width}px`, async ({ page, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+    await navigateWorkspace(page, 'Settings');
+    await setPhonePassword(page);
+    await navigateWorkspace(page, 'Libraries');
     const headers = { Origin: browserApp.url };
     const read = async () => lanStatusSchema.parse(await page.request.get('/api/application/lan').then(response => response.json()));
     const appearance = await page.request.get('/api/application/appearance').then(response => response.json());

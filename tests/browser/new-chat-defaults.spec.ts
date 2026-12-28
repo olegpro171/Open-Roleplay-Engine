@@ -119,8 +119,6 @@ for (const width of [1440, 390]) {
   test(`fresh installations use Maximum compression and both English presets at ${width}px`, async ({ page, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     expect((await readDefaults(page)).settings).toEqual({ connections: null, targetInputTokens: 32_000, memoryMode: 'maximum' });
     const library = await readLibrary(page);
@@ -176,8 +174,6 @@ for (const width of [1440, 390]) {
   test(`bookmarks persist defaults for all new-chat selections at ${width}px`, async ({ page, browserApp }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
     const headers = { Origin: browserApp.url };
     const before = await readLibrary(page);
@@ -259,8 +255,6 @@ for (const width of [1440, 390]) {
 test('offers the remaining prompt as an explicit choice after deletion of the language default', async ({ browserApp, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   await addChatModel(page);
   await addChatCharacter(page, 'Traveler');
@@ -322,8 +316,6 @@ test.describe('Empty prompt library', () => {
   test('offers a usable path to add a prompt from an empty prompt library', async ({ browserApp, page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     await addChatModel(page);
     await addChatCharacter(page, 'Traveler');

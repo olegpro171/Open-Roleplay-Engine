@@ -22,8 +22,6 @@ async function generateReply(page: Page, browserApp: Awaited<ReturnType<typeof s
   browserApp.setUsageDetails({ prompt_tokens_details: { cached_tokens: 0 } });
 
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await page.getByLabel('Your next turn').fill('I light the lantern.');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });

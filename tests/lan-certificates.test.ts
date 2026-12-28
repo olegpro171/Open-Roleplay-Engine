@@ -10,6 +10,7 @@ import { createServer, connect } from 'node:tls';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createLanCertificates } from '../src/server/lan-certificates.js';
 import { LanAccess } from '../src/server/lan.js';
+import { passwordStatus } from './support/lan-password.js';
 
 let directory: string;
 let path: string;
@@ -93,7 +94,7 @@ it('keeps the installed authority and live identity if a replacement cannot comm
 
 it.each([false, true])('preserves trust and revision across a blocked replacement and retry (settings also locked: %s)', async settingsLocked => {
   const file = join(directory, 'lan.json');
-  const open = () => new LanAccess(file, () => {}, { interfaces: () => [] });
+  const open = () => new LanAccess(file, () => {}, { passwordStatus, interfaces: () => [] });
   let lan = open();
   const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
   try {
@@ -121,7 +122,7 @@ it.each([false, true])('preserves trust and revision across a blocked replacemen
 
 it('recovers the committed rotation when the settings file could not be updated', async () => {
   const file = join(directory, 'lan.json');
-  const open = () => new LanAccess(file, () => {}, { interfaces: () => [] });
+  const open = () => new LanAccess(file, () => {}, { passwordStatus, interfaces: () => [] });
   let lan = open();
   const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
   try {

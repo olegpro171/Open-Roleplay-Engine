@@ -19,8 +19,6 @@ async function choose(page: Page, label: string, choice: string) {
 
 async function editor(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Connections');
   await page.getByRole('button', { name: 'New Connection', exact: true }).click();

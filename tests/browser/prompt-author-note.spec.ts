@@ -8,10 +8,7 @@ import { themeSchema } from '../../src/shared/appearance';
 
 const headers = { Origin: 'http://127.0.0.1:4173' };
 async function setup(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());

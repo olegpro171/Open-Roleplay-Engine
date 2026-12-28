@@ -24,8 +24,6 @@ async function expectInlinePortrait(option: Locator, row = false) {
 test('character selectors show saved portraits and fallbacks while preserving selection at desktop and phone widths', async ({ page, browserApp }, testInfo) => {
   test.setTimeout(90_000);
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const base64 = (await quadrantPicture()).toString('base64');

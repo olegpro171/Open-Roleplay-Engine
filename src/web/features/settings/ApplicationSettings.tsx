@@ -6,6 +6,7 @@ import { finishEditorFieldOnEnter } from '../../ui/editors/editor-field-keys';
 import { t, message as msg, useLocale } from '../../localization/localization';
 import { LanguageSettings } from './LanguageSettings';
 import { About } from './About';
+import { OwnerPassword } from './OwnerPassword';
 import { LanSettings } from './LanSettings';
 import { OperatorSettings, type OperatorEditor } from './OperatorSettings';
 import { ChatAppearanceSettings, InterfaceAppearanceSettings } from './ChatAppearanceSettings';
@@ -106,11 +107,12 @@ export function ApplicationSettings({ desktop, serverConnection, serverUnavailab
         </section>
         <section className="settings-group" aria-labelledby="access-heading">
           <h2 id="access-heading" tabIndex={-1}>{t('application_settings.access')}</h2>
+          {desktop && network.status && <OwnerPassword status={network.status} lan={lan} offline={serverUnavailable} />}
           <LanSettings desktop={desktop} autosave={lan} serverUnavailable={serverUnavailable} />
-          <section className="settings-section settings-session" aria-labelledby="session-heading">
+          {!desktop && <section className="settings-section settings-session" aria-labelledby="session-heading">
             <h3 id="session-heading">{t('application_settings.session')}</h3>
             <button type="button" className="secondary" disabled={signingOutDisabled} onClick={signOut}>{t('app.sign_out')}</button>
-          </section>
+          </section>}
           {desktop && <OperatorSettings autosave={operator} serverUnavailable={serverUnavailable} />}
         </section>
         <BackupSettings manager={backups} desktop={desktop} openLibraries={openLibraries}

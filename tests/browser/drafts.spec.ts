@@ -7,12 +7,9 @@ import type { LibrarySnapshot } from '../../src/shared/library';
 import { appearanceStatusSchema } from '../../src/shared/appearance';
 
 async function setup(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = await page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const response = await page.request.post('/api/library', { headers: { Origin: 'http://127.0.0.1:4173' }, data: {
@@ -627,8 +624,6 @@ test('two devices share drafts and a delayed autosave cannot restore a sent draf
   try {
     const second = await phone.newPage();
     await second.goto('/');
-    await second.getByLabel('Owner password').fill('browser-synthetic-password');
-    await second.getByRole('button', { name: 'Sign in', exact: true }).click();
     const desktop = page.getByLabel('Your next turn');
     const mobile = second.getByLabel('Your next turn');
     const first = '\n  Mira keeps the key. 🗝\n';

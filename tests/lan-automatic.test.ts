@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { AppError } from '../src/core/errors.js';
 import { message } from '../src/shared/localization.js';
 import { LanAccess } from '../src/server/lan.js';
+import { passwordStatus } from './support/lan-password.js';
 import { normalizeLocalHostname } from '../src/server/lan-hostname.js';
 import * as publication from '../src/server/lan-publication.js';
 import type { PublishLanHostname } from '../src/server/lan-publication.js';
@@ -33,7 +34,7 @@ const listen: ListenLan = async (binding, port, route, failed, identity) => {
   return { setIdentity: next => { listener.certificate = new X509Certificate(next.cert); }, close: async () => { listener.closed = true; } };
 };
 function controller(publishHostname: PublishLanHostname | null = null) {
-  return new LanAccess(file, () => {}, { interfaces: () => available, hostname: () => hostname(), listen, publishHostname });
+  return new LanAccess(file, () => {}, { passwordStatus, interfaces: () => available, hostname: () => hostname(), listen, publishHostname });
 }
 async function enable() {
   return lan.save({ revision: lan.status(true).revision, enabled: true, automatic: true, interfaceId: 'ignored-manual-choice', port: 4567 });
@@ -116,7 +117,7 @@ it('chooses the platform publisher independently of computer hostname discovery'
     return { close: async () => {} };
   });
   try {
-    lan = new LanAccess(file, () => {}, { interfaces: () => available, hostname: async () => 'synthetic-computer', listen });
+    lan = new LanAccess(file, () => {}, { passwordStatus, interfaces: () => available, hostname: async () => 'synthetic-computer', listen });
     await lan.start();
     const result = await enable();
     expect(publish).toHaveBeenCalledOnce();

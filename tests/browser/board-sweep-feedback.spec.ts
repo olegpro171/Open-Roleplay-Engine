@@ -7,8 +7,6 @@ import type { LibrarySnapshot } from '../../src/shared/library';
 for (const theme of ['dark', 'light', 'midnight-black'] as const) {
   test(`settings network feedback translates, fits and safely retries in ${theme}`, async ({ page, browserApp }, testInfo) => {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     const path = '/api/application/appearance';
     const read = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
@@ -52,8 +50,6 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
 
 test('Connection check and test successes use the built-in Russian catalog with literal model output', async ({ page, browserApp }) => {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const headers = { Origin: browserApp.url };
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());

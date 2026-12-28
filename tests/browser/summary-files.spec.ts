@@ -28,8 +28,6 @@ test('downloads, reviews and replaces branch memory with edited JSON', async ({ 
     assistant: 'Leon promises to return it by dawn.', complete: true,
   })));
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await openChatTool(page, 'Inspect memory');
   const more = page.getByRole('button', { name: 'Summary files', exact: true });
   const menu = page.getByRole('menu', { name: 'Summary files', exact: true });

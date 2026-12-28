@@ -19,8 +19,6 @@ async function point(control: Locator, position?: { x: number; y: number }) {
 test.describe('visible feedback during a phone press', () => {
   for (const theme of themeSchema.options) test(theme, async ({ page, browserApp, browser }, testInfo) => {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).tap();
     const workspace = page.getByRole('navigation', { name: 'Workspace' });
     await expect(workspace).toBeVisible();
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
@@ -142,7 +140,6 @@ test('WebKit touch feedback reaches Story, Settings and a modal', async ({ brows
     const context = await browser.newContext({ ...devices['iPhone 13'], baseURL: browserApp.url });
     const page = await context.newPage();
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
 
     // Playwright's WebKit tap delivers down and up together. Sample the actual
     // style during the trusted pointerdown, before control activation.
@@ -162,7 +159,6 @@ test('WebKit touch feedback reaches Story, Settings and a modal', async ({ brows
       expect(duringPress).not.toBe(idle);
     };
 
-    await tapAndCheck(page.getByRole('button', { name: 'Create owner account', exact: true }));
     const details = page.getByRole('button', { name: /Chat details$/ });
     await tapAndCheck(details);
     await expect(details).toHaveAttribute('aria-expanded', 'true');

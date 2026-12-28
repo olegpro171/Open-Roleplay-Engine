@@ -23,10 +23,7 @@ for (const width of [1440, 390]) test(`renders Markdown and speech without chang
     if (route.request().url().endsWith('/reply.png')) await replyImageReady;
     await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="600"><rect width="1600" height="600" fill="#405d78"/><circle cx="800" cy="300" r="180" fill="#d7b977"/></svg>' });
   });
-  const session = await request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const command = async (url: string, data: unknown) => {

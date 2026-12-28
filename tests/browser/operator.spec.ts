@@ -13,8 +13,6 @@ async function status(page: Page) {
 }
 async function settings(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await navigateWorkspace(page, 'Settings');
   await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access' }).click();
   const operator = page.getByRole('region', { name: 'ChatGPT', exact: true });

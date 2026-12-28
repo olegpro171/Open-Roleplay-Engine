@@ -24,8 +24,6 @@ test('hides both speaker labels after saving and restores them on request', asyn
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
   const labels = turn.locator('.part-heading');
   await expect(labels).toHaveText(['Leon', 'Mira']);

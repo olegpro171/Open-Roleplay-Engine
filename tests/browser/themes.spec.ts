@@ -1,3 +1,4 @@
+import { phoneUrl } from './phone-access';
 import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -33,8 +34,6 @@ async function expectThemeIconLinks(page: Page, theme: Theme, initialHtml?: stri
 
 test('pins the offered app icon across live theme changes and reloads, and resumes following on request', async ({ page, context, browserApp }, testInfo) => {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const openAppearance = async () => {
     await navigateWorkspace(page, 'Settings');
     await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Interface', exact: true }).click();
@@ -96,11 +95,11 @@ test('pins the offered app icon across live theme changes and reloads, and resum
     }
   }
   await expectThemeIconLinks(observer, 'porcelain', undefined, 'light');
-  const loginContext = await context.browser()?.newContext();
+  const loginContext = await context.browser()?.newContext({ ignoreHTTPSErrors: true });
   if (!loginContext) throw new Error('Missing browser');
   try {
     const login = await loginContext.newPage();
-    const response = await login.goto(browserApp.url);
+    const response = await login.goto(await phoneUrl(browserApp.url));
     if (!response) throw new Error('Missing sign-in response');
     await expect(login.getByLabel('Owner password')).toBeVisible();
     await expectThemeIconLinks(login, 'porcelain', await response.text(), 'light');
@@ -143,8 +142,6 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
   await page.setViewportSize({ width, height: 900 });
   const headers = { Origin: browserApp.url };
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const read = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
   await navigateWorkspace(page, 'Settings');
@@ -242,11 +239,11 @@ for (const choice of themeCases) for (const width of [1440, 390]) test(`${choice
   await expect(assistantSpeech).toHaveCSS('color', choice.speech);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', choice.theme);
-  const fresh = await context.browser()?.newContext({ viewport: { width, height: 900 } });
+  const fresh = await context.browser()?.newContext({ ignoreHTTPSErrors: true, viewport: { width, height: 900 } });
   if (!fresh) throw new Error('Missing browser');
   try {
     const login = await fresh.newPage();
-    const response = await login.goto(browserApp.url);
+    const response = await login.goto(await phoneUrl(browserApp.url));
     if (!response) throw new Error('Missing sign-in response');
     await expect(login.getByLabel('Owner password')).toBeVisible();
     await expect(login.locator('html')).toHaveAttribute('data-theme', choice.theme);
@@ -294,8 +291,6 @@ for (const choice of themeCases) test(`${choice.theme} covers story, menus, memo
     return response.json();
   };
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const read = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
   const initial = await read();
