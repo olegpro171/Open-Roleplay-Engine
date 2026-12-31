@@ -234,3 +234,15 @@ it('keeps the final map target usable and its result address exact on uneven bra
   const destination = await search({ ...query, revision: page.revision, offset: last.firstResult });
   expect(destination.hits.map(hit => hit.firstTurn)).toEqual([531, 553]);
 });
+
+it('locates each adjacent matching turn after several hits in both parts of the same turn', async () => {
+  const { branch, store, search } = await fixture();
+  seedTranscript(store, store.chatHeader(branch).revision, branch, [
+    { user: 'bell bell', assistant: 'bell', complete: true },
+    { user: 'a bell', assistant: 'bell again', complete: true },
+    { user: '', assistant: 'last bell', complete: true },
+  ]);
+  const page = await search({ query: 'bell', mapBins: 1 });
+  expect(page.map[0].runs).toEqual([{ first: 1, last: 3, count: 6, firstResult: 0, nextResults: [3, 5] }]);
+  expect(page.map[0].runs[0].nextResults?.map(index => page.hits[index].firstTurn)).toEqual([2, 3]);
+});

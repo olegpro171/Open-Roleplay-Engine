@@ -1,9 +1,11 @@
+import { chatGPTEndpoint } from './chatgpt.js';
 import { memoryModeSchema, type MemoryMode } from './memory-mode.js';
+import { connectionPricingSchema, pricingRatesSchema, supportsPriceLookup } from './connection-pricing.js';
 import { z } from 'zod';
 import { authorNoteSchema } from './author-note.js';
 import { composerDraftReferenceSchema } from './composer-draft.js';
 
-import { customParametersSchema, type builtInParametersSchema } from './connection-parameters.js';
+import { customParametersSchema, reasoningEffortSchema, type builtInParametersSchema } from './connection-parameters.js';
 
 export const connectionSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -15,39 +17,59 @@ export const connectionSchema = z.object({
   }, 'Use an HTTP(S) API base URL without credentials, query parameters, or a fragment.'),
   model: z.string().trim().min(1).max(200),
   contextWindow: z.number().int().positive().max(10_000_000),
-  maxOutputTokens: z.number().int().positive().max(1_000_000),
+  // Zero is exclusive to ChatGPT. Its plan endpoint has no output cap.
+  maxOutputTokens: z.number().int().nonnegative().max(1_000_000).default(0),
+  chatgptAccountId: z.uuid().optional(),
   customParameters: customParametersSchema,
+  pricing: connectionPricingSchema.optional(),
   // Older records, drafts and version 1 profiles may carry this retired flag.
   requestUsage: z.boolean().optional().overwrite(() => undefined),
-}).strict().refine(outputFitsContextWindow, {
+}).strict().refine(value => value.chatgptAccountId
+  ? value.endpoint === chatGPTEndpoint && value.maxOutputTokens === 0 && !value.pricing
+    && Object.keys(value.customParameters).every(key => key === 'reasoning_effort')
+  : value.maxOutputTokens > 0, { message: 'Invalid settings for this Connection type.' })
+.refine(outputFitsContextWindow, {
   message: 'Reserved output must be smaller than the context window.', path: ['maxOutputTokens'],
+}).refine(({ pricing, endpoint, model }) => !pricing || (pricing.endpoint === endpoint && pricing.model === model
+  && (!pricing.fetchedAt || supportsPriceLookup(endpoint))), {
+  message: 'Pricing must match the Connection endpoint and model.', path: ['pricing'],
 });
 
 export function outputFitsContextWindow({ contextWindow, maxOutputTokens }: { contextWindow: number; maxOutputTokens: number }): boolean {
   return maxOutputTokens < contextWindow;
 }
 
+const reasoningEffortsSchema = z.array(reasoningEffortSchema).max(reasoningEffortSchema.options.length);
 export const connectionRecordSchema = connectionSchema.safeExtend({
+  reasoningReport: z.strictObject({
+    accountId: z.uuid(), model: connectionSchema.shape.model, efforts: reasoningEffortsSchema,
+  }).optional(),
   modelWindowReport: z.strictObject({
     endpoint: connectionSchema.shape.endpoint,
     model: connectionSchema.shape.model,
     tokens: connectionSchema.shape.contextWindow,
   }).optional(),
-}).refine(({ endpoint, model, modelWindowReport }) =>
+}).refine(({ chatgptAccountId, model, reasoningReport }) =>
+  !reasoningReport || (reasoningReport.accountId === chatgptAccountId && reasoningReport.model === model),
+  { message: 'Invalid settings for this Connection type.', path: ['reasoningReport'] })
+.refine(({ endpoint, model, modelWindowReport }) =>
   !modelWindowReport || (modelWindowReport.endpoint === endpoint && modelWindowReport.model === model), {
   message: 'The reported window must match the Connection endpoint and model.', path: ['modelWindowReport'],
 });
 
 export type ConnectionRecord = z.infer<typeof connectionRecordSchema>;
 
-export function connectionSettings({ modelWindowReport: _report, requestUsage: _legacyUsage, ...settings }: ConnectionRecord): Connection {
+export function connectionSettings({ modelWindowReport: _report, reasoningReport: _efforts, requestUsage: _legacyUsage, ...settings }: ConnectionRecord): Connection {
   return settings;
 }
 
 export const modelDiscoveryLimit = 10_000;
-const discoveredModelSchema = z.object({
+export const discoveredModelSchema = z.object({
   id: connectionSchema.shape.model,
+  reasoningEfforts: reasoningEffortsSchema.optional(),
+  displayName: z.string().trim().min(1).max(200).optional(),
   contextWindow: connectionSchema.shape.contextWindow.optional(),
+  pricing: pricingRatesSchema.optional(),
 });
 export const modelDiscoverySchema = z.object({ models: z.array(discoveredModelSchema).max(modelDiscoveryLimit) });
 export type DiscoveredModel = z.infer<typeof discoveredModelSchema>;
@@ -58,6 +80,7 @@ export const chatSettingsSchema = z.object({
   character: z.string().max(100_000),
   persona: z.string().max(100_000),
   memoryMode: memoryModeSchema.optional(),
+  cacheInputLimit: z.number().int().positive().max(10_000_000).optional(),
   targetInputTokens: z.number().int().positive().max(10_000_000),
   authorNote: authorNoteSchema.optional(),
   connectionId: z.string().nullable().optional(), promptId: z.string().optional(),
@@ -78,14 +101,14 @@ export type Turn = {
   variants?: ResponseVariant[];
 };
 export type RequestBody = {
-  model: string; messages: Message[]; stream: true; max_tokens: number;
+  model: string; messages: Message[]; stream: true; max_tokens?: number;
   stream_options?: { include_usage: true };
 } & z.infer<typeof builtInParametersSchema> & Record<string, unknown>;
 export const pinnedSourceSchema = z.object({ turnId: z.string().min(1).max(100), ordinal: z.number().int().positive().safe() }).strict();
 export type PinnedSource = z.infer<typeof pinnedSourceSchema>;
 export const promptEntryKinds = ['prompt', 'character', 'persona', 'memory', 'history', 'draft', 'lore', 'pinned', 'continuation', 'opening'] as const;
 export type PromptEntry = { messageIndex: number; kind: (typeof promptEntryKinds)[number]; pinnedSources?: PinnedSource[]; label: string; labelMessage?: import('./localization.js').LocalizedMessage; tokens: number; group?: { id: string; label: string } };
-export type TokenUsage = { inputTokens: number; outputTokens: number; totalTokens: number; cachedInputTokens?: number };
+export type TokenUsage = { inputTokens: number; outputTokens: number; totalTokens: number; cachedInputTokens?: number; cacheWriteTokens?: number };
 export type ConnectionDiagnostic = { message: string; localized?: import('./localization.js').LocalizedMessage; request?: RequestPreview; usage?: TokenUsage | null; response?: string };
 export type TokenCounting = {
   kind: 'reference' | 'model' | 'fallback'; tokenizer: string | null;
@@ -93,6 +116,8 @@ export type TokenCounting = {
   framing: 'estimated-recipe' | 'fallback'; fallbackReason: string | null; limitations: string;
 };
 export type RequestPreview = {
+  cacheForecast?: import('./cache-forecast.js').CacheForecast;
+  cacheOrigin?: string;
   /** Time when the assembled request was retained for dispatch. Never sent to a provider. */
   recordedAt?: string;
   /** Whether the provider stream completed, recorded independently of applying its output. */
@@ -107,6 +132,8 @@ export type RequestPreview = {
   warnings?: string[];
   warningMessages?: import('./localization.js').LocalizedMessage[];
   endpoint: string;
+  /** Opaque local registration, never an OAuth token or a provider parameter. */
+  chatgptAccountId?: string;
   body: RequestBody;
   coverage: { turnId: string; userRevision: number; assistantRevision: number; complete: boolean }[];
   context?: { selected: import('./context.js').SummaryRef[]; archivedTurnIds: string[] };
@@ -115,7 +142,7 @@ export type RequestPreview = {
   // Repair baseline for later edits; stored locally, never added to the provider body.
   summarySources?: { turnId: string; user: string; assistant: string }[];
   budget: {
-    memoryMode?: MemoryMode;
+    memoryMode?: MemoryMode; cacheInputLimit?: number;
     inputTokens: number; targetInputTokens: number; reservedOutputTokens: number;
     contextWindow: number; method: string; verified: false;
     counting?: TokenCounting; // Absent on immutable requests saved before model-aware counting.
@@ -133,7 +160,9 @@ export function requestEstimate(request: RequestPreview): RequestEstimate {
     ...(request.history ? { history: { mode: request.history.mode, verbatimTurns: request.history.verbatimTurnIds.filter(id => id !== 'draft').length } } : {}) };
 }
 export type GenerationStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
+export type StreamPhase = 'connecting' | 'processing' | 'reasoning' | 'generating';
 export type Generation = {
+  phase?: StreamPhase; // Live only. A reasoning item need not contain readable text.
   errorMessage?: import('./localization.js').LocalizedMessage | null;
   id: string; turnId: string | null; status: GenerationStatus; sourceRevision: number;
   kind?: 'response' | 'regeneration' | 'continuation' | 'impersonate';
@@ -160,7 +189,7 @@ export type MemorySnapshot = Pick<ChatToolsSnapshot, 'id' | 'revision' | 'settin
   summariesEnabled: boolean;
   turnSources: import('./context.js').TurnSource[];
 };
-export type GenerationDescriptor = Omit<Generation, 'request' | 'partialText' | 'reasoningText' | 'reasoningLength'> & { requestAvailable: boolean; turnOrdinal: number | null };
+export type GenerationDescriptor = Omit<Generation, 'request' | 'partialText' | 'reasoningText' | 'reasoningLength' | 'phase'> & { requestAvailable: boolean; turnOrdinal: number | null };
 export type GenerationPage = { items: GenerationDescriptor[]; nextBefore: string | null; selected?: GenerationDescriptor | null };
 export type NumberedGenerationPage = GenerationPage & { page: number; totalPages: number };
 // Portable backups preserve bounded opaque record identities, including older
@@ -190,7 +219,7 @@ export const regenerateSchema = retrySchema.extend(regenerationOptionsSchema.sha
 export const savedRegenerateCommandSchema = regenerationOptionsSchema.extend({ kind: z.literal('regenerate'), turnId: z.string() });
 export const impersonateSchema = retrySchema.extend({ draft: z.string().max(100_000), sessionId: z.string().uuid() });
 export const savedImpersonateCommandSchema = impersonateSchema.pick({ draft: true, sessionId: true }).extend({ kind: z.literal('impersonate') });
-export type SuggestionChoice = { id: string; text: string; number: number; previous: string | null; next: string | null };
+export type SuggestionChoice = { id: string; text: string; usage: TokenUsage | null; number: number; previous: string | null; next: string | null };
 export const editSchema = z.object({ revision: revisionSchema, text: z.string().max(100_000) }).strict();
 export const ownerPasswordMinLength = 8;
 export const ownerPasswordMaxLength = 256;

@@ -13,8 +13,6 @@ for (const input of ['mouse', 'touch'] as const) {
     test('dismissing Chat details consumes the first interaction over a turn action', async ({ page, browserApp }, testInfo) => {
       const headers = { Origin: browserApp.url };
       await page.goto('/');
-      await page.getByLabel('Owner password').fill('browser-synthetic-password');
-      await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
       await expect(page.getByLabel('Your next turn')).toBeVisible();
       const chat: ChatSnapshot = await page.request.get('/api/chat').then(response => response.json());
       const imported = await page.request.put(`/api/__test/transcripts/${chat.id}`, {

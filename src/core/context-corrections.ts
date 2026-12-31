@@ -1,7 +1,7 @@
 import { refKey, type ContextState, type SummaryNode, type SummaryRef } from '../shared/context.js';
 
-export function latestApproved(state: ContextState): SummaryNode[] {
-  const latest = new Map<string, SummaryNode>();
+export function latestApproved<T extends SummaryRef & { approved: boolean }>(state: { summaries: T[] }): T[] {
+  const latest = new Map<string, T>();
   for (const node of state.summaries) {
     if (node.approved && node.revision > (latest.get(node.id)?.revision ?? -1)) latest.set(node.id, node);
   }
@@ -37,4 +37,4 @@ export function selectionRepresents(state: ContextState, target: SummaryRef): bo
   return representedSummaryKeys(nodes, state.selected).has(refKey(target));
 }
 
-export const summaryDependencies = (node: SummaryNode): SummaryRef[] => [...node.children, ...node.prior, ...(node.corrections ?? [])];
+export const summaryDependencies = (node: Pick<SummaryNode, 'children' | 'prior' | 'corrections'>): SummaryRef[] => [...node.children, ...node.prior, ...(node.corrections ?? [])];

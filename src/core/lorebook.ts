@@ -3,9 +3,11 @@ import { diagnosticMessage } from '../shared/localization.js';
 import { message } from '../shared/localization.js';
 import type { Message, Turn } from '../shared/contracts.js';
 import type { PromptSources, Saved } from '../shared/library.js';
+import { defaultAuthorNote, type AuthorNote } from '../shared/author-note.js';
+import { atAuthorNote, requiresSecondaryMatch } from '../shared/lorebook.js';
 import type { Lorebook, LoreDestination, LoreDiagnostic, LoreEntry, LoreEntryState, LoreOutcome, LorePlacement, LoreResolution, LoreScanMessage, LoreState } from '../shared/lorebook.js';
 import { AppError } from './errors.js';
-import { parseLoreDirectives, type LoreDirectives } from './lorebook-directives.js';
+import { boundedLoreLines, parseLoreDirectives, type LoreDirectives } from './lorebook-directives.js';
 import { inlineSettingsPrompt } from './inline-prompt.js';
 import { characterParts } from './character-prompt.js';
 import { replaceNameMacros } from './names.js';
@@ -17,10 +19,13 @@ export type LoreInput = {
   turns: Turn[];
   sources: PromptSources;
   legacyDescription?: string;
+  authorNote?: AuthorNote;
   state: LoreState;
   pressure?: boolean;
 };
-export type RegexMatcher = (patterns: string[], texts: string[], caseSensitive: boolean) => Promise<{ matched: boolean; invalid?: string }>;
+export type LoreTrigger = { key: string; turnId: string; role: 'user' | 'assistant' } | { key: string; entryId: string };
+type MatchResult = { matched: boolean; invalid?: string; keyIndex?: number; textIndex?: number };
+export type RegexMatcher = (patterns: string[], texts: string[], caseSensitive: boolean, trace?: boolean) => Promise<MatchResult>;
 
 const MAX_RECURSION_ROUNDS = 32;
 const MAX_SCAN_CHARACTERS = 20_000_000;
@@ -42,12 +47,11 @@ export function loreScanMessages(turns: Turn[], depth: number): LoreScanMessage[
 }
 
 /** Versioned 64-bit noncryptographic identity over explicit semantic data, bounded by schema limits. */
-export function semanticFingerprint(book: Lorebook, entry: LoreEntry): string {
-  const directives = parseLoreDirectives(entry.content, entry.id, () => true).values;
+function fingerprint(book: Lorebook, entry: LoreEntry, scanOverride: number | undefined): string {
   const serialized = JSON.stringify([
     'ore-lore-semantics-v1',
     entry.activationRevision ?? 0,
-    directives.scanDepth ?? entry.scanDepth ?? book.scanDepth, book.tokenBudget, book.recursiveScanning,
+    scanOverride ?? entry.scanDepth ?? book.scanDepth, book.tokenBudget, book.recursiveScanning,
     entry.keys, entry.secondaryKeys, entry.content, entry.enabled, entry.constant, entry.selective,
     entry.useRegex, entry.caseSensitive, entry.insertionOrder, entry.priority, entry.placement,
     entry.role, entry.depth,
@@ -62,14 +66,30 @@ export function semanticFingerprint(book: Lorebook, entry: LoreEntry): string {
   }
   return `ore-lore-semantics-v1:${(first >>> 0).toString(16).padStart(8, '0')}${(second >>> 0).toString(16).padStart(8, '0')}`;
 }
+function directiveScanDepth(entry: LoreEntry) {
+  return entry.content.includes('@@') ? parseLoreDirectives(entry.content, entry.id, () => true).values.scanDepth : undefined;
+}
+export function semanticFingerprint(book: Lorebook, entry: LoreEntry): string {
+  return fingerprint(book, entry, directiveScanDepth(entry));
+}
 export const loreEntryFingerprint = semanticFingerprint;
+
+export function sameLoreSemantics(before: Lorebook, old: LoreEntry, after: Lorebook, entry: LoreEntry) {
+  // Different prose or directives already invalidate the counters. Do not
+  // require a broken legacy control list to parse before it can be repaired.
+  if (old.content !== entry.content) return false;
+  // Both versions have the same control lines. An unchanged over-limit
+  // sibling can stay intact while the editor repairs the book one entry at a time.
+  const override = old.content.includes('@@') && boundedLoreLines(old.content) ? directiveScanDepth(old) : undefined;
+  return fingerprint(before, old, override) === fingerprint(after, entry, override);
+}
 
 /** Only semantic equivalence may retain prior-match state across a shared book edit/import. */
 export function unchangedLoreEntries(before: Lorebook, after: Lorebook): Set<string> {
   const previous = new Map(before.entries.map(entry => [entry.id,entry]));
   return new Set(after.entries.filter(entry => {
     const old = previous.get(entry.id);
-    return old && semanticFingerprint(before,old) === semanticFingerprint(after,entry);
+    return old && sameLoreSemantics(before, old, after, entry);
   }).map(entry => entry.id));
 }
 
@@ -79,12 +99,18 @@ function normalizeLiteral(text: string, caseSensitive: boolean): string {
   return caseSensitive ? normalized : normalized.toLowerCase();
 }
 
-function literalMatch(keys: string[], normalizedTexts: string[], caseSensitive: boolean): boolean {
-  return keys.some(key => key.trim() !== '' && normalizedTexts.some(text => text.includes(normalizeLiteral(key, caseSensitive))));
+function literalMatch(keys: string[], normalizedTexts: string[], caseSensitive: boolean): MatchResult {
+  for (const [keyIndex, key] of keys.entries()) {
+    if (!key.trim()) continue;
+    const needle = normalizeLiteral(key, caseSensitive);
+    const textIndex = normalizedTexts.findIndex(text => text.includes(needle));
+    if (textIndex !== -1) return { matched: true, keyIndex, textIndex };
+  }
+  return { matched: false };
 }
 
 type DestinationResolver = (placement: LorePlacement, depth?: number, role?: Message['role'] | null) => LoreDestination | null;
-export function loreDestinationResolver(sources: PromptSources, legacyDescription = ''): DestinationResolver {
+export function loreDestinationResolver(sources: PromptSources, legacyDescription = '', authorNote = defaultAuthorNote): DestinationResolver {
   const blocks = (sources.prompt ?? inlineSettingsPrompt('')).blocks.filter(block => block.enabled);
   const characterBlocks = blocks.flatMap(block => {
     const parts = characterParts(block, sources, legacyDescription);
@@ -92,6 +118,10 @@ export function loreDestinationResolver(sources: PromptSources, legacyDescriptio
   });
   const messages = blocks.find(block => block.kind === 'marker' && block.marker === 'messages');
   return (placement, depth = 0, role) => {
+    if (placement === 'unplaced') return null;
+    if (atAuthorNote(placement)) {
+      return messages ? { anchorId: messages.id, placement, role: authorNote.role, depth: authorNote.depth } : null;
+    }
     if (placement === 'history') {
       return messages ? { anchorId: messages.id, placement, role: role ?? 'system', depth } : null;
     }
@@ -106,6 +136,7 @@ export function loreDestinationResolver(sources: PromptSources, legacyDescriptio
 
 export function loreEntryLayout(entry: LoreEntry, destination: DestinationResolver) {
   const parsed = parseLoreDirectives(entry.content, entry.id, (placement, depth) => destination(placement, depth, entry.role) !== null);
+  if (entry.placement === 'unplaced') return { parsed, placement: entry.placement, destination: null };
   const directives = parsed.values;
   const placement = directives.position ?? (directives.depth !== undefined ? 'history' : entry.placement);
   const resolved = parsed.unavailablePlacement ? null : destination(placement, directives.depth ?? entry.depth, directives.role ?? entry.role);
@@ -150,13 +181,13 @@ function excludedReason(entry: PreparedEntry, assistantCount: number, pressure: 
 }
 
 /** Pure request-local activation. Only the caller may commit its proposed admitted-entry delta. */
-export async function resolveLore(input: LoreInput, matchRegex: RegexMatcher): Promise<LoreResolution> {
+export async function resolveLore(input: LoreInput, matchRegex: RegexMatcher, trace?: Map<string, LoreTrigger>): Promise<LoreResolution> {
   const { book, sources, turns, state } = input;
   let assistantCount = 0;
   for (const turn of turns) {
     if (turn.complete && turn.assistant.text.trim() !== '') assistantCount++;
   }
-  const destination = loreDestinationResolver(sources, input.legacyDescription);
+  const destination = loreDestinationResolver(sources, input.legacyDescription, input.authorNote);
   const diagnostics: LoreDiagnostic[] = [];
   const resolveNames = (text: string) => replaceNameMacros(text, sources.persona?.name ?? 'You', sources.character?.name ?? 'Character');
   const prepared: PreparedEntry[] = book.entries.map((entry, sourceIndex) => {
@@ -178,7 +209,7 @@ export async function resolveLore(input: LoreInput, matchRegex: RegexMatcher): P
     }
     if (unknownMacros.size) diagnostics.push({ code: 'unsupported_macro', entryId: entry.id, ...diagnosticMessage(message("diagnostics.literal_macros", { count: unknownMacros.size })) });
     const { placement, destination: resolvedDestination } = layout;
-    if (!resolvedDestination) diagnostics.push({ code: 'unavailable_destination', entryId: entry.id, ...diagnosticMessage(message("interface.lore_destination_requires_its_enabled_nonempty_character_field", { placement: String(placement) })) });
+    if (!resolvedDestination && entry.enabled) diagnostics.push({ code: 'unavailable_destination', entryId: entry.id, ...diagnosticMessage(message("interface.lore_destination_requires_its_enabled_nonempty_character_field", { placement: String(placement) })) });
     if (directives.position && directives.depth !== undefined) diagnostics.push({ code: 'position_overrides_depth', entryId: entry.id, ...diagnosticMessage(message("interface.position_takes_precedence_over_depth")) });
     const outcome: LoreOutcome = { id: entry.id, name: entry.name, status: 'excluded', reason: 'no_match', text, destination: resolvedDestination, tokens: 0, fingerprint };
     return { entry, sourceIndex, fingerprint, matches, text, directives, destination: resolvedDestination, scanDepth: directives.scanDepth ?? entry.scanDepth ?? book.scanDepth, keys, secondaryKeys, additionalKeys, excludeKeys, outcome, terminal: false };
@@ -206,26 +237,26 @@ export async function resolveLore(input: LoreInput, matchRegex: RegexMatcher): P
   const normalizedScan = scanTexts.map(text => normalizeLiteral(text, true));
   const foldedScan = normalizedScan.map(text => text.toLowerCase());
   let literalCharacterChecks = 0;
-  const matchesLiteral = (keys: string[], normalizedTexts: string[], caseSensitive: boolean): boolean => {
+  const matchesLiteral = (keys: string[], normalizedTexts: string[], caseSensitive: boolean) => {
     literalCharacterChecks += keys.length * normalizedTexts.reduce((total, text) => total + text.length, 0);
     if (literalCharacterChecks > MAX_LITERAL_CHARACTER_CHECKS) throw new AppError(422, 'lore_match_work_limit', message("errors.the_lore_keyword_scan_exceeds_its_bounded_work"));
     return literalMatch(keys, normalizedTexts, caseSensitive);
   };
   let regexCharacterChecks = 0;
   let regexTasks = 0;
-  const matchesKeys = async (entry: PreparedEntry, keys: string[], texts: string[], normalizedTexts: string[]): Promise<boolean | null> => {
+  const matchesKeys = async (entry: PreparedEntry, keys: string[], texts: string[], normalizedTexts: string[]): Promise<MatchResult | null> => {
     if (!entry.entry.useRegex) return matchesLiteral(keys, normalizedTexts, entry.entry.caseSensitive);
     regexTasks++;
     regexCharacterChecks += keys.length * texts.reduce((total, text) => total + text.length, 0) + keys.reduce((total, key) => total + key.length, 0);
     if (regexTasks > MAX_REGEX_TASKS || regexCharacterChecks > MAX_REGEX_CHARACTER_CHECKS) throw new AppError(422, 'lore_regex_work_limit', message("errors.the_lore_regex_scan_exceeds_its_bounded_work"));
-    const result = await matchRegex(keys, texts, entry.entry.caseSensitive);
+    const result = await matchRegex(keys, texts, entry.entry.caseSensitive, Boolean(trace && keys === entry.keys));
     if (result.invalid) {
       entry.outcome.reason = 'invalid_regex';
       entry.terminal = true;
       diagnostics.push({ code: 'invalid_regex', entryId: entry.entry.id, ...diagnosticMessage(message("interface.an_activation_pattern_is_invalid", { invalid: String(result.invalid) })) });
       return null;
     }
-    return result.matched;
+    return result;
   };
   for (let round = 0; ; round++) {
     const recursiveTexts = admitted.map(entry => entry.text);
@@ -244,17 +275,32 @@ export async function resolveLore(input: LoreInput, matchRegex: RegexMatcher): P
         if (!entry.entry.constant || entry.entry.useRegex) {
           const primary = await matchesKeys(entry, entry.keys, texts, normalizedTexts);
           if (primary === null) continue;
-          if (!primary) { entry.outcome.reason = 'no_match'; continue; }
+          if (!primary.matched) { entry.outcome.reason = 'no_match'; continue; }
+          // Surface the first primary match without retaining scan text or
+          // changing the historical request format. Later conditions may veto it.
+          if (trace && primary.keyIndex !== undefined && primary.textIndex !== undefined) {
+            const key = entry.keys[primary.keyIndex];
+            const index = primary.textIndex;
+            if (index < original.length) {
+              const { turnId, role } = scan[scan.length - original.length + index];
+              trace.set(entry.entry.id, { key, turnId, role });
+            } else {
+              trace.set(entry.entry.id, { key, entryId: admitted[index - original.length].entry.id });
+            }
+          }
           if (round > 0) reason = 'recursive_keyword';
-          if (!entry.entry.useRegex && entry.entry.selective && !matchesLiteral(entry.secondaryKeys, normalizedTexts, entry.entry.caseSensitive)) { entry.outcome.reason = 'secondary_condition'; continue; }
+          if (requiresSecondaryMatch(entry.entry) && !matchesLiteral(entry.secondaryKeys, normalizedTexts, entry.entry.caseSensitive).matched) {
+            entry.outcome.reason = 'secondary_condition';
+            continue;
+          }
         }
         let additionalMatch = true;
         for (const keys of entry.additionalKeys) {
           const matching = await matchesKeys(entry, keys, texts, normalizedTexts);
-          if (matching === null || !matching) { additionalMatch = false; break; }
+          if (!matching?.matched) { additionalMatch = false; break; }
         }
         if (!additionalMatch) { if (!entry.terminal) entry.outcome.reason = 'additional_keys'; continue; }
-        if (!entry.entry.useRegex && matchesLiteral(entry.excludeKeys, normalizedTexts, entry.entry.caseSensitive)) { entry.outcome.reason = 'exclude_keys'; continue; }
+        if (!entry.entry.useRegex && matchesLiteral(entry.excludeKeys, normalizedTexts, entry.entry.caseSensitive).matched) { entry.outcome.reason = 'exclude_keys'; continue; }
       }
       entry.outcome.reason = reason;
       if (!entry.destination) throw new AppError(500, 'lore_destination_invariant', message("errors.an_eligible_lore_entry_lost_its_destination"));

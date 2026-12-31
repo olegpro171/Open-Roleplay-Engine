@@ -1,15 +1,15 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { expect, test } from '@playwright/test';
+import { phoneTest as test } from './phone-access';
+import { expect } from '@playwright/test';
 
 for (const width of [390, 1280]) {
   test(`short viewport keeps login and settings reachable without moving chrome at ${width}px`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: 300 });
-    const session = await page.request.get('/api/session').then(response => response.json());
+    await page.setViewportSize({ width, height: 195 });
     await page.goto('/');
     const login = page.locator('.login');
     await expect(page.getByRole('heading')).toBeInViewport();
     await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    const submit = page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true });
+    const submit = page.getByRole('button', { name: 'Sign in', exact: true });
     await submit.scrollIntoViewIfNeeded();
     await expect(submit).toBeInViewport();
     expect(await login.evaluate(node => node.scrollTop)).toBeGreaterThan(0);

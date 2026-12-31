@@ -7,6 +7,25 @@ import { AppError } from '../core/errors.js';
 import { cropSchema, type CharacterPicture, type PictureMutation } from '../shared/pictures.js';
 import type { PreparedPicture } from './picture-data.js';
 
+/** Originals are immutable and can be shared across independent crops, branches and replies. */
+export function savePictureAsset(db: Database.Database, picture: PreparedPicture) {
+  if (!db.inTransaction) throw new Error('Asset writes require a transaction.');
+  const existing = db.prepare<[string], { id: string }>('SELECT id FROM picture_assets WHERE digest=? LIMIT 1').get(picture.digest);
+  if (existing) return existing.id;
+  const id = randomUUID();
+  db.prepare('INSERT INTO picture_assets (id,digest,mime,width,height,orientation,first_frame,original,preview,rendition_version) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .run(id, picture.digest, picture.mime, picture.width, picture.height, picture.orientation, Number(picture.firstFrame),
+      picture.original, picture.preview, picture.renditionVersion);
+  return id;
+}
+
+export function cleanupPictures(db: Database.Database) {
+  if (!db.inTransaction) throw new Error('Asset cleanup requires a transaction.');
+  db.prepare(`DELETE FROM picture_assets
+    WHERE NOT EXISTS (SELECT 1 FROM character_pictures WHERE asset_id = picture_assets.id)
+      AND NOT EXISTS (SELECT 1 FROM turn_picture_refs WHERE asset_id = picture_assets.id)`).run();
+}
+
 const relationSchema = z.object({ character_id: z.string(), key: z.string(), revision: z.number(), crop: z.string().transform(value => cropSchema.parse(JSON.parse(value))), width: z.number(), height: z.number() });
 const descriptorColumns = 'p.character_id, p.key, p.revision, p.crop, a.width, a.height';
 export class PictureStore {
@@ -45,11 +64,7 @@ export class PictureStore {
       const oldAsset = this.sqlite.prepare('SELECT a.id, a.digest FROM picture_assets a JOIN character_pictures p ON p.asset_id = a.id WHERE p.character_id = ?').get(characterId);
       const old = oldAsset ? z.object({ id: z.string(), digest: z.string() }).parse(oldAsset) : null;
       if (previous && old?.digest === prepared.digest && isDeepStrictEqual(previous.crop, prepared.crop)) return false;
-      let assetId = old?.digest === prepared.digest ? old.id : undefined;
-      if (!assetId) {
-        assetId = randomUUID();
-        this.sqlite.prepare('INSERT INTO picture_assets (id,digest,mime,width,height,orientation,first_frame,original,preview,rendition_version) VALUES (?,?,?,?,?,?,?,?,?,?)').run(assetId, prepared.digest, prepared.mime, prepared.width, prepared.height, prepared.orientation, Number(prepared.firstFrame), prepared.original, prepared.preview, prepared.renditionVersion);
-      }
+      const assetId = old?.digest === prepared.digest ? old.id : savePictureAsset(this.sqlite, prepared);
       this.sqlite.prepare('INSERT INTO character_pictures (character_id,asset_id,key,revision,crop,thumbnail) VALUES (?,?,?,?,?,?) ON CONFLICT(character_id) DO UPDATE SET asset_id=excluded.asset_id,key=excluded.key,revision=excluded.revision,crop=excluded.crop,thumbnail=excluded.thumbnail').run(characterId, assetId, randomUUID(), (previous?.revision ?? -1) + 1, JSON.stringify(prepared.crop), prepared.thumbnail);
     }
     this.cleanup(); this.bump();
@@ -60,7 +75,6 @@ export class PictureStore {
     this.sqlite.prepare('INSERT INTO character_pictures (character_id,asset_id,key,revision,crop,thumbnail) SELECT ?,asset_id,?,0,crop,thumbnail FROM character_pictures WHERE character_id = ?').run(target, randomUUID(), source);
   }
   cleanup() {
-    if (!this.sqlite.inTransaction) throw new Error('Asset cleanup requires a transaction.');
-    this.sqlite.prepare('DELETE FROM picture_assets WHERE NOT EXISTS(SELECT 1 FROM character_pictures p WHERE p.asset_id = picture_assets.id)').run();
+    cleanupPictures(this.sqlite);
   }
 }

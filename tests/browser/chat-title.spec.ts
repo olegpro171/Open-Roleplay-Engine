@@ -12,8 +12,6 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     test(`new chat uses only the character name in English and Russian, ${theme} at ${width}px`, async ({ page, browserApp }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/');
-      await page.getByLabel('Owner password').fill('browser-synthetic-password');
-      await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
       await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
       const headers = { Origin: browserApp.url };
       const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));

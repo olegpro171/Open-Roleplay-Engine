@@ -4,7 +4,10 @@ import { z } from 'zod';
 
 export const pictureLimits = { bytes: 10_000_000, pixels: 40_000_000, edge: 16_384, frames: 256, previewEdge: 1600, thumbEdge: 320, previewBytes: 12_000_000, thumbBytes: 600_000, concurrent: 2, queued: 8, durationMs: 15_000 } as const;
 export const pictureBase64Limit = 4 * Math.ceil(pictureLimits.bytes / 3);
-export const pictureBase64Schema = z.string().min(4).max(pictureBase64Limit).regex(/^[A-Za-z0-9+/]*={0,2}$/, 'Invalid base64 file data.').refine(value => value.length % 4 === 0, 'Invalid base64 file length.');
+export function fileBase64Schema(bytes: number) {
+  return z.string().min(4).max(4 * Math.ceil(bytes / 3)).regex(/^[A-Za-z0-9+/]*={0,2}$/, 'Invalid base64 file data.').refine(value => value.length % 4 === 0, 'Invalid base64 file length.');
+}
+export const pictureBase64Schema = fileBase64Schema(pictureLimits.bytes);
 export const cropSchema = z.object({ version: z.literal(1), x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1), width: z.number().finite().positive().max(1), height: z.number().finite().positive().max(1) }).strict();
 export type PictureCrop = z.infer<typeof cropSchema>;
 export type PictureDimensions = { width: number; height: number };

@@ -15,12 +15,9 @@ async function choose(page: Page, label: string, option: string) {
 }
 
 test('prepares an imported chat, rejects a placeholder, inspects layers and reviews a targeted repair on desktop and phone', async ({ page, browser, request, setAppearance }, testInfo) => {
-  const password = 'browser-synthetic-password';
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
-  await page.goto('/'); await page.getByLabel('Owner password').fill(password);
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const behaviorUrl = '/api/application/chat-behavior';
   const initialBehavior = await page.request.get(behaviorUrl).then(response => response.json());
@@ -85,10 +82,18 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(page.getByRole('button', { name: 'Save next summary', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Save next summary', exact: true }).click();
   await expect(page.getByText('Archived turns', { exact: true }).locator('..').getByRole('definition')).toHaveText('2');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Auto retry failed or refused requests' })).toBeChecked();
   await expect(page.getByLabel('Maximum retries', { exact: true })).toHaveValue('10');
   await page.locator('.summary-retry-controls').screenshot({ path: 'test-results/desktop-summary-retries.png' });
-  await page.getByLabel('Maximum retries', { exact: true }).fill('1');
+  const retryLimit = page.getByLabel('Maximum retries', { exact: true });
+  await retryLimit.fill('');
+  await page.getByRole('tab', { name: 'Current memory' }).click();
+  await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
+  await expect(retryLimit).toBeFocused();
+  await expect(retryLimit).toHaveValue('');
+  await retryLimit.fill('1');
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await request.post('/__test/mode', { data: { mode: 'placeholder' } });
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Memory preparation stopped' })).toContainText('placeholder');
@@ -98,8 +103,10 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   const failedSteps = await page.request.get(`/api/context/jobs/${failedState.context.jobs[0].id}`).then(response => response.json());
   expect(failedSteps.steps).toHaveLength(2);
   expect(failedSteps.steps.every((step: { status: string }) => step.status === 'failed')).toBe(true);
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Auto retry failed or refused requests' }).uncheck();
   await expect(page.getByLabel('Maximum retries', { exact: true })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await request.post('/__test/mode', { data: { mode: 429 } });
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Memory preparation stopped' })).toContainText('429');
@@ -127,25 +134,59 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await page.locator('.summary-span.active').first().click();
   await expect(page.getByRole('heading', { name: /Level \d+ summary, revision/ })).toBeVisible();
   const saved = await state();
-  expect(saved.context.summaries.some(node => node.level > 1)).toBe(true);
+  const parent = saved.context.summaries.find(node => node.children.length > 0 && saved.context.selected.some(ref =>
+    node.id === ref.id && node.revision === ref.revision));
+  if (!parent) throw new Error('Expected a selected summary of child summaries');
+  await page.locator(`.summary-span[data-summary-id="${parent.id}"]`).click();
+  await page.locator('.summary-inspection').getByText('Source turns and dependencies', { exact: true }).click();
+  const child = saved.context.summaries.find(node => node.id === parent.children[0].id && node.revision === parent.children[0].revision)!;
+  await page.locator('.summary-source-links').getByRole('button').first().click();
+  await expect(page.getByRole('region', { name: 'Summary text', exact: true })).toHaveText(child.text);
+  const firstTurn = saved.turns.findIndex(turn => turn.id === parent.turns[0].turnId) + 1;
+  const lastTurn = saved.turns.findIndex(turn => turn.id === parent.turns.at(-1)!.turnId) + 1;
+  await expect(page.getByTestId('summary-authority')).toContainText(`${firstTurn}–${lastTurn}`);
   expect(saved.turns).toHaveLength(48);
   expect(await page.locator('body').textContent()).not.toContain('memory-summary-secret');
   await page.locator('.memory-chart').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/desktop-memory.png', fullPage: true });
   let frameReads = 0;
   page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/frames')) frameReads++; });
+  await page.getByRole('tab', { name: 'Preparation history' }).click();
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await page.getByRole('option', { name: /prepare, succeeded/ }).first().click();
   await expect(page.getByLabel('Saved preparation step', { exact: true })).toBeVisible();
-  await choose(page, 'Saved preparation', 'Current committed selection');
+  await page.getByRole('tab', { name: 'Current memory' }).click();
+  await page.getByRole('tab', { name: 'Preparation history' }).click();
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await page.getByRole('option', { name: /prepare, succeeded/ }).first().click();
+  await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit summary', exact: true })).toBeHidden();
+  const historyPanel = page.getByRole('tabpanel', { name: 'Preparation history' });
+  const frameLayers = historyPanel.getByRole('region', { name: 'Summary layers' });
+  const frameSummary = frameLayers.getByRole('button').first();
+  await frameSummary.click();
+  await expect(frameSummary).toBeFocused();
+  await expect(historyPanel.getByRole('region', { name: 'Summary text' })).toBeVisible();
+  await frameLayers.locator('.memory-plot').click({ position: { x: 3, y: 3 } });
+  await expect(historyPanel.getByRole('region', { name: 'Summary text' })).toHaveCount(0);
   await page.getByLabel('Saved preparation step', { exact: true }).focus();
   expect(frameReads).toBe(1);
   await page.getByLabel('Saved preparation step', { exact: true }).press('Home');
   await expect(page.getByText('Read-only history.')).toBeVisible();
   expect((await state()).context.selected).toEqual(saved.context.selected);
-  await page.screenshot({ path: 'test-results/desktop-memory-history.png', fullPage: true });
+  const desktopSize = page.viewportSize()!;
+  for (const theme of themeSchema.options) {
+    await setAppearance({ theme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const history = page.getByRole('tabpanel', { name: 'Preparation history' });
+      await page.locator('.memory-panel').evaluate(node => { node.scrollTop = 0; });
+      expect(await history.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await expect(history.getByRole('combobox', { name: 'Saved preparation' })).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`memory-history-${theme}-${width}.png`) });
+    }
+  }
+  await page.setViewportSize(desktopSize);
   await expect(page.getByText('Summary requests and step outcomes', { exact: true })).toHaveCount(0);
   const preparation = saved.context.jobs.find(job => job.mode === 'prepare' && job.status === 'succeeded')!;
   const rawDetails: ContextJobDetails = await page.request.get(`/api/context/jobs/${preparation.id}`).then(r => r.json());
@@ -164,7 +205,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect(savedRequests.items.some(step => step.kind === 'promote')).toBe(true);
   expect(savedRequests.items.every(step => step.requestAvailable && !('request' in step))).toBe(true);
   const providerCalls = await request.get('/__test/requests').then(r => r.json());
-  await page.getByRole('button', { name: 'Open in Request inspector', exact: true }).click();
+  await page.getByRole('button', { name: 'Open last request in Request inspector', exact: true }).click();
   const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
   const sizes = inspector.locator('.prompt-message .message-size');
   await expect(sizes).toHaveCount(lastRequest.request!.body.messages.length);
@@ -196,7 +237,6 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
 
   const phoneContext = await browser.newContext({ ...devices['iPhone 13'] });
   const phone = await phoneContext.newPage(); await phone.goto('/');
-  await phone.getByLabel('Owner password').fill(password); await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
   await navigateWorkspace(phone, 'Libraries');
   await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Imported compaction proof', exact: true }) }).click();
   await navigateWorkspace(phone, 'Story');
@@ -205,22 +245,29 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(phone.getByRole('region', { name: 'Conversation' })).toContainText('Turn 48.');
   await openChatTool(phone, 'Inspect memory');
   await expect(phone.getByTestId('memory-status')).toContainText('Current input fits.');
+  await phone.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await expect(phone.getByRole('checkbox', { name: 'Auto retry failed or refused requests' })).not.toBeChecked();
   await phone.getByRole('checkbox', { name: 'Auto retry failed or refused requests' }).check();
   await expect(phone.getByLabel('Maximum retries', { exact: true })).toHaveValue('1');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Auto retry failed or refused requests' })).toBeChecked();
   await phone.locator('.summary-retry-controls').screenshot({ path: 'test-results/phone-summary-retries.png' });
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await phone.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await phone.locator('.memory-chart').scrollIntoViewIfNeeded();
   await phone.screenshot({ path: 'test-results/phone-memory.png', fullPage: true });
   const callsBeforePrepare = await request.get('/__test/requests').then(response => response.json());
+  await phone.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await phone.getByLabel('Input target', { exact: true }).fill('3500');
+  await phone.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(phone.getByRole('button', { name: 'Prepare chat', exact: true })).toBeDisabled();
+  await phone.getByRole('button', { name: 'Review unsaved preparation settings' }).click();
   await phone.getByRole('button', { name: 'Save', exact: true }).click();
+  await phone.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(phone.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
   await expect(phone.locator('.memory-panel .budget strong')).toContainText('/ 3,500');
   await phone.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
+  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Created 0 summaries, reused');
   const restored = await state();
   expect(restored.context.archivedTurnIds.length).toBeLessThan(saved.context.archivedTurnIds.length);
   expect(restored.context.archivedTurnIds).toEqual(saved.turns.slice(0, restored.context.archivedTurnIds.length).map(turn => turn.id));
@@ -229,26 +276,29 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   expect(restored.turns).toEqual(saved.turns);
   expect(await request.get('/__test/requests').then(response => response.json())).toEqual(callsBeforePrepare);
   await expect(phone.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(0);
+  await phone.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await phone.getByLabel('Input target', { exact: true }).fill('700');
   await phone.getByRole('button', { name: 'Save', exact: true }).click();
+  await phone.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(phone.getByRole('meter', { name: 'Input budget' })).toHaveClass(/overflow/);
   await expect(phone.getByRole('button', { name: 'Save next summary', exact: true })).toBeEnabled();
   await phone.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
+  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Created 0 summaries, reused');
   expect((await state()).context.selected).toEqual(saved.context.selected);
   expect(await request.get('/__test/requests').then(response => response.json())).toEqual(callsBeforePrepare);
   const afterReuse: InspectorHistoryPage = await phone.request.get(`/api/chats/${chat.id}/requests?page=1&limit=50`).then(r => r.json());
   expect(afterReuse.items.map(item => item.id)).toEqual(savedRequests.items.map(item => item.id));
   await phone.screenshot({ path: 'test-results/phone-memory-prepare.png', fullPage: true });
+  await phone.getByRole('tab', { name: 'Preparation history' }).click();
   await phone.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await phone.getByRole('option', { name: /prepare, succeeded/ }).last().click();
   await phone.getByLabel('Saved preparation step', { exact: true }).press('Home');
   expect((await state()).context.selected).toEqual(saved.context.selected);
-  await choose(phone, 'Saved preparation', 'Current committed selection');
+  await phone.getByRole('tab', { name: 'Current memory' }).click();
   await phone.reload();
   await navigateWorkspace(phone, 'Story');
   await openChatTool(phone, 'Inspect memory');
-  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Generated: 0.');
+  await expect(phone.getByTestId('memory-prepare-result')).toContainText('Created 0 summaries, reused');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const editedId = saved.context.archivedTurnIds.at(-1)!;
   const edit = await page.request.patch(`/api/chats/${chat.id}/turns/${editedId}/user`, { headers: { Origin: 'http://127.0.0.1:4173' }, data: { revision: (await state()).revision, text: 'Mira kept her key after all.' } });
@@ -259,6 +309,9 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await expect(phone.getByRole('heading', { name: 'Review the proposed replacement' })).toBeVisible();
   const beforeReview = (await state()).context.selected;
   const proposed = phone.getByLabel('Proposed summary');
+  await expect(proposed).toHaveAttribute('contenteditable', 'true');
+  await expect(proposed).toHaveAccessibleDescription(/^≈ [\d,]+ tok\.$/);
+  await proposed.click();
   await proposed.press('ControlOrMeta+a');
   await phone.keyboard.insertText('Mira kept the brass key; Leon never received it.');
   await expect(proposed).toHaveAccessibleDescription('≈ 12 tok.');
@@ -276,7 +329,7 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await phone.getByLabel('Summary text', { exact: true }).fill('Manual note: Mira kept the brass key.');
   await expect(phone.getByLabel('Summary text', { exact: true })).toHaveAccessibleDescription('≈ 9 tok.');
   await phone.getByRole('button', { name: 'Save summary edit', exact: true }).click();
-  await expect(phone.getByRole('heading', { name: /Level \d+ summary, revision/ })).toHaveCount(0);
+  await expect(phone.getByRole('region', { name: 'Summary text', exact: true })).toHaveText('Manual note: Mira kept the brass key.');
   expect((await state()).context.summaries.some(node => node.approved && node.manual && node.text === 'Manual note: Mira kept the brass key.')).toBe(true);
   const manualBox = phone.getByRole('button', { name: /summary, turns .*active, manually edited/ }).last();
   await expect(manualBox).toBeVisible();
@@ -299,9 +352,18 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
   await page.getByRole('button', { name: 'Delete summary…', exact: true }).click();
   const desktopPreview = page.getByRole('region', { name: 'Summary deletion preview' });
   await expect(desktopPreview).toBeVisible();
+  const layers = page.getByRole('region', { name: 'Summary layers' });
+  const coverage = page.getByRole('region', { name: 'Branch coverage' });
+  const [chartBounds, warningBounds, coverageBounds] = await Promise.all([layers.boundingBox(), desktopPreview.boundingBox(), coverage.boundingBox()]);
+  expect(chartBounds!.y + chartBounds!.height).toBeLessThanOrEqual(warningBounds!.y);
+  expect(warningBounds!.y + warningBounds!.height).toBeLessThanOrEqual(coverageBounds!.y);
   const deletedIds = await page.locator('.summary-span.deleting').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-summary-id')));
   expect(deletedIds.length).toBeGreaterThan(1);
-  await expect(page.locator('.turn-tick.restoring').first()).toBeVisible();
+  const returning = page.locator('.turn-tick.restoring');
+  await expect(returning.first()).toBeVisible();
+  const legend = page.locator('.memory-legend');
+  await expect(legend).toContainText('Will be deleted');
+  await expect(legend).toContainText(`${await returning.count()} turns return verbatim`);
   await page.locator('.memory-chart').screenshot({ path: 'test-results/desktop-summary-deletion.png' });
   const otherSummary = beforeDelete.context.summaries.find(node => node.approved && node.id !== deleteTarget.id)!;
   await page.locator(`[data-summary-id="${otherSummary.id}"]`).click();
@@ -322,8 +384,8 @@ test('prepares an imported chat, rejects a placeholder, inspects layers and revi
       await cancel.scrollIntoViewIfNeeded();
       const primary = (await confirm.boundingBox())!;
       const secondary = (await cancel.boundingBox())!;
-      const gap = secondary.y >= primary.y + primary.height
-        ? secondary.y - (primary.y + primary.height) : secondary.x - (primary.x + primary.width);
+      const gap = primary.y >= secondary.y + secondary.height
+        ? primary.y - (secondary.y + secondary.height) : primary.x - (secondary.x + secondary.width);
       expect(gap).toBeGreaterThanOrEqual(8);
       await client.screenshot({ path: testInfo.outputPath(`summary-deletion-${theme}-${client.viewportSize()?.width}.png`) });
     }

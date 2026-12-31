@@ -1,3 +1,4 @@
+import { addChatCharacter } from './chat-tools';
 import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
@@ -17,8 +18,6 @@ for (const browserName of ['chromium', 'webkit'] as const) {
     for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
       engineTest(`tag manager keeps its size, pagination and safe dismissal in ${theme}`, async ({ page, browserApp }, testInfo) => {
         await page.goto('/');
-        await page.getByLabel('Owner password').fill('browser-synthetic-password');
-        await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
         await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
         const headers = { Origin: browserApp.url };
         const readLibrary = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
@@ -27,6 +26,7 @@ for (const browserName of ['chromium', 'webkit'] as const) {
         for (let index = 0; index < 54; index++) {
           expect((await page.request.post('/api/library/tags', { headers, data: { revision: (await readLibrary()).revision, name: `Sweep tag ${String(index).padStart(2, '0')}` } })).ok()).toBe(true);
         }
+        await addChatCharacter(page, 'Tag filter fixture');
         await navigateWorkspace(page, 'Libraries');
         await page.getByRole('button', { name: 'Characters', exact: true }).click();
         await page.getByRole('button', { name: /^Tags/ }).click();
@@ -132,8 +132,8 @@ for (const browserName of ['chromium', 'webkit'] as const) {
     engineTest('keeps an empty catalog tall while fitting short viewports', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 844 });
       await page.goto('/');
-      await page.getByLabel('Owner password').fill('browser-synthetic-password');
-      await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
+      await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+      await addChatCharacter(page, 'Untagged character');
       await navigateWorkspace(page, 'Libraries');
       await page.getByRole('button', { name: 'Characters', exact: true }).click();
       await page.getByRole('button', { name: /^Tags/ }).click();

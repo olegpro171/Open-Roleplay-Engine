@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../src/web/api';
-import { SettingsAutosave } from '../src/web/settings-autosave';
+import { ApiError } from '../src/web/platform/api';
+import { SettingsAutosave } from '../src/web/workspace/sync/settings-autosave';
 
 type Settings = { color: string; scale: number };
 type Status = { revision: number; settings: Settings };
@@ -38,6 +38,23 @@ describe('application settings autosave', () => {
     expect(write.mock.calls[1]).toEqual([{ revision: 1, settings: { color: 'red', scale: 120 } }]);
     expect(committed).toHaveBeenLastCalledWith({ revision: 2, settings: { color: 'red', scale: 120 } });
     expect(autosave.getSnapshot().draft).toEqual({ color: 'red', scale: 120 });
+  });
+
+  it('keeps feedback at the most recent control when a previous write fails with edits still queued', async () => {
+    const first = deferred<Status>();
+    const { autosave, write } = fixture(async value => write.mock.calls.length === 1 ? first.promise : { ...value, revision: 1 });
+    autosave.update({ color: 'amber', scale: 105 });
+    expect(autosave.getSnapshot().lastEdit).toEqual({ color: 'amber', scale: 105 });
+    autosave.update({ scale: 120 });
+    first.reject(new Error('offline'));
+    await idle(autosave);
+    await autosave.refresh();
+    expect(autosave.getSnapshot()).toMatchObject({ pending: true, lastEdit: { scale: 120 }, draft: { color: 'amber', scale: 120 } });
+    expect(autosave.getSnapshot().lastEdit).not.toHaveProperty('color');
+    expect(write).toHaveBeenCalledTimes(1);
+    await autosave.retry();
+    expect(autosave.getSnapshot().lastEdit).toEqual({});
+    expect(write).toHaveBeenLastCalledWith({ revision: 0, settings: { color: 'amber', scale: 120 } });
   });
 
   it('rebases changed fields on the latest revision without overwriting other windows’ settings', async () => {
@@ -94,6 +111,19 @@ describe('application settings autosave', () => {
     read.mockResolvedValueOnce({ revision: 1, settings: { color: 'blue', scale: 120 } });
     await autosave.refresh();
     expect(autosave.getSnapshot().error).toBeNull();
+  });
+
+  it('keeps activity cleared while an earlier settings read is in flight at the same revision', async () => {
+    const status = { ...initial, history: ['list_chats'] };
+    const previous = deferred<typeof status>();
+    const autosave = new SettingsAutosave<Settings, typeof status>(status, {
+      read: () => previous.promise, write: async () => status, committed: vi.fn(),
+    });
+    const refresh = autosave.refresh();
+    autosave.observe({ ...status, history: [] });
+    previous.resolve(status);
+    await refresh;
+    expect(autosave.getSnapshot().status?.history).toEqual([]);
   });
 
   it('allows explicit listener recovery even when the settings already match', async () => {

@@ -1,3 +1,5 @@
+import { modelText } from './model-text.js';
+
 export type SummaryRejectionCode = 'incomplete_summary' | 'empty_summary' | 'placeholder_summary' | 'refused_summary' | 'repetitive_summary';
 
 export type SummaryValidation =
@@ -72,10 +74,11 @@ function isRepetitionLoop(text: string): boolean {
 /** Heuristics detect obvious bad output, not factual accuracy or faithful recall. */
 export function validateSummary(text: string, finishReason: string): SummaryValidation {
   if (finishReason !== 'stop') return { accepted: false, code: 'incomplete_summary', message: 'The summary did not finish normally. Its source context must remain selected.' };
-  const inspected = comparable(text);
+  const saved = text.trim();
+  const inspected = comparable(modelText(saved));
   if (!/[\p{L}\p{N}]/u.test(inspected)) return { accepted: false, code: 'empty_summary', message: 'The summarizer returned no usable text.' };
   if (isPlaceholder(inspected)) return { accepted: false, code: 'placeholder_summary', message: 'The summarizer returned placeholder text instead of a summary.' };
   if (isRefusal(inspected)) return { accepted: false, code: 'refused_summary', message: 'The summarizer appears to have refused the request.' };
   if (isRepetitionLoop(inspected)) return { accepted: false, code: 'repetitive_summary', message: 'The summarizer appears to be stuck repeating the same text.' };
-  return { accepted: true, text: text.trim() };
+  return { accepted: true, text: saved };
 }

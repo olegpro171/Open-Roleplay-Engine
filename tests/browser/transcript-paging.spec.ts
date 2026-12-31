@@ -2,10 +2,7 @@ import { test, expect } from '@playwright/test';
 
 for (const width of [1380, 390]) test(`loads a bounded transcript window without moving the reader at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const created = await page.request.post('/api/chats', {
     headers: { Origin: 'http://127.0.0.1:4173' },
@@ -168,10 +165,7 @@ for (const width of [1380, 390]) test(`loads a bounded transcript window without
 });
 
 test('rejects delayed stale pages, reconciles generation outside the window and ignores pages after chat switching', async ({ page }) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
   const headers = { Origin: 'http://127.0.0.1:4173' };
   const library = await page.request.get('/api/library').then(response => response.json());
@@ -229,7 +223,7 @@ test('rejects delayed stale pages, reconciles generation outside the window and 
   await page.reload();
   const pending = page.getByRole('article', { name: 'Turn 201', exact: true });
   await expect(pending).toBeInViewport();
-  await expect(pending).toContainText('Connecting…');
+  await expect(pending).toContainText('Processing…');
   await pending.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(pending).toContainText('Generation cancelled.');
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });

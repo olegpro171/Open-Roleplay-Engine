@@ -16,10 +16,7 @@ async function preference(page: Page, enterKeyBehavior: EnterKeyBehavior) {
   expect(response.ok(), await response.text()).toBe(true);
 }
 async function setup(page: Page, withLorebook = false) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const initial = await status(page);
   await preference(page, 'ctrl-enter');
@@ -146,7 +143,8 @@ for (const width of [1440, 390]) test(`keeps the transcript anchored when switch
     const longText = 'I listen to the wind rising outside.\n'.repeat(24);
     await draft.fill(longText);
     await expect.poll(bottomGap).toBeLessThan(2);
-    await edit.click();
+    // A click retry during composer reflow must not scroll on the reader's behalf.
+    await edit.click({ scroll: 'none' });
     await expect(editor).toHaveValue('The keeper waves.');
     await expect(page.getByText('Saving a history edit starts fresh lore activation history for this chat.')).toBeHidden();
     await expect.poll(bottomGap).toBeLessThan(2);
@@ -155,12 +153,12 @@ for (const width of [1440, 390]) test(`keeps the transcript anchored when switch
     await expect.poll(bottomGap).toBeLessThan(2);
 
     await draft.clear();
-    await edit.click();
+    await edit.click({ scroll: 'none' });
     await editor.fill(longText.trimEnd());
     await page.getByRole('button', { name: 'Save edit', exact: true }).click();
     await expect(draft).toHaveValue('');
     await expect.poll(bottomGap).toBeLessThan(2);
-    await edit.click();
+    await edit.click({ scroll: 'none' });
     await expect(editor).toHaveValue(longText.trimEnd());
     await expect.poll(bottomGap).toBeLessThan(2);
     await editor.press((await cancel.getAttribute('aria-keyshortcuts'))!);
@@ -264,10 +262,10 @@ test('keeps horizontal scrolling out of the chat composer', async ({ page, setAp
         await page.locator('form.composer').screenshot({ path: testInfo.outputPath(`composer-${theme}-${width}.png`) });
 
         await composer.fill('LongDraftWord'.repeat(200) + '\nMore text');
-        expect(await composer.evaluate(field => {
-          field.scrollTop = field.scrollHeight;
-          return field.scrollTop > 0 && field.scrollWidth === field.clientWidth;
-        }), `long draft in ${theme} at ${width}px`).toBe(true);
+        // The caret should reveal the final line with its padding intact.
+        await expect.poll(() => composer.evaluate(field => field.scrollHeight - field.scrollTop - field.clientHeight)).toBeLessThan(2);
+        expect(await composer.evaluate(field => field.scrollTop > 0 && field.scrollWidth === field.clientWidth),
+          `long draft in ${theme} at ${width}px`).toBe(true);
         await composer.fill('I wait for the last note to fade. From the back of the room, someone calls for another song.\n\nI turn toward the stage. The band is watching, ready for my cue.');
         await page.locator('form.composer').screenshot({ path: testInfo.outputPath(`expanded-${theme}-${width}.png`) });
         await composer.clear();

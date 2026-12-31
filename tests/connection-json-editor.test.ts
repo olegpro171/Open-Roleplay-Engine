@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { customParameterError, parseConnectionParameters } from '../src/web/connection-parameter-draft';
-import { formatJsonObject } from '../src/web/json-source';
+import { customParameterError, parseConnectionParameters } from '../src/web/features/library/connections/connection-parameter-draft';
+import { formatJsonObject } from '../src/web/features/library/connections/json-source';
 
 const draft = (parameters: string) => ({ parameters, builtInParameters: { numbers: {} } });
 

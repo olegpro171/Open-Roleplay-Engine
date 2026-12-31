@@ -19,6 +19,8 @@ import { refreshContext } from '../src/core/context-refresh.js';
 import { savedReplacement } from '../src/core/context-reuse.js';
 import { sourceOf } from '../src/core/context.js';
 import { parseLoreDirectives } from '../src/core/lorebook-directives.js';
+import { importLorebook } from '../src/core/lorebook-formats.js';
+import type { LoreTrigger } from '../src/core/lorebook.js';
 import { LoreRegexPool } from '../src/server/lore-regex.js';
 import { resolveRequestLore } from '../src/server/lore-resolution.js';
 import { GenerationCoordinator } from '../src/server/coordinator.js';
@@ -64,6 +66,81 @@ function measure(snapshot: Pick<ChatSnapshot, 'connection' | 'settings' | 'turns
 }
 
 describe('frozen lore across request and memory representations', () => {
+  it.each(['', 'Write slowly.'])('dispatches imported Author’s Note entries at the saved depth and role with note %j', async prompt => {
+    const { book } = importLorebook({ entries: [3, 2, 4].map((position, index) => ({
+      content: ['Below.', 'Above.', 'At depth.'][index], keys: ['harbor'], insertion_order: index,
+      position: 'after_char', enabled: true, extensions: { position, role: 0, depth: 1 },
+    })) }, randomUUID);
+    const f = fixture(book.entries, defaultPrompt, [{ user: 'Morning.', assistant: 'Welcome.', complete: true }]);
+    f.store.saveAuthorNote(f.chatId, { revision: f.snapshot().revision, settings: { depth: 1, role: 'assistant', prompt } });
+    const calls: RequestPreview[] = [];
+    const coordinator = new GenerationCoordinator(f.store, { async stream(request, _key, _signal, emit) {
+      calls.push(request);
+      emit('A reply.');
+      return { finishReason: 'stop' };
+    } });
+    cleanup.push(() => coordinator.shutdown());
+    const { generationId } = coordinator.start(f.snapshot().revision, randomUUID(), 'To the harbor.', f.chatId);
+    await expect.poll(() => f.store.generation(generationId)?.status).toBe('succeeded');
+    expect(calls).toHaveLength(1);
+    const expected = [
+      { role: 'assistant', content: 'Welcome.' }, { role: 'system', content: 'At depth.' },
+      { role: 'assistant', content: 'Above.' }, ...(prompt ? [{ role: 'assistant', content: prompt }] : []),
+      { role: 'assistant', content: 'Below.' }, { role: 'user', content: 'To the harbor.' },
+    ];
+    expect(calls[0].body.messages.slice(-expected.length)).toEqual(expected);
+    expect(Object.values(f.snapshot().loreState!.entries).map(state => state.matches)).toEqual([1, 1, 1]);
+  });
+
+  it('requires only primary keys for saved selective entries until secondary keys are supplied', async () => {
+    const f = fixture([
+      loreEntry('empty', { selective: true, secondaryKeys: [], content: 'The vault opens.' }),
+      loreEntry('missing-primary', { selective: true, keys: ['moon'], content: 'Moonlight.' }),
+      loreEntry('missing-secondary', { selective: true, secondaryKeys: ['moon'], content: 'Moon gate.' }),
+      loreEntry('filtered', { selective: true, content: '@@exclude_keys ancient-key\nFiltered.' }),
+    ], defaultPrompt, [{ user: 'ancient-key', assistant: 'A reply.', complete: true }]);
+    const snapshot = await f.withLore();
+    const contents = measure(snapshot).body.messages.map(m => m.content);
+    expect(contents).toContain('The vault opens.');
+    const character = contents.findIndex(text => text.includes('Description'));
+    expect(character).toBeGreaterThanOrEqual(0);
+    expect(contents[character + 1]).toBe('The vault opens.');
+    expect(snapshot.loreResolution?.outcomes.map(o => o.reason)).toEqual(['keyword', 'no_match', 'secondary_condition', 'exclude_keys']);
+    expect(snapshot.sources.lorebook?.entries[0]).toMatchObject({ selective: true, secondaryKeys: [] });
+    expect(f.snapshot().loreState?.entries).toEqual({});
+    const { id, revision: _revision, ...book } = f.store.libraries().lorebooks[0];
+    book.entries[0].secondaryKeys = ['moon'];
+    f.store.saveLibrary(f.store.libraryRevision(), 'lorebooks', book, id);
+    const updated = await f.withLore();
+    expect(updated.loreResolution?.outcomes[0].reason).toBe('secondary_condition');
+    expect(measure(updated).body.messages.map(m => m.content)).not.toContain('The vault opens.');
+  });
+
+  it('can trace first primary triggers without changing saved lore or advancing match state', async () => {
+    const f = fixture([
+      loreEntry('literal', { keys: ['absent', '{{char}}'], scanDepth: 2, content: 'A hidden letter.' }),
+      loreEntry('pattern', { useRegex: true, keys: ['missing', '/^sealed/iu'], scanDepth: 1 }),
+      loreEntry('child', { keys: ['letter'], scanDepth: 0 }),
+      loreEntry('excluded', { keys: ['sealed'], selective: true, secondaryKeys: ['absent'] }),
+    ], defaultPrompt, [
+      { user: 'Hello', assistant: 'No secret here.', complete: true },
+      { user: 'MIRA', assistant: 'Sealed envelope.', complete: true },
+    ]);
+    const snapshot = f.snapshot();
+    const trace = new Map<string, LoreTrigger>();
+    const resolved = await resolveRequestLore(snapshot, f.pool, undefined, trace);
+    expect(resolved).toEqual(await resolveRequestLore(snapshot, f.pool));
+    const outcomes = resolved!.outcomes;
+    const source = (name: string) => outcomes.find(outcome => outcome.name === name)!.id;
+    const turnId = snapshot.turns[1].id;
+    expect(trace.get(source('literal'))).toEqual({ key: 'Mira', turnId, role: 'user' });
+    expect(trace.get(source('pattern'))).toEqual({ key: '/^sealed/iu', turnId, role: 'assistant' });
+    expect(trace.get(source('child'))).toEqual({ key: 'letter', entryId: source('literal') });
+    expect(trace.get(source('excluded'))).toEqual({ key: 'sealed', turnId, role: 'assistant' });
+    expect(outcomes.find(outcome => outcome.name === 'excluded')?.reason).toBe('secondary_condition');
+    expect(f.snapshot().loreState?.entries).toEqual({});
+  });
+
   it('admits lore from Impersonate guidance like pending Send input and advances matches only on Send', async () => {
     const draft = 'I ask about the harbor.';
     const f = fixture([
@@ -233,6 +310,9 @@ describe('frozen lore across request and memory representations', () => {
     const without = measure({ ...base, sources: { ...base.sources, lorebook: null } });
     const constrained = { ...base, settings: { ...base.settings, targetInputTokens: without.budget.inputTokens } };
     const snapshot = await f.withLore(constrained);
+    const trace = new Map<string, LoreTrigger>();
+    expect(await resolveRequestLore(constrained, f.pool, undefined, trace)).toEqual(snapshot.loreResolution);
+    expect(trace.size).toBe(0);
     expect(snapshot.loreResolution?.pressure).toBe(true);
     expect(snapshot.loreResolution?.outcomes.map(value => [value.name, value.status, value.reason])).toEqual([['optional', 'excluded', 'pressure'], ['child', 'excluded', 'no_match']]);
     const relaxed = measure({ ...snapshot, settings: { ...snapshot.settings, targetInputTokens: 50000 } });

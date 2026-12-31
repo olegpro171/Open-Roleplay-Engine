@@ -1,4 +1,5 @@
 import { minimumVerbatimTurns } from '../core/memory-tail.js';
+import { acceptCacheSummary } from './cache-events.js';
 import { message, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
@@ -24,6 +25,12 @@ import { hasPromptMarker } from '../shared/library.js';
 import type { LoreResolution } from '../shared/lorebook.js';
 import { exportSelectedSummaryText, exportSummaryFile, importSummaryState } from '../core/summary-file.js';
 import type { SummaryFile, SummaryImportPreview } from '../shared/summary-file.js';
+import { checkDeletionReview, deletedVersions, deletionReview, preparationHistory } from './deletion-review.js';
+
+type SummaryRemoval = { kind: 'summary'; ref: SummaryRef }
+  | { kind: 'refusals'; filterVersion: number; refs: SummaryRef[] };
+type Selection = Omit<ContextState, 'summaries'>;
+type SavedCleanup = Omit<MemoryLayoutCleanup, 'after'> & { after: Selection };
 
 type JsonRow = { data: string };
 type ReplayRevisions = { sourceRevision: number; selectionRevision: number };
@@ -46,13 +53,27 @@ export function readApprovedSummaryText(sqlite: Database.Database, chatId: strin
 export class ContextStore {
   constructor(private store: Store) {}
   private get sqlite() { return this.store.sqlite; }
-  running(chatId?: string): boolean {
-    return Boolean(chatId ? this.sqlite.prepare("SELECT id FROM context_jobs WHERE chat_id = ? AND json_extract(data, '$.status') = 'running'").get(chatId) : this.sqlite.prepare("SELECT id FROM context_jobs WHERE json_extract(data, '$.status') = 'running'").get());
+  runningId(chatId?: string) {
+    const row = chatId
+      ? this.sqlite.prepare<[string], { id: string }>("SELECT id FROM context_jobs WHERE chat_id = ? AND json_extract(data, '$.status') = 'running'").get(chatId)
+      : this.sqlite.prepare<[], { id: string }>("SELECT id FROM context_jobs WHERE json_extract(data, '$.status') = 'running'").get();
+    return row?.id;
+  }
+  running(chatId?: string) { return this.runningId(chatId) !== undefined; }
+  savedSelection(chatId: string): Omit<ContextState, 'summaries'> {
+    const row = this.sqlite.prepare<[string], JsonRow & { revision: number }>('SELECT data, revision FROM context_states WHERE chat_id = ?').get(chatId);
+    const { selected, archivedTurnIds } = row ? JSON.parse(row.data) as ContextState : emptyContextState();
+    return { selected: selected ?? [], archivedTurnIds: archivedTurnIds ?? [], revision: row?.revision ?? 0 };
   }
   savedState(chatId: string): ContextState {
-    const row = this.sqlite.prepare('SELECT data, revision FROM context_states WHERE chat_id = ?').get(chatId) as (JsonRow & { revision: number }) | undefined;
-    const summaries = (this.sqlite.prepare('SELECT data FROM summaries WHERE chat_id = ? ORDER BY rowid').all(chatId) as JsonRow[]).map(row => JSON.parse(row.data) as SummaryNode);
-    return { ...emptyContextState(), ...(row ? JSON.parse(row.data) as ContextState : {}), revision: row?.revision ?? 0, summaries };
+    const summaries = this.sqlite.prepare<[string], JsonRow>('SELECT data FROM summaries WHERE chat_id = ? ORDER BY rowid').all(chatId).map(row => JSON.parse(row.data) as SummaryNode);
+    return { ...this.savedSelection(chatId), summaries };
+  }
+  // Provenance is sufficient to check freshness. Load approved prose only
+  // for summaries in the requested page, never all historical versions.
+  summaryMetadata(chatId: string) {
+    const rows = this.sqlite.prepare<[string], JsonRow>("SELECT json_remove(data, '$.text') AS data FROM summaries WHERE chat_id = ? ORDER BY rowid").iterate(chatId);
+    return Array.from(rows, row => JSON.parse(row.data) as Omit<SummaryNode, 'text'>);
   }
   approvedSummaryText(chatId: string, ref: SummaryRef): string {
     return readApprovedSummaryText(this.sqlite, chatId, ref);
@@ -144,20 +165,38 @@ export class ContextStore {
     }
   }
   sourceRequest(chatId: string, ref: SummaryRef): RequestPreview | null {
-    const row = this.sqlite.prepare("SELECT context_steps.data FROM context_steps JOIN context_jobs ON context_jobs.id = context_steps.job_id WHERE context_jobs.chat_id = ? AND json_extract(context_steps.data, '$.result.id') = ? AND json_extract(context_steps.data, '$.result.revision') = ? AND json_type(context_steps.data, '$.request') = 'object' ORDER BY context_steps.rowid DESC LIMIT 1").get(chatId, ref.id, ref.revision) as JsonRow | undefined;
-    if (row) return (JSON.parse(row.data) as ContextStep).request;
-    const inherited = this.sqlite.prepare('SELECT fork_source_request AS data FROM summaries WHERE chat_id = ? AND id = ? AND revision = ? AND fork_source_request IS NOT NULL')
-      .get(chatId, ref.id, ref.revision) as JsonRow | undefined;
-    if (inherited) return JSON.parse(inherited.data) as RequestPreview;
-    const node = nodeFor(this.store.engineSnapshot(chatId).context, ref);
-    return node?.basedOn ? this.sourceRequest(chatId, node.basedOn) : null;
+    const request = this.sqlite.prepare<[string, string, number], JsonRow>(`
+      SELECT context_steps.data FROM context_steps JOIN context_jobs ON context_jobs.id = context_steps.job_id
+      WHERE context_jobs.chat_id = ? AND json_extract(context_steps.data, '$.result.id') = ?
+        AND json_extract(context_steps.data, '$.result.revision') = ? AND json_type(context_steps.data, '$.request') = 'object'
+      ORDER BY context_steps.rowid DESC LIMIT 1`);
+    const version = this.sqlite.prepare<[string, string, number], { inherited: string | null; basedOn: string | null }>(`
+      SELECT fork_source_request AS inherited, json_extract(data, '$.basedOn') AS basedOn
+      FROM summaries WHERE chat_id = ? AND id = ? AND revision = ?`);
+    // A chain of manual edits shares the original extraction. Follow its
+    // revision links without reading every turn and alternative at each step.
+    let current = ref;
+    const visited = new Set<string>();
+    while (!visited.has(refKey(current))) {
+      visited.add(refKey(current));
+      const row = request.get(chatId, current.id, current.revision);
+      if (row) return (JSON.parse(row.data) as ContextStep).request;
+      const item = version.get(chatId, current.id, current.revision);
+      if (item?.inherited) return JSON.parse(item.inherited) as RequestPreview;
+      if (!item?.basedOn) return null;
+      current = JSON.parse(item.basedOn) as SummaryRef;
+    }
+    throw new AppError(422, 'invalid_context', message('errors.memory_dependencies_form_a_cycle_review_the_conflicting'));
   }
   private saveJob(job: ContextJob) { this.sqlite.prepare('UPDATE context_jobs SET data = ? WHERE id = ?').run(JSON.stringify(job), job.id); }
+  attachToSend(job: ContextJob, generationId: string, sourceRevision: number) {
+    this.saveJob({ ...job, generationId, sourceRevision, updatedAt: new Date().toISOString() });
+  }
   private saveStep(step: ContextStep) { this.sqlite.prepare('UPDATE context_steps SET data = ? WHERE id = ?').run(JSON.stringify(step), step.id); }
   private isRegenerating(job: ContextJob) {
     return job.generationId !== null && this.store.generation(job.generationId)?.kind === 'regeneration';
   }
-  private saveState(chatId: string, state: ContextState, generationId?: string | null) {
+  private saveState(chatId: string, state: Selection, generationId?: string | null) {
     if (generationId && this.store.generation(generationId)?.kind === 'regeneration') {
       this.store.saveGenerationContext(generationId, state);
       return;
@@ -172,8 +211,9 @@ export class ContextStore {
     this.insertSummary(chatId, node);
   }
   private repairedState(snapshot: EngineSnapshot, node: SummaryNode): ContextState {
+    const surviving = new Set(snapshot.turns.map(turn => turn.id));
     return { ...snapshot.context, revision: snapshot.context.revision + 1,
-      archivedTurnIds: snapshot.context.archivedTurnIds.filter(id => snapshot.turns.some(turn => turn.id === id)),
+      archivedTurnIds: snapshot.context.archivedTurnIds.filter(id => surviving.has(id)),
       selected: snapshot.context.selected.flatMap(ref => ref.id === node.id ? node.turns.length ? [{ id: node.id, revision: node.revision }] : [] : [ref]),
     };
   }
@@ -185,9 +225,21 @@ export class ContextStore {
   private current(job: ContextJob, reviewing = false) {
     if (job.status !== 'running' && !(reviewing && job.status === 'awaiting_review')) throw new AppError(409, 'inactive_context_job', message("errors.this_memory_operation_is_no_longer_active"));
     this.store.checkRevision(job.sourceRevision, job.chatId);
-    const snapshot = job.generationId ? this.store.generationSnapshot(job.generationId) : this.store.engineSnapshot(job.chatId);
+    const owner = job.generationId ? this.store.generation(job.generationId) : null;
+    if (job.generationId && (owner?.status !== 'running' || owner.chatId !== job.chatId)) throw new AppError(409, 'inactive_generation', message("errors.the_response_owning_this_preparation_is_no_longer"));
+    // A Send that joined an existing Prepare added its turn after the job
+    // captured history. Preparation started by a generation already includes it.
+    const joined = owner?.turnId != null && owner.turnId !== job.historyTurnIds.at(-1);
+    const snapshot = owner && !joined ? this.store.generationSnapshot(owner.id) : this.store.engineSnapshot(job.chatId);
     if (!snapshot.context.preset || refKey(snapshot.context.preset) !== refKey(job.config)) throw new AppError(409, 'stale_context_result', message("errors.the_context_preset_changed_generate_a_new_candidate"));
-    if (job.generationId && this.store.generation(job.generationId)?.status !== 'running') throw new AppError(409, 'inactive_generation', message("errors.the_response_owning_this_preparation_is_no_longer"));
+    if (joined) {
+      const pending = snapshot.turns.at(-1);
+      if (!pending || pending.complete || pending.id !== owner.turnId || snapshot.turns.length !== job.historyTurnIds.length + 1) {
+        throw new AppError(409, 'stale_context_result', message("errors.this_memory_operation_is_no_longer_eligible"));
+      }
+      // Send resolves lore and rechecks the full input after the original plan finishes.
+      return { ...snapshot, turns: snapshot.turns.slice(0, -1), loreResolution: this.store.loreOperation(job.id) };
+    }
     return { ...snapshot, loreResolution: this.store.loreOperation(job.id) ?? (job.generationId ? this.store.loreOperation(job.generationId) : null) };
   }
   operationSnapshot(id: string) { return this.current(this.job(id)); }
@@ -208,7 +260,7 @@ export class ContextStore {
     const working = regenerating ? { ...snapshot.context, summaries: committed.summaries } : committed;
     const roots = supersededMemoryAlternatives(committed, replay?.snapshot.context.selected ?? snapshot.context.selected, plan.next, plan.reusable);
     if (!roots.length) return null;
-    const deletion = summariesDeletion(committed, roots);
+    const deletion = summariesDeletion(committed, snapshot.turns.map(turn => turn.id), roots);
     const preview = { revision: job.sourceRevision, deletedIds: [...deletion.deletedIds], restoredTurnIds: deletion.restoredTurnIds };
     return { deletion, preview, roots, regenerating, working };
   }
@@ -227,7 +279,7 @@ export class ContextStore {
       }
       this.applyLayoutCleanup(job.chatId, review.deletion);
       if (review.regenerating) {
-        this.saveState(job.chatId, summariesDeletion(review.working, review.roots).after, job.generationId);
+        this.saveState(job.chatId, summariesDeletion(review.working, snapshot.turns.map(turn => turn.id), review.roots).after, job.generationId);
       }
       this.saveJob(this.bump(job));
     })();
@@ -312,7 +364,7 @@ export class ContextStore {
       return true;
     })();
   }
-  beginStep(jobId: string, operation: ContextOperation, request: RequestPreview | null, inputBefore: number, replay?: ReplayFrame): ContextStep {
+  beginStep(jobId: string, operation: ContextOperation, request: RequestPreview | null, inputBefore: number, replay?: ReplayFrame, attemptNumber = 1): ContextStep {
     return this.sqlite.transaction(() => {
       const job = this.job(jobId), snapshot = this.current(job);
       this.checkReplay(job, snapshot, replay);
@@ -322,6 +374,7 @@ export class ContextStore {
       if (plan) this.assertPreparationDeletionReviewed(job, snapshot, plan, replay);
       const working = replay?.snapshot.context ?? snapshot.context;
       const step: ContextStep = { id: randomUUID(), jobId, operation, request, status: 'running', result: null, error: null,
+        ...(attemptNumber > 1 && { attemptNumber }),
         before: { selected: working.selected, archivedTurnIds: working.archivedTurnIds }, after: null, inputBefore: plan?.inputTokens ?? inputBefore, inputAfter: null, createdAt: new Date().toISOString() };
       this.sqlite.prepare('INSERT INTO context_steps (id, job_id, data) VALUES (?, ?, ?)').run(step.id, jobId, JSON.stringify(step));
       this.saveJob({ ...job, stepCount: job.stepCount + 1 });
@@ -387,6 +440,10 @@ export class ContextStore {
       // Keep an existing candidate usable until regeneration succeeds.
       if (repair) this.discardCandidates(job.id);
       this.saveNode(job.chatId, node);
+      if (!repair && step.request) {
+        const connection = job.config.connectionId ?? snapshot.settings.connectionId ?? 'main';
+        acceptCacheSummary(this.sqlite, job.chatId, connection, step.id, job.config, node.text);
+      }
       let selectionRevision = snapshot.context.revision;
       if (after && (!replay || !this.isRegenerating(job))) {
         this.saveState(job.chatId, after, job.generationId);
@@ -489,11 +546,7 @@ export class ContextStore {
           : candidate;
         const changed = edited.revision !== candidate.revision;
         const approved = { ...edited, approved: true, refusalCheck: checkSummaryRefusal(edited.text) };
-        const state: ContextState = { ...snapshot.context, revision: snapshot.context.revision + 1,
-          summaries: changed ? [...snapshot.context.summaries, approved] : snapshot.context.summaries.map(node => refKey(node) === refKey(approved) ? approved : node),
-          archivedTurnIds: snapshot.context.archivedTurnIds.filter(id => snapshot.turns.some(turn => turn.id === id)),
-          selected: snapshot.context.selected.flatMap(ref => ref.id === approved.id ? approved.turns.length ? [{ id: approved.id, revision: approved.revision }] : [] : [ref]),
-        };
+        const state = this.repairedState(snapshot, approved);
         if (changed) {
           this.saveNode(job.chatId, approved);
           this.sqlite.prepare('DELETE FROM summaries WHERE chat_id = ? AND id = ? AND revision = ?').run(job.chatId, candidate.id, candidate.revision);
@@ -547,21 +600,54 @@ export class ContextStore {
       return { fresh: true, job: this.job(id) };
     })();
   }
-  deleteSummary(chatId: string, revision: number, ref: SummaryRef) {
+  private checkedRefusals(chatId: string, summaries: Omit<SummaryNode, 'text'>[], filterVersion: number, refs: SummaryRef[]) {
+    const latest = new Map(latestApproved({ summaries }).map(node => [node.id, node]));
+    const stale = () => new AppError(409, 'stale_refusal_review', message('refusals.review_changed'));
+    if (filterVersion !== summaryRefusalFilterVersion) throw stale();
+    return refs.map(ref => {
+      const item = latest.get(ref.id);
+      if (!item || item.revision !== ref.revision) throw stale();
+      latest.delete(ref.id);
+      const node = { ...item, text: this.approvedSummaryText(chatId, ref) };
+      if (!unresolvedRefusal(node)) throw stale();
+      return node;
+    });
+  }
+  private deletionPlan(chatId: string, revision: number, target: SummaryRemoval) {
+    this.store.checkRevision(revision, chatId);
+    this.store.ensureIdle(chatId);
+    this.ensureLayoutReviewClosed(chatId, target.kind === 'refusals');
+    const state = { ...this.savedSelection(chatId), summaries: this.summaryMetadata(chatId) };
+    const turns = this.store.memoryTurnMembership(chatId).map(turn => turn.id);
+    if (target.kind === 'refusals') this.checkedRefusals(chatId, state.summaries, target.filterVersion, target.refs);
+    const deletion = target.kind === 'summary' ? summaryDeletion(state, turns, target.ref)
+      : summarySuffixDeletion(state, turns, target.refs);
+    const review = () => deletionReview(this.sqlite, target.kind, {
+      chatId, revision, target, memoryRevision: state.revision, deletedIds: [...deletion.deletedIds],
+      ...deletedVersions(deletion.deleted), restoredTurnIds: deletion.restoredTurnIds,
+    });
+    return { deletion, review };
+  }
+  reviewSummaryDeletion(chatId: string, revision: number, target: SummaryRemoval) {
+    return this.sqlite.transaction(() => this.deletionPlan(chatId, revision, target).review())();
+  }
+  private removeSummaries(chatId: string, revision: number, target: SummaryRemoval, token?: string) {
     return this.sqlite.transaction(() => {
-      this.store.checkRevision(revision, chatId);
-      this.store.ensureIdle(chatId);
-      this.ensureLayoutReviewClosed(chatId);
-      const deletion = summaryDeletion(this.store.engineSnapshot(chatId).context, ref);
+      const { deletion, review } = this.deletionPlan(chatId, revision, target);
+      if (token !== undefined) checkDeletionReview(review(), token);
       return this.commitDeletion(chatId, deletion);
     })();
+  }
+  deleteSummary(chatId: string, revision: number, ref: SummaryRef, token?: string) {
+    return this.removeSummaries(chatId, revision, { kind: 'summary', ref }, token);
   }
   hasOpenLayoutReview(chatId: string) {
     return Boolean(this.sqlite.prepare("SELECT id FROM context_jobs WHERE chat_id = ? AND json_extract(data, '$.status') = 'awaiting_review'").get(chatId));
   }
-  ensureLayoutReviewClosed(chatId: string) {
+  ensureLayoutReviewClosed(chatId: string, resolvingRefusals = false) {
     if (this.hasOpenLayoutReview(chatId)) {
-      throw new AppError(409, 'context_review_pending', message('memory.close_the_repair_review_before_deleting_summaries'));
+      throw new AppError(409, 'context_review_pending', message(resolvingRefusals
+        ? 'refusals.close_repair_first' : 'memory.close_the_repair_review_before_deleting_summaries'));
     }
   }
   private deleteSummaryRecords(chatId: string, deletedIds: Set<string>) {
@@ -572,11 +658,11 @@ export class ContextStore {
       .run(chatId, ids);
     this.sqlite.prepare('DELETE FROM summaries WHERE chat_id = ? AND id IN (SELECT value FROM json_each(?))').run(chatId, ids);
   }
-  applyLayoutCleanup(chatId: string, deletion: MemoryLayoutCleanup) {
+  applyLayoutCleanup(chatId: string, deletion: SavedCleanup) {
     if (deletion.deletedIds.size) this.deleteSummaryRecords(chatId, deletion.deletedIds);
     this.saveState(chatId, deletion.after);
   }
-  private commitDeletion(chatId: string, deletion: MemoryLayoutCleanup) {
+  private commitDeletion(chatId: string, deletion: SavedCleanup) {
     this.applyLayoutCleanup(chatId, deletion);
     this.store.bumpRevision(chatId);
     return { deletedIds: [...deletion.deletedIds], restoredTurnIds: deletion.restoredTurnIds };
@@ -645,23 +731,13 @@ export class ContextStore {
       return preview;
     })();
   }
-  resolveRefusals(chatId: string, revision: number, filterVersion: number, refs: SummaryRef[], action: 'keep' | 'regenerate' | 'delete') {
+  resolveRefusals(chatId: string, revision: number, filterVersion: number, refs: SummaryRef[], action: 'keep' | 'regenerate' | 'delete', token?: string) {
+    if (action === 'delete') return this.removeSummaries(chatId, revision, { kind: 'refusals', filterVersion, refs }, token);
     return this.sqlite.transaction(() => {
       this.store.checkRevision(revision, chatId);
       this.store.ensureIdle(chatId);
-      if (this.sqlite.prepare("SELECT id FROM context_jobs WHERE chat_id = ? AND json_extract(data, '$.status') = 'awaiting_review'").get(chatId)) {
-        throw new AppError(409, 'context_review_pending', message('refusals.close_repair_first'));
-      }
-      const snapshot = this.store.engineSnapshot(chatId);
-      const latest = new Map(latestApproved(snapshot.context).map(node => [node.id, node]));
-      const nodes = refs.map(ref => {
-        const node = latest.get(ref.id);
-        if (filterVersion !== summaryRefusalFilterVersion || !node || node.revision !== ref.revision || !unresolvedRefusal(node)) {
-          throw new AppError(409, 'stale_refusal_review', message('refusals.review_changed'));
-        }
-        return node;
-      });
-      if (action === 'delete') return this.commitDeletion(chatId, summarySuffixDeletion(snapshot.context, snapshot.turns.map(turn => turn.id), refs));
+      this.ensureLayoutReviewClosed(chatId, true);
+      const nodes = this.checkedRefusals(chatId, this.summaryMetadata(chatId), filterVersion, refs);
       for (const node of nodes) {
         if (action === 'keep') {
           const check = summaryRefusalCheck(node);
@@ -674,9 +750,29 @@ export class ContextStore {
       return { ok: true };
     })();
   }
-  clearMemory(chatId: string, revision: number) {
+  private clearReview(chatId: string, revision: number) {
+    const state = this.savedSelection(chatId);
+    const nodes = this.summaryMetadata(chatId);
+    // A deleted source may remain in the archive until repair. Clearing
+    // memory can only return turns that still exist to verbatim context.
+    const surviving = new Set(state.archivedTurnIds.length ? this.store.memoryTurnMembership(chatId).map(turn => turn.id) : []);
+    return deletionReview(this.sqlite, 'clear_memory', {
+      chatId, revision, memoryRevision: state.revision, deletedIds: [...new Set(nodes.map(node => node.id))],
+      ...deletedVersions(nodes), restoredTurnIds: state.archivedTurnIds.filter(id => surviving.has(id)),
+      preparation: preparationHistory(this.sqlite, chatId),
+    });
+  }
+  reviewClearMemory(chatId: string, revision: number) {
+    return this.sqlite.transaction(() => {
+      this.store.checkRevision(revision, chatId);
+      this.store.ensureIdle(chatId);
+      return this.clearReview(chatId, revision);
+    })();
+  }
+  clearMemory(chatId: string, revision: number, token?: string) {
     this.sqlite.transaction(() => {
       this.store.checkRevision(revision, chatId); this.store.ensureIdle(chatId);
+      if (token !== undefined) checkDeletionReview(this.clearReview(chatId, revision), token);
       this.clear(chatId);
       this.store.bumpRevision(chatId);
     })();

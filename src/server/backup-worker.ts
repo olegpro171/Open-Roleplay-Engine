@@ -38,6 +38,7 @@ function inspect(task: Extract<Task, { kind: 'inspect' }>, report: ReportBackupP
       const singleBranches = task.version < 16;
       const largeCards = task.version >= 18;
       const tables = backupTables.filter(table => (task.version >= 23 || table !== 'builtin_presets')
+        && (task.version >= 31 || table !== 'turn_picture_refs')
         && (!singleBranches || table !== 'chat_groups')
         && (task.version >= 22 || (table !== 'guidance_versions' && table !== 'guidance_operations')));
       const total = portableRowCount(source, tables);

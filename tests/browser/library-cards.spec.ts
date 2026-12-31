@@ -7,10 +7,7 @@ import { test } from './appearance-test';
 import { openLibraryActions, selectLibraryCategory } from './library-card-helpers';
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 
@@ -85,6 +82,16 @@ test('prompt editor estimates draft blocks and the Library card counts enabled t
   await firstExpand.click();
   const blockText = first.getByRole('textbox', { name: 'Block text', exact: true });
   await expect(blockText).toHaveAccessibleDescription('≈ 3 tok.');
+  for (const width of [1014, 1015, 1101, 1440]) {
+    await page.setViewportSize({ width, height: 860 });
+    const name = first.getByRole('textbox', { name: 'Block name', exact: true });
+    await name.fill('The night of the storm — At the top of the tower');
+    const available = (await blockText.boundingBox())!;
+    const field = (await name.boundingBox())!;
+    expect(field.width, 'expanded block name at ' + width).toBeGreaterThanOrEqual(available.width - 2);
+    expect(await name.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await name.fill('Greeting');
+  }
   await blockText.fill('Привет, мир! Мира хранит ключ.\n![Ferry](/ferry.png)');
   await expect(blockText).toHaveAccessibleDescription('≈ 11 tok.');
   await first.getByRole('checkbox').uncheck();

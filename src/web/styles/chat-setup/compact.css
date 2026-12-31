@@ -1,0 +1,37 @@
+@media (max-width:800px) {
+  .story-home { --home-inset: 14px; }
+  .story-home-scroll { padding-block: 8px 10px; }
+  .story-home-heading { margin-block-end: 6px; }
+  .story-home-panels { gap: 8px; }
+  .story-home-panel { padding: 2px 12px 10px; }
+  .story-home-panel-heading { margin-block-end: 2px; }
+  .story-home-panel-heading h2 { font-size: 16px; }
+  .story-home-chat-actions { padding-block: 4px max(10px,env(safe-area-inset-bottom)); font-size: 13px; }
+}
+@container library (width < 680px) {
+  .story-home-panels { grid-template-columns: minmax(0,1fr); }
+}
+@container library (width < 315px) {
+  .story-home-panel-heading,.story-home-choice { column-gap: 0; }
+  .story-home-choice:not(:last-child) .select-trigger { padding-inline: 3px; gap: 2px; }
+}
+@media (width < 600px) {
+  /* The workspace title already names this page on phones. */
+  .story-home-heading h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .story-home-heading { justify-content: space-between; }
+  .story-home-heading>.text-link { padding-inline: 3px; }
+  .story-home-chat-actions { flex-direction: column; text-align: center; gap: 6px; }
+  .story-home-chat-actions .muted { margin: 0; }
+  .story-home-chat-actions button { width: 100%; }
+}
+@media (max-height:420px) {
+  .story-home-chat-actions { flex-direction: row; text-align: start; padding-block: 4px; }
+  .story-home-chat-actions button { width: auto; flex: none; padding-inline: 12px; }
+}

@@ -25,7 +25,8 @@ if [ "$mode" = '--release' ]; then
   git -C "$ore_source" merge-base --is-ancestor "$commit" main || fail 'Release commit must be reachable on local main.'
 fi
 # Use the same explicit build inputs for working-tree and exact Git builds.
-inputs=(package.json package-lock.json tsconfig.json tsconfig.server.json vite.config.ts vitest.config.ts playwright.config.ts tests/support/starter-chat-storage.ts index.html src public migrations scripts/release LICENSE docs/RELEASES.md)
+inputs=(package.json package-lock.json tsconfig.json tsconfig.server.json vite.config.ts vitest.config.ts playwright.config.ts tests/support/starter-chat-storage.ts index.html src public migrations scripts/release LICENSE
+  CONCEPTS.md docs/COMPATIBILITY.md docs/CONTEXT.md docs/DATA.md docs/RELEASES.md docs/guide)
 for input in "${inputs[@]}"; do [ -e "$ore_source/$input" ] || fail "Missing required source input: $input"; done
 case "$(uname -s)" in Darwin) os=darwin;; Linux) os=linux;; *) fail 'Bash delivery targets macOS and glibc Linux. Use the Windows handoff on Windows.';; esac
 case "$(uname -m)" in arm64|aarch64) cpu=arm64;; x86_64) cpu=x64;; *) fail 'Only arm64 and x64 are candidate targets.';; esac
@@ -77,12 +78,19 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 if [ "$mode" = '--local-development' ] && [ -f "$ore_home/start.command" ]; then
-  # Before upgrading an existing installation, its old start.command does not
-  # hold the build lock. Look for its private runtime before replacing files.
+  # Older start.command entries lack the build lock. Desktop clients keep
+  # their standalone bridge alive across server restarts, so exempt only
+  # the private Node + absolute <database>.operator/ore.mjs invocation.
   processes=$(ps -ww -ax -o command=) || fail 'Could not check for an older running development session.'
-  if ORE_DEV_HOME="$ore_home" awk '{ sub(/^ +/, ""); if (index($0, ENVIRON["ORE_DEV_HOME"] "/runtime/") == 1) found=1 } END { exit !found }' <<< "$processes"; then
-    fail 'Stop the running development session before rebuilding.'
-  fi
+  ORE_DEV_HOME="$ore_home" awk '
+    BEGIN { prefix = ENVIRON["ORE_DEV_HOME"] "/runtime/" }
+    { sub(/^ +/, "") }
+    index($0, prefix) == 1 {
+      command = substr($0, length(prefix) + 1)
+      if (command ~ /^node-v[0-9.]+-(darwin|linux)-(arm64|x64)\/bin\/node \/.+\.operator\/ore\.mjs$/) next
+      exit 1
+    }
+  ' <<< "$processes" || fail 'Stop the running development session before rebuilding.'
 fi
 export TMPDIR="$stage" TMP="$stage" TEMP="$stage"
 for ore_setting in ${!npm_config_@} ${!NPM_CONFIG_@}; do unset "$ore_setting"; done

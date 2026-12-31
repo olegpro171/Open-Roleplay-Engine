@@ -104,6 +104,33 @@ it('rolls response completion and lore state back together when the state write 
   await f.idle(retry); expect(f.matches()).toBe(1);
 });
 
+it.each(['user', 'assistant'] as const)('keeps archived %s text, revisions and lore matches on a normalized identical edit', async part => {
+  const f = fixture();
+  const contextPresetId = f.store.saveLibrary(f.store.libraryRevision(), 'contexts', { ...defaultContextPreset, batchSize: 1, minTail: 1 });
+  const { settings, revision } = f.snapshot();
+  f.store.updateChat(revision, f.chatId, { title: settings.title, targetInputTokens: 9000, connectionId: settings.connectionId ?? null,
+    characterId: null, personaId: null, promptId: 'default', lorebookId: f.bookId, contextPresetId, memoryMode: 'maximum' });
+  const note = f.store.authorNote(f.chatId);
+  f.store.saveAuthorNote(f.chatId, { revision: note.revision, settings: { ...note.settings, automaticGuidanceEnabled: true } });
+  f.coordinator.start(f.snapshot().revision, randomUUID(), 'I examine the key. ' + 'The fog rolls in. '.repeat(30), f.chatId);
+  await expect.poll(() => f.coordinator.hasActiveWork()).toBe(false);
+  await f.send();
+  await expect.poll(() => f.coordinator.hasActiveWork()).toBe(false);
+  const before = f.snapshot();
+  const turn = before.turns[0];
+  expect(before.context.archivedTurnIds).toEqual([turn.id]);
+  expect(f.matches()).toBe(2);
+  const edit = { revision: before.revision, requestId: randomUUID(), partRevision: turn[part].revision, text: '\n' + turn[part].text + '\r\n' };
+  const save = (command: typeof edit) => f.coordinator.guidance.editTurn(f.chatId, turn.id, part, command);
+  expect(() => save({ ...edit, partRevision: edit.partRevision + 1 })).toThrow(expect.objectContaining({ code: 'turn_edit_conflict' }));
+  expect(save(edit).revision).toBe(before.revision);
+  expect(save(edit).revision).toBe(before.revision);
+  expect(() => save({ ...edit, text: 'Different text.' })).toThrow(expect.objectContaining({ code: 'request_id_conflict' }));
+  expect(f.snapshot()).toEqual(before);
+  expect(f.matches()).toBe(2);
+  expect(f.calls).toHaveLength(3);
+});
+
 it('preserves cosmetic state and saved provenance, but resets semantic edit epochs even when edits are reverted', async () => {
   const f = fixture(); const first = await f.send();
   const historical = structuredClone(f.store.generation(first)?.request);

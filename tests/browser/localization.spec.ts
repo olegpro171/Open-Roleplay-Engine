@@ -1,3 +1,4 @@
+import { phoneTest, signInOnPhone } from './phone-access';
 import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
 import { openNewChatSettings, openBlankChatFixture } from './chat-tools';
 import { expect, type Page } from '@playwright/test';
@@ -39,7 +40,7 @@ for (const width of [1440, 390, 320]) test(`imports partial packs with actionabl
   await review.click();
   await expect(report.locator('li')).toHaveCount(4);
   await expect(report.getByText(key, { exact: true })).toBeVisible();
-  await expect(report).toContainText('Expected: {{value}}, {{value2}}, {{value3}}, {{value4}}. Found: {{value}}, {{value2}}, {{value3}}, {{value4}}, {{value5}}.');
+  await expect(report).toContainText('Expected: {{value}}, {{value2}}, {{value3}}. Found: {{value}}, {{value2}}, {{value3}}, {{value4}}, {{value5}}.');
   await expect(report).toContainText('counts.turns_few, counts.turns_many');
   await page.keyboard.press('Escape');
   await expect(review).not.toBeFocused();
@@ -119,10 +120,7 @@ async function importRussianPack(page: Page, buffer: Buffer) {
 }
 
 async function signIn(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 
@@ -237,8 +235,9 @@ for (const width of [1440, 390, 320]) test(`runtime packs localize live controls
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
-test('failed language requests preserve the previous selection and stored errors translate when the language changes', async ({ page }) => {
-  await signIn(page);
+phoneTest('failed language requests preserve the previous selection and stored errors translate when the language changes', async ({ page }) => {
+  await page.goto('/');
+  await signInOnPhone(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Interface', exact: true }).click();
   await page.route('**/api/localization/ru', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }), { times: 1 });

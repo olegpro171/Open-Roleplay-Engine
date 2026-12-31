@@ -1,4 +1,8 @@
+import { chatGPTResponsesUrl } from '../shared/chatgpt.js';
+import { reasoningEffortSchema } from '../shared/connection-parameters.js';
 import { validBuiltinRecords } from './builtin-presets.js';
+import { cacheForecastSchema } from '../shared/cache-forecast.js';
+import { responseUsageSchema } from '../shared/request-response.js';
 import { memoryModeSchema } from '../shared/memory-mode.js';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -17,6 +21,7 @@ import { backupLimits, backupTables, type BackupTable, type ReportBackupProgress
 import { localizedMessageSchema } from '../shared/localization.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { withinJsonDepth } from '../core/json-depth.js';
+import { turnPictureKeys } from '../core/turn-pictures.js';
 
 export type BackupRow = Record<string, string | number | null | Buffer>;
 export const rowSchema = z.record(z.string(), z.union([z.string(), z.number().finite(), z.null(), z.instanceof(Buffer)]));
@@ -81,7 +86,7 @@ export function json(row: BackupRow, key = 'data'): unknown {
 const diagnosticFields = new Set(['id','revision','name','title','text','level','turns','children','prior','corrections','basedOn',
   'approved','manual','createdAt','connectionId','promptId','characterId','personaId','contextPresetId','lorebookId',
   'endpoint','model','contextWindow','maxOutputTokens','customParameters','api_key','blocks','role','content',
-  'messages','body','request','usage','inputTokens','outputTokens','totalTokens','cachedInputTokens','status','jobId','chatId','result',
+  'messages','body','request','usage','inputTokens','outputTokens','totalTokens','cachedInputTokens','attemptNumber','status','jobId','chatId','result',
   'selected','archivedTurnIds','complete','turnId','settings','data','scanDepth','tokenBudget','entries','key',
   'description','personality','scenario','greeting','width','height','x','y']);
 export function parseRecord<T>(schema: z.ZodType<T>, row: BackupRow, table: BackupTable, field = 'data'): T {
@@ -113,9 +118,19 @@ const loreResolution = z.object({
     destination: z.object({ controlId: z.string().optional(), placement: z.enum(lorePlacements), role: loreRoleSchema, depth: integer, anchorId: z.string().optional() }).nullable() })),
   diagnostics: z.array(diagnostic), tokens: integer, pressure: z.boolean(), stateBefore: z.record(z.string(),entryState), stateDelta: z.record(z.string(),entryState),
 });
-const usageSchema = z.object({ inputTokens: integer, outputTokens: integer, totalTokens: integer, cachedInputTokens: integer.optional() })
-  .refine(usage => usage.cachedInputTokens === undefined || usage.cachedInputTokens <= usage.inputTokens, { path: ['cachedInputTokens'] });
+// Legacy usage columns allow additional fields. The normalized counts still
+// obey the same read and write bounds as a newly recorded response.
+const usageSchema = responseUsageSchema.strip();
+// Portable rows are copied verbatim. The API can normalize an omitted plan
+// reservation to zero, but stored rows must already contain the numeric value.
+const storedConnection = connectionRecordSchema.safeExtend({
+  maxOutputTokens: connectionRecordSchema.shape.maxOutputTokens.removeDefault(),
+});
+const requestMessages = z.array(z.object({ role: z.enum(['system','user','assistant']), content: z.string() }));
+const requestFields = { model: z.string(), messages: requestMessages, stream: z.literal(true) };
 export const requestSchema = z.object({
+  chatgptAccountId: z.uuid().optional(),
+  cacheOrigin: z.string().regex(/^[a-f0-9]{64}$/).optional(), cacheForecast: cacheForecastSchema.optional(),
   recordedAt: z.iso.datetime().optional(),
   messageTokens: z.array(integer).optional(),
   responseReceived: z.boolean().optional(), requestError: localizedMessageSchema.optional(),
@@ -124,13 +139,18 @@ export const requestSchema = z.object({
   warnings: z.array(z.string()).optional(), warningMessages: z.array(localizedMessageSchema).optional(), context: selection.optional(), history: z.object({ mode: z.enum(['managed','recent']), verbatimTurnIds: z.array(id) }).optional(),
   lore: loreResolution.nullable().optional(), summarySources: z.array(z.object({ turnId: id, user: z.string(), assistant: z.string() })).optional(),
   // Historical provider parameters are inspection data. A branch copy preserves them verbatim.
-  endpoint: z.string(), body: z.looseObject({ model: z.string(), messages: z.array(z.object({ role: z.enum(['system','user','assistant']), content: z.string() })), stream: z.literal(true), max_tokens: integer.positive() }),
-  coverage: z.array(source), budget: z.object({ memoryMode: memoryModeSchema.optional(), inputTokens: integer, targetInputTokens: integer.positive(), reservedOutputTokens: integer.positive(), contextWindow: integer.positive(), method: z.string(), verified: z.literal(false), counting: z.object({ kind: z.enum(['reference','model','fallback']), tokenizer: z.string().nullable(), implementation: z.string().optional(), tokenizerRevision: z.string().optional(), framing: z.enum(['estimated-recipe','fallback']), fallbackReason: z.string().nullable(), limitations: z.string() }).optional() }),
-}) satisfies z.ZodType<RequestPreview>;
+  endpoint: z.string(), body: z.union([
+    z.looseObject({ ...requestFields, max_tokens: integer.positive() }),
+    z.strictObject({ ...requestFields, store: z.literal(false), reasoning_effort: reasoningEffortSchema.optional() }),
+  ]),
+  coverage: z.array(source), budget: z.object({ memoryMode: memoryModeSchema.optional(), cacheInputLimit: integer.positive().optional(), inputTokens: integer, targetInputTokens: integer.positive(), reservedOutputTokens: integer, contextWindow: integer.positive(), method: z.string(), verified: z.literal(false), counting: z.object({ kind: z.enum(['reference','model','fallback']), tokenizer: z.string().nullable(), implementation: z.string().optional(), tokenizerRevision: z.string().optional(), framing: z.enum(['estimated-recipe','fallback']), fallbackReason: z.string().nullable(), limitations: z.string() }).optional() }),
+}).refine(({ chatgptAccountId, endpoint, body, budget }) => chatgptAccountId
+  ? endpoint === chatGPTResponsesUrl && !('max_tokens' in body) && budget.reservedOutputTokens === 0
+  : 'max_tokens' in body && budget.reservedOutputTokens > 0) satisfies z.ZodType<RequestPreview>;
 const operation = z.object({ level: integer.positive(), turnIds: z.array(id), children: refs, repair: ref.optional(), reconcile: refs.optional() });
 const refreshSchema = z.object({ before: selection, after: selection, inputBefore: integer, inputAfter: integer, verbatimBefore: integer, verbatimAfter: integer, changed: z.boolean(), protectedSummaries: integer, limited: z.boolean(), limitation: z.string().optional(), limitationMessage: localizedMessageSchema.optional() });
 export const jobSchema = z.object({ automatic: z.literal(true).optional(), errorMessage: localizedMessageSchema.optional(), retry: summaryRetrySchema.optional(), refresh: refreshSchema.optional(), finalRefresh: refreshSchema.optional(), repairCommands: z.record(z.string(),z.string()).optional(), outcome: z.object({ inputTokens: integer, verbatimTurns: integer }).optional(), working: z.object({ inputTokens: integer, targetInputTokens: integer.positive(), operation: operation.pick({ level: true }).nullable() }).optional(), reusedCount: integer.optional(), generatedCount: integer.optional(), reviewedCount: integer.optional(), unchangedCount: integer.optional(), revalidatedCount: integer.optional(), id, chatId: id, status: z.enum(['running','awaiting_review','succeeded','failed','cancelled','interrupted']), mode: z.enum(['prepare','step','repair','refresh']), generationId: id.nullable(), sourceRevision: integer, config: contextPresetSchema.extend({ id, revision: integer }), stepCount: integer, error: z.string().nullable(), historyTurnIds: z.array(id), createdAt: z.string(), updatedAt: z.string() }) satisfies z.ZodType<ContextJob>;
-export const stepSchema = z.object({ requestStatus: z.enum(['succeeded', 'cancelled']).optional(), rejectedText: z.string().max(4_000_000).optional(), errorMessage: localizedMessageSchema.optional(), resultDeleted: z.literal(true).optional(), reused: z.boolean().optional(), repairOutcome: z.enum(['model_unchanged','inputs_unchanged']).optional(), id, jobId: id, status: z.enum(['running','saved','candidate','discarded','failed','interrupted']), operation, request: requestSchema.nullable(), result: ref.nullable(), before: selection, after: selection.nullable(), inputBefore: integer, inputAfter: integer.nullable(), error: z.string().nullable(), createdAt: z.string() }) satisfies z.ZodType<ContextStep>;
+export const stepSchema = z.object({ attemptNumber: integer.positive().optional(), requestStatus: z.enum(['succeeded', 'cancelled']).optional(), rejectedText: z.string().max(4_000_000).optional(), errorMessage: localizedMessageSchema.optional(), resultDeleted: z.literal(true).optional(), reused: z.boolean().optional(), repairOutcome: z.enum(['model_unchanged','inputs_unchanged']).optional(), id, jobId: id, status: z.enum(['running','saved','candidate','discarded','failed','interrupted']), operation, request: requestSchema.nullable(), result: ref.nullable(), before: selection, after: selection.nullable(), inputBefore: integer, inputAfter: integer.nullable(), error: z.string().nullable(), createdAt: z.string() }) satisfies z.ZodType<ContextStep>;
 
 function validateRendition(bytes: Buffer, edge: number) {
   const signature = Buffer.from([137,80,78,71,13,10,26,10]);
@@ -141,6 +161,26 @@ function validateRendition(bytes: Buffer, edge: number) {
 
 export function portableRowCount(db: Database.Database, tables: readonly BackupTable[] = backupTables) {
   return tables.reduce((total, table) => total + z.number().parse(db.prepare(`SELECT count(*) FROM "${table}"`).pluck().get()), 0);
+}
+
+// An imported transcript may contain unbound image syntax. Only explicit links
+// can grant access, and each one must still be rendered by its own message.
+function validateTurnPictures(db: Database.Database) {
+  const owners = db.prepare('SELECT DISTINCT turn_id, variant_id FROM turn_picture_refs');
+  const user = db.prepare('SELECT user_text FROM turns WHERE id = ?').pluck();
+  const assistant = db.prepare('SELECT text FROM response_variants WHERE turn_id = ? AND id = ?').pluck();
+  const pictures = db.prepare(`SELECT p.key, length(a.original) AS bytes FROM turn_picture_refs p
+    JOIN picture_assets a ON a.id = p.asset_id WHERE p.turn_id = ? AND p.variant_id IS ?`);
+  const owner = z.object({ turn_id: id, variant_id: id.nullable() });
+  const picture = z.object({ key: z.uuid(), bytes: integer.max(pictureLimits.bytes) });
+  for (const row of owners.iterate()) {
+    const { turn_id, variant_id } = owner.parse(row);
+    const text = variant_id === null ? user.get(turn_id) : assistant.get(turn_id, variant_id);
+    const keys = turnPictureKeys(z.string().max(transcriptPartLimit).parse(text));
+    for (const ref of pictures.iterate(turn_id, variant_id)) {
+      if (!keys.has(picture.parse(ref).key)) throw invalidBackup('A turn picture is absent from its saved message.');
+    }
+  }
 }
 
 const validationPhases = {
@@ -184,8 +224,11 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
   const connection = db.prepare('SELECT 1 FROM connections WHERE id = ?');
   const requireLibrary = (value: string | null | undefined, kind: string) => { if (value && libraryKind.get(value) !== kind) throw invalidBackup('A library reference is missing or has the wrong kind.'); };
   const requireConnection = (value: string | null | undefined) => { if (value && !connection.get(value)) throw invalidBackup('A Connection reference is missing.'); };
+  const planConnections = new Set<string>();
   for (const row of rows(db, 'connections')) {
-    id.parse(row.id); num(row, 'revision'); parseRecord(connectionRecordSchema,row,'connections','settings');
+    const connectionId = id.parse(row.id);
+    num(row, 'revision');
+    if (parseRecord(storedConnection, row, 'connections', 'settings').chatgptAccountId) planConnections.add(connectionId);
   }
   for (const row of rows(db, 'library')) {
     id.parse(row.id); num(row, 'revision');
@@ -199,7 +242,12 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
     }
     if (connection.get(row.id)) throw invalidBackup('An identity is shared by a library record and a Connection.');
   }
-  for (const row of rows(db, 'credentials')) { requireConnection(str(row, 'id')); z.string().max(10_000).regex(/^[^\r\n]*$/).parse(row.api_key); }
+  for (const row of rows(db, 'credentials')) {
+    const connectionId = str(row, 'id');
+    requireConnection(connectionId);
+    z.string().max(10_000).regex(/^[^\r\n]*$/).parse(row.api_key);
+    if (row.api_key && planConnections.has(connectionId)) throw invalidBackup('A ChatGPT Connection contains an API key.');
+  }
   for (const row of rows(db, 'tags')) { id.parse(row.id); num(row, 'revision'); if (canonicalTagName(tagNameSchema.parse(row.name)) !== row.canonical_key) throw invalidBackup('A tag canonical key does not match its normalized name.'); }
   for (const row of rows(db, 'character_tags')) requireLibrary(str(row, 'character_id'), 'characters');
   const turnChat = db.prepare('SELECT chat_id FROM turns WHERE id = ?').pluck();
@@ -412,4 +460,5 @@ export function validateContent(db: Database.Database, report?: ReportBackupProg
     if (!asset.success) throw invalidBackup('A character picture references a missing asset.');
     cropPixels({ width: num(asset.data,'width'), height: num(asset.data,'height') }, cropSchema.parse(json(row,'crop')));
   }
+  validateTurnPictures(db);
 }

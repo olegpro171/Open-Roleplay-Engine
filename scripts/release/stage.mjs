@@ -120,6 +120,11 @@ async function install(work, home, mode, commit, runtime, runtimeChecksum, notic
     });
     if (sourceState === 'clean') writeFileSync(join(staging, 'source-commit'), commit + '\n');
     const files = await buildPhase('hash-application-files', () => inventory(staging, staging, developmentModules));
+    // Require both indexes for new builds only. Rollback verifies each retained
+    // application against its own manifest, which may predate bundled knowledge.
+    for (const path of ['dist/guide/index.json', 'dist/server/knowledge/index.json']) {
+      if (!files.some(file => file.path === path && file.bytes > 0)) throw new Error(`Missing or empty knowledge artifact: ${path}`);
+    }
     if (developmentDependencies) {
       const actual = files.filter(file => file.path.startsWith('node_modules/')).map(file => ({ path: file.path.slice('node_modules/'.length), sha256: file.sha256 }));
       if (JSON.stringify(actual) !== JSON.stringify(dependencyCache.files)) {

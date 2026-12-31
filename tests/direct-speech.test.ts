@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directSpeechRanges } from '../src/web/direct-speech';
+import { directSpeechRanges } from '../src/web/ui/text/direct-speech';
 import { russianDialogueRegressions } from './support/russian-dialogue-fixtures';
 
 function speech(text: string, options?: Parameters<typeof directSpeechRanges>[1]) {

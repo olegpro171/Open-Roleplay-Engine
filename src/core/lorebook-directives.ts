@@ -33,6 +33,26 @@ const unsupportedNames = new Set(['instruct_depth', 'reverse_depth', 'reverse_in
 const supportedNames = new Set([...flagNames, 'activate_only_after', 'activate_only_every', 'depth', 'role', 'scan_depth', 'position', 'additional_keys', 'exclude_keys']);
 const fieldPositions = new Set<LorePlacement>(['before_desc', 'after_desc', 'personality', 'scenario']);
 
+export const loreDirectiveLimit = 256;
+
+// Old saves can exceed the limit. Their text must remain readable and
+// replaceable, but it cannot supply controls for new messages or exports.
+export function boundedLoreLines(content: string) {
+  const lines = content.split(/\r\n|\n|\r/);
+  if (!content.includes('@@')) return lines;
+  let count = 0;
+  for (const line of lines) {
+    if (line.trimStart().startsWith('@@') && ++count > loreDirectiveLimit) return null;
+  }
+  return lines;
+}
+
+export function checkedLoreLines(content: string) {
+  const lines = boundedLoreLines(content);
+  if (!lines) throw new AppError(422, 'lore_directive_limit', message('errors.a_lore_entry_exceeds_the_256_directive_safety'));
+  return lines;
+}
+
 function boundedInteger(text: string, minimum: number, maximum: number): number | null {
   if (!/^\d+$/.test(text)) return null;
   const value = Number(text);
@@ -87,9 +107,8 @@ export function parseLoreDirectives(content: string, entryId: string, placeable:
   const orphanDiagnostics: LoreDiagnostic[] = [];
   let currentChain: Directive[] | null = null;
   let afterControl = false;
-  let controlCount = 0;
-  for (const line of content.split(/\r\n|\n|\r/)) {
-    const control = /^\s*(@{2,})(.*)$/.exec(line);
+  for (const line of checkedLoreLines(content)) {
+    const control = /^\s*(@{2,})(.*)$/s.exec(line);
     if (!control) {
       currentChain = null;
       if (afterControl && line.trim() === '') continue;
@@ -97,7 +116,6 @@ export function parseLoreDirectives(content: string, entryId: string, placeable:
       prose.push(line);
       continue;
     }
-    if (++controlCount > 256) throw new AppError(422, 'lore_directive_limit', message("errors.a_lore_entry_exceeds_the_256_directive_safety"));
     while (prose.length && prose.at(-1)?.trim() === '') prose.pop();
     afterControl = true;
     const body = control[2].trim();

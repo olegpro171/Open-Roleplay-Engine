@@ -26,14 +26,16 @@ const turn = (index: number, user = `User ${index}`, assistant = `Response ${ind
 const request = (input: PromptSources, turns: Turn[] = [], context?: ContextState) => assembleRequest(connection, settings, turns, input, context);
 
 describe('card instruction sources and explicit prompt control', () => {
-  it.each(['legacy', 'chara_card_v2', 'chara_card_v3'])('reads already-preserved %s cards and exports edited fields without losing extensions', spec => {
+  it.each(['legacy', 'chara_card_v2', 'chara_card_v3'])('reads already-preserved %s cards and exports only supported edited fields', spec => {
     const data = { ...character, system_prompt: 'Main', post_history_instructions: 'End', extensions: { custom: { preserved: true }, depth_prompt: { prompt: 'Note', depth: 3, role: 'assistant', custom: 42 } } };
     const source = spec === 'legacy' ? data : { spec, data };
     const imported = importCharacter(source);
     expect(readCardInstruction(imported, 'system_prompt')).toMatchObject({ success: true, data: 'Main' });
     expect(readCharacterDepthPrompt(imported)).toMatchObject({ success: true, data: { prompt: 'Note', depth: 3, role: 'assistant' } });
     const exported = exportCharacter({ ...imported, system_prompt: '', post_history_instructions: 'Edited', depth_prompt: { prompt: '', depth: 0, role: 'system' } });
-    expect(exported.data).toMatchObject({ system_prompt: '', post_history_instructions: 'Edited', extensions: { custom: { preserved: true }, depth_prompt: { prompt: '', depth: 0, role: 'system', custom: 42 } } });
+    expect(exported.data).toMatchObject({ system_prompt: '', post_history_instructions: 'Edited', extensions: { depth_prompt: { prompt: '', depth: 0, role: 'system' } } });
+    expect(JSON.stringify(exported)).not.toContain('custom');
+    expect(imported.source).toEqual(source);
     expect(exported).not.toHaveProperty('depth_prompt');
     expect(exported.data).not.toHaveProperty('depth_prompt');
     expect(readCardInstruction(importCharacter(exported), 'system_prompt')).toMatchObject({ success: true, data: '' });
@@ -65,21 +67,21 @@ describe('card instruction sources and explicit prompt control', () => {
     expect(request(disabled, [turn(1)]).body.messages.map(message => message.content)).toEqual(['User 1', 'Response 1']);
   });
 
-  it('rejects malformed active preserved values without dropping them from export, and accepts explicit correction', () => {
-    const card = importCharacter({ ...character, system_prompt: null, extensions: { depth_prompt: { prompt: 'Note', depth: -1, role: 'unknown' } } });
+  it('requires a correction before consuming or exporting malformed legacy instructions', () => {
+    const card = { ...character, source: { system_prompt: null, extensions: { depth_prompt: { prompt: 'Note', depth: -1, role: 'unknown' } } } };
     expect(() => request(sources(card))).toThrow('depth note has invalid settings');
     expect(() => request(sources(card, [system]))).toThrow('Card system prompt is invalid');
     expect(request(sources(card, [{ ...messages, allowDepthPrompt: false }]), [turn(1)]).body.messages).toHaveLength(2);
-    expect(exportCharacter(card).data).toMatchObject({ system_prompt: null, extensions: { depth_prompt: { depth: -1, role: 'unknown' } } });
+    expect(() => exportCharacter(card)).toThrow('before exporting');
     expect(request(sources({ ...card, system_prompt: '', depth_prompt: { prompt: '', depth: 2, role: 'system' } })).body.messages[0].content).toBe('Continue Mira and Leon.');
     const warnings = promptDiagnostics(sources(card));
     expect(warnings.map(warning => warning.code)).toEqual(['invalid_system_prompt', 'invalid_depth_prompt']);
   });
 
-  it('keeps malformed extension containers on unrelated exports and repairs them only after an explicit note replacement', () => {
-    const invalid = importCharacter({ ...character, extensions: ['invalid container'] });
+  it('keeps malformed legacy containers in the archive and requires explicit correction', () => {
+    const invalid = { ...character, source: { extensions: ['invalid container'] } };
     expect(readCharacterDepthPrompt(invalid).success).toBe(false);
-    expect(exportCharacter({ ...invalid, description: 'Unrelated edit' }).data).toMatchObject({ extensions: ['invalid container'] });
+    expect(() => exportCharacter({ ...invalid, description: 'Unrelated edit' })).toThrow('before exporting');
     const fixed = exportCharacter({ ...invalid, depth_prompt: { prompt: '', depth: 2, role: 'system' } });
     expect(fixed.data).toMatchObject({ extensions: { depth_prompt: { prompt: '', depth: 2, role: 'system' } } });
     expect(readCharacterDepthPrompt(importCharacter(fixed))).toMatchObject({ success: true, data: { prompt: '' } });

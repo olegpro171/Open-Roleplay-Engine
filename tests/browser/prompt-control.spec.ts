@@ -8,12 +8,9 @@ import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
 test('edits explicit markers, uses recent history, and enables preparation again without losing saved memory', async ({ page, request }) => {
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -55,9 +52,9 @@ test('edits explicit markers, uses recent history, and enables preparation again
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByTestId('memory-status')).toContainText('Summaries are disabled');
-  await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Save next summary', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save next summary', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toHaveCount(0);
   const requests = () => page.request.get('/__test/requests').then(response => response.json() as Promise<{ body: object }[]>);
   const calls = (await requests()).length;
   await navigateWorkspace(page, 'Story');
@@ -97,6 +94,9 @@ test('edits explicit markers, uses recent history, and enables preparation again
   expect(memory.summaries.length).toBeGreaterThan(0);
   await command(`/api/library/${prompt.id}`, { revision: (await library()).revision, kind: 'prompts', data: { name: prompt.name, blocks: prompt.blocks } }, 'PUT');
   await expect(page.getByTestId('memory-status')).toContainText('Summaries are disabled');
+  const savedCoverage = page.getByRole('region', { name: 'Branch coverage' });
+  await expect(savedCoverage.getByRole('button', { name: /disabled in prompt/ }).first()).toBeVisible();
+  await expect(page.getByTestId('summary-authority')).toContainText('Summaries are disabled.');
   expect((await state()).context).toEqual(memory);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -104,9 +104,7 @@ test('edits explicit markers, uses recent history, and enables preparation again
 });
 
 test('saves a prompt with every block removed and shows generic advisory warnings', async ({ page, request }) => {
-  const session = await request.get('/api/session').then(response => response.json());
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
@@ -126,10 +124,7 @@ test('saves a prompt with every block removed and shows generic advisory warning
 });
 
 test('keeps prompt tools reachable midway through a long preset and focuses each appended block', async ({ page, setAppearance }, testInfo) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
   const name = 'Long prompt toolbar';
@@ -178,7 +173,9 @@ test('keeps prompt tools reachable midway through a long preset and focuses each
   await expect(addText).toBeDisabled();
   await addMarker.click();
   await expect(page.getByRole('dialog').getByRole('region', { name: 'Summary — saved chat memory' }).getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await page.getByRole('dialog').getByText(/^Character fields\b/).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Go to #100' }).click();
+  await expect(marker).toBeFocused();
   await marker.click();
   await page.getByRole('option', { name: 'Summary — saved chat memory', exact: true }).click();
   await expect(page.getByRole('button', { name: '6 warnings' })).toBeVisible();
@@ -189,10 +186,7 @@ test('keeps prompt tools reachable midway through a long preset and focuses each
 });
 
 test('finds renamed and repeated sources and repairs missing coverage in the draft', async ({ page, setAppearance }, testInfo) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
   const name = 'Harbor placements';
@@ -215,6 +209,7 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
   const picker = page.getByRole('dialog', { name: 'Add marker', exact: true });
   const pins = 'Pinned messages — excerpts from pinned turns';
   const desc = picker.getByRole('region', { name: 'Character description', exact: true });
+  const fields = picker.locator('summary').filter({ hasText: 'Character fields' });
   const warning = page.getByRole('dialog', { name: 'Warning', exact: true });
   const editSource = (n: number) => page.getByRole('combobox', { name: `Marker source for block ${n}`, exact: true });
   for (const theme of themeSchema.options) {
@@ -222,16 +217,29 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 820 });
       await add.click();
-      const pinsRow = picker.getByRole('region', { name: pins });
-      const uncovered = pinsRow.getByText('Disabled at #1 Keepsakes');
-      await expect(uncovered).toBeVisible();
-      await expect(desc).toContainText('Included via #2 Crew dossier');
-      const enabledColor = await desc.getByText('Enabled at #4 Portrait').evaluate(el => getComputedStyle(el).color);
-      await expect(desc.getByText('Disabled at #9 Old portrait')).toHaveCSS('color', enabledColor);
-      await expect(uncovered).not.toHaveCSS('color', enabledColor);
-      await expect(pinsRow.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
-      await expect(desc.getByRole('button', { name: 'Add another', exact: true })).toBeEnabled();
+      const missing = picker.getByRole('group', { name: 'Missing' });
+      const pinsRow = picker.getByRole('group', { name: 'Disabled' }).getByRole('region', { name: pins });
+      const active = picker.getByRole('group', { name: 'In use' });
+      await expect(missing.getByRole('region', { name: /^Card post-history/ }).getByRole('button', { name: 'Add' })).toBeEnabled();
+      await expect(pinsRow.getByRole('button', { name: 'Go to #1' })).toHaveAccessibleDescription('#1 — Keepsakes');
+      await expect(pinsRow.getByRole('button', { name: 'Enable block 1' })).toBeEnabled();
+      await expect(pinsRow.getByRole('button', { name: /^Add/ })).toHaveCount(0);
+      await expect(active.getByRole('button', { name: 'Go to #6' })).toHaveAccessibleDescription('#6 — Logbook');
+      await expect(desc).toBeHidden();
       await picker.screenshot({ path: testInfo.outputPath(`picker-${theme}-${width}.png`) });
+      await fields.click();
+      await expect(desc).toBeInViewport();
+      await expect(desc.getByRole('button', { name: 'Go to #2' })).toHaveAccessibleDescription('Via #2 — Crew dossier');
+      await expect(desc.getByRole('button', { name: 'Go to #4' })).toHaveAccessibleDescription('#4 — Portrait');
+      await expect(desc.getByRole('button', { name: 'Go to #9' })).toHaveAccessibleDescription('Disabled at #9 Old portrait');
+      const enabledColor = await desc.getByText('#4 — Portrait').evaluate(el => getComputedStyle(el).color);
+      await expect(desc.getByText('Disabled at #9 Old portrait')).toHaveCSS('color', enabledColor);
+      await expect(picker.getByRole('heading', { name: 'Disabled' })).not.toHaveCSS('color', enabledColor);
+      await expect(desc.getByRole('button', { name: 'Add another', exact: true })).toBeEnabled();
+      await expect(desc.getByRole('button', { name: 'Enable block 9' })).toBeEnabled();
+      await expect(picker.getByRole('region', { name: 'Character personality' }).getByRole('button', { name: 'Add', exact: true })).toBeEnabled();
+      await desc.scrollIntoViewIfNeeded();
+      await picker.screenshot({ path: testInfo.outputPath(`fields-${theme}-${width}.png`) });
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: '3 warnings' }).click();
       await expect(warning).toContainText('Character fields omitted from the prompt: Personality.');
@@ -241,7 +249,23 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
       await expect(page.locator('.prompt-block')).toHaveCount(blocks.length);
     }
   }
+  await add.press('Enter');
+  await expect(picker.getByRole('heading', { name: 'Add marker' })).toBeFocused();
+  await fields.press('Enter');
+  await desc.getByRole('button', { name: 'Enable block 9' }).press('Enter');
+  await expect(editSource(9)).toBeFocused();
+  const oldPortrait = page.getByRole('checkbox', { name: 'Enable block 9' });
+  await expect(oldPortrait).toBeChecked();
+  await oldPortrait.uncheck();
   await add.click();
+  await picker.getByRole('group', { name: 'Disabled' }).getByRole('button', { name: 'Enable block 1' }).click();
+  await expect(editSource(1)).toBeFocused();
+  await expect(page.getByRole('button', { name: '2 warnings' })).toBeVisible();
+  await add.click();
+  await expect(picker.getByRole('group', { name: 'In use' }).getByRole('region', { name: pins })
+    .getByRole('button', { name: 'Go to #1' })).toBeVisible();
+  await expect(picker.getByRole('group', { name: 'Disabled' })).toHaveCount(0);
+  await fields.click();
   await desc.getByRole('button', { name: 'Go to #4' }).click();
   await expect(editSource(4)).toBeFocused();
   await editSource(4).click();
@@ -249,6 +273,7 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
     'Included via #2 Crew dossier, This block (Enabled at #4 Portrait)');
   await expect(page.getByRole('option', { name: 'Messages — conversation turns' })).toBeDisabled();
   await page.keyboard.press('Escape');
+  await page.getByRole('checkbox', { name: 'Enable block 1', exact: true }).uncheck();
   await page.getByRole('tab', { name: 'Action instructions' }).click();
   await page.getByRole('button', { name: '3 warnings' }).click();
   await warning.getByRole('region', { name: pins }).getByRole('button', { name: 'Enable', exact: true }).click();
@@ -271,10 +296,7 @@ test('finds renamed and repeated sources and repairs missing coverage in the dra
 });
 
 test('switches active single-instance marker placements only after the user chooses the replacement', async ({ page, setAppearance }, testInfo) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Prompts');
   await page.getByRole('button', { name: 'New prompt', exact: true }).click();
@@ -296,7 +318,7 @@ test('switches active single-instance marker placements only after the user choo
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Add marker', exact: true }).click();
     const placements = page.getByRole('dialog').getByRole('region', { name: source, exact: true });
-    await expect(placements.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+    await expect(placements.getByRole('button', { name: /^(Add|Enable)/ })).toHaveCount(0);
     await expect(placements.getByRole('button', { name: `Go to #${original}`, exact: true })).toBeVisible();
     await expect(placements.getByRole('button', { name: `Go to #${alternative}`, exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -326,7 +348,7 @@ test('switches active single-instance marker placements only after the user choo
     const key = 'ore-library-editor-draft';
     const raw = sessionStorage.getItem(key);
     if (!raw) return;
-    const draft = JSON.parse(raw) as import('../../src/web/library-draft').LibraryDraft;
+    const draft = JSON.parse(raw) as import('../../src/web/features/library/library-draft').LibraryDraft;
     if (draft.editor.kind !== 'prompts') return;
     for (const block of draft.editor.data.blocks) {
       if (block.kind === 'marker' && block.marker === 'messages') block.enabled = true;

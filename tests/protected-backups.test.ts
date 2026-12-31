@@ -23,8 +23,7 @@ async function open(name: string, seed = true) {
   const application = await (seed ? createStoryApp(options) : createApp(options));
   applications.push(application);
   const headers = { host: 'localhost', origin: 'http://localhost', 'content-type': 'application/json' };
-  const session = await application.app.inject({ url: '/api/session', headers });
-  const login = await application.app.inject({ method: 'POST', url: session.json<{ setupRequired: boolean }>().setupRequired ? '/api/setup' : '/api/login', headers, payload: { password: 'synthetic-owner-password' } });
+  const login = await application.app.inject({ method: 'POST', url: '/api/session', headers, payload: {} });
   expect(login.statusCode).toBe(200);
   const cookie = String(login.headers['set-cookie']).split(';')[0];
   const authenticated = { ...headers, cookie };
@@ -210,7 +209,7 @@ it('waits for the SQLite worker to exit before reopening its staging directory',
 
 it('exposes only the requesting session’s progress and releases it after failure', async () => {
   const source = await open('progress');
-  const login = await source.app.inject({ method: 'POST', url: '/api/login', headers: source.headers, payload: { password: 'synthetic-owner-password' } });
+  const login = await source.app.inject({ method: 'POST', url: '/api/session', headers: { ...source.headers, cookie: '' }, payload: {} });
   const other = { ...source.headers, cookie: String(login.headers['set-cookie']).split(';')[0] };
   const id = randomUUID(), path = `/api/data/backup-progress/${id}`;
   let started = () => {}, finish = () => {};

@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { addChatCharacter, chooseNewChatCharacter, openNewChatSettings, openChatCreation } from './chat-tools';
+import { participantRow, addChatCharacter, chooseNewChatCharacter, openNewChatSettings, openChatCreation } from './chat-tools';
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -13,8 +13,6 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     const name = `Persona Alex ${width}`;
     const university = `${name} — University version`;
@@ -65,13 +63,17 @@ for (const width of [1440, 390]) {
     await selectLibraryCategory(page, 'Chats');
     await openChatCreation(page);
     await chooseNewChatCharacter(page, `Persona companion ${width}`);
-    await page.getByRole('combobox', { name: 'Persona', exact: true }).click();
-    await expect(page.getByRole('option', { name: university, exact: true })).toBeVisible();
-    await expect(page.getByRole('option', { name: medieval, exact: true })).toBeVisible();
-    await page.getByRole('option', { name: university, exact: true }).click();
+    await page.getByRole('button', { name: 'Persona', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'Select persona', exact: true });
+    await expect(participantRow(picker, university)).toBeVisible();
+    await expect(participantRow(picker, medieval)).toBeVisible();
+    await expect(picker.getByText('Tags', { exact: true })).toHaveCount(0);
+    await picker.getByRole('searchbox', { name: 'Search by name or description' }).fill('TRAVELLER');
+    await expect(participantRow(picker, medieval)).toHaveCount(0);
+    await participantRow(picker, university).click();
     await page.getByRole('button', { name: 'Start chat', exact: true }).click();
     await openNewChatSettings(page);
-    await expect(page.getByRole('combobox', { name: 'Persona', exact: true })).toContainText(university);
+    await expect(page.getByRole('button', { name: 'Persona', exact: true })).toContainText(university);
     await page.getByRole('combobox', { name: 'Connection', exact: true }).click();
     await page.getByRole('option', { name: `Persona mock ${width}`, exact: true }).click();
     await page.getByRole('button', { name: 'Save', exact: true }).click();

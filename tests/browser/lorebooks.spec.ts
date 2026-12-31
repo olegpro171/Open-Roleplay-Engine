@@ -1,19 +1,17 @@
+import { readFile } from 'node:fs/promises';
 import { navigateWorkspace } from './workspace-navigation';
 import { dismissWarning } from './warning-dialog';
 import { confirmLeaveEditor, openLibraryActions, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
-import { openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
-import { test, expect, type Page } from '@playwright/test';
+import { chooseParticipant, openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
-import { appearanceStatusSchema } from '../../src/shared/appearance';
+import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 async function choose(page: Page, label: string, name: string) {
@@ -46,8 +44,11 @@ test('localizes Prompt Peek lore outcomes while keeping entry names and prose li
     data: {
       ...newLorebook(), name: 'Harbor atlas', entries: [
         { ...newLoreEntry('rika'), name: 'Rika', content, placement: 'history', keys: ['harbor'] },
-        { ...newLoreEntry('moon'), name: 'Moon', content: 'Moonlight reveals the path.', placement: 'history', keys: ['harbor'], secondaryKeys: ['moonlight'], selective: true },
+        { ...newLoreEntry('moon'), name: 'Moon', content: 'Moonlight reveals the path.', placement: 'before_note', depth: 7, keys: ['harbor'], secondaryKeys: ['moonlight'], selective: true },
         { ...newLoreEntry('tower'), name: 'Tower', content: 'The tower bell rings at dusk.', placement: 'history', keys: ['tower'] },
+        ...Array.from({ length: 49 }, (_, index) => ({
+          ...newLoreEntry(`appendix-${index}`), name: `Appendix ${index + 1}`, content: 'Archive note.', placement: 'history', keys: ['archive'],
+        })),
       ],
     },
   });
@@ -67,30 +68,46 @@ test('localizes Prompt Peek lore outcomes while keeping entry names and prose li
   const peek = page.getByRole('dialog', { name: 'Просмотр промпта', exact: true });
   await peek.getByText('Подобранный лор', { exact: true }).click();
   const region = peek.getByRole('region', { name: 'Подобранный лор' });
-  for (const [name, status, reason] of [
-    ['Rika', 'допущено', 'ключевое слово'],
-    ['Moon', 'исключено', 'дополнительное условие'],
-    ['Tower', 'исключено', 'нет совпадения'],
-  ]) {
-    const summary = region.getByText(`${name}, ${status}, ≈`, { exact: false });
-    await expect(summary).toBeVisible();
+  const admitted = region.getByRole('group', { name: 'Допущено (1)', exact: true });
+  const excluded = region.getByRole('group', { name: 'Исключено (51)', exact: true });
+  await expect(admitted.getByText('Оценка токенов')).toBeVisible();
+  await expect(admitted.locator('summary').filter({ hasText: 'Rika' })).toHaveAccessibleName(/Rika.*≈ [1-9][\d ]* ток/);
+  await admitted.getByText('Rika', { exact: true }).click();
+  await expect(admitted.getByText('ключевое слово', { exact: true })).toBeVisible();
+  await expect(admitted.getByText(content, { exact: true })).toBeVisible();
+  const excludedSummary = excluded.locator(':scope > summary');
+  await expect(excluded.getByText('Moon', { exact: true })).toBeHidden();
+  await excludedSummary.press('Enter');
+  await expect(excluded.getByText('Оценка токенов')).toHaveCount(0);
+  const rowBounds = await excluded.locator('.lore-outcome > summary').evaluateAll(rows =>
+    rows.slice(0, 2).map(row => ({ top: row.getBoundingClientRect().top, bottom: row.getBoundingClientRect().bottom })));
+  const gap = rowBounds[1].top - rowBounds[0].bottom;
+  expect(gap).toBeGreaterThan(0);
+  expect(gap).toBeLessThanOrEqual(10);
+  for (const [name, reason] of [['Moon', 'дополнительное условие'], ['Tower', 'нет совпадения']]) {
+    const entry = excluded.getByRole('group').filter({ has: page.getByText(name, { exact: true }) });
+    const summary = entry.locator(':scope > summary');
+    await expect(summary).toHaveText(name);
     await summary.click();
-    await expect(region.getByText(reason, { exact: true })).toBeVisible();
+    await expect(entry.getByText(reason, { exact: true })).toBeVisible();
+    if (name === 'Moon') await expect(entry).toContainText('Перед заметкой автора, система, глубина 0');
   }
-  await expect(region.getByText(content, { exact: true })).toBeVisible();
+  await excluded.getByRole('button', { name: 'Следующая страница' }).click();
+  await expect(excluded.getByText('Appendix 49', { exact: true })).toBeVisible();
+  await expect(admitted.getByText(content, { exact: true })).toBeVisible();
 
   const readAppearance = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
   const originalAppearance = await readAppearance();
   try {
-    for (const theme of ['dark', 'light', 'midnight-black']) {
+    for (const theme of themeSchema.options) {
       const { revision, settings } = await readAppearance();
       await command(page, '/api/application/appearance', { revision, settings: { ...settings, theme } }, 'PUT');
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 844 });
-        await region.scrollIntoViewIfNeeded();
+        await peek.locator('.peek-lore').evaluate(section => section.scrollIntoView({ block: 'center' }));
         expect(await peek.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-        await page.screenshot({ path: testInfo.outputPath(`localized-lore-${theme}-${width}.png`) });
+        await peek.locator('.peek-lore').screenshot({ path: testInfo.outputPath(`localized-lore-${theme}-${width}.png`) });
       }
     }
   } finally {
@@ -118,8 +135,8 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await expect(content).toHaveAccessibleDescription(/≈ 1 tok\./);
   await content.fill('@@activate');
   await expect(content).toHaveAccessibleDescription(/≈ 0 tok\./);
-  const loreDraft = '@@role system\n\nThe Moon Gate is sealed with a silver crescent.';
-  await content.fill(loreDraft);
+  const loreText = 'The Moon Gate is sealed with a silver crescent.';
+  await content.fill('@@role system\n\n' + loreText);
   await page.getByText('Entry comment', { exact: true }).click();
   await page.getByLabel('Entry comment', { exact: true }).fill('Never send this human-only comment.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -131,7 +148,11 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await bookRow.getByRole('heading').getByRole('button').click();
   await expect(page.getByLabel('Primary keys', { exact: true })).toHaveValue('MoonGate\nSilver Hall\nharbor\nBell Tower');
   await expect(page.getByLabel('Secondary keys', { exact: true })).toHaveValue('crescent\nmoonlight\nsilver');
-  await expect(content).toHaveValue(loreDraft);
+  // The unconditional directive is now the editable role, separate from prose.
+  expect(savedEntry).toMatchObject({ role: 'system', content: loreText });
+  await expect(content).toHaveValue(loreText);
+  await page.getByText('Priority and placement', { exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Lore entry role' })).toHaveText(/^system$/i);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await (await openLibraryActions(page, bookRow)).getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
   const copyRow = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Moon Gate atlas copy', exact: true }) });
@@ -165,7 +186,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Request inspector');
   await page.getByRole('tab', { name: 'Context', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Resolved lore' })).toContainText('Moon Gate memory, admitted');
+  await expect(page.getByRole('region', { name: 'Resolved lore' }).getByRole('group', { name: 'Admitted (1)', exact: true }).getByText('Moon Gate memory', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Request', exact: true }).click();
   const body = await revealRequestJson(page);
   await expect(body).toHaveValue(/silver crescent/);
@@ -209,7 +230,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await page.getByRole('dialog').getByRole('button', { name: /succeeded/ }).first().click();
   await page.getByRole('tab', { name: 'Context', exact: true }).click();
   const region = page.getByRole('region', { name: 'Resolved lore' });
-  await region.getByText('Moon Gate memory, admitted', { exact: false }).click();
+  await region.getByRole('group', { name: 'Admitted (1)', exact: true }).getByText('Moon Gate memory', { exact: true }).click();
   await expect(region).toContainText('silver crescent');
   await expect(region).not.toContainText('golden sun');
   const after = await chatState();
@@ -217,7 +238,7 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   expect(await page.request.get(`/api/chats/${chat.id}/generations/${generation.id}/request`).then(response => response.json())).toEqual(historical);
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat settings');
-  await choose(page, 'Character', 'None selected');
+  await chooseParticipant(page, 'Character', null);
   await expect(page.getByRole('combobox', { name: 'Lorebook', exact: true })).toContainText('Moon Gate atlas');
   await choose(page, 'Lorebook', 'None selected');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -233,15 +254,33 @@ test('edits a shared book, prefills a character default, inspects immutable lore
   await expect(peek.getByText('Resolved lore', { exact: true })).toHaveCount(0);
 });
 
+test('keeps recovery instructions with a stale lorebook review until the file is selected again', async ({ page }) => {
+  await login(page); await books(page);
+  const file = { name: 'harbor.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ name: 'Harbor', entries: [] })) };
+  const chooser = page.getByLabel('Lorebook JSON file');
+  const importButton = page.getByRole('button', { name: 'Import reviewed lorebook', exact: true });
+  await chooser.setInputFiles(file);
+  await expect(importButton).toBeEnabled();
+  await command(page, '/api/library/tags', { revision: (await library(page)).revision, name: 'library-change-during-lorebook-review' });
+  await dismissWarning(page, 'The library changed. Select the file again to review the import.');
+  await expect(importButton).toBeDisabled();
+  await expect(importButton).toHaveAccessibleDescription(/Select the file again/);
+  await expect(page.getByRole('status').filter({ hasText: 'Select the file again' })).toBeVisible();
+  await chooser.setInputFiles(file);
+  await expect(importButton).toBeEnabled();
+  await expect(page.getByText('Select the file again', { exact: false })).toHaveCount(0);
+});
+
 test('reviews separate and embedded imports and retries a lost import acknowledgement without duplication', async ({ page }) => {
   await login(page); await books(page);
   const raw = { name: 'Imported harbor atlas', entries: { '17': { uid: 17, key: ['harbor'], keysecondary: [], content: 'The harbor bell rings at dusk.', comment: 'Harbor bell', constant: false, disable: false, order: 1, position: 1, probability: 50, useProbability: true, group: 'unsupported-group' } } };
   await page.getByLabel('Lorebook JSON file').setInputFiles({ name: 'harbor.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(raw)) });
   await expect(page.getByRole('heading', { name: 'Review Imported harbor atlas' })).toBeVisible();
-  await expect(page.locator('.lore-import-review')).toContainText('1 entries (1 enabled)');
+  await expect(page.locator('.lore-import-review')).toContainText('Enabled 1/1');
   await page.locator('.lore-import-review').getByText(/Compatibility notices/).click();
   const notices = page.getByRole('dialog', { name: /Compatibility notices/ });
-  await expect(notices).toContainText('preserved');
+  await expect(notices).toContainText('earlier or more often');
+  await expect(notices).toContainText('group');
   await notices.getByRole('button', { name: 'Dismiss', exact: true }).click();
   const before = (await library(page)).lorebooks.length;
   const commands: unknown[] = [];
@@ -260,7 +299,9 @@ test('reviews separate and embedded imports and retries a lost import acknowledg
   expect(imported).toBeDefined();
   if (!imported) throw new Error('Missing imported book.');
   const exported = await page.request.get(`/api/library/lorebooks/${imported.id}/export`).then(response => response.json());
-  expect(exported.entries['17'].group).toBe('unsupported-group');
+  expect(exported.entries['0']).toMatchObject({ uid: 0, key: ['harbor'], content: raw.entries['17'].content, disable: false });
+  expect(exported.entries['0']).not.toHaveProperty('group');
+  expect(imported.source?.raw).toEqual(raw);
   await selectLibraryCategory(page, 'Characters');
   const character = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Imported harbor keeper', description: 'The keeper waits.', personality: '', scenario: '', first_mes: '', mes_example: '', character_book: { name: 'Embedded harbor book', entries: [{ keys: ['bell'], content: 'The bell is bronze.', enabled: true, insertion_order: 0, extensions: {} }], extensions: {} } } };
   await libraryImportInput(page, 'Import character').setInputFiles({ name: 'keeper.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(character)) });
@@ -295,6 +336,209 @@ test('reviews separate and embedded imports and retries a lost import acknowledg
   const linked = afterExtraction.characters.find(item => item.id === legacy.id);
   expect(linked?.description).toBe('Existing editable description.');
   expect(linked?.lorebookId).toBe(extracted?.id);
+});
+
+async function inspectExchange(page: Page, stage: string, region: Locator) {
+  const readAppearance = async () => appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
+  const original = await readAppearance();
+  const viewport = page.viewportSize();
+  try {
+    for (const theme of themeSchema.options) {
+      const { revision, settings } = await readAppearance();
+      await command(page, '/api/application/appearance', { revision, settings: { ...settings, theme } }, 'PUT');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await region.scrollIntoViewIfNeeded();
+        expect(await region.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+        await region.screenshot({ path: test.info().outputPath(`exchange-${stage}-${theme}-${width}.png`) });
+      }
+    }
+  } finally {
+    const { revision, settings } = await readAppearance();
+    await command(page, '/api/application/appearance', { revision, settings: { ...settings, theme: original.settings.theme } }, 'PUT');
+    if (viewport) await page.setViewportSize(viewport);
+  }
+}
+
+test('reviews an archived book before extraction and replays an uncertain acknowledgement only once', async ({ page }) => {
+  test.setTimeout(60_000);
+  await login(page);
+  await navigateWorkspace(page, 'Libraries');
+  const name = 'Archive keeper';
+  const before = await library(page);
+  const source = { spec: 'chara_card_v2', data: { name, character_book: { entries: [
+    { keys: ['dock'], enabled: true, insertion_order: 0, content: 'Old dock.', position: '10' },
+  ] } } };
+  const card = await command(page, '/api/library', { kind: 'characters', revision: before.revision,
+    data: { name, description: 'New keeper.', personality: '', scenario: '', first_mes: '', mes_example: '', source } });
+  await selectLibraryCategory(page, 'Characters');
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('tab', { name: 'Lore & tags', exact: true }).click();
+  const extract = page.getByRole('button', { name: 'Extract embedded lorebook', exact: true });
+  const confirmation = page.getByRole('dialog', { name: 'Extract embedded lorebook' });
+  await extract.click();
+  await expect(confirmation).toContainText('"10"');
+  await inspectExchange(page, 'extract', confirmation);
+  await confirmation.getByRole('button', { name: 'Cancel' }).click();
+  expect((await library(page)).lorebooks).toEqual(before.lorebooks);
+  await extract.click();
+  await expect(confirmation).toBeVisible();
+  await command(page, '/api/library/tags', { revision: (await library(page)).revision, name: 'change-during-extraction' });
+  const conflict = page.getByRole('dialog', { name: 'Warning', exact: true });
+  await expect(conflict).toContainText('The library changed');
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await conflict.getByRole('button', { name: /Use current text and tags/ }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  expect((await library(page)).lorebooks).toEqual(before.lorebooks);
+  const commands: unknown[] = [];
+  await page.route('**/api/library/characters/' + card.id + '/extract', async route => {
+    if (route.request().method() === 'POST') {
+      commands.push(route.request().postDataJSON());
+      if (commands.length === 1) {
+        await route.fetch();
+        await route.abort('failed');
+        return;
+      }
+    }
+    await route.continue();
+  });
+  await extract.click();
+  await confirmation.getByRole('button', { name: 'Extract embedded lorebook' }).click();
+  await dismissWarning(page, 'Could not reach the server. Check your connection and try again.');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.getByLabel('Name', { exact: true })).toBeDisabled();
+  const retry = page.getByRole('button', { name: 'Retry extraction' });
+  await inspectExchange(page, 'retry', retry.locator('..'));
+  await page.setViewportSize({ width: 390, height: 760 });
+  await retry.click();
+  await expect(page.getByLabel('Book name', { exact: true })).toHaveValue(name + "'s lorebook");
+  await expect(page.getByLabel('Entry enabled', { exact: true })).toBeDisabled();
+  expect(commands).toHaveLength(2);
+  expect(commands[0]).toEqual(commands[1]);
+  expect((await library(page)).lorebooks).toHaveLength(before.lorebooks.length + 1);
+});
+
+test('normalizes a card and a standalone book, corrects disabled placement and downloads the exact reviewed export', async ({ page }) => {
+  test.setTimeout(90_000);
+  await login(page);
+  await books(page);
+  const before = await library(page);
+  const invalid = Buffer.concat([Buffer.from('{"name":"'), Buffer.from([0xff]), Buffer.from('","entries":[]}')]);
+  await page.getByLabel('Lorebook JSON file').setInputFiles({ name: 'encoding.json', mimeType: 'application/json', buffer: invalid });
+  await expect(page.getByText(/invalid UTF-8 text/)).toBeVisible();
+  expect((await library(page)).revision).toBe(before.revision);
+  await selectLibraryCategory(page, 'Characters');
+  const name = 'Northern keeper';
+  const title = name + "'s lorebook";
+  const source = { spec: 'chara_card_v3', character_book: { entries: [] }, data: { name, description: 'The harbor.', alternate_greetings: 'A greeting.', tags: ['North'],
+    extensions: { private_setting: 'omitted' }, character_book: { token_budget: '4096', entries: [
+      { name: 'Lost dock', content: 'Docks.', position: '10', keys: ['pier'], enabled: true, insertion_order: 1 },
+      { name: 'The bell', content: 'A bell.', position: 3, keys: ['bell'], enabled: true, insertion_order: 2, extensions: { group: 'group', custom_flag: true } },
+    ] } } };
+  await libraryImportInput(page, 'Import character').setInputFiles({ name: 'card.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(source)) });
+  const review = page.locator('.character-import-review');
+  await expect(review).toContainText('Enabled 1/2');
+  await expect(review).toContainText('"10"');
+  await expect(review).toContainText('earlier or more often');
+  await expect(review).not.toContainText('data.character_book');
+  await review.getByRole('button', { name: /Compatibility notices/ }).click();
+  const notices = page.getByRole('dialog', { name: /Compatibility notices/ });
+  await expect(notices).toContainText('data.character_book');
+  await expect(notices).toContainText('extensions.custom_flag');
+  await inspectExchange(page, 'notices', notices);
+  await notices.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await inspectExchange(page, 'import', review);
+  await page.setViewportSize({ width: 390, height: 760 });
+  await review.getByRole('radio', { name: 'Skip tags' }).check();
+  await review.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  expect((await library(page)).characters.find(item => item.name === name)?.source).toEqual(source);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await selectLibraryCategory(page, 'Lorebooks');
+  await page.getByRole('button', { name: title, exact: true }).click();
+  await expect(page.getByLabel('Entry name', { exact: true })).toHaveValue('Lost dock');
+  const enabled = page.getByLabel('Entry enabled', { exact: true });
+  await expect(enabled).toBeDisabled();
+  await expect(enabled).not.toBeChecked();
+  await expect(page.locator('.lore-entry-select[aria-pressed="true"]')).toContainText('Disabled · Choose a placement');
+  await inspectExchange(page, 'disabled', page.locator('.lore-entry-writing'));
+  await page.getByText('Priority and placement', { exact: true }).click();
+  await choose(page, 'Lore entry placement', 'Before Author’s note');
+  await expect(page.getByRole('combobox', { name: 'Lore entry role' })).toHaveCount(0);
+  await expect(page.getByText(/even when its text is empty/)).toBeVisible();
+  await inspectExchange(page, 'note', page.locator('.lore-entry-editor details[open]:has([aria-label="Lore entry placement"])'));
+  await expect(enabled).not.toBeChecked();
+  await enabled.check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const bookCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+  await expect(bookCard).toBeVisible();
+  const saved = (await library(page)).lorebooks.find(item => item.name === title)!;
+  expect(saved.entries[0]).toMatchObject({ placement: 'before_note', enabled: true });
+  expect(saved.source?.raw).toEqual(source.data.character_book);
+  await (await openLibraryActions(page, bookCard)).getByRole('menuitem', { name: 'Export', exact: true }).click();
+  const bookDialog = page.getByRole('dialog', { name: 'Export World Info' });
+  await expect(bookDialog).toContainText('World Info settings');
+  await inspectExchange(page, 'world', bookDialog);
+  const download = page.waitForEvent('download');
+  await bookDialog.getByRole('button', { name: 'Download JSON' }).click();
+  const file = await download;
+  const bytes = await readFile(await file.path());
+  const world = JSON.parse(bytes.toString());
+  expect(world.entries).toMatchObject({ '0': { position: 2, disable: false }, '1': { position: 3 } });
+  expect(world.entries['1']).not.toHaveProperty('group');
+  await page.getByLabel('Lorebook JSON file').setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/json', buffer: bytes });
+  await expect(page.locator('.lore-import-review')).toContainText('Enabled 2/2');
+  await page.getByRole('button', { name: 'Cancel import', exact: true }).click();
+  await selectLibraryCategory(page, 'Characters');
+  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  const openExport = async () => (await openLibraryActions(page, card)).getByRole('menuitem', { name: /^Export JSON/ }).click();
+  await openExport();
+  const dialog = page.getByRole('dialog', { name: 'Export Character Card V2' });
+  await expect(dialog).toContainText('unsupported extensions');
+  await expect(dialog).toContainText('embedded tags');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await openExport();
+  await expect(dialog).toBeVisible();
+  await inspectExchange(page, 'export', dialog);
+  const { id, revision: _revision, ...fields } = saved;
+  await command(page, '/api/library/' + id, { kind: 'lorebooks', revision: (await library(page)).revision,
+    data: { ...fields, name: 'A newer title' } }, 'PUT');
+  await page.setViewportSize({ width: 390, height: 760 });
+  const transfer = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download JSON' }).click();
+  const character = JSON.parse(await readFile(await (await transfer).path(), 'utf8'));
+  expect(character).toMatchObject({ spec: 'chara_card_v2', data: { alternate_greetings: ['A greeting.'], tags: ['North'],
+    character_book: { name: title, entries: [{ enabled: true, extensions: { position: 2 } }, { extensions: { position: 3 } }] } } });
+  expect(character.data.extensions).not.toHaveProperty('private_setting');
+  expect((await library(page)).lorebooks.find(item => item.id === id)?.name).toBe('A newer title');
+});
+
+test('keeps the draft when a directive limit blocks saving and allows a corrected entry', async ({ page }) => {
+  await login(page);
+  await books(page);
+  const before = await library(page);
+  const name = 'Guarded lore';
+  await page.getByRole('button', { name: 'New lorebook', exact: true }).click();
+  await page.getByLabel('Book name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  const text = page.getByLabel('Lore content', { exact: true });
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const overLimit = '@@dont_activate\n'.repeat(257) + 'Do not disclose.';
+  await text.fill(overLimit);
+  await save.click();
+  const dialog = page.getByRole('dialog', { name: 'Warning', exact: true });
+  await expect(dialog.getByRole('alert')).toContainText('256 directive lines');
+  await inspectExchange(page, 'limit', dialog);
+  await dialog.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(text).toHaveValue(overLimit);
+  expect((await library(page)).revision).toBe(before.revision);
+  const corrected = '@@dont_activate\nDo not disclose.';
+  await text.fill(corrected);
+  await save.click();
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  expect((await library(page)).lorebooks.find(b => b.name === name)?.entries[0].content).toBe(corrected);
 });
 
 test('preserves regex commas and key boundaries when switching modes and entries', async ({ page }, testInfo) => {

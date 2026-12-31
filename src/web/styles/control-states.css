@@ -1,0 +1,22 @@
+/* Keep the pressed edge inside the control so keyboard focus can stay outside it. */
+:where(button,summary,a[href],[role="option"],.checkbox,.radio-option,.block-enabled) {
+  -webkit-tap-highlight-color: transparent;
+}
+:where(summary) { border-radius: 6px; }
+:is(button:enabled,summary,[role="option"],.radio-option:has(input:enabled))[data-pointer-pressed]:not([aria-disabled="true"],.chat-card-open,.library-card-open) {
+  box-shadow: inset 0 0 0 1px var(--control-border);
+  filter: none;
+}
+:is(label[data-pointer-pressed]:not(.radio-option)>input,input[data-pointer-pressed]):is([type="checkbox"],[type="radio"]):enabled {
+  box-shadow: 0 0 0 1px var(--control-border);
+}
+a[href][data-pointer-pressed] { text-decoration: underline; text-decoration-thickness: .15em; }
+
+@media (forced-colors:active) {
+  [data-pointer-pressed]:not(:disabled,:focus-visible,[aria-disabled="true"],label:not(.radio-option),a,.chat-card-open,.library-card-open),
+  label[data-pointer-pressed]:not(.radio-option)>input:enabled:not(:focus-visible),
+  :is(.chat-card-open,.library-card-open):enabled[data-pointer-pressed]:not([aria-disabled="true"])::after {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}

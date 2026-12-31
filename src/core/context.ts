@@ -14,7 +14,7 @@ export function staleSummaries(turns: Turn[], state: ContextState): Set<string> 
   return staleSummarySources(turns.map(sourceOf), state);
 }
 
-export function staleSummarySources(turnSources: TurnSource[], state: ContextState): Set<string> {
+export function staleSummarySources(turnSources: TurnSource[], state: { summaries: Omit<SummaryNode, 'text'>[] }): Set<string> {
   const sources = new Map(turnSources.map(source => [source.turnId, source]));
   const nodes = new Map(state.summaries.map(node => [refKey(node), node]));
   const approvedRevision = new Map<string, number>();

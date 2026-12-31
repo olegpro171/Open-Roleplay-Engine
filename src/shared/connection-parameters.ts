@@ -76,3 +76,9 @@ export const customParametersSchema = parameterObjectSchema.pipe(
   z.object(builtInParametersSchema.shape).catchall(z.json()),
 ).refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= parameterBytes,
   message('connection_parameters.size').fallback);
+
+// Removal accepts the same names as a saved parameter object, irrespective
+// of the value type that a provider expects for a particular parameter.
+export const removedParameterNamesSchema = z.array(z.string().max(parameterBytes)).min(1).max(parameterBytes)
+  .refine(keys => new Set(keys).size === keys.length && parameterObjectSchema.safeParse(Object.fromEntries(keys.map(key => [key, null]))).success)
+  .describe('Remove these top-level custom parameter names. Omitted parameters are retained. Do not set and remove the same name.');

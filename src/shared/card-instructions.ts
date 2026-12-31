@@ -42,7 +42,7 @@ export function readCharacterDepthPrompt(card: InstructionSource) {
   const raw = extensions.data.depth_prompt;
   if (raw === undefined) return characterDepthPromptSchema.safeParse({ prompt: '' });
   const note = recordSchema.safeParse(raw);
-  // Unknown extension properties stay in source and are overlaid during export.
+  // SillyTavern can save an unused depth control without a prompt.
   return characterDepthPromptSchema.safeParse(note.success
-    ? { prompt: note.data.prompt, depth: note.data.depth, role: note.data.role } : null);
+    ? { prompt: note.data.prompt === undefined ? '' : note.data.prompt, depth: note.data.depth, role: note.data.role } : null);
 }

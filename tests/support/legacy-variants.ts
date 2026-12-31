@@ -7,6 +7,13 @@ export function removeVariantSchema(db: Database.Database) {
   db.exec('ALTER TABLE generations DROP COLUMN reasoning_text; DROP TABLE response_variants; ALTER TABLE turns DROP COLUMN selected_variant_id; ALTER TABLE generations DROP COLUMN kind; ALTER TABLE generations DROP COLUMN context_selection');
 }
 
+export function restorePromptUpgradeSchema(db: Database.Database, version: 4 | 5) {
+  // Remove turn picture references and indexes before dropping their asset table.
+  removeVariantSchema(db);
+  db.exec('DROP TABLE character_pictures; DROP TABLE picture_assets; DROP TRIGGER tagged_character_kind; DROP TABLE character_tags; DROP TABLE tags');
+  db.pragma(`user_version = ${version}`);
+}
+
 /** Compare every column that existed before migration 11. New fields have their own upgrade tests. */
 export function legacyRows(db: Database.Database, table: string) {
   if (table === 'chats' && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'chat_groups'").get()) {

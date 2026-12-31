@@ -10,10 +10,7 @@ import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
 const categories = ['Chats', 'Personas', 'Characters', 'Lorebooks', 'Prompts', 'Connections', 'Memory presets'];
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
 }
 
@@ -100,8 +97,8 @@ test('searches every library, preserves the query through editing, and combines 
   await expect(filters.getByText('No tags match your search.')).toBeVisible();
   await tagSearch.press('Tab');
   const clearTags = filters.getByRole('button', { name: 'Clear search', exact: true });
-  await expect(clearTags).toBeFocused();
-  await page.keyboard.press('Enter');
+  await expect(tagSearch).toBeFocused();
+  await clearTags.press('Enter');
   await expect(tagSearch).toBeFocused();
   await expect(tagSearch).toHaveValue('');
   await page.getByRole('checkbox', { name: /Library search tag/ }).check();

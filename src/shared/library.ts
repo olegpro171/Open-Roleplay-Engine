@@ -1,3 +1,4 @@
+import { characterMetadataSchema } from './character-metadata.js';
 import { memoryModeSchema } from './memory-mode.js';
 import { localeSchema, message, type LocalizedMessage } from './localization.js';
 import { pictureMutationSchema, type CharacterPicture } from './pictures.js';
@@ -6,7 +7,7 @@ import { z } from 'zod';
 import { factoryPrompt } from './default-prompt.js';
 import { chatSettingsSchema, connectionRecordSchema, revisionSchema, type ConnectionRecord } from './contracts.js';
 import { contextPresetSchema, type ContextPreset } from './context.js';
-import { lorebookSchema, type Lorebook } from './lorebook.js';
+import { lorebookSchema, type Lorebook, type LoreDiagnostic } from './lorebook.js';
 import { cardInstructionTextSchema, characterDepthPromptSchema } from './card-instructions.js';
 import { speechColorSchema } from './appearance.js';
 import { branchNameSchema } from './branches.js';
@@ -32,7 +33,7 @@ export const characterSchema = z.object({
 }).strict();
 // Local library metadata is deliberately absent from prompt-bearing Character.
 export const libraryCharacterSchema = characterSchema.extend({
-  titleComment, speechColor,
+  titleComment, speechColor, metadata: characterMetadataSchema.optional(),
 });
 export type LibraryCharacter = z.infer<typeof libraryCharacterSchema>;
 export function characterLabel(character: { name: string; titleComment?: string }): string {
@@ -79,7 +80,7 @@ export function readCharacterAlternateGreetings(card: Pick<Character, 'alternate
   const source = card.source;
   const data = source?.spec === 'chara_card_v2' || source?.spec === 'chara_card_v3' ? source.data : source;
   const value = data && typeof data === 'object' && 'alternate_greetings' in data ? data.alternate_greetings : [];
-  return alternateGreetingsSchema.safeParse(value);
+  return alternateGreetingsSchema.safeParse(value ?? []);
 }
 export type PromptPreset = z.infer<typeof promptSchema>;
 export type PromptBlock = z.infer<typeof promptBlockSchema>;
@@ -105,6 +106,7 @@ export function impersonateBlockIds(blocks: readonly PromptBlock[]): Set<string>
 
 export const libraryKindSchema = z.enum(['connections', 'prompts', 'contexts', 'lorebooks', 'characters', 'personas']);
 export type LibraryKind = z.infer<typeof libraryKindSchema>;
+export type ExchangeReview = { format: 'chara_card_v2' | 'world_info'; value: Record<string, unknown>; diagnostics: LoreDiagnostic[] };
 export type Saved<T> = T & { id: string; revision: number };
 export type PromptSources = { prompt: Saved<PromptPreset> | null; character: Saved<Character> | null; persona: Saved<Persona> | null; lorebook?: Saved<Lorebook> | null };
 export type LibraryDates = { createdAt: string | null; updatedAt: string | null };
@@ -147,7 +149,7 @@ export function promptWarningMessages(prompt: PromptPreset): LocalizedMessage[] 
 export function promptWarnings(prompt: PromptPreset): string[] { return promptWarningMessages(prompt).map(value => value.fallback); }
 
 export const selectionsSchema = z.object({
-  memoryMode: memoryModeSchema.optional(),
+  memoryMode: memoryModeSchema.optional(), cacheInputLimit: chatSettingsSchema.shape.cacheInputLimit,
   title: name, targetInputTokens: chatSettingsSchema.shape.targetInputTokens,
   connectionId: z.string().min(1).max(100).nullable(), promptId: z.string().min(1).max(100),
   characterId: z.string().min(1).max(100).nullable(), personaId: z.string().min(1).max(100).nullable(),
@@ -159,13 +161,15 @@ export const editSelectionsSchema = selectionsSchema.partial({ promptId: true, c
 // Omitted selections use current server defaults; explicit selections remain authoritative.
 export const createChatSchema = selectionsSchema.partial({ connectionId: true, promptId: true, targetInputTokens: true })
   .extend({ interfaceLocale: localeSchema.optional() });
+export const librarySaveRequestLimit = 30_000_000;
+export const libraryApiKeySchema = z.string().max(10_000).refine(v => !/[\r\n]/.test(v)).optional();
 export const libraryCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('personas'), revision: revisionSchema, data: libraryPersonaSchema }).strict(),
   z.object({ kind: z.literal('characters'), revision: revisionSchema, data: libraryCharacterSchema, tagIds: tagIdsSchema.optional(), requestId: z.string().uuid().optional(), expectedPicture: z.string().uuid().nullable().optional(), picture: pictureMutationSchema.optional() }).strict(),
   z.object({ kind: z.literal('prompts'), revision: revisionSchema, data: promptSchema }).strict(),
   z.object({ kind: z.literal('contexts'), revision: revisionSchema, data: contextPresetSchema, memoryImpactToken: memoryImpactTokenSchema.optional() }).strict(),
   z.object({ kind: z.literal('lorebooks'), revision: revisionSchema, data: lorebookSchema }).strict(),
-  z.object({ kind: z.literal('connections'), revision: revisionSchema, data: connectionRecordSchema, apiKey: z.string().max(10_000).refine(v => !/[\r\n]/.test(v)).optional() }).strict(),
+  z.object({ kind: z.literal('connections'), revision: revisionSchema, data: connectionRecordSchema, apiKey: libraryApiKeySchema }).strict(),
 ]);
 export const transcriptFileLimit = 128_000_000;
 export const transcriptEntryLimit = 50_000;
@@ -175,7 +179,7 @@ export const transcriptRequestLimit = 25_000_000;
 // Reserve room for the request fields: a title and two IDs of up to 100
 // UTF-16 units each can take 1,800 bytes even with six-byte JSON escapes.
 export const transcriptTurnsByteLimit = transcriptRequestLimit - 2_000;
-const transcriptText = z.string().max(transcriptPartLimit)
+export const transcriptText = z.string().max(transcriptPartLimit)
   .refine(value => !/[\uD800-\uDFFF]/u.test(value), 'Transcript text contains an invalid Unicode character.');
 const importedTurnSchema = z.object({ user: transcriptText, assistant: transcriptText, complete: z.boolean() }).strict();
 export const importedTurnsSchema = z.array(importedTurnSchema).min(1).max(transcriptEntryLimit).superRefine((turns, ctx) => {

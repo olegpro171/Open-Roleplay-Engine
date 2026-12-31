@@ -69,7 +69,7 @@ it('preserves incompatible entries across import, discovery, export and restart 
   const expectPartial = (instance: Languages) => {
     expect(instance.status().issues).toEqual([]);
     expect(instance.status().languages.find(item => item.locale === 'ru')).toMatchObject({ translated: 1, custom: true, translationIssues: [
-      { key, message: { key: 'language.entryPlaceholders', params: { expected: '{{value}}, {{value2}}, {{value3}}, {{value4}}', actual: '{{value}}, {{value2}}, {{value3}}, {{value4}}, {{value5}}' } } },
+      { key, message: { key: 'language.entryPlaceholders', params: { expected: '{{value}}, {{value2}}, {{value3}}', actual: '{{value}}, {{value2}}, {{value3}}, {{value4}}, {{value5}}' } } },
       { key: 'language.coverage', message: { key: 'language.entryPlaceholders', params: { expected: '{{total}}, {{translated}}', actual: '{{translated}}' } } },
     ] });
     expect(instance.get('ru')).toEqual(before);
@@ -248,7 +248,7 @@ it('preserves committed packs and cleans up temporary files after write and rena
 });
 
 it('renders Russian plurals, English fallback and historical descriptors without treating parameters as runtime options', async () => {
-  const { i18n, t, formatMessage } = await import('../src/web/localization.js');
+  const { i18n, t, formatMessage } = await import('../src/web/localization/localization.js');
   i18n.addResourceBundle('ru', 'translation', {
     'counts.turns_one': '{{count}} ход', 'counts.turns_few': '{{count}} хода', 'counts.turns_many': '{{count}} ходов', 'counts.turns_other': '{{count}} хода',
     'language.heading': 'Язык', 'language.confirmBody': 'Замена {{language}}',
@@ -266,7 +266,7 @@ it('renders Russian plurals, English fallback and historical descriptors without
 });
 
 it('activates only compatible messages while retaining the raw current pack for export', async () => {
-  const { currentPack, selectLanguage, t, formatMessage } = await import('../src/web/localization.js');
+  const { currentPack, selectLanguage, t, formatMessage } = await import('../src/web/localization/localization.js');
   const source = { ...russian, messages: {
     ...russian.messages, 'language.template': '{{unexpected}}',
     'counts.turns_one': '{{count}} ход', 'counts.turns_other': '{{count}} ходов',

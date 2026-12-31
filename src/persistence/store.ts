@@ -1,3 +1,4 @@
+import { chatGPTReasoningEfforts } from '../shared/chatgpt.js';
 import { providerBaseUrl, providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { standardPresets } from '../shared/standard-presets.js';
 import { builtinCatalogToken, builtinMetadata, builtinStatuses, initializeBuiltinPresets, insertBuiltin, markInstalled, presetDigest } from './builtin-presets.js';
@@ -5,13 +6,18 @@ import { inspectorHistory } from './request-history.js';
 import type { InspectorHistoryPage } from '../shared/request-history.js';
 import { message } from '../shared/localization.js';
 import { PictureStore } from './picture-store.js';
+import { TurnPictureStore } from './turn-picture-store.js';
+import { appendTurnPictures } from '../core/turn-pictures.js';
 import type { PictureImportIntent } from '../shared/pictures.js';
 import type { PreparedPicture } from './picture-data.js';
 import type { CharacterSaveCommand, ImportBranch, ImportChat } from '../shared/library.js';
 import { defaultChatInputTarget, resolveChatDefaults, roleplayConnectionId, type ChatDefaultsStatus } from '../shared/chat-defaults.js';
-import { libraryDeletionResultSchema, type LibraryDeletionChoice, type LibraryDeletionCommand, type LibraryDeletionReview } from '../shared/library-deletion.js';
+import { libraryDeletionResultSchema, presetBookmarkChange, type LibraryDeletionChoice, type LibraryDeletionCommand, type LibraryDeletionReview } from '../shared/library-deletion.js';
 import { hasLibraryDependencies, libraryItemLabels, resolveLibraryDependencies, selectionKeys } from './library-dependencies.js';
 import { datasetEpoch } from './backup-store.js';
+import { branchDeletionEffects, branchMemoryCounts, checkStoryDeletionReview, deletedVersions, deletionReview } from './deletion-review.js';
+import { lorebookUses, publicConnections, publicRecords } from './library-reads.js';
+import { clearConnectionCache } from './cache-events.js';
 import Database from 'better-sqlite3';
 import databaseOwner from '#database-owner';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -20,11 +26,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { restoreUncoveredArchiveSuffixes } from './archive-upgrade.js';
 import { upgradeSingleBranches } from './branch-upgrade.js';
 import { recordFailedUpgrade, retrySnapshot, savePreUpgradeSnapshot } from './schema-backup.js';
 import { databaseSchemaVersion } from '../shared/build-info.js';
 import { AppError } from '../core/errors.js';
-import { MessageError, outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
+import { parseImport } from '../core/import-validation.js';
+import { outcomeMessage, type LocalizedMessage } from '../shared/localization.js';
 import { replaceNameMacros } from '../core/prompt.js';
 import { connectionRecordSchema, connectionSettings, savedRegenerateCommandSchema, savedImpersonateCommandSchema, type ChatSettings, type ChatSnapshot, type EngineSnapshot, type GenerationPage, type NumberedGenerationPage, type Connection, type ConnectionRecord, type Generation, type GenerationStatus, type RequestPreview, type RegenerationOptions, type ResponseVariant, type TokenUsage, type Turn } from '../shared/contracts.js';
 import { impersonationView } from '../core/impersonation.js';
@@ -33,19 +41,21 @@ import { isOpeningTurn, requireOpeningMessages } from '../core/opening.js';
 import { assertRefusalSelection } from '../core/summary-refusals.js';
 import { hasPromptMarker } from '../shared/library.js';
 import { readCharacterAlternateGreetings, characterLabel, characterSchema, libraryCharacterSchema, libraryPersonaSchema, personaSchema, defaultPrompt, defaultInstructions, editSelectionsSchema, selectionsSchema, type Character, type LibraryCharacter, type LibraryPersona, type ChatSummary, type ImportedTurn, type LibraryKind, type LibrarySnapshot, type Persona, type PromptPreset, type Saved, type UnchangedLibrary, type PromptSources } from '../shared/library.js';
-import { lorebookSchema, loreDiagnosticSchema, type Lorebook, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
+import { lorebookSchema, loreDiagnosticSchema, loreImportSummary, type ExtractionReview, type Lorebook, type LoreDiagnostic, type LoreImportPreview, type LoreResolution, type LoreState } from '../shared/lorebook.js';
 import { importCharacterLorebook, importLorebook, loreCompatibility, markLoreEdits } from '../core/lorebook-formats.js';
-import { assertCharacterSourceDepth, importCharacter } from '../core/cards.js';
+import { assertCharacterSourceDepth, analyzeCharacter, readEmbeddedBook } from '../core/cards.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
-import { semanticFingerprint, unchangedLoreEntries } from '../core/lorebook.js';
+import { sameLoreSemantics, unchangedLoreEntries } from '../core/lorebook.js';
 import * as schema from './schema.js';
 import * as legacyLibrarySchema from './legacy-library-schema.js';
 import { appendContinuation, trimBoundaryNewlines } from '../shared/text.js';
+import { manualResultSchema, manualVariantId, type ManualCommand } from '../shared/manual-turns.js';
 import { continuationTarget } from '../core/continuation.js';
 import { transcriptPartLimit } from '../shared/library.js';
-import { contextPresetSchema, defaultContextPreset, defaultRepairPrompt, type ContextPreset } from '../shared/context.js';
+import { canJoinPreparation, contextPresetSchema, defaultContextPreset, defaultRepairPrompt, type ContextPreset } from '../shared/context.js';
 import { legacyContextPreset, upgradedContextPrompts } from './context-prompt-upgrade.js';
 import { ContextStore } from './context-store.js';
+import { RegenerationDraftStore } from './regeneration-drafts.js';
 import { ComposerDraftStore } from './composer-drafts.js';
 import { sameComposerEdit, type ComposerDraftReference, type ComposerDraftSave } from '../shared/composer-draft.js';
 import { z } from 'zod';
@@ -57,22 +67,15 @@ import { characterImportResultSchema, tagPolicySchema, type TagPolicy, type Char
 import { upgradePrompt } from '../core/prompt-upgrade.js';
 import { cardInstructionFields, readCardInstruction, readCharacterDepthPrompt } from '../shared/card-instructions.js';
 import { GuidanceStore } from './guidance-store.js';
+import { OperatorRequests } from './operator-requests.js';
 import { authorNoteSettingsSchema, authorNoteSchema, defaultAuthorNote, type AuthorNoteStatus } from '../shared/author-note.js';
 import { contextAtFork } from '../core/branch-context.js';
 import { copyBranchContent } from './branch-copy.js';
-import type { CopyBranch } from '../shared/branches.js';
+import type { ChatDeletion, CopyBranch } from '../shared/branches.js';
 import type { ContextState } from '../shared/context.js';
 import { tokenTailTurns } from '../core/memory-tail.js';
 import { changedMemoryShape, resizedMemoryLayout, shortenedMemoryLayout } from '../core/memory-layout.js';
 import { assertMemoryImpact, memoryCleanupImpact, type MemoryLayoutReview } from './memory-layout-review.js';
-
-function parseImport<T>(parse: () => T): T {
-  try { return parse(); }
-  catch (error) {
-    if (error instanceof z.ZodError || error instanceof AppError) throw error;
-    throw new AppError(400, 'invalid_lorebook', error instanceof MessageError ? error.localized : error instanceof Error ? error.message : message("errors.the_imported_lorebook_could_not_be_read"));
-  }
-}
 
 const initialSettings: ChatSettings = {
   title: 'A new story', instructions: defaultInstructions,
@@ -122,10 +125,13 @@ export class Store {
   readonly sqlite: Database.Database;
   readonly db;
   readonly guidance: GuidanceStore;
+  readonly operatorRequests: OperatorRequests;
   readonly contexts: ContextStore;
   readonly drafts: ComposerDraftStore;
+  readonly regenerationDrafts: RegenerationDraftStore;
   readonly tags: TagStore;
   readonly pictures: PictureStore;
+  readonly turnPictures: TurnPictureStore;
   private readonly ownerToken: string;
 
   constructor(filename: string, migrationsDirectory = defaultMigrationsDirectory, options: { mustExist?: boolean } = {}) {
@@ -409,10 +415,55 @@ export class Store {
         })();
         version = 25;
       }
+      if (version === 25) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0026_cache_events.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 26');
+        })();
+        version = 26;
+      }
+      if (version === 26) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0027_cache_resets.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 27');
+        })();
+        version = 27;
+      }
+      if (version === 27) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0028_regeneration_drafts.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 28');
+        })();
+        version = 28;
+      }
+      if (version === 28) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0029_history_indexes.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 29');
+        })();
+        version = 29;
+      }
+      if (version === 29) {
+        this.sqlite.transaction(() => {
+          restoreUncoveredArchiveSuffixes(this.sqlite);
+          this.sqlite.pragma('user_version = 30');
+        })();
+        version = 30;
+      }
+      if (version === 30) {
+        this.sqlite.transaction(() => {
+          this.sqlite.exec(readFileSync(resolve(migrationsDirectory, '0031_turn_pictures.sql'), 'utf8'));
+          this.sqlite.pragma('user_version = 31');
+        })();
+        version = 31;
+      }
       this.guidance = new GuidanceStore(this);
+      this.operatorRequests = new OperatorRequests(this);
       if (version !== databaseSchemaVersion) throw new Error('Unsupported database schema version.');
       this.pictures = new PictureStore(this.sqlite, () => this.bumpLibrary());
+      this.turnPictures = new TurnPictureStore(this);
       this.contexts = new ContextStore(this);
+      this.regenerationDrafts = new RegenerationDraftStore(this);
       this.drafts = new ComposerDraftStore(this.db, this.sqlite, id => this.chat(id).revision);
       this.tags = new TagStore(this.sqlite, expected => this.checkLibrary(expected), () => this.bumpLibrary());
       if (newDatabase) this.db.update(schema.library).set({ createdAt: new Date().toISOString() }).run();
@@ -490,7 +541,11 @@ export class Store {
     return { ...data, id: row.id, revision: row.revision } as unknown as Saved<T>;
   }
   private promptCharacter(card: LibraryCharacter): Character {
-    const { titleComment: _titleComment, speechColor: _speechColor, ...fields } = card;
+    const { titleComment: _titleComment, speechColor: _speechColor, metadata: _metadata, ...fields } = card;
+    // Only older, partially materialized records still need the compatibility readers.
+    if (fields.alternate_greetings !== undefined && fields.depth_prompt && cardInstructionFields.every(key => fields[key] !== undefined)) {
+      delete fields.source;
+    }
     return characterSchema.parse(fields);
   }
   private promptPersona(persona: LibraryPersona): Persona {
@@ -508,7 +563,7 @@ export class Store {
     }
     const note = readCharacterDepthPrompt(fields);
     if (note.success) result.depth_prompt = note.data;
-    return result;
+    return this.promptCharacter(result);
   }
   chatHeader(chatId = 'main') {
     const chat = this.chat(chatId);
@@ -649,9 +704,21 @@ export class Store {
     return Boolean(this.db.select({ id: schema.generations.id }).from(schema.generations).where(condition).get());
   }
   ensureIdle(chatId?: string) {
+    this.checkOperationOwner(chatId, false);
+  }
+  private checkOperationOwner(chatId: string | undefined, submitting: boolean) {
     if (this.generationRunning(chatId)) throw new AppError(409, 'generation_running', message("errors.cancel_or_wait_for_the_current_response_before"));
     if (this.guidance.running(chatId)) throw new AppError(409, 'guidance_running', message('guidance.running'));
-    if (this.contexts.running(chatId)) throw new AppError(409, 'context_running', message("errors.stop_or_wait_for_memory_preparation_before_editing"));
+    const jobId = this.contexts.runningId(chatId);
+    if (!jobId) return;
+    if (submitting && chatId) {
+      const job = this.contexts.job(jobId);
+      if (canJoinPreparation(job)) {
+        this.checkRevision(job.sourceRevision, chatId);
+        return job;
+      }
+    }
+    throw new AppError(409, 'context_running', message("errors.stop_or_wait_for_memory_preparation_before_editing"));
   }
   bumpRevision(chatId = 'main') {
     const row = this.db.select({ revision: schema.chats.revision }).from(schema.chats).where(eq(schema.chats.id, chatId)).get();
@@ -678,7 +745,7 @@ export class Store {
   private layoutReview(chat: ReturnType<Store['chat']>, before: ContextState, cleanup: MemoryLayoutReview['cleanup']): MemoryLayoutReview {
     return { id: chat.id, title: chat.settings.title, branchName: chat.branchName, revision: chat.revision, before, cleanup };
   }
-  private memoryTurnMembership(chatId: string) {
+  memoryTurnMembership(chatId: string) {
     return this.db.select({ id: schema.turns.id, complete: schema.turns.complete })
       .from(schema.turns).where(eq(schema.turns.chatId, chatId)).orderBy(asc(schema.turns.position)).all();
   }
@@ -760,7 +827,7 @@ export class Store {
   libraries(includeLorebookUses: boolean): LibrarySnapshot;
   libraries(includeLorebookUses = true): LibrarySnapshot {
     const rows = this.db.select().from(schema.library).all();
-    const list = <T>(kind: string) => rows.filter(r => r.kind === kind).map(r => ({ ...r.data, id: r.id, revision: r.revision })) as unknown as Saved<T>[];
+    const records = publicRecords(rows);
     return {
       builtinPresets: builtinStatuses(this.sqlite, rows), builtinPresetCatalog: builtinCatalogToken,
       characterPictures: this.pictures.list(),
@@ -769,13 +836,9 @@ export class Store {
         ...rows.map(row => [row.id, { createdAt: row.createdAt, updatedAt: row.updatedAt }]),
         ...this.db.select().from(schema.connections).all().map(row => [row.id, { createdAt: row.createdAt, updatedAt: row.updatedAt }]),
       ]),
-      revision: this.libraryRevision(), personas: list<LibraryPersona>('personas'), characters: list<LibraryCharacter>('characters'), prompts: list<PromptPreset>('prompts'),
-      contexts: list<ContextPreset>('contexts').map(preset => ({ ...preset, repairPrompt: preset.repairPrompt ?? defaultRepairPrompt })),
-      lorebooks: list<Lorebook>('lorebooks'),
-      ...(includeLorebookUses ? { lorebookUses: this.legacyLorebookUses(list<Lorebook>('lorebooks'), list<LibraryCharacter>('characters')) } : {}),
-      connections: this.db.select().from(schema.connections).orderBy(sql`rowid`).all().map(({ id, revision, settings: { requestUsage: _legacyUsage, ...settings } }) => ({
-        ...settings, id, revision, hasApiKey: Boolean(this.db.select().from(schema.credentials).where(eq(schema.credentials.id, id)).get()?.apiKey),
-      })),
+      revision: this.libraryRevision(), ...records,
+      ...(includeLorebookUses ? { lorebookUses: lorebookUses(this.db, records.lorebooks, records.characters) } : {}),
+      connections: publicConnections(this.db),
       chats: this.chatSummaries(),
     };
   }
@@ -824,19 +887,6 @@ export class Store {
       if (changed) this.bumpLibrary();
     }).immediate();
   }
-  private legacyLorebookUses(books: Saved<Lorebook>[], characters: Saved<LibraryCharacter>[]) {
-    const uses = new Map(books.map(book => [book.id, {
-      bookId: book.id, characters: new Array<{ id: string; name: string; titleComment?: string }>(),
-      chats: new Array<{ id: string; title: string }>(),
-    }]));
-    for (const { id, name, titleComment, lorebookId } of characters) {
-      if (lorebookId) uses.get(lorebookId)?.characters.push({ id, name, ...(titleComment ? { titleComment } : {}) });
-    }
-    for (const { id, settings } of this.db.select().from(schema.chatGroups).all()) {
-      if (settings.lorebookId) uses.get(settings.lorebookId)?.chats.push({ id, title: settings.title });
-    }
-    return [...uses.values()];
-  }
   importContextPreset(revision: number, preset: ContextPreset) {
     return this.sqlite.transaction(() => {
       const connectionId = preset.connectionId;
@@ -852,13 +902,22 @@ export class Store {
   }
   // Both callers hold a write transaction covering the profile, credential and revisions.
   private saveConnection(id: string, old: typeof schema.connections.$inferSelect | undefined, settings: ConnectionRecord, apiKey?: string) {
-    if (old && apiKey === undefined && providerBaseUrl(old.settings.endpoint) !== providerBaseUrl(settings.endpoint)
-      && this.connectionApiKey(id)) throw changedKeyEndpoint();
+    if ((settings.chatgptAccountId && apiKey) || (old && Boolean(old.settings.chatgptAccountId) !== Boolean(settings.chatgptAccountId))) {
+      throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
+    }
     const revision = (old?.revision ?? -1) + 1;
+    if (old) {
+      const endpointChanged = providerBaseUrl(old.settings.endpoint) !== providerBaseUrl(settings.endpoint);
+      const previousKey = endpointChanged || apiKey !== undefined ? this.connectionApiKey(id) : '';
+      if (endpointChanged && apiKey === undefined && previousKey) throw changedKeyEndpoint();
+      if (endpointChanged || old.settings.chatgptAccountId !== settings.chatgptAccountId || old.settings.model !== settings.model || (apiKey !== undefined && apiKey !== previousKey)) {
+        clearConnectionCache(this.sqlite, id, revision, randomUUID());
+      }
+    }
     this.db.insert(schema.connections).values({ id, settings, revision }).onConflictDoUpdate({
       target: schema.connections.id, set: { updatedAt: new Date().toISOString(), settings, revision },
     }).run();
-    if (apiKey !== undefined) this.db.insert(schema.credentials).values({ id, apiKey })
+    if (!settings.chatgptAccountId && apiKey !== undefined) this.db.insert(schema.credentials).values({ id, apiKey })
       .onConflictDoUpdate({ target: schema.credentials.id, set: { apiKey } }).run();
   }
   saveLibrary(expected: number, kind: LibraryKind, data: LibraryCharacter | LibraryPersona | PromptPreset | ContextPreset | ConnectionRecord | Lorebook, id?: string, apiKey?: string, tagIds?: string[], memoryImpactToken?: string) {
@@ -891,12 +950,12 @@ export class Store {
         if (kind === 'lorebooks') {
           const book = lorebookSchema.parse(data);
           const previous = old ? lorebookSchema.parse(old.data) : null;
-          const edited = previous ? markLoreEdits(previous, book) : book;
+          const edited = markLoreEdits(previous, book);
           const previousEntries = new Map(previous?.entries.map(entry => [entry.id, entry]));
           data = { ...edited, entries: edited.entries.map(entry => {
             const before = previousEntries.get(entry.id);
             const sameEpoch = { ...entry, activationRevision: before?.activationRevision ?? 0 };
-            const changed = previous && before && semanticFingerprint(previous, before) !== semanticFingerprint(edited, sameEpoch);
+            const changed = previous && before && !sameLoreSemantics(previous, before, edited, sameEpoch);
             return { ...sameEpoch, id: previous ? entry.id : randomUUID(), activationRevision: (before?.activationRevision ?? 0) + Number(Boolean(changed)) };
           }) };
           if (old) {
@@ -923,7 +982,11 @@ export class Store {
           }
           const depthPrompt = card.depth_prompt ?? previous?.depth_prompt;
           if (depthPrompt !== undefined) instructions.depth_prompt = depthPrompt;
-          const updated: LibraryCharacter = { ...this.promptCharacter(card), ...instructions, ...(alternate_greetings !== undefined ? { alternate_greetings } : {}), ...(lorebookId !== undefined ? { lorebookId } : {}), ...(titleComment ? { titleComment } : {}), ...(speechColor ? { speechColor } : {}) };
+          // A compact client can edit the visible fields without reading or
+          // resubmitting the original import and its unsupported extensions.
+          const source = previous?.source ?? card.source;
+          const metadata = previous?.metadata ?? card.metadata;
+          const updated: LibraryCharacter = { ...this.promptCharacter(card), ...(source && { source }), ...(metadata && { metadata }), ...instructions, ...(alternate_greetings !== undefined ? { alternate_greetings } : {}), ...(lorebookId !== undefined ? { lorebookId } : {}), ...(titleComment ? { titleComment } : {}), ...(speechColor ? { speechColor } : {}) };
           checkCharacterRecordSize(updated);
           data = updated;
           if (previous && previous.name !== card.name) for (const chat of this.chats()) if (chat.settings.characterId === identity) this.resetLoreEpoch(chat.id);
@@ -1024,7 +1087,7 @@ export class Store {
     })();
   }
   importBook(expected: number, requestId: string, value: unknown) {
-    const preview = parseImport(() => importLorebook(value, randomUUID));
+    const preview = parseImport('lorebook', () => importLorebook(value, randomUUID));
     const resultSchema = z.object({ id: z.string(), diagnostics: z.array(loreDiagnosticSchema) });
     return this.loreCommand(expected, requestId, { kind: 'lorebook', value }, value => resultSchema.parse(value), () => {
       const id = this.saveLibrary(this.libraryRevision(), 'lorebooks', preview.book);
@@ -1038,18 +1101,17 @@ export class Store {
   }
   private analyzeCard(value: unknown) {
     assertCharacterSourceDepth(value);
-    const card = parseImport(() => importCharacter(value));
+    const { card, embedded, notices } = parseImport('card', () => analyzeCharacter(value));
     checkCharacterRecordSize(card);
-    const raw = z.record(z.string(), z.unknown()).parse(value);
-    const data = raw.spec === 'chara_card_v2' || raw.spec === 'chara_card_v3' ? z.record(z.string(), z.unknown()).parse(raw.data) : raw;
-    const book = data.character_book == null ? null : parseImport(() => importCharacterLorebook(data.character_book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
-    return { card, book, tags: readEmbeddedTags(raw) };
+    const raw = card.source ?? {};
+    const book = embedded == null ? null : parseImport('lorebook', () => importCharacterLorebook(embedded, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
+    return { card, book, tags: readEmbeddedTags(raw), notices };
   }
-  previewCard(value: unknown): CharacterImportReview {
-    const { card, book, tags } = this.analyzeCard(value);
+  previewCard(value: unknown, fileNotices: LoreDiagnostic[] = []): CharacterImportReview {
+    const { card, book, tags, notices } = this.analyzeCard(value);
     return { revision: this.libraryRevision(), name: card.name, description: card.description,
-      book: book ? { name: book.book.name, entries: book.book.entries.length } : null,
-      diagnostics: book?.diagnostics ?? [], tags: this.tags.review(tags) };
+      book: book ? loreImportSummary(book) : null,
+      diagnostics: [...fileNotices, ...notices, ...(book?.diagnostics ?? [])], tags: this.tags.review(tags) };
   }
   replayCard(requestId: string, value: unknown, policy: TagPolicy, artwork?: PictureImportIntent) {
     // Most commands are new. Avoid serializing large source metadata for legacy
@@ -1059,7 +1121,7 @@ export class Store {
     const legacy = [{ kind: 'character', value, tagPolicy: policy }, ...(policy === 'none' ? [{ kind: 'character', value }] : [])];
     return this.recordedLibraryCommand(requestId, this.libraryCommandFingerprint(command), value => characterImportResultSchema.parse(value), legacy.map(value => this.libraryCommandFingerprint(value)));
   }
-  importCard(expected: number, requestId: string, value: unknown, policyInput: TagPolicy = 'none', artwork?: PictureImportIntent, prepared?: PreparedPicture) {
+  importCard(expected: number, requestId: string, value: unknown, policyInput: TagPolicy = 'none', artwork?: PictureImportIntent, prepared?: PreparedPicture, fileNotices: LoreDiagnostic[] = []) {
     const policy = tagPolicySchema.parse(policyInput);
     // Replay precedes analysis and revision checks, so historical success remains
     // available after deletion, catalog growth or stricter parser limits.
@@ -1068,7 +1130,7 @@ export class Store {
     const recorded = this.replayCard(requestId, value, policy, artwork);
     if (recorded.found) return recorded.result;
     // Card/book analysis is read-only and stays outside the write transaction.
-    const { card, book: preview, tags } = this.analyzeCard(value);
+    const { card, book: preview, tags, notices } = this.analyzeCard(value);
     return this.loreCommand(expected, requestId, command, parseResult, () => {
       const bookId = preview ? this.saveLibrary(this.libraryRevision(), 'lorebooks', preview.book) : null;
       const resolved = this.tags.resolveInTransaction(tags, policy);
@@ -1078,7 +1140,7 @@ export class Store {
         this.pictures.apply(id, { mode: 'replace', crop: prepared.crop }, prepared);
       }
       return { ...(artwork ? { picture: { saved: artwork.mode === 'retain' && Boolean(artwork.digest) } } : {}), ids: [id], books: preview && bookId ? [{ id: bookId, name: preview.book.name, entries: preview.book.entries.length }] : [],
-        diagnostics: preview && bookId ? this.savedLoreDiagnostics(preview, bookId) : [], tags: resolved.report };
+        diagnostics: [...fileNotices, ...notices, ...(preview && bookId ? this.savedLoreDiagnostics(preview, bookId) : [])], tags: resolved.report };
     });
   }
   duplicateConnection(expected: number, connectionId: string) {
@@ -1103,21 +1165,35 @@ export class Store {
       return id;
     })();
   }
+  private planExtraction(characterId: string) {
+    const row = this.db.select().from(schema.library).where(and(eq(schema.library.id, characterId), eq(schema.library.kind, 'characters'))).get();
+    if (!row) throw new AppError(404, 'item_not_found', message('errors.character_not_found'));
+    const card = libraryCharacterSchema.parse(row.data);
+    if (card.lorebookId) {
+      const linked = this.selected<Lorebook>(card.lorebookId, 'lorebooks');
+      return { linkedBookId: card.lorebookId, diagnostics: linked ? loreCompatibility(linked) : [] };
+    }
+    const raw = card.source ?? {};
+    const notices: LoreDiagnostic[] = [];
+    const book = readEmbeddedBook(raw, notices);
+    if (book == null) throw new AppError(422, 'no_embedded_book', message('errors.this_character_has_no_preserved_embedded_lorebook'));
+    const preview = parseImport('lorebook', () => importCharacterLorebook(book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
+    return { linkedBookId: null, card, preview: { ...preview, diagnostics: [...notices, ...preview.diagnostics] } };
+  }
+  previewExtraction(characterId: string): ExtractionReview {
+    const plan = this.planExtraction(characterId);
+    const revision = this.libraryRevision();
+    if (plan.linkedBookId !== null) return { revision, linkedBookId: plan.linkedBookId, book: null, diagnostics: plan.diagnostics };
+    return { revision, linkedBookId: null, book: loreImportSummary(plan.preview), diagnostics: plan.preview.diagnostics };
+  }
   extractBook(expected: number, requestId: string, characterId: string) {
     const resultSchema = z.object({ bookId: z.string(), diagnostics: z.array(loreDiagnosticSchema) });
     return this.loreCommand(expected, requestId, { kind: 'extract', characterId }, value => resultSchema.parse(value), () => {
-      const card = this.selected<Character>(characterId, 'characters');
-      if (!card) throw new AppError(404, 'item_not_found', message("errors.character_not_found"));
-      if (card.lorebookId) {
-        const book = this.selected<Lorebook>(card.lorebookId, 'lorebooks');
-        return { bookId: card.lorebookId, diagnostics: book ? loreCompatibility(book) : [] };
-      }
-      const raw = card.source ?? {}, data = raw.spec === 'chara_card_v2' || raw.spec === 'chara_card_v3' ? z.record(z.string(), z.unknown()).parse(raw.data) : raw;
-      if (data.character_book == null) throw new AppError(422, 'no_embedded_book', message("errors.this_character_has_no_preserved_embedded_lorebook"));
-      const preview = parseImport(() => importCharacterLorebook(data.character_book, card.name, randomUUID, raw.spec === 'chara_card_v3' ? 'v3' : 'v2'));
+      const plan = this.planExtraction(characterId);
+      if (plan.linkedBookId !== null) return { bookId: plan.linkedBookId, diagnostics: plan.diagnostics };
+      const { card, preview } = plan;
       const bookId = this.saveLibrary(this.libraryRevision(), 'lorebooks', preview.book);
-      const { id: _id, revision: _revision, ...editable } = card;
-      this.saveLibrary(this.libraryRevision(), 'characters', { ...editable, lorebookId: bookId }, characterId);
+      this.saveLibrary(this.libraryRevision(), 'characters', { ...card, lorebookId: bookId }, characterId);
       return { bookId, diagnostics: this.savedLoreDiagnostics(preview, bookId) };
     });
   }
@@ -1314,9 +1390,10 @@ export class Store {
         if (review.action.token !== token) throw new AppError(409, 'library_deletion_stale', message('library_delete.stale'));
         const blocker = [...review.blockers, ...review.action.blockers][0];
         if (blocker) throw new AppError(409, 'library_deletion_blocked', message(`library_delete.${blocker.reason}`));
-        if (review.bookmark && (kind === 'contexts' || kind === 'prompts') && replacementId) {
+        const move = presetBookmarkChange(kind, review);
+        if (move) {
           if (!stageBookmark) throw new Error('Missing bookmark transaction participant');
-          stageBookmark(kind, replacementId, fingerprint);
+          stageBookmark(move.kind, move.to, fingerprint);
         }
         this.applyLibraryDeletionSelections(kind, dependencies, replacementId);
         if (hasLibraryDependencies(resolveLibraryDependencies(this.db, kind, id))) {
@@ -1401,6 +1478,7 @@ export class Store {
       // Preserve inline content still supplying an effective source. Unlinking a
       // library participant must not bring back their obsolete inline description.
       const settings = { ...previous, ...input, promptId,
+        cacheInputLimit: input.memoryMode === undefined ? input.cacheInputLimit ?? previous.cacheInputLimit : input.cacheInputLimit,
         connectionId: input.connectionId === undefined ? previous.connectionId : input.connectionId,
         instructions: promptId ? '' : previous.instructions,
         character: !input.characterId && !previous.characterId ? previous.character : '',
@@ -1433,21 +1511,42 @@ export class Store {
       return this.authorNote(chatId);
     })();
   }
-  deleteChat(expected: number, chatId: string, branches?: { id: string; revision: number }[]) {
-    this.sqlite.transaction(() => {
-      this.checkRevision(expected, chatId); this.ensureIdle(chatId);
-      const { groupId } = this.chat(chatId);
-      const siblings = this.siblingIds(groupId);
-      if (siblings.length > 1 || branches !== undefined) {
-        const revisions = new Map(branches?.map(branch => [branch.id, branch.revision]));
-        if (revisions.size !== siblings.length || siblings.some(id => revisions.get(id) !== this.chat(id).revision)) {
-          throw new AppError(409, 'branch_list_changed', message('branches.delete_stale'));
-        }
+  private chatDeletionTarget(chatId: string, expected: number, branches: ChatDeletion['branches'], operation: 'review' | 'delete') {
+    this.checkRevision(expected, chatId);
+    this.ensureIdle(chatId);
+    const { groupId, settings } = this.chat(chatId);
+    const siblings = this.db.select({ id: schema.chats.id, revision: schema.chats.revision, branchName: schema.chats.branchName })
+      .from(schema.chats).where(eq(schema.chats.groupId, groupId)).orderBy(asc(schema.chats.id)).all();
+    // The read can discover membership. A multi-branch delete must still
+    // explicitly name every branch, independently of the review token.
+    if (branches !== undefined || (operation === 'delete' && siblings.length > 1)) {
+      const revisions = new Map(branches?.map(branch => [branch.id, branch.revision]));
+      if (branches?.length !== siblings.length || siblings.some(({ id, revision }) => revisions.get(id) !== revision)) {
+        throw new AppError(409, 'branch_list_changed', message('branches.delete_stale'));
       }
-      for (const id of siblings) this.ensureIdle(id);
-      this.db.delete(schema.chatGroups).where(eq(schema.chatGroups.id, groupId)).run();
+    }
+    for (const { id } of siblings) if (id !== chatId) this.ensureIdle(id);
+    return { chatId, groupId, title: settings.title, revision: expected, branches: siblings };
+  }
+  private chatReview(target: ReturnType<Store['chatDeletionTarget']>) {
+    return deletionReview(this.sqlite, 'delete_chat', {
+      ...target, branches: target.branches.map(branch => ({
+        ...branch, ...branchDeletionEffects(this.sqlite, branch.id), memory: branchMemoryCounts(this.sqlite, branch.id),
+      })),
+    });
+  }
+  reviewChatDeletion(chatId: string, input: ChatDeletion) {
+    return this.sqlite.transaction(() => this.chatReview(this.chatDeletionTarget(chatId, input.revision, input.branches, 'review')))();
+  }
+  deleteChat(expected: number, chatId: string, branches?: ChatDeletion['branches'], token?: string) {
+    return this.sqlite.transaction(() => {
+      const target = this.chatDeletionTarget(chatId, expected, branches, 'delete');
+      checkStoryDeletionReview(this.chatReview(target), token);
+      this.db.delete(schema.chatGroups).where(eq(schema.chatGroups.id, target.groupId)).run();
+      this.pictures.cleanup();
       this.bumpLibrary();
-    })();
+      return { deletedChatId: target.groupId, deletedBranchIds: target.branches.map(branch => branch.id) };
+    }).immediate();
   }
   private checkBranchIdle(chatId: string) {
     this.ensureIdle(chatId);
@@ -1469,7 +1568,7 @@ export class Store {
   private branchCommand(chatId: string, input: CopyBranch) {
     return JSON.stringify({ chatId, name: input.name, through: input.through ?? null });
   }
-  private creationReceipt(requestId: string, fingerprint: string) {
+  branchReceipt(requestId: string, fingerprint: string) {
     const row = this.sqlite.prepare('SELECT command, result FROM branch_commands WHERE id = ?').get(requestId);
     if (row === undefined) return null;
     const record = z.object({ command: z.string(), result: z.string() }).parse(row);
@@ -1477,7 +1576,7 @@ export class Store {
     return record.result;
   }
   copiedBranch(chatId: string, input: CopyBranch) {
-    return this.creationReceipt(input.requestId, this.branchCommand(chatId, input));
+    return this.branchReceipt(input.requestId, this.branchCommand(chatId, input));
   }
   commitBranch(chatId: string, input: CopyBranch, source: ReturnType<Store['forkSource']>, state: ContextState) {
     return this.sqlite.transaction(() => {
@@ -1504,16 +1603,34 @@ export class Store {
       this.bumpLibrary();
     })();
   }
-  deleteBranch(chatId: string, revision: number) {
+  private branchDeletionTarget(chatId: string, revision: number) {
+    this.checkRevision(revision, chatId);
+    this.checkBranchIdle(chatId);
+    const { groupId, settings, branchName } = this.chat(chatId);
+    const remainingBranchId = this.siblingIds(groupId).find(id => id !== chatId);
+    if (!remainingBranchId) throw new AppError(409, 'last_branch', message('branches.last_branch'));
+    return { groupId, title: settings.title, branchName, deletedBranchId: chatId, revision, remainingBranchId };
+  }
+  private branchReview(target: ReturnType<Store['branchDeletionTarget']>) {
+    const chatId = target.deletedBranchId;
+    const nodes = this.contexts.summaryMetadata(chatId);
+    return deletionReview(this.sqlite, 'delete_branch', {
+      ...target, ...branchDeletionEffects(this.sqlite, chatId),
+      memory: { summaryCount: new Set(nodes.map(node => node.id)).size, ...deletedVersions(nodes) },
+    });
+  }
+  reviewBranchDeletion(chatId: string, revision: number) {
+    return this.sqlite.transaction(() => this.branchReview(this.branchDeletionTarget(chatId, revision)))();
+  }
+  deleteBranch(chatId: string, revision: number, token?: string) {
     return this.sqlite.transaction(() => {
-      this.checkRevision(revision, chatId);
-      this.checkBranchIdle(chatId);
-      const sibling = this.siblingIds(this.chat(chatId).groupId).find(id => id !== chatId);
-      if (!sibling) throw new AppError(409, 'last_branch', message('branches.last_branch'));
+      const target = this.branchDeletionTarget(chatId, revision);
+      checkStoryDeletionReview(this.branchReview(target), token);
       this.db.delete(schema.chats).where(eq(schema.chats.id, chatId)).run();
+      this.pictures.cleanup();
       this.bumpLibrary();
-      return sibling;
-    })();
+      return target.remainingBranchId;
+    }).immediate();
   }
   private insertTurn(chatId: string, position: number, turn: ImportedTurn, alternatives: string[] = []) {
     const id = randomUUID(), variantId = turn.complete ? `original-${id}` : null;
@@ -1551,7 +1668,7 @@ export class Store {
     for (const { user, assistant, complete } of turns) digest.update(JSON.stringify([user, assistant, complete])).update('\n');
     const fingerprint = `transcript:${createHash('sha256').update(JSON.stringify([...destination, digest.digest('hex')])).digest('hex')}`;
     return this.sqlite.transaction(() => {
-      const existing = this.creationReceipt(requestId, fingerprint);
+      const existing = this.branchReceipt(requestId, fingerprint);
       if (existing) {
         this.chat(existing);
         return { id: existing, created: false };
@@ -1572,12 +1689,15 @@ export class Store {
       const { groupId, settings: previous } = this.chat(chatId);
       const connectionId = settings.connectionId ?? 'main';
       const old = this.db.select().from(schema.connections).where(eq(schema.connections.id, connectionId)).get();
-      const report = old?.settings.modelWindowReport;
-      const record = connectionSettings(connection);
-      const settingsToSave = report && report.endpoint === record.endpoint && report.model === record.model
-        ? { ...record, modelWindowReport: report } : record;
+      const settingsToSave: ConnectionRecord = connectionSettings(connection);
+      if (old && old.settings.endpoint === connection.endpoint && old.settings.model === connection.model
+        && old.settings.chatgptAccountId === connection.chatgptAccountId) {
+        settingsToSave.modelWindowReport = old.settings.modelWindowReport;
+        settingsToSave.reasoningReport = old.settings.reasoningReport;
+      }
       this.saveConnection(connectionId, old, settingsToSave, apiKey);
-      this.saveSharedSettings(chatId, { ...settings, memoryMode: settings.memoryMode ?? previous.memoryMode, authorNote: settings.authorNote ?? previous.authorNote, connectionId,
+      this.saveSharedSettings(chatId, { ...settings, memoryMode: settings.memoryMode ?? previous.memoryMode,
+        cacheInputLimit: settings.memoryMode === undefined ? settings.cacheInputLimit ?? previous.cacheInputLimit : settings.cacheInputLimit, authorNote: settings.authorNote ?? previous.authorNote, connectionId,
         lorebookId: settings.lorebookId === undefined ? previous.lorebookId ?? null : settings.lorebookId,
         contextPresetId: settings.contextPresetId === undefined ? previous.contextPresetId ?? null : settings.contextPresetId }, memoryImpactToken);
       this.bumpAffected('connections', connectionId, groupId);
@@ -1596,9 +1716,9 @@ export class Store {
       eq(schema.generations.status, 'succeeded'),
     )).get());
   }
-  saveComposerDraft(chatId: string, input: ComposerDraftSave) {
+  saveComposerDraft(chatId: string, input: ComposerDraftSave, mode: 'autosave' | 'replace' = 'autosave') {
     const dismiss = input.dismissSuggestionId;
-    if (!dismiss) return { ...this.drafts.save(chatId, input), suggestionDismissed: false };
+    if (!dismiss) return { ...this.drafts.save(chatId, input, mode), suggestionDismissed: false };
     return this.sqlite.transaction(() => {
       const result = this.drafts.save(chatId, input);
       if (!sameComposerEdit(result.draft.edit, input.edit) || result.draft.text !== input.text) {
@@ -1607,7 +1727,9 @@ export class Store {
       return { ...result, suggestionDismissed: this.dismissSuggestion(chatId, dismiss) };
     })();
   }
-  begin(expected: number, requestId: string, text?: string, chatId = 'main', draft?: ComposerDraftReference, dismissSuggestionId?: string): { id: string; fresh: boolean } {
+  begin(expected: number, requestId: string, text?: string, chatId = 'main', draft?: ComposerDraftReference, dismissSuggestionId?: string): {
+    id: string; fresh: boolean; preparation?: { id: string; sourceRevision: number };
+  } {
     if (text === undefined) return this.beginResponse(expected, requestId, chatId, { kind: 'retry' });
     const input = trimBoundaryNewlines(text);
     if (!input.trim()) throw new AppError(400, 'blank_input', message("errors.write_a_turn_before_sending_it"));
@@ -1627,7 +1749,8 @@ export class Store {
         if (existing.command !== command || existing.chatId !== chatId) throw new AppError(409, 'request_id_conflict', message("errors.that_request_identity_was_already_used_for_a"));
         return { id: existing.id, fresh: false };
       }
-      this.checkRevision(expected, chatId); this.ensureIdle(chatId);
+      this.checkRevision(expected, chatId);
+      const preparation = this.checkOperationOwner(chatId, input.kind === 'submit');
       const snapshot = this.engineSnapshot(chatId);
       if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.save_a_connection_before_sending_a_turn"));
       const prompt = input.kind === 'impersonate' ? impersonationView(snapshot, input.draft).sources.prompt : snapshot.sources.prompt;
@@ -1662,16 +1785,19 @@ export class Store {
         turnId = turn.id;
       }
       const id = randomUUID(), now = new Date().toISOString();
-      this.db.insert(schema.generations).values({ id, chatId, requestId, command, turnId, suggestionSession: input.kind === 'impersonate' ? input.sessionId : null, status: 'running', sourceRevision: this.bumpRevision(chatId), request: null, partialText: '', error: null, createdAt: now, updatedAt: now }).run();
+      const sourceRevision = this.bumpRevision(chatId);
+      this.db.insert(schema.generations).values({ id, chatId, requestId, command, turnId, suggestionSession: input.kind === 'impersonate' ? input.sessionId : null, status: 'running', sourceRevision, request: null, partialText: '', error: null, createdAt: now, updatedAt: now }).run();
+      if (preparation) this.contexts.attachToSend(preparation, id, sourceRevision);
       if (input.kind === 'impersonate') {
         this.sqlite.prepare(`INSERT INTO composer_suggestion_sessions (chat_id, generation_id) VALUES (?, ?)
           ON CONFLICT(chat_id) DO UPDATE SET generation_id = excluded.generation_id`).run(chatId, id);
       }
       if (input.kind === 'submit') {
+        if (turn) this.regenerationDrafts.resetTarget(chatId);
         if (input.draft) this.drafts.submitted(chatId, input.draft);
         if (input.dismissSuggestionId) this.dismissSuggestion(chatId, input.dismissSuggestionId);
       }
-      return { id, fresh: true };
+      return { id, fresh: true, ...(preparation ? { preparation: { id: preparation.id, sourceRevision } } : {}) };
     })();
   }
   generation(id: string) { return this.db.select().from(schema.generations).where(eq(schema.generations.id, id)).get(); }
@@ -1753,6 +1879,61 @@ export class Store {
       .where(and(eq(schema.turns.chatId, chatId), sql`${schema.turns.pinned} = 1`)).get()?.count ?? 0;
   }
 
+  // An unselected manual reply reserves its own memory source without changing
+  // the active message revision. Never reuse that source for different text.
+  private nextReplyRevision(turn: { id: string; assistantRevision: number }) {
+    const highest = this.db.select({ value: sql<number | null>`max(${schema.responseVariants.sourceRevision})` })
+      .from(schema.responseVariants).where(eq(schema.responseVariants.turnId, turn.id)).get();
+    return Math.max(turn.assistantRevision, highest?.value ?? 0) + 1;
+  }
+
+  private appendVariant(turn: { id: string; assistantRevision: number }, variant: Omit<ResponseVariant, 'sourceRevision'>, select: boolean) {
+    const revision = this.nextReplyRevision(turn);
+    const equivalent = this.db.select({ sourceRevision: schema.responseVariants.sourceRevision })
+      .from(schema.responseVariants).where(and(eq(schema.responseVariants.turnId, turn.id), eq(schema.responseVariants.text, variant.text))).get();
+    this.db.insert(schema.responseVariants).values({ ...variant, turnId: turn.id, sourceRevision: equivalent?.sourceRevision ?? revision }).run();
+    if (select) this.db.update(schema.turns).set({ messageAt: new Date().toISOString(), assistantText: variant.text,
+      assistantRevision: revision, complete: true, selectedVariantId: variant.id }).where(eq(schema.turns.id, turn.id)).run();
+  }
+
+  writeManual(chatId: string, input: ManualCommand) {
+    const command = 'manual:' + createHash('sha256').update(JSON.stringify([chatId, input])).digest('hex');
+    return this.sqlite.transaction(() => {
+      const receipt = this.branchReceipt(input.requestId, command);
+      if (receipt) return manualResultSchema.parse(JSON.parse(receipt));
+      this.checkRevision(input.revision, chatId);
+      this.checkBranchIdle(chatId);
+      let turn: { id: string; assistantRevision: number };
+      if ('turnId' in input) {
+        const target = this.db.select().from(schema.turns).where(and(eq(schema.turns.chatId, chatId), eq(schema.turns.id, input.turnId))).get();
+        if (!target?.complete) throw new AppError(409, 'variant_unavailable', message('manual.completed_required'));
+        turn = target;
+        if (input.select) this.resetLoreEpoch(chatId);
+      } else {
+        const latest = this.db.select().from(schema.turns).where(eq(schema.turns.chatId, chatId)).orderBy(desc(schema.turns.position)).get();
+        if ('pendingTurnId' in input) {
+          if (!latest || latest.complete || latest.id !== input.pendingTurnId) {
+            throw new AppError(409, 'no_pending_turn', message('errors.there_is_no_pending_turn_to_retry'));
+          }
+          turn = latest;
+        } else {
+          if (latest && !latest.complete) throw new AppError(409, 'pending_turn', message('errors.resolve_or_delete_the_pending_turn_before_submitting'));
+          if (latest) this.regenerationDrafts.resetTarget(chatId);
+          const id = this.insertTurn(chatId, (latest?.position ?? 0) + 1,
+            { user: trimBoundaryNewlines(input.user ?? ''), assistant: '', complete: false });
+          turn = { id, assistantRevision: 0 };
+        }
+      }
+      const variantId = manualVariantId(randomUUID());
+      const selected = 'select' in input ? input.select : true;
+      const text = trimBoundaryNewlines('text' in input ? input.text : input.assistant);
+      this.appendVariant(turn, { id: variantId, text, generationId: null, createdAt: new Date().toISOString() }, selected);
+      const result = { revision: this.bumpRevision(chatId), turnId: turn.id, variantId, selected };
+      this.sqlite.prepare('INSERT INTO branch_commands VALUES (?, ?, ?)').run(input.requestId, command, JSON.stringify(result));
+      return result;
+    })();
+  }
+
   selectVariant(expected: number, turnId: string, variantId: string, chatId: string) {
     this.sqlite.transaction(() => {
       this.checkRevision(expected, chatId);
@@ -1779,6 +1960,19 @@ export class Store {
   }
   connectionApiKey(id: string): string {
     return this.connectionCredential(id).apiKey ?? '';
+  }
+  keyForGeneration(id: string, request: RequestPreview): string {
+    if (!request.chatgptAccountId) return this.keyForProviderRequest(id, request.endpoint, 'chat/completions');
+    // OAuth authorization is resolved only at dispatch and never stored in SQLite.
+    const { settings } = this.connectionCredential(id);
+    if (settings.chatgptAccountId !== request.chatgptAccountId || settings.model !== request.body.model) {
+      throw new AppError(409, 'connection_changed', message('chatgpt.invalid_settings'));
+    }
+    const effort = request.body.reasoning_effort;
+    if (effort && !chatGPTReasoningEfforts(settings.model, settings.reasoningReport?.efforts).includes(effort)) {
+      throw new AppError(409, 'invalid_connection', message('chatgpt.reasoning_unsupported'));
+    }
+    return '';
   }
   keyForProviderRequest(id: string, url: string, resource: ProviderResource): string {
     const { settings, apiKey } = this.connectionCredential(id);
@@ -1840,17 +2034,19 @@ export class Store {
           }
         } else if (generation.request?.lore) this.commitLoreState(generation.chatId, generation.request.lore);
         const variantId = turn.selectedVariantId ? randomUUID() : `original-${turn.id}`;
-        const equivalent = this.db.select({ sourceRevision: schema.responseVariants.sourceRevision })
-          .from(schema.responseVariants).where(and(eq(schema.responseVariants.turnId, turn.id), eq(schema.responseVariants.text, reply))).get();
-        this.db.insert(schema.responseVariants).values({ id: variantId, turnId: turn.id, text: reply, sourceRevision: equivalent?.sourceRevision ?? turn.assistantRevision + 1, generationId: id, createdAt: generation.createdAt }).run();
-        this.db.update(schema.turns).set({ messageAt: new Date().toISOString(), assistantText: reply, assistantRevision: turn.assistantRevision + 1, complete: true, selectedVariantId: variantId }).where(eq(schema.turns.id, turn.id)).run();
+        this.appendVariant(turn, { id: variantId, text: reply, generationId: id, createdAt: generation.createdAt }, true);
+        if (generation.continuationVariantId !== null) {
+          this.turnPictures.copyContinuation(turn.id, generation.continuationVariantId, variantId, reply);
+        }
       }
       const discardOutput = status === 'cancelled' && (continuation || generation.turnId === null);
       this.db.update(schema.generations).set({
         status, partialText: discardOutput ? '' : text,
         ...(discardOutput && generation.request ? { request: { ...generation.request, response: undefined } } : {}),
         reasoningText: discardOutput ? '' : (reasoningText ?? generation.reasoningText),
-        error: outcome.error, errorMessage: outcome.errorMessage ?? null, usage, updatedAt: new Date().toISOString(),
+        // Cancellation can discard unfinished prose while the provider's usage remains final.
+        usage: usage ?? generation.usage,
+        error: outcome.error, errorMessage: outcome.errorMessage ?? null, updatedAt: new Date().toISOString(),
       }).where(eq(schema.generations.id, id)).run();
       if (status === 'cancelled' && generation.suggestionSession !== null && !this.hasSavedSuggestion(generation.chatId, generation.suggestionSession)) {
         this.dismissSuggestion(generation.chatId, id);
@@ -1871,8 +2067,7 @@ export class Store {
       this.contexts.recover();
     })();
   }
-  editPart(expected: number, turnId: string, part: 'user' | 'assistant', text: string, chatId = 'main', partRevision?: number) {
-    text = trimBoundaryNewlines(text);
+  editPart(expected: number, turnId: string, part: 'user' | 'assistant', submitted: string | { appendPictures: string[] }, chatId = 'main', partRevision?: number) {
     return this.sqlite.transaction(() => {
       // Older clients still supply only the branch revision. A message revision
       // protects this message independently of settings and the rest of the chat.
@@ -1884,10 +2079,24 @@ export class Store {
         throw new AppError(409, 'turn_edit_conflict', message('errors.turn_edit_conflict'));
       }
       if (part === 'assistant' && !turn.complete) throw new AppError(409, 'pending_response', message("errors.a_pending_response_cannot_be_completed_by_editing"));
-      this.db.update(schema.turns).set(part === 'user' ? { userText: text, userRevision: turn.userRevision + 1 } : { assistantText: text, assistantRevision: turn.assistantRevision + 1 }).where(eq(schema.turns.id, turnId)).run();
-      if (part === 'assistant' && turn.selectedVariantId) this.db.update(schema.responseVariants).set({ text, sourceRevision: turn.assistantRevision + 1 }).where(eq(schema.responseVariants.id, turn.selectedVariantId)).run();
+      const original = part === 'assistant' ? turn.assistantText : turn.userText;
+      // Imported turns can already have boundary lines. Appending a picture preserves them.
+      const text = typeof submitted !== 'string' ? appendTurnPictures(original, submitted.appendPictures)
+        : submitted === original ? original : trimBoundaryNewlines(submitted);
+      const currentRevision = part === 'user' ? turn.userRevision : turn.assistantRevision;
+      if (text === original) return { revision: this.chat(chatId).revision, partRevision: currentRevision, text, original, position: turn.position };
+      if (typeof submitted === 'string') {
+        this.turnPictures.reconcile(turn.id, part === 'user' ? null : turn.selectedVariantId, original, text);
+      }
+      const revision = part === 'user' ? turn.userRevision + 1 : this.nextReplyRevision(turn);
+      if (part === 'user') {
+        this.db.update(schema.turns).set({ userText: text, userRevision: revision }).where(eq(schema.turns.id, turnId)).run();
+      } else {
+        this.db.update(schema.turns).set({ assistantText: text, assistantRevision: revision }).where(eq(schema.turns.id, turnId)).run();
+        if (turn.selectedVariantId) this.db.update(schema.responseVariants).set({ text, sourceRevision: revision }).where(eq(schema.responseVariants.id, turn.selectedVariantId)).run();
+      }
       this.resetLoreEpoch(chatId);
-      return { revision: this.bumpRevision(chatId), text, original: part === 'assistant' ? turn.assistantText : turn.userText, position: turn.position };
+      return { revision: this.bumpRevision(chatId), partRevision: revision, text, original, position: turn.position };
     })();
   }
   private turnDeletionMemoryReview(turnId: string, chatId: string) {
@@ -1909,7 +2118,7 @@ export class Store {
         branches.push(this.layoutReview(chat, before, shortenedMemoryLayout(before, turns, minTail)));
       }
     }
-    return this.describeMemoryImpact(branches, ['delete-turn', chatId, turnId]);
+    return { ...this.describeMemoryImpact(branches, ['delete-turn', chatId, turnId]), deletingLatest: turn.id === latest?.id };
   }
   turnDeletionMemoryImpact(expected: number, turnId: string, chatId = 'main') {
     return this.sqlite.transaction(() => {
@@ -1923,8 +2132,10 @@ export class Store {
       const review = this.turnDeletionMemoryReview(turnId, chatId);
       assertMemoryImpact(review.impact, memoryImpactToken);
       this.applyMemoryLayoutReviews(review.branches);
+      if (review.deletingLatest) this.regenerationDrafts.resetTarget(chatId);
       this.sqlite.prepare('DELETE FROM lore_operations WHERE chat_id = ? AND operation_id IN (SELECT id FROM generations WHERE chat_id = ? AND turn_id = ?)').run(chatId, chatId, turnId);
       if (!this.db.delete(schema.turns).where(and(eq(schema.turns.id, turnId), eq(schema.turns.chatId, chatId))).run().changes) throw new AppError(404, 'turn_not_found', message("errors.turn_not_found"));
+      this.pictures.cleanup();
       this.resetLoreEpoch(chatId);
       this.bumpRevision(chatId);
     })();

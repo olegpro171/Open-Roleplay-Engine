@@ -1,3 +1,4 @@
+import { restoreSchema28Indexes } from '../src/persistence/legacy-indexes.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,7 +63,8 @@ function fixture() {
     await coordinator.shutdown(); store.close();
     if (legacyVersion) {
       const legacy = new Database(path);
-      legacy.exec('ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text');
+      restoreSchema28Indexes(legacy);
+      legacy.exec('DROP TABLE regeneration_drafts; DROP TABLE cache_resets; DROP TABLE cache_events; ALTER TABLE context_steps DROP COLUMN reasoning_text; ALTER TABLE guidance_operations DROP COLUMN reasoning_text');
       if (legacyVersion === 21) legacy.exec('DROP TABLE builtin_presets; DROP TABLE guidance_versions; DROP TABLE guidance_operations');
       else if (legacyVersion === 23) legacy.exec('ALTER TABLE guidance_operations DROP COLUMN notice_dismissed');
       legacy.pragma(`user_version=${legacyVersion}`);
@@ -82,6 +84,9 @@ test('includes saved Automatic guidance requests in the branch request history',
   const edit = f.input('A changed answer');
   f.start(edit);
   await f.settle('updated');
+  expect(f.store.sqlite.prepare('SELECT kind,attempt_id,finished FROM cache_events').all()).toEqual([
+    { kind: 'guidance', attempt_id: edit.requestId, finished: expect.any(Number) },
+  ]);
   const history = () => f.store.requestHistory('main', { page: 1, limit: 10 });
   expect(history().items).toMatchObject([{ id: `guidance:${edit.requestId}`, kind: 'guidance',
     status: 'succeeded', createdAt: expect.any(String), usage: { totalTokens: 32 } }]);
@@ -178,6 +183,87 @@ test('skips learning for an individual edit and keeps the revision and request i
   expect(JSON.parse(f.calls[0].body.messages[1].content)).toEqual({
     before: 'The fog settles.', after: 'The fog thins.', guide: 'Keep the fog.',
   });
+});
+
+test.each([
+  ['assistant', undefined], ['user', true],
+] as const)('replays a saved %s edit without a guidance operation after restart', async (part, skip) => {
+  const f = fixture();
+  if (skip) f.setLearning(true);
+  const edit = { ...f.input('The fog thins.', skip), partRevision: f.store.readTurns('main')[0][part].revision };
+  f.start(edit, part);
+  expect(f.store.readTurns('main')[0][part].text).toBe(edit.text);
+  await f.reopen();
+  // Simulate another device updating the same message before acknowledgement recovery.
+  f.setLearning(true);
+  f.start(f.input('A new line.', true), part);
+  const saved = f.store.snapshot();
+  expect(f.start(edit, part)).toEqual({ revision: saved.revision });
+  expect(() => f.start({ ...edit, text: 'Another change.' }, part)).toThrow(expect.objectContaining({ code: 'request_id_conflict' }));
+  expect(() => f.start({ ...edit, requestId: randomUUID() }, part)).toThrow(expect.objectContaining({ code: 'turn_edit_conflict' }));
+  expect(f.store.snapshot()).toEqual(saved);
+  expect(f.store.guidance.outcome('main')).toBeUndefined();
+  expect(f.calls).toHaveLength(0);
+});
+
+test('rolls back the edit when its receipt cannot be saved', () => {
+  const f = fixture();
+  const before = f.store.snapshot();
+  const command = f.input('A changed answer.');
+  f.store.sqlite.exec("CREATE TEMP TRIGGER fail_receipt BEFORE INSERT ON branch_commands BEGIN SELECT RAISE(ABORT, 'synthetic'); END");
+  expect(() => f.start(command)).toThrow('synthetic');
+  expect(f.store.snapshot()).toEqual(before);
+  f.store.sqlite.exec('DROP TRIGGER fail_receipt');
+  f.start(command);
+  expect(f.store.readTurns('main')[0].assistant.text).toBe(command.text);
+  expect(f.calls).toHaveLength(0);
+});
+
+test('keeps edit text out of receipts and rejects reuse of the identity for manual writing', () => {
+  const f = fixture();
+  const edit = f.input('The private handwritten correction.');
+  f.start(edit);
+  const receipt = f.store.sqlite.prepare('SELECT command,result FROM branch_commands WHERE id=?').get(edit.requestId);
+  expect(receipt).toBeDefined();
+  expect(JSON.stringify(receipt)).not.toContain(edit.text);
+  const manual = { revision: f.revision(), requestId: edit.requestId, assistant: 'Next scene.' };
+  expect(() => f.store.writeManual('main', manual)).toThrow(expect.objectContaining({ code: 'request_id_conflict' }));
+  const saved = f.store.writeManual('main', { ...manual, requestId: randomUUID() });
+  expect(f.start(edit)).toEqual({ revision: saved.revision });
+  expect(f.store.readTurns('main').at(-1)?.assistant.text).toBe(manual.assistant);
+});
+
+test('keeps the exact boundary lines of an untouched imported turn', () => {
+  const f = fixture();
+  const chat = f.store.createChat({ title: 'Old chapters', targetInputTokens: 2_000,
+    connectionId: 'main', promptId: 'default', contextPresetId: null, characterId: null, personaId: null });
+  seedTranscript(f.store, f.store.chatHeader(chat).revision, chat, [
+    { user: '\r\nI knock.\r\n', assistant: '\n  The door opens.\n\n', complete: true },
+  ]);
+  f.setLearning(true, chat);
+  const before = f.store.snapshot(chat);
+  const turn = before.turns[0];
+  for (const part of ['assistant', 'user'] as const) {
+    const saved = f.coordinator.guidance.editTurn(chat, turn.id, part, {
+      revision: before.revision, requestId: randomUUID(), text: turn[part].text,
+    });
+    expect(saved.revision).toBe(before.revision);
+  }
+  expect(f.store.snapshot(chat)).toEqual(before);
+  expect(f.calls).toHaveLength(0);
+});
+
+test('an unchanged edit still requires an idle branch, a current revision and an editable part', () => {
+  const f = fixture();
+  const same = f.input(f.store.readTurns('main')[0].assistant.text);
+  const generation = f.store.begin(f.revision(), randomUUID(), 'I wait.');
+  expect(() => f.start(same)).toThrow(expect.objectContaining({ code: 'revision_conflict' }));
+  expect(() => f.start({ ...same, revision: f.revision() })).toThrow(expect.objectContaining({ code: 'generation_running' }));
+  f.store.finish(generation.id, 'cancelled', '');
+  const pending = f.store.readTurns('main').at(-1)!;
+  expect(() => f.coordinator.guidance.editTurn('main', pending.id, 'assistant', f.input('')))
+    .toThrow(expect.objectContaining({ code: 'pending_response' }));
+  expect(f.calls).toHaveLength(0);
 });
 
 test('uses the specific message revision and still guards against active generation and response switches', () => {

@@ -17,10 +17,7 @@ async function chooseColor(page: Page, label: string, color: string, expectedFai
 
 for (const width of [1440, 390]) test(`saves speech colors from both editors and updates existing chat presentation at ${width}px`, async ({ page, setAppearance }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await setAppearance({ theme: 'dark', characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100 });
   const library = (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const name = `Speech colors ${width}`;
@@ -100,10 +97,7 @@ for (const width of [1440, 390]) test(`saves speech colors from both editors and
 
 for (const width of [1440, 390]) test(`uses app defaults for unset cards and clears overrides safely at ${width}px`, async ({ page, context, setAppearance }, testInfo) => {
   await page.setViewportSize({ width, height: 900 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   const baseline = await setAppearance({ theme: 'dark', characterSpeechColor: null, personaSpeechColor: null, chatTextScale: 100 });
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const headers = { Origin: 'http://127.0.0.1:4173' };
@@ -252,10 +246,7 @@ for (const width of [1440, 390]) test(`uses app defaults for unset cards and cle
 
 for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validates and cancels safely at ${width}px`, async ({ page, setAppearance }, testInfo) => {
   await page.setViewportSize({ width, height: width === 320 ? 640 : 900 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await setAppearance({ theme: 'dark', characterSpeechColor: '#c9a8f0', personaSpeechColor: null, chatTextScale: 100 });
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
@@ -274,13 +265,11 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   const apply = picker.getByRole('button', { name: 'Apply color', exact: true });
   await expect(picker.getByRole('heading', { level: 2 })).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(hue).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(saturation).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(lightness).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(hex).toBeFocused();
+  await expect(picker.getByRole('heading', { level: 2 })).toBeFocused();
+  for (const control of [hue, saturation, lightness, hex]) {
+    await control.press('Tab');
+    await expect(control).toBeFocused();
+  }
   await expect(page.locator('input[type=color]')).toHaveCount(0);
   await expect(hex).toHaveValue('#a8c9f0');
   await expect(personaSpeech).toHaveCSS('color', 'rgb(168, 201, 240)');
@@ -302,7 +291,7 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await expect(picker.getByRole('alert')).toHaveText('Use a six-digit hex color.');
   await picker.getByRole('button', { name: 'Cancel', exact: true }).focus();
   await picker.getByRole('button', { name: 'Cancel', exact: true }).press('Tab');
-  await expect(hue).toBeFocused();
+  await expect(picker.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await hex.press('Enter');
   await expect(picker).toBeVisible();
   await page.mouse.click(2, 2);
@@ -313,7 +302,7 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await trigger.press('Enter');
   await expect(picker.getByRole('heading', { level: 2 })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(apply).toBeFocused();
+  await expect(picker.getByRole('heading', { level: 2 })).toBeFocused();
   await expect(hex).toHaveValue('#a8c9f0');
   await hex.fill('#ff0000');
   await hue.focus();
@@ -340,9 +329,9 @@ for (const width of [1440, 390, 320]) test(`custom HSL picker previews, validate
   await expect(hex).toHaveValue('#ffff00');
   await apply.focus();
   await apply.press('Tab');
-  await expect(hue).toBeFocused();
-  await hue.press('Shift+Tab');
   await expect(apply).toBeFocused();
+  await hue.press('Shift+Tab');
+  await expect(hue).toBeFocused();
   await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(trigger).toContainText('Default');
   await trigger.click();

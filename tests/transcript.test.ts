@@ -3,6 +3,7 @@ import { seedTranscript } from './support/transcript-fixture.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { StoryReader } from '../src/persistence/story-reader.js';
+import { generations } from '../src/persistence/schema.js';
 import { transcriptQuerySchema, type StorySnapshot } from '../src/shared/transcript.js';
 import { sourceOf } from '../src/core/context.js';
 import { newLorebook, newLoreEntry } from '../src/shared/lorebook.js';
@@ -56,6 +57,37 @@ it('reads bounded whole-turn windows without loading a full engine snapshot or c
   fullRead.mockRestore();
   engineRead.mockRestore();
   expect(f.store.snapshot()).toEqual(before);
+});
+
+it('looks up generations by visible turns while keeping the latest attempt branch-wide', async () => {
+  const f = await fixture(32);
+  const turns = f.store.readTurns('main');
+  const attempt = (id: string, turnId: string, chatId = 'main') => f.store.db.insert(generations).values({
+    id, chatId, turnId, requestId: randomUUID(), command: '{}', sourceRevision: 0, status: 'failed',
+    partialText: id, createdAt: '', updatedAt: '',
+  }).run();
+  attempt('first', turns[0].id);
+  attempt('retry', turns[0].id);
+  attempt('second', turns[1].id);
+  attempt('latest', turns.at(-1)!.id);
+  const other = f.store.createChat({ title: 'Other story', targetInputTokens: 32_000,
+    connectionId: null, promptId: 'default', characterId: null, personaId: null });
+  // SQLite enforces both foreign keys independently. Keep the branch guard on a mismatched record.
+  attempt('other', turns[0].id, other);
+
+  const prepared = vi.spyOn(f.store.sqlite, 'prepare');
+  const story = f.read({ anchor: turns[0].id });
+  const queries = prepared.mock.calls.map(([query]) => query);
+  prepared.mockRestore();
+  expect(story.page.generations.map(g => g.id)).toEqual(['second', 'retry', 'first']);
+  expect(story.latestGeneration?.id).toBe('latest');
+  expect(f.read().page.generations.map(g => g.id)).toEqual(['latest']);
+
+  // The right page can still be produced by visiting every generation on the branch.
+  const plans = queries.filter(query => /from "generations"/i.test(query)).flatMap(query =>
+    f.store.sqlite.prepare<unknown[], { detail: string }>(`EXPLAIN QUERY PLAN ${query}`)
+      .all(...Array(query.split('?').length - 1).fill(null)).map(row => row.detail));
+  expect(plans).toContainEqual(expect.stringMatching(/SEARCH generations .*\bturn_id=\?/));
 });
 
 it('includes the branch draft in a requested Story window only when its saved revision differs', async () => {

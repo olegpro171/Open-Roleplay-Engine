@@ -50,7 +50,7 @@ for (const width of [1440, 390]) {
       await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1);
       const fieldTop = await composer.evaluate(node => node.getBoundingClientRect().top);
       expect(await lastActions.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(fieldTop);
-      await lastActions.click({ trial: true });
+      await lastActions.click({ trial: true, scroll: 'none' });
     };
     await expectLastActionsClear();
 
@@ -59,8 +59,17 @@ for (const width of [1440, 390]) {
     expect(await draft.evaluate(node => node.clientHeight)).toBeGreaterThan(initialFieldHeight + 100);
     await expectLastActionsClear();
 
+    // Replacing a selection can briefly empty a native auto-sizing field, even
+    // when the replacement takes up the same number of lines.
+    await draft.fill('I listen at the pier.\n'.repeat(10));
+    await expectLastActionsClear();
+
     const end = await scrollTop();
     await transcript.hover();
+    await page.mouse.wheel(0, -16);
+    await expect.poll(scrollTop).toBeCloseTo(end - 16, 0);
+    await draft.fill('I step onto the ferry.\n'.repeat(10));
+    expect(await scrollTop()).toBeCloseTo(end - 16, 0);
     await page.mouse.wheel(0, -400);
     await expect.poll(scrollTop).toBeLessThan(end - 300);
     const readingTop = await scrollTop();

@@ -44,8 +44,6 @@ test('chat activity shows elapsed time, yesterday, and the exact date at their b
   await page.clock.install({ time: new Date(now - minute) });
   await page.clock.pauseAt(new Date(now));
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const card = (title: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
   const activity = (title: string) => card(title).locator('time');
   await navigateWorkspace(page, 'Libraries');

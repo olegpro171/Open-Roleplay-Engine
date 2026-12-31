@@ -7,10 +7,7 @@ import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
 async function setup(page: Page, targetInputTokens = 20_000) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const post = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -118,7 +115,7 @@ for (const width of [1440, 390]) test(`next request updates automatically and re
   await expect(page.getByRole('tabpanel', { name: 'Messages', exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('next-request.png') });
   await budgetWarning.getByRole('button', { name: 'Inspect memory', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Inspect memory', exact: true })).toBeVisible();
 });
 
 for (const width of [1440, 390]) test(`long edits scroll inside the composer with both actions in reach at ${width}px`, async ({ page }) => {
@@ -149,14 +146,17 @@ test('individual timeline turns have immediate hints and the context shortcut op
   const preset = snapshot.context.preset;
   if (!preset) throw new Error('Expected the saved memory preset');
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.getByRole('button', { name: 'Edit memory preset', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`context-preset-shortcut-${width}.png`) });
   }
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await page.locator('.turn-tick').first().hover();
   await expect(page.getByRole('tooltip')).toContainText('Turn 1');
   await page.screenshot({ path: test.info().outputPath('memory-tooltip.png') });
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByLabel('Input target', { exact: true }).fill('21000');
   await expect(page.getByRole('button', { name: 'Edit memory preset', exact: true })).toBeDisabled();
   await page.getByLabel('Input target', { exact: true }).fill(String(snapshot.settings.targetInputTokens));
@@ -175,7 +175,7 @@ test.describe('iPhone turn editing', () => {
   test('touch scrolling a long edit leaves its controls in reach', async ({ page }) => {
     await setup(page);
     await page.getByRole('button', { name: 'Edit response', exact: true }).click();
-    const scroller = page.locator('.composer-scrollport').filter({ has: page.getByLabel('Edit assistant text') });
+    const scroller = page.getByLabel('Edit assistant text');
     await scroller.evaluate(node => { node.scrollTop = 0; });
     const bounds = await scroller.boundingBox();
     if (!bounds) throw new Error('Edit field must be visible');

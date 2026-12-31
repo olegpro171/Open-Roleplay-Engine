@@ -15,8 +15,6 @@ for (const width of [1440, 390]) {
     test.setTimeout(60_000);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
 
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
 
@@ -111,6 +109,7 @@ for (const width of [1440, 390]) {
         await expect(page.getByRole('listbox', { name: label, exact: true }).getByRole('option')).toHaveText(expected);
         await trigger.press('Escape');
       };
+      await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
       await checkOptions('Memory preset', ['No memory preset', ...fixtures[1].order]);
       await navigateWorkspace(page, 'Libraries');
       await selectLibraryCategory(page, 'Memory presets');

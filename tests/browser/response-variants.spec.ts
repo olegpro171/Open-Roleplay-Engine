@@ -9,10 +9,8 @@ import { createCompactPrompt } from './compact-prompt';
 
 test('switches response versions with arrows and a textbox, restores summarized variants and survives reload on desktop and phone', async ({ page, browser, request, setAppearance }, testInfo) => {
   test.setTimeout(60000);
-  const session = await request.get('/api/session').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await setAppearance({ theme: 'dark' });
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
@@ -81,7 +79,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await version.press('Enter');
   await expect.poll(async () => (await state()).turns[0].assistant.variantId).toBe(generated.turns[0].assistant.variantId);
   await expect(version).toHaveValue('2');
-  await version.fill('1'); await version.press('Tab');
+  await version.fill('1'); await version.blur();
   await expect.poll(async () => (await state()).turns[0].assistant.variantId).toBe(originalId);
   await expect(version).toHaveValue('1');
   const unchangedRevision = (await state()).revision;
@@ -139,7 +137,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   await page.getByLabel('Your next turn').fill('Unsent draft stays here');
   await page.getByRole('button', { name: 'Regenerate…', exact: true }).click();
   await page.getByRole('dialog', { name: 'Regenerate', exact: true }).getByRole('button', { name: 'Regenerate', exact: true }).click();
-  await expect(turn.locator('.part.assistant .prose')).toHaveText('Connecting…');
+  await expect(turn.locator('.part.assistant .prose')).toHaveText('Processing…');
   await expect(page.getByLabel('Regeneration preview')).toHaveCount(0);
   await expect(turn.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
   await expect(turn.getByRole('button', { name: 'Regenerate…', exact: true })).toHaveCount(0);
@@ -173,8 +171,6 @@ test('switches response versions with arrows and a textbox, restores summarized 
   try {
     const phone = await phoneContext.newPage();
     await phone.goto('/');
-    await phone.getByLabel('Owner password').fill('browser-synthetic-password');
-    await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
     await navigateWorkspace(phone, 'Libraries');
     await selectLibraryCategory(phone, 'Chats');
     await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Variant proof', exact: true }) }).tap();
@@ -182,7 +178,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
     await phone.getByRole('dialog', { name: 'Regenerate', exact: true }).getByRole('button', { name: 'Regenerate', exact: true }).tap();
     const stop = phone.getByRole('button', { name: 'Cancel', exact: true });
     await expect(stop).toBeEnabled();
-    await expect(phone.getByText('Connecting…', { exact: true })).toBeVisible();
+    await expect(phone.getByText('Processing…', { exact: true })).toBeVisible();
     // Chromium clears touch hover here; retain it explicitly to model sticky-hover phone browsers.
     await stop.hover();
     await expect(stop).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -201,7 +197,7 @@ test('switches response versions with arrows and a textbox, restores summarized 
   const callsBeforeSuccess = await request.get('/__test/requests').then(response => response.json()).then(calls => calls.length);
   await page.getByRole('button', { name: 'Regenerate…', exact: true }).click();
   await page.getByRole('dialog', { name: 'Regenerate', exact: true }).getByRole('button', { name: 'Regenerate', exact: true }).click();
-  await expect(turn.locator('.part.assistant .prose')).toHaveText('Connecting…');
+  await expect(turn.locator('.part.assistant .prose')).toHaveText('Processing…');
   await expect.poll(() => request.get('/__test/requests').then(response => response.json()).then(calls => calls.length)).toBe(callsBeforeSuccess + 1);
   await request.post('/__test/finish', { data: {} });
   await expect(turn.locator('.part.assistant .prose')).toHaveText('The lantern');

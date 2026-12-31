@@ -23,9 +23,9 @@ export class GuidanceCoordinator {
   private stopping = false;
   constructor(private store: Store, private provider: Provider, private changed: (chat: string) => void) {}
   hasActiveWork() { return this.active.size > 0; }
-  editTurn(chat: string, turn: string, part: EditedPart, command: TurnEditCommand) {
+  editTurn(chat: string, turn: string, part: EditedPart, command: TurnEditCommand, allowLearning = true, allowDelete = true) {
     if (this.stopping) throw new AppError(503, 'server_stopping', message('errors.the_server_is_stopping_retry_after_it_restarts'));
-    const result = this.store.guidance.editTurn(chat, turn, part, command);
+    const result = this.store.guidance.editTurn(chat, turn, part, command, allowLearning, allowDelete);
     if (result?.learning) {
       const controller = new AbortController();
       const id = command.requestId;
@@ -55,8 +55,8 @@ export class GuidanceCoordinator {
         budget: { ...measurement, targetInputTokens, contextWindow: connection.contextWindow, reservedOutputTokens: connection.maxOutputTokens } };
       if (measurement.inputTokens > targetInputTokens) throw new Error('Input exceeds capacity');
       this.store.guidance.recordRequest(chat,id,request);
-      const { text, completion } = await stream.read(this.provider, request, this.store.keyForProviderRequest(settings.connectionId ?? 'main', request.endpoint, 'chat/completions'), signal,
-        attemptRecorder(this.store.sqlite, 'guidance', chat, id));
+      const { text, completion } = await stream.read(this.provider, request, this.store.keyForGeneration(settings.connectionId ?? 'main', request), signal,
+        attemptRecorder(this.store.sqlite, 'guidance', chat, id, { connectionId: settings.connectionId ?? 'main', kind: 'guidance', request }));
       if (signal.aborted) return;
       usage = completion?.usage;
       if (completion?.finishReason !== 'stop') throw new AppError(502, 'incomplete_stream', message(completion?.finishReason === 'length' ? 'inspector.guidance_length' : 'errors.the_model_stream_ended_without_a_completed_response'));

@@ -1,3 +1,5 @@
+import { restoreSchema28Indexes } from '../src/persistence/legacy-indexes.js';
+import { restoreLegacyPictureSchema as restoreSchema30Pictures } from '../src/persistence/legacy-pictures.js';
 import { attemptRecorder } from '../src/persistence/request-history.js';
 import { openStoryStore, createStoryApp } from './support/story-fixture.js';
 import { seedTranscript } from './support/transcript-fixture.js';
@@ -21,6 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { BackupService } from '../src/server/backups.js';
 import { unprotectBytes } from '../src/server/protected-files.js';
 import { BackupStore, datasetEpoch } from '../src/persistence/backup-store.js';
+import { cacheStatistics, resetCacheStatistics } from '../src/persistence/cache-statistics.js';
 import { backupLimits, type BackupReview, type ReportBackupProgress } from '../src/shared/backups.js';
 import { defaultPrompt } from '../src/shared/library.js';
 import { sourceOf } from '../src/core/context.js';
@@ -42,6 +45,36 @@ beforeEach(() => { directory = mkdtempSync(join(tmpdir(),'ore-backup-test-')); }
 afterEach(() => { for (const value of services.splice(0)) value.close(); for (const value of stores.splice(0)) if (value.sqlite.open) value.close(); rmSync(directory,{ recursive: true,force: true }); });
 
 describe('portable backup persistence',() => {
+  it('restores normalized working fields and the independent character and lorebook archives', async () => {
+    const source = store('imports-source'), backups = service(source, 'imports-source');
+    const value = { spec: 'chara_card_v3', data: {
+      name: 'Keeper', creator: 'Author', extensions: { foreign: 'archive', depth_prompt: { depth: 0 } },
+      character_book: { name: 'Original', token_budget: '4096', entries: [2, '10'].map(position => ({
+        keys: ['gate'], content: 'A gate.', enabled: true, insertion_order: 3, position,
+      })) },
+    } };
+    const result = source.importCard(source.libraryRevision(), randomUUID(), value);
+    const { id, revision: _revision, ...book } = source.libraries().lorebooks.find(item => item.id === result.books[0].id)!;
+    source.saveLibrary(source.libraryRevision(), 'lorebooks', { ...book, name: 'Edited' }, id);
+    let nested: Record<string, unknown> = {};
+    for (let i = 0; i < 97; i++) nested = { child: nested };
+    source.importBook(source.libraryRevision(), randomUUID(), { entries: [], nested });
+    const before = source.libraryRevision();
+    expect(() => source.importBook(before, randomUUID(), { entries: [], nested: { child: nested } })).toThrow('nesting depth');
+    expect(source.libraryRevision()).toBe(before);
+    const destination = store('imports-target'), target = service(destination, 'imports-target');
+    const review = await target.inspect(Readable.from([await bytes(backups)]), owner);
+    expect(review.blockers).toEqual([]);
+    target.commit(review.stageId, owner, receipt(review));
+    expect(destination.libraries().characters.find(card => card.lorebookId === id)).toMatchObject({
+      metadata: { creator: 'Author' }, depth_prompt: { depth: 0, prompt: '' }, source: value,
+    });
+    expect(destination.libraries().lorebooks.find(item => item.id === id)).toMatchObject({
+      name: 'Edited', tokenBudget: 4096, source: { raw: value.data.character_book },
+      entries: [{ placement: 'before_note', enabled: true }, { placement: 'unplaced', enabled: false }],
+    });
+  });
+
   it('round-trips an available update, owner edits, an intentional deletion and a manually saved copy', async () => {
     const source = store('catalog-source', undefined, false), backups = service(source, 'catalog-source');
     const custom = { ...defaultPrompt, name: 'Owner’s wording' };
@@ -238,6 +271,12 @@ describe('portable backup persistence',() => {
   });
 
   it.each([
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 31 },
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 30 },
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 29 },
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 28 },
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 27 },
+    { sourceEnding: 'LF', targetEnding: 'CRLF', version: 26 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 25 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 24 },
     { sourceEnding: 'LF', targetEnding: 'CRLF', version: 23 },
@@ -281,6 +320,44 @@ describe('portable backup persistence',() => {
     const expectedTurns = source.snapshot(chatId).turns;
     const path = join(directory,'input.sqlite');
     writeFileSync(path,await bytes(sourceBackups));
+    if (version < 31) {
+      const legacy = new Database(path);
+      try {
+        restoreSchema30Pictures(legacy);
+        legacy.exec("PRAGMA user_version=30; UPDATE backup_metadata SET data=json_set(data,'$.schema',30)");
+      } finally { legacy.close(); }
+    }
+    if (version === 29) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("PRAGMA user_version=29; UPDATE backup_metadata SET data=json_set(data,'$.schema',29)");
+      } finally { legacy.close(); }
+    }
+    if (version < 29) {
+      const legacy = new Database(path);
+      try {
+        restoreSchema28Indexes(legacy);
+        legacy.exec("PRAGMA user_version=28; UPDATE backup_metadata SET data=json_set(data,'$.schema',28)");
+      } finally { legacy.close(); }
+    }
+    if (version < 28) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("DROP TABLE regeneration_drafts; PRAGMA user_version=27; UPDATE backup_metadata SET data=json_set(data,'$.schema',27)");
+      } finally { legacy.close(); }
+    }
+    if (version < 27) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("DROP TABLE cache_resets; PRAGMA user_version=26; UPDATE backup_metadata SET data=json_set(data,'$.schema',26)");
+      } finally { legacy.close(); }
+    }
+    if (version < 26) {
+      const legacy = new Database(path);
+      try {
+        legacy.exec("DROP TABLE cache_events; PRAGMA user_version=25; UPDATE backup_metadata SET data=json_set(data,'$.schema',25)");
+      } finally { legacy.close(); }
+    }
     if (version < 25) {
       const legacy = new Database(path);
       try {
@@ -384,24 +461,44 @@ describe('portable backup persistence',() => {
   it('downloads a consistent portable SQLite snapshot and inspects/imports it without leaking credentials or owner authentication',async () => {
     const source = store('source'), backups = service(source,'source');
     const cid = character(source,'Mara'), chatId = chat(source,cid,'A saved story');
+    source.regenerationDrafts.save(chatId, { turnId: source.snapshot(chatId).turns[0].id, baseRevision: 0, text: 'Unsent regeneration guidance' });
     source.drafts.save(chatId, { baseRevision: 0, edit: { editorId: randomUUID(), sequence: 1 }, text: 'Unsent synthetic material' });
     const connection = source.saveLibrary(source.libraryRevision(),'connections',{ name: 'Private model',endpoint: 'http://127.0.0.1:9999/v1',model: 'synthetic',contextWindow: 32000,maxOutputTokens: 1000,customParameters: {} },undefined,'SYNTHETIC_SECRET_ABC');
     source.sqlite.prepare("INSERT INTO owners VALUES ('owner','synthetic-salt','synthetic-owner-hash')").run();
     source.sqlite.prepare("INSERT INTO sessions VALUES ('synthetic-session-hash',9999999999999)").run();
+    const record = "INSERT INTO cache_events(connection_id,chat_id,source,attempt_id,kind,started) VALUES (?,?,'generation','synthetic-cache-attempt','response',1)";
+    const reset = "INSERT INTO cache_resets(connection_id,token,revision) VALUES (?,'synthetic-cache-reset',0)";
+    source.sqlite.prepare(reset).run(connection);
+    source.sqlite.prepare(record).run(connection, chatId);
     const snapshot = await bytes(backups), path = join(directory,'portable.sqlite'); writeFileSync(path,snapshot);
     const portable = new Database(path,{ readonly: true });
     expect(portable.prepare('SELECT * FROM runtime_owner').all()).toEqual([]);
     expect(portable.prepare('SELECT * FROM owners').all()).toEqual([]);
     expect(portable.prepare('SELECT * FROM sessions').all()).toEqual([]);
+    expect(portable.prepare('SELECT * FROM regeneration_drafts').all()).toEqual([]);
     expect(portable.prepare('SELECT * FROM composer_drafts').all()).toEqual([]);
+    expect(portable.prepare('SELECT * FROM cache_events').all()).toEqual([]);
+    expect(portable.prepare('SELECT * FROM cache_resets').all()).toEqual([]);
     expect(portable.prepare('SELECT api_key FROM credentials WHERE id = ?').get(connection)).toEqual({ api_key: 'SYNTHETIC_SECRET_ABC' }); portable.close();
     expect(snapshot.includes(Buffer.from('synthetic-owner-hash'))).toBe(false);
     expect(snapshot.includes(Buffer.from('Unsent synthetic material'))).toBe(false);
+    expect(snapshot.includes(Buffer.from('Unsent regeneration guidance'))).toBe(false);
+    expect(source.regenerationDrafts.read(chatId).text).toBe('Unsent regeneration guidance');
+    expect(snapshot.includes(Buffer.from('synthetic-cache-attempt'))).toBe(false);
+    expect(snapshot.includes(Buffer.from('synthetic-cache-reset'))).toBe(false);
+    expect(source.sqlite.prepare('SELECT count(*) FROM cache_events').pluck().get()).toBe(1);
+    expect(source.sqlite.prepare('SELECT count(*) FROM cache_resets').pluck().get()).toBe(1);
     expect(source.drafts.read(chatId).text).toBe('Unsent synthetic material');
     const destination = store('destination'), target = service(destination,'destination');
     const retained = character(destination,'Current only');
     const retainedChat = chat(destination, retained, 'Retained story');
+    const retainedConnection = destination.saveLibrary(destination.libraryRevision(), 'connections', source.connection(connection));
+    const staleReset = cacheStatistics(destination, retainedConnection);
     const saveLocal = (id: string, text: string) => destination.drafts.save(id, { baseRevision: 0, edit: { editorId: randomUUID(), sequence: 1 }, text });
+    seedTranscript(destination, destination.snapshot().revision, 'main', [{ user: 'Go.', assistant: 'There.', complete: true }]);
+    for (const id of ['main', retainedChat]) {
+      destination.regenerationDrafts.save(id, { turnId: destination.snapshot(id).turns[0].id, baseRevision: 0, text: 'Quietly.' });
+    }
     saveLocal('main', 'This branch will be replaced.');
     saveLocal(retainedChat, 'This branch will be retained.');
     const review = await target.inspect(Readable.from([snapshot]), owner);
@@ -409,9 +506,21 @@ describe('portable backup persistence',() => {
     const credentials = target.page(review.stageId,owner,'credentials',0);
     const leaf = target.leaf(review.stageId,owner,'credentials',credentials.items[0].key,0);
     expect(JSON.stringify(leaf)).not.toContain('SYNTHETIC_SECRET_ABC'); expect(leaf.fields).toContainEqual({ name: 'Saved API key',value: 'Present' });
+    destination.sqlite.prepare(record).run(retainedConnection, retainedChat);
+    destination.sqlite.prepare(reset).run(retainedConnection);
+    expect(target.persistence.token).toBe(review.token);
     expect(() => target.commit(review.stageId,owner,receipt(review,false))).toThrow('overwrite approval');
+    expect(destination.sqlite.prepare('SELECT count(*) FROM cache_events').pluck().get()).toBe(1);
+    expect(destination.sqlite.prepare('SELECT count(*) FROM cache_resets').pluck().get()).toBe(1);
     const command = receipt(review); const outcome = target.commit(review.stageId,owner,command);
+    expect(destination.sqlite.prepare('SELECT count(*) FROM cache_events').pluck().get()).toBe(0);
+    expect(destination.sqlite.prepare('SELECT count(*) FROM cache_resets').pluck().get()).toBe(0);
+    expect(cacheStatistics(destination, retainedConnection).connectionRevision).toBe(staleReset.connectionRevision);
+    expect(() => resetCacheStatistics(destination, retainedConnection, staleReset.token, () => false)).toThrow('Cache statistics changed');
     expect(destination.snapshot(chatId).turns[0].assistant.text).toBe('Welcome, traveler.');
+    expect(destination.regenerationDrafts.read(chatId).text).toBe('');
+    expect(destination.regenerationDrafts.read('main').text).toBe('');
+    expect(destination.regenerationDrafts.read(retainedChat).text).toBe('Quietly.');
     expect(destination.drafts.read(chatId).text).toBe('');
     expect(destination.drafts.read('main').text).toBe('');
     expect(destination.drafts.read(retainedChat).text).toBe('This branch will be retained.');

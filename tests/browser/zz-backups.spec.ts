@@ -7,11 +7,10 @@ import type { BackupProgress } from '../../src/shared/backups';
 import { themeSchema, appearanceStatusSchema } from '../../src/shared/appearance';
 import { readFile } from 'node:fs/promises';
 import { selectLibraryCategory } from './library-card-helpers';
+import { quadrantPicture } from '../support/pictures';
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button',{ name: session.setupRequired ? 'Create owner account' : 'Sign in',exact: true }).click();
+  await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
 }
 async function headers(page: Page) {
@@ -38,6 +37,48 @@ async function openChat(page: Page,title: string) {
   await page.getByRole('article').filter({ has: page.getByRole('heading',{ name: title,exact: true }) }).click();
   await expect(page.getByLabel('Your next turn')).toBeVisible();
 }
+
+test('reviews saved turn pictures through the private backup preview', async ({ page, browserApp }, testInfo) => {
+  const { store } = browserApp;
+  const turn = store.writeManual('main', { requestId: crypto.randomUUID(), revision: store.chatHeader('main').revision,
+    user: 'A garden', assistant: 'A gate opens.' });
+  await login(page);
+  const image = await quadrantPicture();
+  const auth = await headers(page);
+  const command = { requestId: crypto.randomUUID(), revision: turn.revision, part: 'user',
+    partRevision: 0, variantId: null, sizes: [image.length] };
+  const upload = await page.request.post(`/api/chats/main/turns/${turn.turnId}/pictures`, {
+    params: { command: JSON.stringify(command) }, headers: { ...auth, 'Content-Type': 'application/octet-stream' }, data: image,
+  });
+  expect(upload.ok(), await upload.text()).toBe(true);
+  const backup = await page.request.post('/api/data/backup', { headers: auth, data: { password: '' } });
+  expect(backup.ok()).toBe(true);
+  await navigateWorkspace(page, 'Settings');
+  await page.getByLabel('Select file...', { exact: true }).setInputFiles({
+    name: 'turn-pictures.orebackup', mimeType: 'application/octet-stream', buffer: await backup.body(),
+  });
+  await page.getByRole('dialog').getByRole('button', { name: 'Review backup', exact: true }).click();
+  await page.getByText('Browse backup contents', { exact: true }).click();
+  await page.getByText('Turn pictures', { exact: true }).click();
+  await page.locator('.backup-record summary').filter({ hasText: store.chatHeader('main').settings.title }).click();
+  const preview = page.getByRole('img', { name: 'Saved picture' });
+  await preview.scrollIntoViewIfNeeded();
+  await expect(preview).toHaveAttribute('src', /^\/api\/data\/stages\/[^/]+\/image\/picture_assets\//);
+  await expect(preview).toHaveJSProperty('naturalWidth', 400);
+  for (const theme of themeSchema.options) {
+    const path = '/api/application/appearance';
+    const current = appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
+    expect((await page.request.put(path, { headers: auth, data: { revision: current.revision, settings: { ...current.settings, theme } } })).ok()).toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await preview.evaluate(element => element.scrollIntoView({ block: 'center' }));
+      await expect(preview).toBeInViewport({ ratio: 0.99 });
+      expect(await page.locator('.backup-tree').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`turn-picture-${theme}-${width}.png`) });
+    }
+  }
+});
 
 test('backup dialogs cancel without requests and clear transient passwords', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -83,10 +124,10 @@ test('pending backup saving and opening show progress and prevent dismissal', as
       const current = appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
       expect((await page.request.put(path, { headers: await headers(page), data: { revision: current.revision, settings: { ...current.settings, theme } } })).ok()).toBe(true);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      for (const width of [1280, 390]) {
-        await page.setViewportSize({ width, height: 844 });
-        await expect(dialog.getByRole('progressbar', { name: overallName })).toBeInViewport();
-        await expect(dialog.getByRole('progressbar', { name: phaseName })).toBeInViewport();
+      for (const [width, height] of [[1280, 844], [320, 568], [844, 390], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        await expect(dialog.getByRole('progressbar', { name: overallName })).toBeInViewport({ ratio: 0.99 });
+        await expect(dialog.getByRole('progressbar', { name: phaseName })).toBeInViewport({ ratio: 0.99 });
         expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
         await dialog.screenshot({ path: testInfo.outputPath(`${view}-progress-${theme}-${width}.png`) });
       }
@@ -232,32 +273,44 @@ for (const width of [1440,390]) test(`password-protected backup, validation and 
   await expect(page.getByRole('heading', { name: 'Import review', exact: true })).toHaveCount(0);
 });
 
-for (const width of [1440,390]) test(`invalid backup details and recovery at ${width}px`,async ({ page },testInfo) => {
-  await page.setViewportSize({ width,height: 950 }); await login(page);
+for (const [width, height] of [[1440, 950], [390, 844], [320, 568], [844, 390]]) test(`invalid backup details and recovery at ${width}px`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height }); await login(page);
   await navigateWorkspace(page, 'Settings');
   const input = page.getByLabel('Select file...', { exact: true });
-  const submit = async () => page.getByRole('dialog').getByRole('button', { name: 'Review backup', exact: true }).click();
-  await input.setInputFiles({ name: 'invalid.sqlite',mimeType: 'application/octet-stream',buffer: Buffer.alloc(100) });
-  await submit();
+  const dialog = page.getByRole('dialog');
+  const review = dialog.getByRole('button', { name: 'Review backup', exact: true });
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  async function layout() {
+    for (const button of [cancel, review]) await expect(button).toBeInViewport({ ratio: 0.99 });
+    return [await dialog.boundingBox(), await cancel.boundingBox(), await review.boundingBox()];
+  }
+  const name = 'ore-backup-2026-12-17-full-copy-personal-library-including-connections.orebackup';
+  await input.setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(100) });
+  await expect(dialog.getByText(name)).toBeInViewport();
+  const initial = await layout();
+  await review.click();
   const alert = page.getByRole('alert').filter({ hasText: 'This file is not a valid ORE backup.' });
-  await expect(alert).toBeVisible();
+  await expect(alert).toBeInViewport({ ratio: 0.99 });
+  expect(await layout()).toEqual(initial);
   await expect(alert.locator('pre')).toBeHidden();
   await alert.locator('summary').click();
   await expect(alert.locator('pre')).toHaveText('File does not have the SQLite 3 header signature.');
+  await expect(alert.locator('pre')).toBeInViewport({ ratio: 0.99 });
+  expect(await layout()).toEqual(initial);
   await expect(page.locator('body')).toHaveJSProperty('scrollWidth',width);
   await page.screenshot({ path: testInfo.outputPath('backup-error-details.png') });
   await alert.locator('summary').focus(); await page.keyboard.press('Enter');
   await expect(alert.locator('pre')).toBeHidden();
   // A new failed attempt starts collapsed and replaces the previous diagnostic.
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await cancel.click();
   await input.setInputFiles({ name: 'empty.sqlite',mimeType: 'application/octet-stream',buffer: Buffer.alloc(0) });
-  await submit();
+  await review.click();
   await expect(alert.locator('pre')).toHaveText('File is shorter than a SQLite database header (100 bytes).');
   await expect(alert.locator('pre')).toBeHidden();
   const backup = await page.request.post('/api/data/backup', { headers: await headers(page), data: { password: '' } }); expect(backup.ok()).toBe(true);
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await cancel.click();
   await input.setInputFiles({ name: 'valid.sqlite',mimeType: 'application/octet-stream',buffer: await backup.body() });
-  await submit();
+  await review.click();
   await expect(page.getByRole('heading',{ name: 'Import review',exact: true })).toBeVisible();
   await expect(alert).toHaveCount(0);
   await page.getByRole('button',{ name: 'Cancel inspection',exact: true }).click();
@@ -382,7 +435,7 @@ for (const width of [1440,390]) test(`backup inspection, cancel, overwrite retry
   await other.getByRole('button',{ name: 'Reload current data',exact: true }).click(); await expect(other.getByLabel('Your next turn')).toHaveValue('Recoverable browser draft');
   await expect(other.getByRole('button',{ name: 'Use recovered draft',exact: true })).toBeVisible(); await other.getByRole('button',{ name: 'Use recovered draft',exact: true }).click(); await expect(other.getByRole('button',{ name: 'Use recovered draft',exact: true })).toHaveCount(0); await other.close();
   await navigateWorkspace(page, 'Settings'); await page.getByRole('region',{ name: 'Wipe application data',exact: true }).getByRole('button',{ name: 'Wipe application data',exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('Your local owner login'); await page.getByRole('dialog').getByRole('button',{ name: 'Wipe application data',exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Your local owner login'); await page.getByRole('dialog').getByRole('button',{ name: 'Wipe data',exact: true }).click();
   await expect.poll(async () => (await page.request.get('/api/library').then(response => response.json())).chats.length).toBe(0);
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await navigateWorkspace(page, 'Settings'); await upload(); await expect(page.getByRole('heading',{ name: 'Import review',exact: true })).toBeVisible();
@@ -528,4 +581,39 @@ test('an interrupted import can retry the same staged file after leaving Setting
   await page.getByRole('button', { name: 'Retry data command' }).click();
   expect((await retried).ok()).toBe(true);
   await expect(page.getByRole('button', { name: 'Retry data command' })).toHaveCount(0);
+});
+
+test('leaving Settings dismisses a pending wipe review even when its preview arrives later', async ({ page }) => {
+  await login(page);
+  await navigateWorkspace(page, 'Settings');
+  const preview = '**/api/data/wipe-preview';
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(preview, async route => {
+    await gate;
+    await route.continue();
+  });
+  const started = page.waitForRequest(preview);
+  let writes = 0;
+  page.on('request', request => { if (request.url().endsWith('/api/data/wipe')) writes++; });
+  try {
+    await page.getByRole('button', { name: 'Wipe application data', exact: true }).click();
+    await started;
+    await navigateWorkspace(page, 'Libraries');
+    await expect(page.getByRole('button', { name: 'Wipe application data', exact: true })).toHaveCount(0);
+    const received = page.waitForResponse(preview);
+    release();
+    const response = await received;
+    expect(response.ok()).toBe(true);
+    await response.finished();
+    // Let the late JSON response and its scheduled render reach the screen.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('button', { name: 'Wipe application data', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Wipe application data?' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(writes).toBe(0);
+  } finally { release(); }
 });

@@ -1,12 +1,12 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
-import type { ChatSnapshot } from '../../src/shared/contracts';
+import type { ChatSnapshot, RequestEstimate } from '../../src/shared/contracts';
 import { defaultContextPreset, type ContextJobDetails, type ContextPlan } from '../../src/shared/context';
 import type { LibrarySnapshot } from '../../src/shared/library';
 import type { StorySnapshot } from '../../src/shared/transcript';
 import { createCompactPrompt } from './compact-prompt';
-import { openChatTool, openNewChatSettings } from './chat-tools';
+import { openChatTool, openNewChatSettings, openSidebarPromptPeek } from './chat-tools';
 import { test } from './isolated-app';
 
 async function inspectReview(page: Page, review: Locator, testInfo: TestInfo, url: string, cancelName = 'Cancel', screenshot = 'impact') {
@@ -41,8 +41,6 @@ async function memoryStory(page: Page, url: string, title: string, length: numbe
     return response.json();
   };
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const promptId = await createCompactPrompt(page);
   const { endpoint } = await read<{ endpoint: string }>('/__test/endpoint');
@@ -75,13 +73,14 @@ async function memoryStory(page: Page, url: string, title: string, length: numbe
   return { path, state, read, write, library, presetId: preset.id };
 }
 
-test('updates Memory and Chat Details while preparation is waiting on the next summary', async ({ page, browserApp }) => {
+test('shows progress in Memory and hides the sidebar estimate during manual preparation', async ({ page, browserApp }, testInfo) => {
   const { path, state, read, write } = await memoryStory(page, browserApp.url, 'Live memory selection', 12);
   const plan = () => read<ContextPlan>(`${path}/context/plan`);
   const calls = () => read<unknown[]>('/__test/requests');
   const initial = await plan();
   await openChatTool(page, 'Inspect memory');
-  const sidebarEstimate = page.locator('.chat-details .sidebar-request dd');
+  const nextRequest = page.locator('.chat-details .sidebar-request');
+  const sidebarEstimate = nextRequest.locator('dd');
   const memoryEstimate = page.getByText(/^Estimated input: [\d,]+ \/ 200$/);
   const format = (input: number) => input.toLocaleString('en');
   await expect(page.locator('.chat-details .sidebar-limit')).toHaveText('Input target200');
@@ -111,7 +110,9 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
       await expect(memoryEstimate).toHaveText(`Estimated input: ${format(progress.inputTokens)} / 200`);
       if (width === 390) await toggle.click();
       await expect(sidebarEstimate).toBeVisible();
-      await expect(sidebarEstimate).toHaveText(`≈ ${format(progress.inputTokens)} tokens`);
+      await expect(sidebarEstimate).toHaveText('—');
+      await expect(nextRequest.getByRole('meter')).toHaveCount(0);
+      await nextRequest.screenshot({ path: testInfo.outputPath(`preparing-${theme}-${width}.png`) });
       if (width === 390) await toggle.click();
     }
   }
@@ -120,6 +121,160 @@ test('updates Memory and Chat Details while preparation is waiting on the next s
   await expect.poll(async () => (await state()).context.jobs[0].status).toBe('cancelled');
   expect((await state()).context.selected).toEqual(active.context.selected);
   await expect(memoryEstimate).toHaveText(`Estimated input: ${format(progress.inputTokens)} / 200`);
+  await toggle.click();
+  await expect(sidebarEstimate).toHaveText(`≈ ${format(progress.inputTokens)} tokens`);
+  await expect(nextRequest.getByRole('meter')).toBeVisible();
+  expect(await calls()).toHaveLength(2);
+});
+
+async function preparationStory(page: Page, url: string, trigger: 'manual' | 'post-reply') {
+  // Exactly one batch is eligible when preparation starts in either workflow.
+  const story = await memoryStory(page, url, 'Preparation budget', trigger === 'manual' ? 4 : 3);
+  const { path, state, write } = story;
+  const initial = await state();
+  const { budget } = await write<RequestEstimate>('POST', `${path}/preview`, { revision: initial.revision, detail: 'estimate', inspection: true });
+  const { title, connectionId, promptId, characterId, personaId, contextPresetId } = initial.settings;
+  await write('PUT', `${path}/selections`, {
+    revision: initial.revision,
+    settings: { title, connectionId, promptId, characterId, personaId, contextPresetId,
+      targetInputTokens: trigger === 'manual' ? budget.inputTokens - 1 : budget.inputTokens },
+  });
+  return { ...story, budget };
+}
+
+for (const trigger of ['manual', 'post-reply'] as const) for (const width of [1280, 390]) test(`sends a draft during ${trigger} preparation at ${width}px`, async ({ page, browserApp }, testInfo) => {
+  await page.setViewportSize({ width, height: 844 });
+  const { state, read, write } = await preparationStory(page, browserApp.url, trigger);
+  const calls = () => read<unknown[]>('/__test/requests');
+  const composer = page.getByLabel('Your next turn');
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  const preparation = page.locator('.memory-preparation-status');
+  const reply = page.locator('.part.assistant').last();
+  const caret = reply.getByLabel('Generating', { exact: true });
+  await write('POST', '/__test/mode', { mode: 'hold' });
+  if (trigger === 'manual') {
+    await openChatTool(page, 'Inspect memory');
+    await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Stop preparation', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+    await expect(preparation).toContainText('Preparing memory…');
+  } else {
+    await composer.fill('Mira keeps watch.');
+    await send.click();
+    await expect(caret).toHaveCSS('animation-iteration-count', 'infinite');
+    await expect(caret).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => (await calls()).length).toBe(1);
+    await write('POST', '/__test/finish', {});
+    await expect(preparation).toContainText('Preparing memory for the next turn…');
+  }
+  const callsBeforeSend = trigger === 'manual' ? 1 : 2;
+  await expect.poll(async () => (await calls()).length).toBe(callsBeforeSend);
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+  const job = (await state()).context.jobs[0];
+  const text = 'Mira raises the lantern.';
+  await composer.fill(text);
+  const inspect = async (stage: string) => {
+    for (const theme of themeSchema.options) {
+      const appearance = appearanceStatusSchema.parse(await read<unknown>('/api/application/appearance'));
+      await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect(preparation).toBeInViewport({ ratio: 1 });
+      await expect(composer).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ animations: 'disabled', path: testInfo.outputPath(`${stage}-${theme}-${width}.png`) });
+    }
+  };
+  await expect(send).toBeEnabled();
+  await inspect('draft');
+  await openSidebarPromptPeek(page);
+  const peek = page.getByRole('dialog', { name: 'Prompt peek' });
+  const unsent = peek.locator('.prompt-message').filter({ hasText: 'Unsent input' });
+  await expect(unsent).toBeVisible();
+  await unsent.locator('summary').click();
+  await expect(unsent.locator('.prose')).toHaveText(text);
+  await page.keyboard.press('Escape');
+  await openChatTool(page, 'Request inspector');
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await expect(inspector.locator('.prompt-message.draft .message-excerpt')).toHaveText(text);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  if (width === 390) await send.click();
+  else await composer.press('ControlOrMeta+Enter');
+  await expect(preparation).toContainText('Preparing memory for the reply…');
+  await expect(reply).toContainText('Preparing memory…');
+  await expect(caret).toHaveCount(0);
+  await expect(composer).toHaveValue('');
+  await page.reload();
+  await expect(preparation.getByRole('button', { name: 'Cancel reply' })).toBeEnabled();
+  await expect(composer).toHaveValue('');
+  await composer.fill('My following draft.');
+  await expect(send).toBeDisabled();
+  await inspect('pending');
+  await openChatTool(page, 'Request inspector');
+  await expect(inspector.locator('.prompt-message.history .message-excerpt').last()).toHaveText(text);
+  await expect(inspector.locator('.prompt-message.draft')).toHaveCount(0);
+  await expect(inspector).not.toContainText('My following draft.');
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  const pending = await state();
+  expect(pending.context.jobs[0]).toMatchObject({ id: job.id, generationId: pending.generations[0].id, status: 'running' });
+  expect(pending.turns.at(-1)).toMatchObject({ complete: false, user: { text } });
+  expect(await calls()).toHaveLength(callsBeforeSend);
+  if (width === 390) {
+    await preparation.getByRole('button', { name: 'Cancel reply' }).click();
+    await expect(preparation).toHaveCount(0);
+    expect((await state()).generations[0].status).toBe('cancelled');
+    expect(await calls()).toHaveLength(callsBeforeSend);
+  } else {
+    await write('POST', '/__test/mode', { mode: 'normal' });
+    await write('POST', '/__test/finish', {});
+    await expect(send).toBeEnabled();
+    expect((await state()).turns.at(-1)).toMatchObject({ complete: true, user: { text } });
+    expect(await calls()).toHaveLength(callsBeforeSend + 1);
+  }
+  await expect(composer).toHaveValue('My following draft.');
+});
+
+test('hides the next request estimate until post-reply preparation and counting finish', async ({ page, browserApp }) => {
+  const { path, state, read, write, budget } = await preparationStory(page, browserApp.url, 'post-reply');
+  const nextRequest = page.locator('.chat-details .sidebar-request');
+  const estimate = nextRequest.locator('dd');
+  const meter = nextRequest.getByRole('meter');
+  await expect(meter).toHaveAttribute('aria-valuemax', String(budget.inputTokens));
+
+  await write('POST', '/__test/mode', { mode: 'hold' });
+  await page.getByLabel('Your next turn').fill('Mira keeps watch.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const calls = () => read<unknown[]>('/__test/requests');
+  await expect.poll(async () => (await calls()).length).toBe(1);
+  await write('POST', '/__test/finish', {});
+  await expect.poll(async () => (await calls()).length).toBe(2);
+  const preparation = page.locator('.memory-preparation-status');
+  await expect(preparation).toContainText('Preparing memory for the next turn…');
+  const active = await state();
+  expect(active.generations[0].status).toBe('succeeded');
+  expect(active.context.jobs[0]).toMatchObject({ automatic: true, status: 'running' });
+  await expect(estimate).toHaveText('—');
+  await expect(meter).toHaveCount(0);
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**${path}/preview`, async route => {
+    if (route.request().postDataJSON().continuationTurnId) await gate;
+    await route.continue();
+  });
+  const refreshed = page.waitForResponse(response => response.url().endsWith(`${path}/preview`)
+    && response.ok() && response.request().postDataJSON().continuationTurnId);
+  try {
+    await write('POST', '/__test/finish', {});
+    await expect(preparation).toHaveCount(0);
+    const finished = await state();
+    expect(finished.context.jobs[0].status).toBe('succeeded');
+    expect(finished.context.archivedTurnIds).toHaveLength(2);
+    await expect(estimate).toHaveText('—');
+    await expect(meter).toHaveCount(0);
+  } finally { release(); }
+  const { budget: final } = await (await refreshed).json() as RequestEstimate;
+  await expect(estimate).toHaveText(`≈ ${final.inputTokens.toLocaleString('en')} tokens`);
+  await expect(meter).toBeVisible();
   expect(await calls()).toHaveLength(2);
 });
 
@@ -131,12 +286,13 @@ test('shows memory preparation in the pending response version and restores the 
   const version = turn.getByRole('textbox', { name: 'Response version', exact: true });
   const status = reply.getByRole('status');
   const cursor = reply.locator('[aria-label="Generating"]');
+  const spinner = page.locator('.memory-preparation-status .preparation-spinner');
   await expect(reply).toContainText(before.assistant.text);
   await expect(version).toHaveValue('1');
 
   await write('POST', '/__test/mode', { mode: 'hold-first-token' });
   await turn.getByRole('button', { name: 'Next response', exact: true }).click();
-  await expect(page.locator('.memory-preparation-status')).toContainText('Connecting…');
+  await expect(page.locator('.memory-preparation-status')).toContainText('Processing…');
   await expect(version).toHaveValue('2');
   await expect(status).toHaveText('Preparing memory…');
   await expect(reply).not.toContainText(before.assistant.text);
@@ -149,8 +305,9 @@ test('shows memory preparation in the pending response version and restores the 
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(status).toBeInViewport({ ratio: 1 });
-      await expect(cursor).toHaveCSS('animation-iteration-count', 'infinite');
-      await expect(cursor).toBeInViewport({ ratio: 1 });
+      await expect(cursor).toHaveCount(0);
+      await expect(spinner).toHaveCSS('animation-iteration-count', 'infinite');
+      await expect(spinner).toBeInViewport({ ratio: 1 });
       await expect(turn.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`regeneration-${theme}-${width}.png`) });
     }
@@ -158,6 +315,7 @@ test('shows memory preparation in the pending response version and restores the 
 
   await turn.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(status).toHaveCount(0);
+  await expect(spinner).toHaveCount(0);
   await expect(cursor).toHaveCount(0);
   await expect(reply).toContainText(before.assistant.text);
   await expect(version).toHaveValue('1');
@@ -165,6 +323,38 @@ test('shows memory preparation in the pending response version and restores the 
   expect(after.turns[7]).toEqual(before);
   expect(after.generations[0]).toMatchObject({ kind: 'regeneration', status: 'cancelled', request: null });
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(1);
+});
+
+test('keeps suggestion preparation cancellable across retry and reload in Russian', async ({ page, browserApp }, testInfo) => {
+  const { read, write, state } = await memoryStory(page, browserApp.url, 'Suggestion retry', 8);
+  const before = await state();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await write('POST', '/__test/mode', { mode: 429 });
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  const progress = page.locator('.memory-preparation-status');
+  await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for a suggested turn…\s*Waiting to retry this step…$/);
+  await expect(progress.getByRole('button', { name: 'Cancel suggestion' })).toBeInViewport({ ratio: 1 });
+  await write('POST', '/__test/mode', { mode: 'hold-first-token' });
+  await expect(progress).toContainText('Processing…');
+  const attempts = await read<unknown[]>('/__test/requests');
+  expect(attempts.length).toBeGreaterThanOrEqual(2);
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(progress.getByRole('status')).toHaveText(/^Подготовка памяти для варианта хода…\s*Обработка…$/);
+  expect(await progress.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+  const cancel = progress.getByRole('button', { name: 'Отменить генерацию' });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await cancel.focus();
+  await page.screenshot({ path: testInfo.outputPath('suggestion-preparation-ru.png') });
+  await cancel.press('Enter');
+  await expect(progress).toHaveCount(0);
+  await expect(page.locator('#turn-input')).toBeFocused();
+  const stopped = await state();
+  expect(stopped.turns).toEqual(before.turns);
+  expect(stopped.context.jobs[0].status).toBe('cancelled');
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(attempts.length);
 });
 
 test('Story tracks and stops regeneration outside the transcript window and reviews a preset change', async ({ page, browserApp }, testInfo) => {
@@ -186,13 +376,15 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   });
   const progress = page.locator('.memory-preparation-status');
   const calls = () => read<unknown[]>('/__test/requests');
-  await expect(progress.getByRole('status')).toHaveText(/^Preparing memory…\s*Connecting…$/);
-  const popupInset = async () => {
-    const notice = await progress.boundingBox(), scrollArea = await transcript.boundingBox();
-    if (!notice || !scrollArea) throw new Error('Missing preparation popup or transcript');
-    return notice.y - scrollArea.y;
+  await expect(progress.getByRole('status')).toHaveText(/^Preparing memory for the reply…\s*Processing…$/);
+  const composerGap = async () => {
+    const notice = await progress.boundingBox(), input = await page.getByLabel('Your next turn').boundingBox();
+    if (!notice || !input) throw new Error('Missing preparation strip or composer');
+    return input.y - (notice.y + notice.height);
   };
-  await expect.poll(popupInset).toBeLessThan(24);
+  const gap = await composerGap();
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(48);
   await expect.poll(async () => (await calls()).length).toBe(1);
   const first = (await read<StorySnapshot>(`${path}/story`)).preparation;
   if (!first?.working) throw new Error('Missing regeneration preparation estimate');
@@ -215,7 +407,8 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   expect(second?.targetInputTokens).toBe(200);
   await expect(progress).not.toContainText('Estimated input');
   await expect(latestTurn).toHaveCount(0);
-  await expect(progress.getByRole('button', { name: 'Stop', exact: true })).toBeInViewport();
+  const cancel = progress.getByRole('button', { name: 'Cancel reply', exact: true });
+  await expect(cancel).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('regeneration-preparation.png') });
   const storyRoute = '**/api/chats/*/story?*';
   await page.route(storyRoute, route => new URL(route.request().url()).searchParams.get('shift') === '-40'
@@ -226,10 +419,12 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   const loadOlder = transcript.getByRole('button', { name: 'Load older turns', exact: true });
   await loadOlder.click({ trial: true });
   await transcript.evaluate(node => { node.scrollTop = 300; });
-  await expect.poll(popupInset).toBeLessThan(24);
+  await expect.poll(composerGap).toBe(gap);
+  const readingPosition = await transcript.evaluate(node => node.scrollTop);
   await page.unroute(storyRoute);
-  await progress.getByRole('button', { name: 'Stop', exact: true }).click();
+  await cancel.click();
   await expect(progress).toHaveCount(0);
+  await expect.poll(() => transcript.evaluate(node => node.scrollTop)).toBe(readingPosition);
   await expect(page.getByRole('status').filter({ hasText: 'The selected response was kept' })).toHaveCount(0);
   await page.request.post('/__test/finish');
   const stopped = await state();
@@ -242,7 +437,7 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   const summary = stopped.context.summaries[0];
   await openChatTool(page, 'Inspect memory');
   await expect(page.getByRole('button', { name: 'Save next summary', exact: true })).toBeEnabled();
-  await expect(page.getByTestId('memory-status')).toHaveCount(0);
+  await expect(page.getByTestId('memory-status')).toContainText('Next batch available (turns 1–2)');
   const retained = page.locator(`[data-summary-id="${summary.id}"]`);
   const proposed = page.locator('.summary-span.preparing');
   await expect(retained).toHaveClass(/retained/);
@@ -259,6 +454,7 @@ test('Story tracks and stops regeneration outside the transcript window and revi
   await write('PATCH', `${path}/context/summaries/${summary.id}`, {
     revision: stopped.revision, summaryRevision: summary.revision, text: correction,
   });
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByRole('button', { name: 'Edit memory preset', exact: true }).click();
   const batch = page.getByLabel('Turns per batch', { exact: true });
   await batch.fill('3');
@@ -306,7 +502,7 @@ test('keeps inactive summaries when Story deletes an unrelated latest turn', asy
   const last = page.getByRole('article', { name: 'Turn 7', exact: true });
   await last.getByRole('button', { name: 'More turn actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete turn', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Delete turn?', exact: true }).getByRole('button', { name: 'Delete turn', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete turn 7?', exact: true }).getByRole('button', { name: 'Delete turn', exact: true }).click();
   await expect(last).toHaveCount(0);
   const after = await state();
   expect(after.turns).toEqual(before.turns.slice(0, -1));
@@ -328,13 +524,13 @@ test('latest-turn deletion restores older turns and keeps the edited summary', a
   const edited = await state();
   const turn = page.getByRole('article', { name: 'Turn 4', exact: true });
   const menuButton = turn.getByRole('button', { name: 'More turn actions', exact: true });
-  const review = page.getByRole('dialog', { name: 'Delete turn?', exact: true });
+  const review = page.getByRole('dialog', { name: 'Delete turn 4?', exact: true });
   const openReview = async () => {
     await menuButton.press('Enter');
     await page.keyboard.press('End');
     await expect(page.getByRole('menuitem', { name: 'Delete turn', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(review).toHaveAccessibleDescription('Delete this entire turn, including its saved request records?');
+    await expect(review).toHaveAccessibleDescription('The entire turn and its saved request records will be deleted.');
     await expect(review).not.toContainText('will return to verbatim history');
     await expect(review).not.toContainText('will be discarded');
     await expect(review).not.toContainText(correction);
@@ -376,7 +572,7 @@ test('Send pauses for deletion review, survives reload, and resumes only after c
   await expect(page.locator('.memory-preparation-status')).toContainText('Generating…');
   await page.request.post('/__test/finish');
   await expect.poll(async () => (await calls()).length).toBe(2);
-  await page.locator('.memory-preparation-status').getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.locator('.memory-preparation-status').getByRole('button', { name: 'Cancel reply', exact: true }).click();
   await expect(page.locator('.memory-preparation-status')).toHaveCount(0);
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
 
@@ -417,7 +613,7 @@ test('Send pauses for deletion review, survives reload, and resumes only after c
   await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
   await stoppedNotice.getByRole('button', { name: 'Dismiss' }).press('Enter');
   await expect(stoppedNotice).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Inspect memory', exact: true })).toBeFocused();
   await expect(review).toHaveCount(0);
   expect((await state()).context.summaries.map(node => node.id)).toContain(summary.id);
   expect((await state()).turns.at(-1)?.complete).toBe(false);
@@ -524,17 +720,25 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await page.setViewportSize({ width: 1280, height: 950 });
   const { state, write } = await memoryStory(page, browserApp.url, 'Memory inspection switch', 120);
   await openChatTool(page, 'Inspect memory');
+  const countReads: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/token-count')) countReads.push(request.url()); });
   const saveNext = page.getByRole('button', { name: 'Save next summary', exact: true });
   for (const count of [1, 2]) {
     await saveNext.click();
     await expect.poll(async () => (await state()).context.selected.length).toBe(count);
   }
-  const picker = page.getByRole('combobox', { name: 'Inspect saved summary', exact: true });
-  const countReads: string[] = [];
-  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/token-count')) countReads.push(request.url()); });
-  await picker.click();
-  const list = page.getByRole('listbox', { name: 'Inspect saved summary', exact: true });
-  await list.getByRole('option').nth(1).click();
+  const coverage = page.getByRole('region', { name: 'Branch coverage' });
+  const first = coverage.getByRole('button', { name: /^Turns 1–2/ });
+  const second = coverage.getByRole('button', { name: /^Turns 3–4/ });
+  await expect(first).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Summary layers' })).toBeVisible();
+  await expect(second).toBeVisible();
+  const selectedBranch = await state();
+  const selectedText = selectedBranch.context.selected.map(ref => selectedBranch.context.summaries.find(node =>
+    node.id === ref.id && node.revision === ref.revision)!.text);
+  await expect(first).toContainText(selectedText[0].slice(0, 20));
+  await expect(coverage).toContainText('5–120');
+  await expect(page.getByRole('region', { name: 'Summary text', exact: true })).toHaveText(selectedText[0]);
   const authority = page.getByTestId('summary-authority');
   await expect(authority).toHaveText('Represented directly in the saved model input.');
   const tokenCount = page.getByText(/source turns?, [\d,]+ estimated text tokens/);
@@ -543,16 +747,25 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   const edit = page.getByRole('textbox', { name: 'Summary text', exact: true });
   const original = await edit.inputValue();
   await edit.fill('Unsaved edit in the first summary.');
-  await picker.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(edit).toHaveValue('Unsaved edit in the first summary.');
+  await page.getByRole('tab', { name: 'Preparation history' }).click();
+  await expect(page.getByRole('button', { name: 'Save summary edit', exact: true })).toBeHidden();
+  await page.getByRole('tab', { name: 'Preparation settings' }).click();
+  await expect(page.getByRole('button', { name: 'Save summary edit', exact: true })).toBeHidden();
+  await page.getByRole('tab', { name: 'Current memory' }).click();
+  await expect(edit).toHaveValue('Unsaved edit in the first summary.');
+  await page.setViewportSize({ width: 1280, height: 950 });
+  await second.scrollIntoViewIfNeeded();
   const before = await page.locator('.memory-panel').evaluate(node => node.scrollTop);
-  await list.getByRole('option').nth(2).click();
+  await second.click();
   const discard = page.getByRole('dialog', { name: 'Leave editor?' });
   await discard.getByRole('button', { name: 'Go back' }).click();
   await expect(edit).toHaveValue('Unsaved edit in the first summary.');
-  await picker.click();
-  await list.getByRole('option').nth(2).click();
+  await second.click();
   await discard.getByRole('button', { name: 'Leave editor' }).click();
   await expect(edit).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Summary text', exact: true })).toHaveText(selectedText[1]);
   expect(Math.abs(await page.locator('.memory-panel').evaluate(node => node.scrollTop) - before)).toBeLessThanOrEqual(2);
   await expect(tokenCount).toBeAttached();
   const timeline = page.getByLabel('Layered memory timeline', { exact: true });
@@ -580,6 +793,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await page.getByText('Source turns and dependencies', { exact: true }).click();
 
   for (const theme of themeSchema.options) {
+    await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
     const response = await page.request.get('/api/application/appearance');
     const appearance = appearanceStatusSchema.parse(await response.json());
     await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
@@ -590,6 +804,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
     await expect(save).toBeDisabled();
     for (const width of [1280, 801, 800, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
+      await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
       const close = page.getByRole('button', { name: 'Return to chat', exact: true });
       await expect(close).toBeInViewport();
       if (width <= 800) {
@@ -605,11 +820,22 @@ test('keeps the Memory view in place when switching summaries and localizes auth
       const panel = page.getByRole('region', { name: 'Memory', exact: true });
       await panel.evaluate(node => { node.scrollTop = 0; });
       expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-      const shortcut = panel.getByRole('button', { name: 'Preparation settings', exact: true });
-      await expect(shortcut).toHaveCount(0);
+      if (width === 390) {
+        const exitReader = page.getByRole('button', { name: /^Back to (coverage|timeline)$/ });
+        if (await exitReader.isVisible()) await exitReader.click();
+        const back = page.getByRole('button', { name: 'Back to coverage', exact: true });
+        await second.click();
+        await expect(page.getByRole('region', { name: 'Summary text', exact: true })).toHaveText(selectedText[1]);
+        await back.click();
+        await expect(second).toBeFocused();
+        await expect(first).toBeVisible();
+      }
       if (width === 1280 || width === 390) {
+        await panel.evaluate(node => { node.scrollTop = 0; });
+        await expect(panel.getByRole('heading', { level: 1 })).toBeInViewport();
         await page.screenshot({ path: testInfo.outputPath(`memory-overview-${theme}-${width}.png`) });
       }
+      await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
       await settings.scrollIntoViewIfNeeded();
       await expectPreparationLayout(settings, { preset: 'Memory preset', edit: 'Edit memory preset', target: 'Input target', save: 'Save' },
         width === 1280 ? 'beside' : width === 320 ? 'below' : undefined);
@@ -625,6 +851,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
         await expect(save).toBeDisabled();
       }
     }
+    await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
     await page.setViewportSize({ width: 620, height: 844 });
     await expect(timeline.getByRole('img', { name: /^Turns 1–4/ })).toBeVisible();
     await expect(timeline.getByRole('button').first()).toHaveCSS('border-top-width', '1px');
@@ -644,9 +871,10 @@ test('keeps the Memory view in place when switching summaries and localizes auth
       } else {
         await expect(timeline.getByRole('button').first()).toHaveCSS('border-top-width', '1px');
       }
+      await timeline.getByRole('button').first().click();
       await page.getByRole('button', { name: 'Edit summary', exact: true }).click();
       expect((await edit.boundingBox())?.height).toBeGreaterThanOrEqual(300);
-      await page.screenshot({ path: testInfo.outputPath(`summary-editor-${theme}-${width}.png`) });
+      await page.locator('.summary-edit-form').screenshot({ path: testInfo.outputPath(`summary-editor-${theme}-${width}.png`) });
       await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
       const clear = page.locator('details.restore-memory');
       await clear.locator('summary').click();
@@ -674,6 +902,7 @@ test('keeps the Memory view in place when switching summaries and localizes auth
   await navigateWorkspace(page, 'История');
   await page.getByRole('button', { name: /О чате$/ }).click();
   await page.getByRole('button', { name: 'Просмотр памяти', exact: true }).click();
+  await page.getByRole('tab', { name: 'Настройки подготовки', exact: true }).click();
   const settings = page.getByRole('group', { name: 'Настройки подготовки', exact: true });
   const save = settings.getByRole('button', { name: 'Сохранить', exact: true });
   await page.setViewportSize({ width: 320, height: 844 });
@@ -682,10 +911,273 @@ test('keeps the Memory view in place when switching summaries and localizes auth
     preset: 'Пресет памяти', edit: 'Изменить пресет', target: 'Целевой размер входа', save: 'Сохранить',
   }, 'below');
   await settings.screenshot({ path: testInfo.outputPath('russian-memory-settings-320.png') });
-  const summaryPicker = page.getByRole('combobox', { name: 'Просмотр сохранённой сводки', exact: true });
-  await summaryPicker.click();
-  await page.getByRole('listbox', { name: 'Просмотр сохранённой сводки', exact: true }).getByRole('option').nth(1).click();
+  await page.getByRole('tab', { name: 'Текущая память', exact: true }).click();
+  await page.locator('.memory-coverage-list').getByRole('button').first().click();
   await expect(authority).toHaveText('Входит напрямую в сохранённый вход модели.');
+});
+
+function cacheLayouts(page: Page, testInfo: TestInfo, { read, write }: Awaited<ReturnType<typeof memoryStory>>) {
+  return async (panel: Locator, prefix: string, widths = [1280, 390]) => {
+    for (const theme of themeSchema.options) {
+      const appearance = appearanceStatusSchema.parse(await read('/api/application/appearance'));
+      await write('PUT', '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await panel.screenshot({ path: testInfo.outputPath(`${prefix}-${theme}-${width}.png`), animations: 'disabled' });
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+  };
+}
+
+test('Cache-first compares preparation costs, preserves a warm selection and retains its forecast after changing limits', async ({ page, browserApp }, testInfo) => {
+  test.setTimeout(60_000);
+  const story = await memoryStory(page, browserApp.url, 'Cache forecast', 6);
+  const { path, state, read, write, library } = story;
+  const capture = cacheLayouts(page, testInfo, story);
+  const mode = page.getByRole('radio', { name: 'Cache-first', exact: true });
+  const toggle = page.getByRole('checkbox', { name: 'Set a lower input limit' });
+  const ceiling = page.getByRole('textbox', { name: 'Input limit (tokens)' });
+  await openChatTool(page, 'Chat settings');
+  await mode.check();
+  await toggle.check();
+  const box = await toggle.boundingBox();
+  expect(box?.height).toEqual(box?.width);
+  await ceiling.fill('0');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(ceiling).toBeFocused();
+  await expect(ceiling).toHaveValue('0');
+  await ceiling.fill('100000');
+  await expect(ceiling).toHaveAccessibleDescription(/already limits input to 99,000/);
+  await ceiling.fill('8000');
+  await expect(ceiling).toHaveAccessibleDescription(/room for 99,000/);
+  await capture(page.locator('.chat-settings-panel .memory-settings-fields'), 'cache-mode');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await openChatTool(page, 'Inspect memory');
+  const memory = page.getByRole('region', { name: 'Memory', exact: true });
+  const panel = page.getByRole('region', { name: 'Cache-first forecast' });
+  await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '8000');
+  await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input limit/);
+  await expect(panel).toContainText('Pricing is incomplete');
+  await expect(panel.getByRole('button', { name: 'Set chat pricing for “Cache forecast”' })).toBeVisible();
+  await capture(panel, 'cache-missing');
+  const initial = await state();
+  expect(initial.settings).toMatchObject({ memoryMode: 'cache', cacheInputLimit: 8000, targetInputTokens: 200 });
+  if (!initial.connection) throw new Error('Missing story connection');
+  const { model, endpoint } = initial.connection;
+  // Deliberately expensive output makes even the smallest optional summary unprofitable.
+  await write('PUT', `/api/library/${initial.settings.connectionId}`, { revision: (await library()).revision, kind: 'connections',
+    data: { ...initial.connection, pricing: { model, endpoint, input: 2, cached: 0.2, output: 100_000, minimum: 128, block: 64 } } });
+  await expect(panel).toContainText('No change to memory');
+  await expect(panel.getByRole('button')).toHaveCount(0);
+  await expect(memory.getByRole('button', { name: 'Save next summary' })).toHaveAccessibleDescription(/may cost extra/);
+  const candidates = panel.getByRole('listitem');
+  await expect(candidates).toHaveCount(0);
+  await panel.getByText('Compare costs').press('Enter');
+  await expect(candidates).toHaveCount(3);
+  await expect(candidates.first()).toContainText('Recommended');
+  await expect(candidates.first().getByText('Total with low reuse')).toBeHidden();
+  await expect(candidates.first().locator('summary')).toContainText(/This request\$0\.00/);
+  await expect(candidates.nth(1).locator('summary')).toContainText(/This request\$[1-9]/);
+  await capture(panel, 'cache-forecast');
+  await candidates.first().locator('summary').press('Enter');
+  await expect(candidates.first().getByText('Total with low reuse').locator('..').getByRole('definition')).toHaveText(/^\$/);
+  await expect(candidates.first().getByText('Total with high reuse').locator('..').getByRole('definition')).toHaveText(/^\$/);
+  await expect(candidates.nth(1)).toContainText('1 summary');
+  await expect(panel).toContainText('Preparing summaries on the story Connection');
+  await expect(panel.getByText('Cache block size (tokens)').locator('..').getByRole('definition')).toHaveText('64');
+  await expect(panel.getByText('Cache reports', { exact: true }).locator('..').getByRole('definition')).toHaveText('0');
+  const cachedMemory = (index: number) => candidates.nth(index).getByText('Cached memory input tokens').locator('..').getByRole('definition');
+  await candidates.nth(1).locator('summary').click();
+  await expect(cachedMemory(1)).toHaveText('0');
+  await candidates.nth(2).locator('summary').click();
+  await expect(cachedMemory(2)).toHaveText(/^[1-9]/);
+  const { cacheForecast } = await read<ContextPlan>(`${path}/context/plan`);
+  expect(cacheForecast?.candidates[0]).toMatchObject({ paid: 0, matchingTokens: 0, cachedTokens: 0 });
+  expect(cacheForecast?.candidates[0].lowReuseCost).toBeGreaterThan(cacheForecast!.candidates[0].highReuseCost!);
+  expect(cacheForecast?.candidates[1].memoryCost).toBeGreaterThan(0);
+  await capture(candidates.last(), 'cache-option', [1280, 537, 536, 390]);
+  await expect(memory.getByRole('button', { name: 'Save next summary' })).toBeEnabled();
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  browserApp.setUsageDetails({ prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 64 } });
+  await page.getByLabel('Your next turn').fill('Mira watches the moon.');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
+  await openChatTool(page, 'Inspect memory');
+  await expect(panel.getByText('Estimated cached tokens').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);
+  await expect(panel.getByText('Confidence in reuse')).toBeHidden();
+  await capture(memory.locator('.memory-overview'), 'cache-warm');
+  await panel.getByText('Compare costs').click();
+  const prefix = panel.getByText('Matching prefix (tokens)').filter({ visible: true }).locator('..').getByRole('definition');
+  await expect(prefix).toHaveText(/^[1-9]/);
+  await expect(panel.getByText('Confidence in reuse').locator('..').getByRole('definition')).toHaveText('Low');
+  await expect(panel.getByText('Expected reuse of eligible tokens').locator('..').getByRole('definition')).toHaveText('90%');
+  await memory.getByRole('tab', { name: 'Preparation settings' }).click();
+  await expect(mode).toBeChecked();
+  await expect(ceiling).toHaveValue('8000');
+  await toggle.uncheck();
+  await memory.getByRole('button', { name: 'Save', exact: true }).click();
+  await memory.getByRole('tab', { name: 'Current memory' }).click();
+  await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
+  expect((await state()).settings.cacheInputLimit).toBeUndefined();
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  await openChatTool(page, 'Request inspector');
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await inspector.getByRole('tab', { name: 'Context', exact: true }).click();
+  await expect(panel).toBeVisible();
+  await inspector.getByRole('button', { name: 'Inspect request' }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7, Reply.*succeeded$/ }).click();
+  await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuemax', '8000');
+  await expect(inspector.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input limit/);
+  await expect(panel.getByText('Reported cached tokens').locator('..').getByRole('definition')).toHaveText('0');
+  await expect(panel.getByText('Tokens written to cache').locator('..').getByRole('definition')).toHaveText('64');
+  await capture(panel, 'cache-history');
+  await panel.getByText('Compare costs').click();
+  await expect(prefix).toHaveText('0');
+  const after = await state();
+  expect(after.context.selected).toEqual(initial.context.selected);
+  expect(after.generations[0].request?.cacheForecast?.chosen).toBe(0);
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Просмотр памяти', exact: true }).click();
+  const localized = page.getByRole('region', { name: 'Прогноз для режима «Приоритет кэша»' });
+  await localized.getByText('Сравнить затраты').click();
+  await expect(localized.getByRole('listitem').nth(1).locator('summary')).toContainText(/Этот запрос.*\$/);
+  await localized.getByRole('listitem').nth(2).locator('summary').click();
+  await expect(localized.getByRole('listitem').nth(2)).toContainText('Итог при высокой доле из кэша');
+  await page.setViewportSize({ width: 390, height: 900 });
+  const last = localized.getByRole('listitem').last();
+  await last.scrollIntoViewIfNeeded();
+  expect(await last.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await last.screenshot({ path: testInfo.outputPath('cache-option-ru-390.png'), animations: 'disabled' });
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(1);
+});
+
+test('Cache-first identifies missing prices and returns to memory after editing each Connection', async ({ page, browserApp }, testInfo) => {
+  const { state, write, read, library, presetId } = await memoryStory(page, browserApp.url, 'Night train', 6);
+  const before = await state();
+  const separate = await write<{ id: string }>('POST', '/api/library', { revision: (await library()).revision, kind: 'connections',
+    data: { ...before.connection, name: 'Train memories', model: 'summary-model' } });
+  await write('PUT', `/api/library/${presetId}`, { revision: (await library()).revision, kind: 'contexts',
+    data: { ...defaultContextPreset, name: 'Train preset', connectionId: separate.id, minTail: 2, batchSize: 2, promotionGroup: 2 } });
+  await page.reload();
+  await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings' }).click();
+  const mode = page.getByRole('radio', { name: 'Cache-first', exact: true });
+  await mode.check();
+  const preset = page.getByRole('combobox', { name: 'Memory preset' });
+  await preset.click();
+  await page.getByRole('option').first().click();
+  await expect(mode).toHaveAccessibleDescription(/until you select a memory preset/);
+  await expect(page.getByLabel('Input target', { exact: true })).toHaveValue('200');
+  await preset.click();
+  await page.getByRole('option', { name: 'Train preset' }).click();
+  await expect(page.getByLabel('Input target', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tabpanel', { name: 'Preparation settings' })).toContainText('“Night train” and “Train memories”');
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.getByRole('tab', { name: 'Current memory' }).click();
+  const panel = page.getByRole('region', { name: 'Cache-first forecast' });
+  const storyPrice = panel.getByRole('button', { name: /Set chat pricing.*Night train/ });
+  const memoryPrice = panel.getByRole('button', { name: /Set summary pricing.*Train memories/ });
+  await expect(storyPrice).toBeVisible();
+  await expect(memoryPrice).toBeVisible();
+  await storyPrice.click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(storyPrice).toBeVisible();
+  for (const [button, name, width] of [[storyPrice, 'Night train', 1280], [memoryPrice, 'Train memories', 390]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await button.press('Enter');
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+    const summary = page.locator('summary').filter({ has: page.getByText('Pricing', { exact: true }) });
+    await expect(summary).toBeFocused();
+    await expect(summary).toBeInViewport();
+    await expect(page.getByLabel('Regular input', { exact: true })).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath(`direct-pricing-${width}.png`) });
+    await page.getByLabel('Regular input', { exact: true }).fill('2');
+    await page.getByLabel('Cached input', { exact: true }).fill('0');
+    if (button === memoryPrice) {
+      await page.reload();
+      await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+      await expect(page.getByLabel('Regular input', { exact: true })).toBeInViewport();
+      await expect(page.getByLabel('Cached input', { exact: true })).toHaveValue('0');
+      expect((await library()).connections.find(item => item.name === name)?.pricing).toBeUndefined();
+    }
+    await page.getByLabel('Output', { exact: true }).fill('8');
+    await save.click();
+    await expect(panel).toBeVisible();
+    await expect(button).toHaveCount(0);
+    expect((await library()).connections.find(item => item.name === name)?.pricing).toMatchObject({ input: 2, cached: 0, output: 8 });
+  }
+  await expect(panel.getByText('Compare costs')).toBeVisible();
+  expect((await state()).context.selected).toEqual(before.context.selected);
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
+});
+
+test('Cache-first previews a paid batch with a cheaper memory Connection and sends the prepared story', async ({ page, browserApp }, testInfo) => {
+  const fixture = await memoryStory(page, browserApp.url, 'Priced batches', 6);
+  const { state, write, read, library, presetId } = fixture;
+  const capture = cacheLayouts(page, testInfo, fixture);
+  const initial = await state();
+  const story = initial.connection!;
+  const { endpoint, model } = story;
+  await write('PUT', `/api/library/${initial.settings.connectionId}`, { revision: (await library()).revision, kind: 'connections',
+    data: { ...story, pricing: { model, endpoint, input: 2, cached: 0.2, output: 8 } } });
+  const memory = await write<{ id: string }>('POST', '/api/library', { revision: (await library()).revision, kind: 'connections',
+    data: { ...story, name: 'Inexpensive memory', model: 'summarizer',
+      pricing: { model: 'summarizer', endpoint, input: 0.01, cached: 0, output: 0.01 } } });
+  await write('PUT', `/api/library/${presetId}`, { revision: (await library()).revision, kind: 'contexts',
+    data: { ...defaultContextPreset, connectionId: memory.id, minTail: 2, batchSize: 2, promotionGroup: 2 } });
+  await page.reload();
+  await openChatTool(page, 'Chat settings');
+  await page.getByRole('radio', { name: 'Cache-first', exact: true }).check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await openChatTool(page, 'Inspect memory');
+  const panel = page.getByRole('region', { name: 'Cache-first forecast' });
+  await expect(panel).toContainText('use 2 summaries');
+  await expect(panel.getByText(/Preparation could pay/)).toBeHidden();
+  await expect(panel).toContainText('2 model requests');
+  await expect(panel.getByText('Estimated preparation cost').filter({ visible: true }).locator('..').getByRole('definition')).toHaveText(/^\$0\.0/);
+  await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
+  await capture(panel, 'cache-prepare');
+  await panel.getByText('Compare costs').click();
+  await expect(panel.getByText(/Preparation could pay for itself on this request/)).toBeVisible();
+  await expect(panel.getByRole('listitem').nth(2).locator('summary')).toContainText(/Recommended.*This request\$/);
+  await panel.getByRole('listitem').nth(2).locator('summary').click();
+  await expect(panel).not.toContainText('Preparing summaries on the story Connection');
+  await expect(panel.getByRole('listitem').nth(2).getByText('Cached memory input tokens').locator('..').getByRole('definition')).toHaveText(/^[1-9]/);
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
+  await page.getByLabel('Your next turn').fill('Mira closes the gate.');
+  await openSidebarPromptPeek(page);
+  const peek = page.getByRole('dialog', { name: 'Prompt peek' });
+  await expect(peek.getByRole('region', { name: 'Assembled prompt' })).toContainText('Unsent');
+  await expect(peek.getByRole('region', { name: 'Cache-first forecast' })).toContainText('use 2 summaries');
+  await expect(panel.getByRole('listitem')).toHaveCount(0);
+  await capture(panel, 'cache-peek');
+  await panel.locator('summary').first().press('Enter');
+  await expect(panel.getByRole('listitem').last()).toContainText('Recommended');
+  await expect(peek).toContainText('Preparation may change memory');
+  await peek.getByRole('button', { name: 'Close peek' }).click();
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
+  const after = await state();
+  expect(after.context.selected).toHaveLength(2);
+  expect(after.generations[0].request?.cacheForecast).toMatchObject({ chosen: 2, reason: 'prepare' });
+  expect(after.generations[0].request?.context?.archivedTurnIds).toEqual(initial.turns.slice(0, 4).map(turn => turn.id));
+  expect(await read<unknown[]>('/__test/requests')).toHaveLength(3);
+  await openChatTool(page, 'Request inspector');
+  const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
+  await inspector.getByRole('button', { name: 'Inspect request' }).click();
+  await page.getByRole('dialog', { name: 'Choose a request' }).getByRole('button', { name: /^Turn 7, Reply.*succeeded$/ }).click();
+  await inspector.getByRole('tab', { name: 'Context', exact: true }).click();
+  await expect(panel).toContainText('expected to use 2 summaries');
+  await expect(panel.getByText('Reported cached tokens').locator('..').getByRole('definition')).toHaveText('Not reported');
 });
 
 test('saves maximum compression across both editors and gauges input against capacity', async ({ page, browserApp }, testInfo) => {
@@ -703,13 +1195,16 @@ test('saves maximum compression across both editors and gauges input against cap
   expect((await state()).settings).toMatchObject({ memoryMode: 'maximum', targetInputTokens: 200 });
   await openChatTool(page, 'Inspect memory');
   const memory = page.getByRole('region', { name: 'Memory', exact: true });
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await expect(maximum).toBeChecked();
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '99000');
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input capacity/);
   await expect(memory).toContainText('Next batch available (turns 1–2)');
   expect(await read<unknown[]>('/__test/requests')).toHaveLength(0);
   await memory.getByRole('button', { name: 'Prepare chat', exact: true }).click();
-  await expect(memory).toContainText('Fully compacted. Verbatim turns: 2');
+  await expect(memory.getByTestId('memory-status')).toHaveText('Fully compacted.');
+  await expect(memory.getByText('Verbatim turns', { exact: true }).locator('..').getByRole('definition')).toHaveText('2');
   expect((await state()).context.archivedTurnIds).toHaveLength(4);
 
   const setTheme = async (theme: (typeof themeSchema.options)[number]) => {
@@ -722,6 +1217,7 @@ test('saves maximum compression across both editors and gauges input against cap
     expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await panel.screenshot({ path: testInfo.outputPath(`${name}-${width}.png`), animations: 'disabled' });
   };
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   for (const theme of themeSchema.options) {
     await setTheme(theme);
     for (const width of [1280, 801, 800, 390]) {
@@ -753,9 +1249,11 @@ test('saves maximum compression across both editors and gauges input against cap
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(async () => (await state()).generations[0]?.status).toBe('succeeded');
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await memory.getByRole('radio', { name: 'Fit input target' }).check();
   await expect(memory.getByLabel('Input target', { exact: true })).toHaveValue('200');
   await memory.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(memory.getByRole('meter')).toHaveAttribute('aria-valuemax', '200');
   expect((await state()).settings.memoryMode).toBe('target');
   expect((await state()).context.archivedTurnIds).toHaveLength(4);
@@ -782,6 +1280,7 @@ test('saves maximum compression across both editors and gauges input against cap
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Просмотр памяти', exact: true }).click();
+  await page.getByRole('tab', { name: 'Настройки подготовки', exact: true }).click();
   const configuration = page.locator('.memory-configuration');
   await configuration.getByRole('radio', { name: 'Максимальное сжатие', exact: true }).check();
   await expect(configuration.getByRole('group', { name: 'Повторы при подготовке', exact: true })
@@ -792,4 +1291,242 @@ test('saves maximum compression across both editors and gauges input against cap
       await captureLayout(configuration, `memory-ru-${theme}`, width);
     }
   }
+});
+
+test('keeps an unsaved summary readable after another client clears memory', async ({ page, browserApp }) => {
+  const { state, path, write } = await memoryStory(page, browserApp.url, 'Concurrent summary edit', 8);
+  await openChatTool(page, 'Inspect memory');
+  await page.getByRole('button', { name: 'Save next summary', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit summary', exact: true }).click();
+  const text = page.getByRole('textbox', { name: 'Summary text', exact: true });
+  await text.fill('Mira still carries the brass key.');
+  await write('POST', path + '/context/clear', { revision: (await state()).revision });
+  await expect(page.getByRole('button', { name: 'Save summary edit', exact: true })).toBeDisabled();
+  await expect(text).toHaveValue('Mira still carries the brass key.');
+  await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
+  await expect(text).toHaveCount(0);
+  expect((await state()).context.summaries).toEqual([]);
+});
+
+test('pages chronological coverage and reads older or newer verbatim sources on demand', async ({ page, browserApp }) => {
+  const { state, read } = await memoryStory(page, browserApp.url, 'Coverage pages', 81);
+  const { store } = browserApp;
+  const chat = await state();
+  const turns = store.readTurnSources(chat.id);
+  const summaries = Array.from({ length: 20 }, (_, index) => ({
+    id: crypto.randomUUID(), revision: 0, level: 1, manual: false,
+    text: `Mira reached checkpoint ${index + 1}.`, turns: turns.slice(index * 2, index * 2 + 2), children: [], prior: [],
+  }));
+  const file = {
+    ...store.contexts.exportSummaries(chat.id, chat.revision).file,
+    summaries, selected: summaries.map(({ id, revision }) => ({ id, revision })),
+    archivedTurnIds: turns.slice(0, 40).map(turn => turn.turnId),
+  };
+  const { token } = store.contexts.importSummaries(chat.id, chat.revision, file);
+  store.contexts.importSummaries(chat.id, chat.revision, file, token);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.reload();
+  await openChatTool(page, 'Inspect memory');
+  const coverage = page.getByRole('region', { name: 'Branch coverage' });
+  const list = coverage.locator('.memory-coverage-list');
+  const rows = list.getByRole('button');
+  const detail = coverage.getByRole('region', { name: 'Coverage details' });
+  await expect(detail).toContainText('Mira reached checkpoint 1.');
+  expect(await list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  const [indexBounds, detailBounds] = await Promise.all([list.boundingBox(), detail.boundingBox()]);
+  expect(indexBounds!.y + indexBounds!.height).toBeLessThanOrEqual(detailBounds!.y + detailBounds!.height + 1);
+  const layers = page.getByRole('region', { name: 'Summary layers' });
+  const lastSummary = layers.getByRole('button').last();
+  const panel = page.getByRole('region', { name: 'Memory', exact: true });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await lastSummary.scrollIntoViewIfNeeded();
+    const before = await panel.evaluate(element => element.scrollTop);
+    await lastSummary.click();
+    await expect(lastSummary).toHaveAttribute('aria-pressed', 'true');
+    await expect(detail).toContainText('Mira reached checkpoint 20.');
+    if (width === 1280) {
+      expect(await panel.evaluate(element => element.scrollTop)).toBe(before);
+      expect(await list.evaluate(element => element.scrollTop > 0)).toBe(true);
+      await detail.getByRole('button', { name: 'Edit summary' }).click();
+      const draft = detail.getByRole('textbox', { name: 'Summary text' });
+      const save = detail.getByRole('button', { name: 'Save summary edit' });
+      await expect(draft).toBeFocused();
+      await expect(save).toBeDisabled();
+      await draft.fill('Unsaved edit to checkpoint 20.');
+      await expect(save).toBeEnabled();
+      await layers.locator('.memory-plot').click({ position: { x: 3, y: 3 } });
+      const warning = page.getByRole('dialog', { name: 'Leave editor?' });
+      await warning.getByRole('button', { name: 'Go back' }).click();
+      await expect(draft).toHaveValue('Unsaved edit to checkpoint 20.');
+      await detail.getByRole('button', { name: 'Cancel edit' }).click();
+      await lastSummary.focus();
+      await lastSummary.press('Escape');
+    } else {
+      // A single-column reader replaces the index and follows an explicit selection.
+      await expect(detail).toBeFocused();
+      await expect(detail.getByRole('button', { name: 'Back to timeline' })).toBeInViewport({ ratio: 1 });
+      await expect(detail.getByRole('region', { name: 'Summary text' })).toBeInViewport({ ratio: 1 });
+      await layers.locator('.memory-plot').click({ position: { x: 3, y: 3 } });
+    }
+    await expect(lastSummary).toHaveAttribute('aria-pressed', 'false');
+    await expect(detail).toHaveCount(0);
+    await expect(rows.filter({ hasText: 'checkpoint 20' })).toHaveAttribute('aria-pressed', 'false');
+  }
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toContainText('Mira reached checkpoint 1.');
+  await expect(rows.last()).toContainText('Mira reached checkpoint 20.');
+  await coverage.getByRole('button', { name: 'Next page' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('41–81');
+  let sourceReads = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/source')) sourceReads++; });
+  await rows.click();
+  const reader = coverage.getByRole('region', { name: 'Coverage details' });
+  await expect(reader.getByText('Turn 41 — current source text', { exact: true })).toBeVisible();
+  await reader.getByRole('button', { name: 'Next page' }).click();
+  const turn = reader.getByText('Turn 61 — current source text', { exact: true });
+  await expect(turn).toBeVisible();
+  expect(sourceReads).toBe(0);
+  await turn.click();
+  await expect(reader).toContainText('Turn 61. Mira carries the silver key.');
+  expect(sourceReads).toBe(1);
+  await reader.getByRole('button', { name: 'Back to coverage' }).click();
+  await expect(rows).toBeFocused();
+  await coverage.getByRole('button', { name: 'Previous page' }).click();
+  await expect(rows).toHaveCount(20);
+  expect(await read('/__test/requests')).toEqual([]);
+});
+
+test('uses the saved input target when maximum compression has no memory preset', async ({ page, browserApp }) => {
+  const { state, read, write, path } = await memoryStory(page, browserApp.url, 'Unselected memory preset', 2);
+  const chat = await state();
+  const { title, connectionId, promptId, characterId, personaId } = chat.settings;
+  await write('PUT', path + '/selections', { revision: chat.revision, settings: {
+    title, connectionId, promptId, characterId, personaId, memoryMode: 'maximum', contextPresetId: null, targetInputTokens: 10_000,
+  } });
+  await openChatTool(page, 'Inspect memory');
+  const current = page.getByRole('tabpanel', { name: 'Current memory', exact: true });
+  await expect(current.getByRole('meter')).toHaveAttribute('aria-valuetext', /Input target/);
+  await expect(current.getByRole('meter')).toHaveAttribute('aria-valuemax', '10000');
+  await expect(page.getByTestId('memory-status')).toContainText('Current input fits.');
+  await expect(current.getByRole('button', { name: 'Prepare chat', exact: true })).toBeDisabled();
+  await expect(current.getByRole('region', { name: 'Branch coverage' })).toContainText('Turns 1–2');
+  expect(await read('/__test/requests')).toEqual([]);
+});
+
+test('distinguishes continuation and draft estimates from saved history without calling the model', async ({ page, browserApp }) => {
+  const { path, state, read, write } = await memoryStory(page, browserApp.url, 'Continuation at the limit', 4);
+  const plan = await read<ContextPlan>(path + '/context/plan');
+  const initial = await state();
+  const { title, connectionId, promptId, characterId, personaId, contextPresetId, lorebookId } = initial.settings;
+  await write('PUT', path + '/selections', {
+    revision: initial.revision,
+    settings: { title, connectionId, promptId, characterId, personaId, contextPresetId, lorebookId, targetInputTokens: plan.inputTokens },
+  });
+  await page.reload();
+  for (const [draft, purpose] of [['', 'Continue reply'], ['A knock at the door. '.repeat(10), 'With draft']]) {
+    const composer = page.getByLabel('Your next turn');
+    await composer.fill(draft);
+    await openChatTool(page, 'Request inspector');
+    const inspector = page.getByRole('region', { name: 'Request inspector' });
+    const jump = inspector.getByRole('button', { name: 'Inspect memory' });
+    await expect(jump).toBeVisible();
+    await expect(inspector.getByText(purpose, { exact: true })).toBeVisible();
+    await expect(page.locator('.sidebar-request dt')).toHaveText(purpose);
+    const estimate = await inspector.getByRole('meter').first().getAttribute('aria-valuetext');
+    const live = Number(/([0-9,]+) of /.exec(estimate ?? '')?.[1].replaceAll(',', ''));
+    expect(live).toBeGreaterThan(plan.inputTokens);
+    await jump.click();
+    const overview = page.locator('.memory-overview');
+    await expect(overview).toContainText('Saved history');
+    await expect(overview).toContainText(live.toLocaleString('en'));
+    await expect(overview).toContainText('+' + (live - plan.inputTokens).toLocaleString('en'));
+    await expect(overview.getByRole('meter')).toHaveAttribute('aria-valuenow', String(plan.inputTokens));
+    await page.keyboard.press('Escape');
+    await expect(composer).toHaveValue(draft);
+  }
+  expect(await read<unknown[]>('/__test/requests')).toEqual([]);
+});
+
+test('opens a timeline summary at the reading position and returns to its marker on a narrow panel', async ({ page, browserApp }) => {
+  const { state } = await memoryStory(page, browserApp.url, 'Timeline focus', 12);
+  await openChatTool(page, 'Inspect memory');
+  for (const length of [1, 2]) {
+    await page.getByRole('button', { name: 'Save next summary' }).click();
+    await expect.poll(async () => (await state()).context.selected.length).toBe(length);
+  }
+  await page.setViewportSize({ width: 320, height: 480 });
+  const marks = page.getByLabel('Layered memory timeline', { exact: true }).getByRole('button');
+  const text = page.getByRole('region', { name: 'Summary text', exact: true });
+  const back = page.getByRole('button', { name: 'Back to timeline', exact: true });
+  await marks.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(marks.last()).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(marks.first()).toBeFocused();
+  for (const marker of [marks.first(), marks.last()]) {
+    await marker.click();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await marker.scrollIntoViewIfNeeded();
+    await marker.click();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    await expect(text).toBeInViewport();
+    await expect(marker).toHaveAttribute('aria-pressed', 'true');
+    await back.click();
+    await expect(marker).toBeFocused();
+    await expect(marker).toBeInViewport();
+  }
+  const coverage = page.getByRole('region', { name: 'Branch coverage' });
+  const row = coverage.getByRole('button', { name: /^Turns 1–2/ });
+  await row.click();
+  const backToList = coverage.getByRole('button', { name: 'Back to coverage', exact: true });
+  await expect(backToList).toBeInViewport({ ratio: 1 });
+  await backToList.click();
+  await expect(row).toBeFocused();
+  await page.getByRole('tab', { name: 'Preparation history' }).click();
+  const savedMarker = page.getByRole('tabpanel', { name: 'Preparation history' })
+    .getByLabel('Layered memory timeline', { exact: true }).getByRole('button').last();
+  await savedMarker.click();
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await expect(text).toBeInViewport();
+  await back.click();
+  await expect(savedMarker).toBeFocused();
+  await expect(savedMarker).toBeInViewport();
+});
+
+test('recovers a failed memory retry setting in Memory and in the shared Chat behavior section', async ({ page, browserApp }) => {
+  const { read } = await memoryStory(page, browserApp.url, 'Remember retries', 12);
+  await page.setViewportSize({ width: 390, height: 520 });
+  await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings' }).click();
+  const retries = page.getByRole('group', { name: 'Preparation retries' });
+  const number = retries.getByLabel('Maximum retries');
+  const error = retries.getByRole('alert');
+  const path = '/api/application/chat-behavior';
+  const savedLimit = async () => (await read<{ settings: { memoryMaxRetries: number } }>(path)).settings.memoryMaxRetries;
+  await page.route('**' + path, route => route.request().method() === 'PUT' ? route.abort('connectionreset') : route.continue());
+  await number.fill('3');
+  await expect(error).toBeVisible();
+  await page.getByRole('tab', { name: 'Current memory' }).click();
+  await page.getByRole('button', { name: 'Review settings that failed to save' }).click();
+  await expect(error.getByRole('button', { name: 'Retry' })).toBeFocused();
+  await expect(error).toBeInViewport({ ratio: 1 });
+  await expect(number).toBeInViewport({ ratio: 1 });
+  expect((await error.boundingBox())!.y).toBeGreaterThan((await number.boundingBox())!.y);
+  await expect(number).toHaveValue('3');
+
+  await navigateWorkspace(page, 'Settings');
+  const category = page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Chats & presets' });
+  await expect(category).toHaveAccessibleDescription(/Couldn’t apply settings/);
+  await category.click();
+  const globalError = page.getByRole('region', { name: 'Chat behavior' }).getByRole('alert');
+  await expect(globalError).toContainText('Preparation retries');
+  await expect(globalError).toBeInViewport({ ratio: 1 });
+  expect(await savedLimit()).toBe(10);
+  await page.unroute('**' + path);
+  await globalError.getByRole('button', { name: 'Retry' }).click();
+  await expect.poll(savedLimit).toBe(3);
+  await expect(category).not.toHaveAttribute('aria-describedby');
+  expect(await read('/__test/requests')).toEqual([]);
 });

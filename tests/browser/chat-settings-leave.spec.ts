@@ -1,5 +1,6 @@
+import { phoneTest, signInOnPhone } from './phone-access';
 import { expectCurrentWorkspace, navigateWorkspace } from './workspace-navigation';
-import { expect, type Page } from '@playwright/test';
+import { expect, mergeTests, type Page } from '@playwright/test';
 import { test } from './appearance-test';
 import { openChatTool, openNewChatSettings, openBlankChatFixture } from './chat-tools';
 
@@ -9,16 +10,9 @@ const leave = (page: Page) => dialog(page).getByRole('button', { name: 'Leave ed
 const title = (page: Page) => page.getByLabel('Chat title', { exact: true });
 const header = (page: Page, name: string) => page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name, exact: true });
 
-async function signIn(page: Page) {
-  const { setupRequired } = await page.request.get('/api/session').then(response => response.json());
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
-  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
-}
-
-test('protects changed Chat settings across header navigation and sign-out', async ({ page, setAppearance }, testInfo) => {
+mergeTests(test, phoneTest)('protects changed Chat settings across header navigation and sign-out', async ({ page, setAppearance }, testInfo) => {
   await page.goto('/');
-  await signIn(page);
+  await signInOnPhone(page);
   await navigateWorkspace(page, 'Libraries');
   await page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Chats', exact: true }).click();
   await openBlankChatFixture(page);
@@ -70,7 +64,7 @@ test('protects changed Chat settings across header navigation and sign-out', asy
   await expectCurrentWorkspace(page, 'Settings');
   await signOut.click();
   await expect(page.getByLabel('Owner password')).toBeVisible();
-  await signIn(page);
+  await signInOnPhone(page);
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Chat settings');
   await expect(title(page)).toHaveValue('A new story');
@@ -80,7 +74,7 @@ test('warns before browser exits with unfinished Chat settings and stops warning
   await page.route('**/previous-chat-settings-document', route => route.fulfill({ contentType: 'text/html', body: '<title>Previous document</title>' }));
   await page.goto('/previous-chat-settings-document');
   await page.goto('/');
-  await signIn(page);
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   await openChatTool(page, 'Chat settings');
   const limit = page.getByLabel('Target input tokens', { exact: true });
   const original = await limit.inputValue();

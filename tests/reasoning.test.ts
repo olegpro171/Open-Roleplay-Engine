@@ -41,15 +41,21 @@ describe('provider reasoning stream', () => {
     expect(reply.join('')).toBe('The lantern flickers.');
   });
 
-  it('does not accept reasoning alone as a completed reply', async () => {
-    stream([{ reasoning: 'Only reasoning, with no reply.' }], '');
-    await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), vi.fn())).rejects.toMatchObject({ code: 'empty_response' });
+  it.each([
+    [{ reasoning: 'Only reasoning, with no reply.' }, ''],
+    [{ reasoning_content: 'Only reasoning.' }, ' \n '],
+    [{ reasoning_details: [{ type: 'reasoning.encrypted', data: 'private' }] }, ''],
+  ] as const)('reports reasoning without a usable reply for %j', async (delta, reply) => {
+    stream([delta], reply);
+    await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), vi.fn()))
+      .rejects.toMatchObject({ code: 'empty_response', localized: { key: 'provider.reasoning_only' } });
   });
 
-  it('ignores encrypted reasoning and signatures', async () => {
+  it('reports encrypted reasoning as activity without forwarding the data or signatures', async () => {
     stream([{ reasoning_details: [{ type: 'reasoning.encrypted', data: 'private-data', signature: 'private-signature' }] }]);
-    const reasoning = vi.fn();
-    await new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), reasoning);
+    const reasoning = vi.fn(), activity = vi.fn();
+    await new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn(), reasoning, activity);
+    expect(activity.mock.calls).toEqual([['processing'], ['reasoning']]);
     expect(reasoning).not.toHaveBeenCalled();
   });
 
@@ -70,4 +76,22 @@ describe('provider reasoning stream', () => {
     expect(reasoning.mock.calls).toEqual(Array.from({ length: 6 }, () => [chunk]));
     expect(reply).not.toHaveBeenCalled();
   });
+});
+
+it.each(['\r', '\n', '\r\n'])('reads mixed-case SSE with split byte and line boundaries %j', async newline => {
+  const wire = (event({ content: 'Тест' }, 'stop') + 'data: [DONE]\n\n').replaceAll('\n', newline);
+  const body = new ReadableStream<Uint8Array>({ start(controller) {
+    for (const byte of new TextEncoder().encode(wire)) controller.enqueue(Uint8Array.of(byte));
+    controller.close();
+  } });
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'Text/Event-Stream; charset=utf-8' } }));
+  const reply = vi.fn();
+  await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, reply)).resolves.toMatchObject({ finishReason: 'stop' });
+  expect(reply).toHaveBeenCalledExactlyOnceWith('Тест');
+});
+
+it('rejects a non-SSE media type containing the SSE name', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(event({ content: 'text' }, 'stop') + 'data: [DONE]\n\n',
+    { headers: { 'Content-Type': 'text/event-streaming' } }));
+  await expect(new OpenAICompatibleProvider().stream(request, '', new AbortController().signal, vi.fn())).rejects.toMatchObject({ code: 'invalid_stream' });
 });

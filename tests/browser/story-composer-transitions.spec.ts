@@ -17,6 +17,50 @@ async function afterPaint(page: Page) {
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 
+test('keeps the composer usable alongside application warnings and dismissed retry actions', async ({ page }) => {
+  await setupScene(page, 'The ferry arrives.');
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  const appearance = '**/api/application/appearance';
+  await page.route(appearance, route => route.fulfill({ status: 503, json: { message: 'Appearance unavailable' } }));
+  await page.reload();
+  const draft = page.getByLabel('Ваш следующий ход', { exact: true });
+  const send = page.getByRole('button', { name: 'Отправить', exact: true });
+  const review = page.getByRole('button', { name: 'Предупреждения приложения' });
+  await expect(review).toBeVisible();
+  await draft.fill('Я подхожу к причалу.');
+  for (const [width, height] of [[1280, 800], [844, 390], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await send.click({ trial: true });
+    await draft.click({ trial: true });
+    await page.getByRole('button', { name: 'Действия с черновиком' }).click({ trial: true });
+    await draft.fill(longText);
+    const turnActions = page.getByRole('button', { name: 'Другие действия с ходом' });
+    await expect.poll(async () => {
+      const action = await turnActions.boundingBox();
+      const warning = await review.boundingBox();
+      const composer = await draft.boundingBox();
+      return warning && action && composer && warning.y + warning.height <= action.y && action.y + action.height <= composer.y;
+    }).toBe(true);
+    await draft.fill('Я подхожу к причалу.');
+  }
+  await review.click();
+  const retry = page.getByRole('button', { name: 'Повторить загрузку' });
+  await page.unroute(appearance);
+  await retry.click();
+  await expect(review).toHaveCount(0);
+
+  const library = '**/api/library?*';
+  await page.route(library, route => route.fulfill({ status: 503, json: { message: 'Library unavailable' } }));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).click();
+  await expect(retry).toBeVisible();
+  await send.click({ trial: true });
+  await page.unroute(library);
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(draft).toHaveValue('Я подхожу к причалу.');
+});
+
 test('opens a past turn at its visible caret and restores the position in the next-turn draft', async ({ page }) => {
   const f = await setupScene(page);
   await f.write('/api/__test/transcripts/' + f.chatId, { revision: (await f.state()).revision,
@@ -27,16 +71,14 @@ test('opens a past turn at its visible caret and restores the position in the ne
     const saved = await draft.evaluate((field: HTMLTextAreaElement) => {
       field.focus();
       field.setSelectionRange(70, 76);
-      const port = field.closest('.composer-scrollport') ?? field;
-      port.scrollTop = 90;
-      return port.scrollTop;
+      field.scrollTop = 90;
+      return field.scrollTop;
     });
     await page.getByRole('button', { name: action, exact: true }).click();
     const editor = page.getByLabel(label);
     await expect(editor).toBeFocused();
     const position = await editor.evaluate((field: HTMLTextAreaElement) => {
-      const port = field.closest('.composer-scrollport') ?? field;
-      return { overflow: port.scrollHeight - port.clientHeight, top: port.scrollTop,
+      return { overflow: field.scrollHeight - field.clientHeight, top: field.scrollTop,
         caretAtEnd: field.selectionEnd === field.value.length };
     });
     expect(position.overflow).toBeGreaterThan(100);
@@ -45,7 +87,7 @@ test('opens a past turn at its visible caret and restores the position in the ne
     await page.getByRole('button', { name: 'Cancel edit' }).click();
     await expect(draft).toHaveValue(longText + ' My draft.');
     expect(await draft.evaluate((field: HTMLTextAreaElement) => [
-      field.selectionStart, field.selectionEnd, (field.closest('.composer-scrollport') ?? field).scrollTop,
+      field.selectionStart, field.selectionEnd, field.scrollTop,
     ])).toEqual([70, 76, saved]);
   }
 });

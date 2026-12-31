@@ -87,15 +87,46 @@ The shared temporary-database startup probe allows 60 seconds for cold startup a
 
 The pinned [Node 24 platform contract](https://github.com/nodejs/node/blob/v24.19.0/BUILDING.md#platform-list) lists Windows x64 starting at Windows 10/Server 2016, subject to vendor support. [sharp’s prebuilt platform requirements](https://sharp.pixelplumbing.com/install/#prebuilt-binaries) include Windows x64. These upstream limits do not qualify every Windows version for ORE. CI verifies the packaged application on its selected Windows runner; pristine accounts, actual Explorer download/trust or organization-policy prompts, older Windows versions and ARM64/emulation need separate observation. A Windows run does not qualify macOS/Linux support.
 
+## ChatGPT desktop setup
+
+1. Open ORE at its local address on the same computer as ChatGPT Desktop. Open **Settings → Access → ChatGPT**.
+2. Read the sharing notice, review **Agent permissions** and enable **Enable ChatGPT access**. The [local operator contract](../CONCEPTS.md#chatgpt-as-a-local-operator) covers provider charges and what happens when you disable access.
+3. Choose **Connect to ChatGPT** and install **ORE** in the desktop app. Start a new local conversation and ask `@ORE list my chats`. Keep the ORE server running. You can close the browser.
+
+<!-- ore:fact operator.reconnect -->
+
+If ORE restarts while the conversation stays open, the next request reconnects once ORE is running with access enabled. Requests made while offline are never queued for later execution. If a call lost its reply, check the saved branch or operation before retrying. A generation may already have started. If the desktop client has already lost its stdio transport (`Transport closed`), it must launch the updated bridge once. Restarting ORE alone cannot revive a terminated bridge.
+
+After a negotiated reconnect, the updated bridge signals `notifications/tools/list_changed` when both servers advertise tool updates. A client can refresh its action list and argument schemas with `tools/list`. If the client still displays an older list than `ore_help`, relaunch the bridge and refresh discovery. An already running copy of an older bridge keeps its original behavior.
+
+<!-- ore:end -->
+
+The link uses the desktop app’s [local plugin link format](https://learn.chatgpt.com/docs/app/commands). If the link does not open the plugin, expand **Manual setup**. In a desktop client with [local MCP support](https://learn.chatgpt.com/docs/extend/mcp?surface=app), add a STDIO server named `ore`, copy the command and argument into their separate fields, save and restart the client. Repeat setup if moving the installation changes those paths. Client policies and confirmation prompts still apply. No public URL or tunnel is needed.
+
 ## Phone access over HTTPS
 
-1. On the desktop, sign in to ORE at its local address. Open **Settings → Access → Phone access** and select **Turn on phone access**. To prepare the phone before enabling access, open **Prepare a phone while access is off** and choose **Create certificate**.
-2. Under **Set up a new phone**, download the ORE root certificate and transfer it directly to the phone, for example over USB. On iPhone, install the certificate profile and enable full trust for the ORE root under **Settings → General → About → Certificate Trust Settings**. On Android, search Settings for **Install a certificate**, choose the **CA certificate** option and select the file. [Apple certificate trust instructions](https://support.apple.com/en-us/102390)
-3. With both devices on the same LAN, scan the QR in desktop Settings and sign in. Bookmark the HTTPS hostname. It follows the laptop’s address on networks that support local multicast DNS. If discovery is blocked, use the current HTTPS IPv4 address. It appears in place of the bookmark address when publication is unavailable, or under **Can’t connect?** when the hostname is available. A certificate warning means the phone could not verify the installation. Check the address and trusted root before entering the owner password.
+<!-- ore:fact phone.access -->
 
-The desktop generates a dedicated CA for each installation. Ordinary server certificate renewals and IP changes use that same root. Upgrading from a plaintext-LAN release requires signing in again on both the desktop and phone. Replace any old HTTP bookmark with the HTTPS address.
+Open ORE on the server computer at its loopback address (normally `http://127.0.0.1:3000`). Anyone who can use that address has full owner access, including the ability to replace the password. Keep the computer and local account private. Setting a password does not lock the desktop.
 
-The directory `<database>.lan.json.tls` contains the private issuing identity. When moving a stopped installation, keep it with the LAN settings, the bookmark file and any `<database>.lan.json.rotation` recovery file, under the owner's filesystem permissions. Portable content backups omit it. Only the downloaded public `.crt` belongs on a phone. Use **Certificate details** on the desktop to replace the authority. Remove the old root from each paired phone and install the replacement. Deleting the authority also turns off LAN access across restarts. Create a new certificate before enabling it again. The desktop loopback listener remains available for recovery.
+1. In **Settings → Access → Owner password**, choose **Set password** if needed. Enter the new password twice and save. To replace a forgotten password, choose **Change password** there. ORE cannot display the saved password. Replacing it signs out all remote devices immediately and keeps local sessions open.
+2. Under **Phone access**, select **Turn on phone access**. To prepare the phone before enabling access, open **Prepare a phone while access is off** and choose **Create certificate**.
+3. Under **Set up a new phone**, download the ORE root certificate and transfer it directly to the phone, for example over USB. On iPhone, install the certificate profile and enable full trust for the ORE root under **Settings → General → About → Certificate Trust Settings**. On Android, search Settings for **Install a certificate**, choose the **CA certificate** option and select the file. [Apple certificate trust instructions](https://support.apple.com/en-us/102390)
+4. With both devices on the same LAN, scan the QR in desktop Settings and sign in. Bookmark the HTTPS hostname. It follows the laptop’s address on networks that support local multicast DNS. If discovery is blocked, use the current HTTPS IPv4 address. It appears in place of the bookmark address when publication is unavailable, or under **Can’t connect?** when the hostname is available. A certificate warning means the phone could not verify the installation. Check the address and trusted root before entering the owner password.
+
+The desktop generates a dedicated CA for each installation. Ordinary server certificate renewals and IP changes use that same root. Upgrading from a plaintext-LAN release requires signing in again on the phone. Replace any old HTTP bookmark with the HTTPS address.
+
+The network permission lets an MCP client check `passwordSet` through `phone_access`. Enabling access through `set_phone_access` has the same password prerequisite. Owner passwords are private desktop credentials. MCP cannot read, create or replace them.
+
+<!-- ore:end -->
+
+The directory `<database>.lan.json.tls` contains the private issuing identity. When moving a stopped installation, keep it with the LAN settings, the bookmark file and any `<database>.lan.json.rotation` recovery file, under the owner's filesystem permissions.
+
+<!-- ore:fact phone.certificate -->
+
+Portable content backups omit the private issuing identity. Only the downloaded public `.crt` belongs on a phone. Use **Certificate details** on the desktop to replace the authority. Remove the old root from each paired phone and install the replacement. Deleting the authority also turns off LAN access across restarts. Create a new certificate before enabling it again. The desktop loopback listener remains available for recovery.
+
+<!-- ore:end -->
 
 On Windows, **Can’t connect? → Windows firewall troubleshooting** shows the current address and TCP port to check in the inbound rule for ORE’s runtime. Scope the rule to the phone’s Wi-Fi address on the trusted Private network. [Windows network profiles](https://support.microsoft.com/en-gb/windows/experience/connectivity-networking/essential-network-settings-and-tasks-in-windows), [Windows Firewall rules](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure)
 
@@ -112,7 +143,7 @@ The Windows package launcher creates a private empty `ORE-internal/.env` only wh
 | `ROLEPLAY_PORT` | Local port, default 3000, integer 1–65535 |
 | `ROLEPLAY_DATABASE` | Explicit database override; use absolute paths for repeatability |
 | `ROLEPLAY_HOST` | Desktop loopback host by default. Enable managed phone access in Settings. |
-| `ROLEPLAY_TLS_CERT`, `ROLEPLAY_TLS_KEY` | Certificate and private key for the legacy startup listener. Managed phone access provisions its own certificates. |
+| `ROLEPLAY_TLS_CERT`, `ROLEPLAY_TLS_KEY` | Certificate and private key for the legacy startup listener. Loopback access remains passwordless. Remote clients must sign in with an existing password. If the selected address excludes loopback, start locally to set or replace it. Managed phone access provisions its own certificates. |
 | `ORE_NO_PAUSE=1` | Suppress Windows pause-on-failure for automation |
 
 Launcher settings saves the browser preference in `ORE-internal/launcher-settings.json` under the installation lease. The external batch opens the selected local `.lnk` through Windows Explorer after its own session signals readiness. The shortcut supplies its web app address and browser profile. Updates and version switches preserve this preference.
@@ -170,7 +201,9 @@ For automatic updates the source launcher fetches only a clean `main` or `develo
 
 After an automatic update or channel switch, changes to a source launcher entry point, its environment reader, or its source launcher helpers require a fresh invocation. The launcher releases its locks before displaying the restart notice. Interactive launches wait for Enter so the notice stays visible. Redirected launches print the notice and exit with status 75 so the caller can retry. Updates confined to the app or builder proceed in the same run. A checkout update checks the required launcher files and public executable modes before moving the branch.
 
-For development use `start-dev.bat` or `./start-dev.sh` with system npm and Node 22.14+ within major 22 or Node 24. These entries install locked dependencies when the package files or runtime change and build into the checkout's `dist/` every time. They share the established database settings and language packs with source startup. Stop the running session before rebuilding. Watch mode is described in the development guide.
+For development use `start-dev.bat` or `./start-dev.sh` with system npm and Node 22.14+ within major 22 or Node 24. These entries install locked dependencies when the package files or runtime change and build into the checkout's `dist/` every time. They prefer cached packages and install replacements separately. If a required download fails, the existing `node_modules` stays intact and startup stops. Retry when connected or return to the matching package files and runtime to use the previous install offline.
+
+Development and source startup share the established database settings and language packs. Stop the ORE server before rebuilding. ChatGPT Desktop can stay open. Its [connector processes](#chatgpt-desktop-setup) can reconnect after a source rebuild. Watch mode is described in the development guide.
 
 The POSIX launcher and installed start/recovery entries require system Perl 5 and its core modules for process and lock ownership. The Bash launcher targets x64 and arm64 on macOS 13.5 or newer and on Linux with glibc 2.28 or newer and kernel 4.18 or newer. The builder uses Bash, Git, curl, tar, awk, sed, ps and a SHA-256 utility (`shasum` or `sha256sum`). It also uses `getconf` to identify glibc on Linux. On a headless machine, run `ORE_OPEN_BROWSER=0 ./ORE-source-launcher.sh` and use the printed address.
 
@@ -221,6 +254,8 @@ Before an existing older schema upgrade, Store owns the database and creates a p
 Future schemas fail before ownership/WAL mutation. Never downgrade schema pragmas or delete tables. Actual startup failure after activation never automatically launches old code against potentially upgraded data.
 
 Stop ORE. Run the installed `recover-app.bat --list` or `recover-app.bat --previous` on Windows, or `./recover.command --list` or `./recover.command --previous` from a Bash installation. Restart a Windows package installation with the external `ORE-launcher.bat`. For a separate Windows build, run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\start-windows.ps1` from its installation directory. For a Bash build, run `./start.command`. `--select APP_ID` chooses an explicitly listed retained app. Recovery checks live-owner/schema compatibility read-only, startup-probes the target on a temporary database, and preserves current launcher/database guards when selecting older payloads. It changes selection only after success and pauses updates. Resume explicitly with `--resume-updates`.
+
+Before switching to an older build that requires local sign-in, set an owner password in the current build. If you already switched without a password, reopen the current build to set one.
 
 If an older app cannot read the saved schema, preserve the upgraded database and its WAL/SHM companions together while stopped. Copy a consistent compatible snapshot to a **new filename** with no stale WAL companions, select that existing external copy via recovery, then select older code. Keep any `ROLEPLAY_DATABASE` override consistent across recovery/start, or unset it. Recovery never restores/overwrites data itself. Verify login, expected chats/memory/pictures/requests; changes after the snapshot are absent. Content-backup import and pre-upgrade snapshot restore are distinct operations.
 

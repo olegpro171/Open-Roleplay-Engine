@@ -4,12 +4,85 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
-import { appearanceStatusSchema } from '../../src/shared/appearance';
+import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
+import { seedTranscript } from '../support/transcript-fixture';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { defaultContextPreset } from '../../src/shared/context';
 import type { ChatSnapshot } from '../../src/shared/contracts';
 import { openChatTool } from './chat-tools';
 import type { StorySnapshot } from '../../src/shared/transcript';
+
+test.use({ timezoneId: 'Europe/Moscow' });
+
+test('keeps branch order when switching and shows the last message of each branch', async ({ page, browserApp }, testInfo) => {
+  const { store } = browserApp;
+  seedTranscript(store, store.snapshot('main').revision, 'main', ['Harbour', 'Pier', 'Tower'].map(user =>
+    ({ user, assistant: 'Welcome', complete: true })));
+  const now = Date.parse('2026-12-22T12:00:00Z');
+  const messageAt = new Date(now - 58 * 60_000).toISOString();
+  const update = store.sqlite.prepare('UPDATE turns SET message_at = ? WHERE chat_id = ? AND position = ?');
+  update.run('2026-12-21T17:07:52.000Z', 'main', 1);
+  update.run(messageAt, 'main', 2);
+  update.run(new Date(now - 2 * 60_000).toISOString(), 'main', 3);
+  await page.clock.install({ time: new Date(now - 60_000) });
+  await page.clock.pauseAt(new Date(now));
+  await page.goto('/');
+  await openChatTool(page, 'Chat branches');
+  const english = page.getByRole('dialog', { name: 'Chat branches' });
+  await expect(english.locator('time')).toHaveText('2 minutes ago');
+  const oldName = 'Создать ветку по ход 1 включительно';
+  const source = store.snapshot('main');
+  const saved = await page.request.post('/api/chats/main/branches', {
+    headers: { Origin: browserApp.url },
+    data: { revision: source.revision, through: source.turns[0].id, name: oldName, requestId: randomUUID() },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.reload();
+  await page.getByRole('article').filter({ hasText: 'Pier' }).getByRole('button', { name: 'Другие действия с ходом' }).click();
+  await page.getByRole('menuitem', { name: 'Создать ветку', exact: true }).click();
+  const fork = page.getByRole('dialog');
+  await expect(fork.getByLabel('Название ветки')).toHaveValue('От хода 2');
+  await fork.getByRole('button', { name: 'Создать ветку', exact: true }).click();
+  await expect(fork).toHaveCount(0);
+  const selected = page.getByRole('status').filter({ hasText: 'Выбрана ветка «От хода 2»' });
+  await expect(selected).toBeInViewport();
+  await page.clock.fastForward(5000);
+  await expect(selected).toHaveCount(0);
+  await expect(page.getByText('Tower', { exact: true })).toHaveCount(0);
+  const open = page.getByRole('button', { name: 'Ветки чата', exact: true });
+  await open.click();
+  const manager = page.getByRole('dialog', { name: 'Ветки чата' });
+  const titles = manager.getByRole('article').getByRole('heading').getByRole('button');
+  await expect(titles).toHaveText(['Основная', oldName, 'От хода 2']);
+  await expect(titles.last()).toHaveAttribute('aria-current', 'true');
+  await expect(manager.locator('time')).toHaveText(['2 минуты назад', 'Вчера, 20:07', '58 минут назад']);
+  await manager.screenshot({ path: testInfo.outputPath('ru-branches.png') });
+  await expect(manager.locator('time').last()).toHaveAttribute('datetime', messageAt);
+  await page.clock.fastForward(60_000);
+  await expect(manager.locator('time').last()).toHaveText('59 минут назад');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await manager.locator('time').last().click();
+  const detail = manager.getByRole('article').last().getByText('Последнее сообщение: 22 декабря 2026 г. в 14:02:00');
+  await expect(detail).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath('branch-time.png') });
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await expect(manager).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await titles.first().click();
+  await expect(page.getByRole('status').filter({ hasText: 'Выбрана ветка' })).toHaveCount(0);
+  await expect(page.getByText('Tower', { exact: true })).toBeVisible();
+  await open.click();
+  await expect(titles).toHaveText(['Основная', oldName, 'От хода 2']);
+  await expect(titles.first()).toHaveAttribute('aria-current', 'true');
+  await expect(titles.last()).not.toHaveAttribute('aria-current', 'true');
+  await page.clock.fastForward(60_000);
+  await expect(manager.locator('time').last()).toHaveText('1 час назад');
+  await page.clock.fastForward(9 * 3_600_000 - 2 * 60_000);
+  await expect(manager.locator('time').last()).toHaveText('Вчера, 14:02');
+  await expect(manager.locator('time').nth(1)).toHaveText(/21 дек\. 2026/);
+});
 
 test('forks, remembers the branch in the Chats library, and exports its transcript', async ({ page, browserApp }, testInfo) => {
   async function openBranches() {
@@ -18,8 +91,6 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
     await button.click();
   }
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Chat settings', exact: true })).toBeVisible();
   const details = page.getByRole('complementary', { name: 'Current chat' });
   const settingsIcon = await details.getByRole('button', { name: 'Chat settings' }).locator('svg').boundingBox();
@@ -42,12 +113,13 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
   await turnMore.click();
   await branchAction.click();
   const fork = page.getByRole('dialog', { name: 'Branch through turn 1' });
+  await expect(fork.getByLabel('Branch name')).toHaveValue('From turn 1');
   await fork.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(fork).toHaveCount(0);
   await expect(turnMore).not.toBeFocused();
   await turnMore.click();
   await branchAction.click();
-  const branchTitle = 'Падение с 30-го этажа 123';
+  const branchTitle = 'Падение с 30-го этажа и возвращение к маяку 123';
   await fork.getByLabel('Branch name').fill(branchTitle);
   await fork.getByRole('button', { name: 'Create branch' }).click();
   const conversation = page.getByRole('region', { name: 'Conversation' });
@@ -106,32 +178,52 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
   const manager = page.getByRole('dialog', { name: 'Chat branches' });
   const lighthouseButton = manager.getByRole('button', { name: branchTitle, exact: true });
   await expect(lighthouseButton).toHaveAttribute('aria-current', 'true');
+  const initialHeight = (await manager.boundingBox())!.height;
+  expect(initialHeight).toBeLessThan(400);
   await manager.getByRole('searchbox', { name: 'Search branches' }).fill('ЭТАЖ');
   await expect(manager.getByPlaceholder('Search branches')).toHaveValue('ЭТАЖ');
   await expect(manager.getByRole('article')).toHaveCount(1);
+  expect((await manager.boundingBox())!.height).toBeCloseTo(initialHeight, 0);
+  await manager.getByRole('searchbox').clear();
   const menu = manager.getByRole('menu');
   async function openActions(name: string) {
     await manager.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
     await expect(menu).toBeVisible();
   }
-  async function setTheme(theme: 'dark' | 'light' | 'midnight-black') {
+  async function setTheme(theme: typeof themeSchema.options[number]) {
     const path = '/api/application/appearance';
     const appearance = appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
     expect((await page.request.put(path, { headers, data: { revision: appearance.revision, settings: { ...appearance.settings, theme } } })).ok()).toBe(true);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   }
   const button = menu.getByRole('menuitem', { name: 'Export chat as JSONL' });
-  for (const theme of ['dark', 'light', 'midnight-black'] as const) {
+  for (const theme of themeSchema.options) {
     await setTheme(theme);
-    for (const width of [1280, 801, 800, 390, 320]) {
+    for (const width of [1280, 801, 800, 593, 592, 390, 387, 386, 320]) {
       await page.setViewportSize({ width, height: 850 });
       expect((await manager.boundingBox())?.width).toBeLessThanOrEqual(640);
       expect(await manager.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       const search = await manager.getByRole('searchbox').boundingBox();
       const action = await manager.getByRole('button', { name: 'Import', exact: true }).boundingBox();
       if (!search || !action) throw new Error('Missing branch toolbar controls');
-      expect(search.x + search.width).toBeLessThan(action.x);
-      expect(Math.abs(search.y + search.height / 2 - action.y - action.height / 2)).toBeLessThan(2);
+      expect(action.y + action.height).toBeLessThan(search.y);
+      expect(search.width).toBeGreaterThan((await manager.boundingBox())!.width * .8);
+      await expect(lighthouseButton).toHaveAttribute('aria-current', 'true');
+      const badge = manager.getByText('Current', { exact: true });
+      if (await manager.evaluate(element => element.clientWidth <= 570)) {
+        await expect(badge).toBeHidden();
+      } else {
+        await expect(badge).toBeInViewport();
+        const nameBox = await lighthouseButton.boundingBox();
+        const badgeBox = await badge.boundingBox();
+        if (!nameBox || !badgeBox) throw new Error('Missing current branch heading');
+        expect(badgeBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width);
+        expect(Math.abs(badgeBox.y - nameBox.y)).toBeLessThan(3);
+      }
+      expect(await manager.getByRole('article').evaluateAll(rows => rows.every(row => row.scrollWidth <= row.clientWidth))).toBe(true);
+      if ([1280, 593, 592, 390, 320].includes(width)) {
+        await manager.screenshot({ path: testInfo.outputPath(`selector-${theme}-${width}.png`) });
+      }
       await openActions(branchTitle);
       await expect(button).toBeInViewport();
       if (width === 1280 || width === 390) await page.screenshot({ path: testInfo.outputPath(`branches-${theme}-${width}.png`) });
@@ -210,7 +302,7 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
       await expect(warning.getByText('Copy of lighthouse', { exact: false })).toBeVisible();
       await expect(confirmDelete).toBeInViewport();
       await page.keyboard.press('Tab');
-      await expect(cancelDelete).toBeFocused();
+      await expect(warning.getByRole('heading')).toBeFocused();
       await warning.screenshot({ path: testInfo.outputPath(`delete-branch-${theme}-${width}.png`) });
       if (width === 1280) await page.keyboard.press('Escape');
       else await cancelDelete.click();
@@ -262,6 +354,37 @@ test('forks, remembers the branch in the Chats library, and exports its transcri
   await expect(page.getByText('Later in the source')).toBeVisible();
 });
 
+for (const viewport of [{ width: 844, height: 390 }, { width: 320, height: 568 }]) {
+  test(`reveals the reason for retrying an interrupted transcript import at ${viewport.width}px`, async ({ page }) => {
+    await page.goto('/');
+    await navigateWorkspace(page, 'Libraries');
+    await selectLibraryCategory(page, 'Chats');
+    await page.setViewportSize(viewport);
+    const name = 'The last voyage of the lighthouse keeper - alternate ending - winter 2026.jsonl';
+    const messages = [true, true, false, false, true].map((is_user, i) => JSON.stringify({ mes: `Message ${i + 1}`, is_user }));
+    await page.getByLabel('Chat JSONL file').setInputFiles({ name, mimeType: 'application/jsonl', buffer: Buffer.from(messages.join('\n')) });
+    const review = page.getByRole('dialog', { name: 'Import chat from JSONL' });
+    await expect(review.getByText('5 messages across 4 turns')).toBeVisible();
+    const path = '**/api/chats/import';
+    await page.route(path, async route => {
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      await route.abort();
+    }, { times: 1 });
+    await review.getByRole('button', { name: 'Import', exact: true }).click();
+    const retry = review.getByRole('button', { name: 'Retry import' });
+    await expect(retry).toBeInViewport({ ratio: 1 });
+    await expect(review.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    const title = name.replace(/\.jsonl$/, '');
+    await expect(review.getByLabel('Chat title')).toHaveValue(title);
+    await expect(review.getByLabel('Chat title')).toBeDisabled();
+    await retry.click();
+    await expect(review).toHaveCount(0);
+    const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
+    expect(library.chats.filter(chat => chat.title === title)).toHaveLength(1);
+  });
+}
+
 test('imports a downloaded branch into its group and as a standalone chat', async ({ page, browserApp }, testInfo) => {
   test.setTimeout(90_000);
   const headers = { Origin: browserApp.url };
@@ -274,8 +397,6 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
   const state = (id: string) => page.request.get(`/api/chats/${id}`).then(response => response.json() as Promise<ChatSnapshot>);
   const providerRequests = () => page.request.get('/__test/requests').then(response => response.json() as Promise<unknown[]>);
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account' }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
   const { id: connectionId } = await command('/api/library', {
@@ -389,10 +510,10 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
         }
         const review = await chooseDownload(kind, width === 1280 ? testInfo.outputPath(`picker-${kind}-${theme}.png`) : undefined);
         if (kind === 'chat') {
-          await expect(review.getByRole('combobox', { name: 'Character' }).getByText('Keeper', { exact: true })).toBeVisible();
-          await expect(review.getByRole('combobox', { name: 'Persona' })).toHaveText('Traveler — At sea');
+          await expect(review.getByRole('button', { name: 'Character', exact: true }).getByText('Keeper', { exact: true })).toBeVisible();
+          await expect(review.getByRole('button', { name: 'Persona', exact: true })).toHaveText('Traveler — At sea');
         } else {
-          await expect(review.getByRole('combobox')).toHaveCount(0);
+          await expect(review.getByRole('button', { name: /^(Character|Persona)$/ })).toHaveCount(0);
         }
         await expect(review.getByRole('heading')).toBeFocused();
         await expect(review.getByRole('button', { name: 'Import', exact: true })).toBeInViewport();
@@ -484,8 +605,6 @@ test('imports a downloaded branch into its group and as a standalone chat', asyn
 test('branch actions stay open while the Story behind the dialog scrolls during generation', async ({ page, browserApp }) => {
   const headers = { Origin: browserApp.url };
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const library = async (): Promise<LibrarySnapshot> => page.request.get('/api/library').then(response => response.json());
   const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());

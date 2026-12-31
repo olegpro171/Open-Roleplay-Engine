@@ -1,6 +1,6 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { chooseNewMarker, selectLibraryCategory } from './library-card-helpers';
-import { openChatTool } from './chat-tools';
+import { chooseParticipant, openChatTool } from './chat-tools';
 import { expect, test, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
 import type { LibrarySnapshot } from '../../src/shared/library';
@@ -14,10 +14,7 @@ async function choose(page: Page, label: string, value: string) {
 }
 
 test('edits card instructions, enables preset injection, explains unavailable sources and sends the inspected request', async ({ page }) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
@@ -53,7 +50,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await page.keyboard.press('Escape');
   await expect(review).not.toBeFocused();
   // A selection change updates structural diagnostics without saving the chat.
-  await choose(page, 'Character', 'None selected');
+  await chooseParticipant(page, 'Character', null);
   await expect(review).toHaveText('1 warning');
   await review.click();
   await expect(warnings.getByRole('listitem')).toHaveCount(1);
@@ -62,8 +59,8 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await expect(warnings).toHaveCount(0);
   await discard.getByRole('button', { name: 'Go back', exact: true }).click();
   await expect(review).toBeFocused();
-  await expect(page.getByRole('combobox', { name: 'Character', exact: true })).toHaveText('None selected');
-  await choose(page, 'Character', 'Instruction Mira');
+  await expect(page.getByRole('button', { name: 'Character', exact: true })).toHaveText('None selected');
+  await chooseParticipant(page, 'Character', 'Instruction Mira');
   await review.press('Enter');
   await expect(warnings.getByRole('listitem')).toHaveCount(4);
   await page.screenshot({ path: 'test-results/card-warnings-desktop.png', fullPage: true });
@@ -115,7 +112,7 @@ test('edits card instructions, enables preset injection, explains unavailable so
   await page.getByRole('button', { name: 'Retry same save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Instruction Mira', exact: true })).toBeVisible();
   const exported = await page.request.get(`/api/library/characters/${character.id}/export`).then(response => response.json());
-  expect(exported.data.extensions).toMatchObject({ custom: 'Preserved', depth_prompt: { prompt: 'Keep the key secret, {{char}}.', depth: 1, role: 'assistant' } });
+  expect(exported.data.extensions).toEqual({ depth_prompt: { prompt: 'Keep the key secret, {{char}}.', depth: 1, role: 'assistant' } });
   await navigateWorkspace(page, 'Story');
   await page.getByLabel('Your next turn').fill('Continue now.');
   await page.locator('.context-dropdown > summary').click();

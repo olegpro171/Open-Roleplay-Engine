@@ -35,5 +35,8 @@ export async function confirmLeaveEditor(page: Page) {
 
 export async function chooseNewMarker(page: Page, source: string, action: 'Add' | 'Add another' = 'Add') {
   const picker = page.getByRole('dialog', { name: 'Add marker', exact: true });
-  await picker.getByRole('region', { name: source, exact: true }).getByRole('button', { name: action, exact: true }).click();
+  const row = picker.getByRole('region', { name: source, exact: true });
+  await expect(picker).toBeVisible();
+  if (!await row.isVisible()) await picker.getByText(/^Character fields\b/).click();
+  await row.getByRole('button', { name: action, exact: true }).click();
 }

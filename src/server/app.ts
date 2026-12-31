@@ -1,5 +1,10 @@
+import { ChatGPTAuth } from './chatgpt-auth.js';
+import { ChatGPTProvider, discoverChatGPTModels } from '../provider/chatgpt.js';
+import { chatGPTEndpoint, chatGPTResponsesUrl } from '../shared/chatgpt.js';
 import { providerUrl, type ProviderResource } from '../shared/provider-endpoint.js';
 import { builtinCatalogToken } from '../persistence/builtin-presets.js';
+import { cacheStatistics, resetCacheStatistics } from '../persistence/cache-statistics.js';
+import { resetCacheStatisticsSchema } from '../shared/cache-statistics.js';
 import { inspectedReasoning, inspectedRequest, inspectedResponse } from '../persistence/request-history.js';
 import { savedResponseSchema } from '../shared/request-response.js';
 import { captureResponse } from './response-inspection.js';
@@ -8,9 +13,10 @@ import { Readable } from 'node:stream';
 import { diagnosticMessage, message } from '../shared/localization.js';
 import { editedPartSchema, turnEditCommandSchema } from '../shared/guidance.js';
 import { authorNoteStatusSchema } from '../shared/author-note.js';
-import { copyBranchSchema, deleteChatSchema, renameBranchSchema } from '../shared/branches.js';
+import { copyBranchSchema, renameBranchSchema } from '../shared/branches.js';
+import { storyDeletionImpact } from '../persistence/deletion-review.js';
 import { refreshContext } from '../core/context-refresh.js';
-import { contextPresetSchema, summaryRetrySchema } from '../shared/context.js';
+import * as commands from './command-schemas.js';
 import { memoryImpactTokenSchema } from '../shared/memory-cleanup.js';
 import { buildInfo } from './installation.js';
 import { LauncherUpdateObserver, type LauncherUpdateFile } from './launcher-update.js';
@@ -25,8 +31,10 @@ import { exportConnection, importConnection } from './connection-files.js';
 import { createReadStream } from 'node:fs';
 import { createHash, X509Certificate } from 'node:crypto';
 import { promptDiagnostics } from '../core/prompt-diagnostics.js';
+import { TurnPictureUploads, turnPicturesRoute } from './turn-pictures.js';
+import { turnPictureQuery } from '../shared/turn-pictures.js';
 import { PictureProcessor, pictureAnalysis, pictureBytes, pictureDigest } from './pictures.js';
-import { pictureBase64Schema, pictureModeSchema, pictureBase64Limit } from '../shared/pictures.js';
+import { pictureBase64Schema, pictureBase64Limit } from '../shared/pictures.js';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import staticFiles from '@fastify/static';
@@ -36,21 +44,20 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { ServerOptions } from 'node:https';
-import { importPersonas, exportCharacter, exportPersona } from '../core/cards.js';
-import { catalogDeletionIdsSchema, tagIdsSchema, tagNameSchema, tagPolicySchema } from '../shared/tags.js';
-import { hasPromptMarker, libraryCommandSchema, libraryKindSchema, editSelectionsSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
-import { libraryDeletionCommandSchema, libraryDeletionQuerySchema } from '../shared/library-deletion.js';
+import { exportKind, exportQuery, libraryExport } from './library-export.js';
+import { importPersonas } from '../core/cards.js';
+import { hasPromptMarker, librarySaveRequestLimit, libraryCommandSchema, libraryKindSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
+import { libraryDeletionCommandSchema, libraryDeletionQuerySchema, presetBookmarkChange } from '../shared/library-deletion.js';
 import { ChatDefaultsSettings } from './chat-defaults.js';
 import { readCardFile, readCharacterCardFile, readCharacterCardUpload } from './card-import.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { AppError, BackupValidationError } from '../core/errors.js';
-import { assembleRequest, estimatePromptTextTokens, withDraftInput } from '../core/prompt.js';
+import { assembleRequest, estimatePromptTextTokens } from '../core/prompt.js';
 import { estimateCharacterTextTokens } from '../core/character-prompt.js';
 import { modelText } from '../core/model-text.js';
 import { countNonblankText, countText, withRequestMessageTokens } from '../core/tokens.js';
 import type { SummaryTokenCount } from '../shared/context.js';
-import { continuationTarget } from '../core/continuation.js';
-import { isOpeningTurn } from '../core/opening.js';
+import { previewCommand, previewStory } from './story-preview.js';
 import { prunePreUpgradeSnapshots } from '../persistence/schema-backup.js';
 import { Store } from '../persistence/store.js';
 import { StoryReader } from '../persistence/story-reader.js';
@@ -58,16 +65,22 @@ import { searchBranch } from '../persistence/branch-search.js';
 import { BranchRegexSearch } from './branch-search-work.js';
 import { branchSearchQuerySchema } from '../shared/branch-search.js';
 import { turnPinSchema, storyWindowSchema, transcriptQuerySchema } from '../shared/transcript.js';
+import { manualTurnSchema, manualVariantSchema } from '../shared/manual-turns.js';
 import { fetchModels, OpenAICompatibleProvider, ProviderResponseError, type Provider } from '../provider/openai.js';
-import { connectionSchema, impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot, type TurnInstruction } from '../shared/contracts.js';
-import { composerDraftSaveSchema } from '../shared/composer-draft.js';
+import { impersonateSchema, passwordSchema, regenerateSchema, retrySchema, revisionSchema, saveSettingsSchema, submissionSchema, generationIdentitySchema, generationPageSchema, requestEstimate, type ChatSnapshot, type ChatToolsSnapshot, type MemorySnapshot } from '../shared/contracts.js';
+import { regenerationDraftSaveSchema } from '../shared/regeneration-draft.js';
+import { composerDraftSaveSchema, sameComposerEdit } from '../shared/composer-draft.js';
 import { eventHeartbeatMs, type Change } from '../shared/changes.js';
-import { trimBoundaryNewlines } from '../shared/text.js';
-import { Auth, sessionHash, sessionSeconds } from './auth.js';
+import { Auth, isLocalSession, sessionHash, sessionSeconds } from './auth.js';
+import { libraryResult, writeResult } from './operator-output.js';
+import { executeLocal } from './operator-local.js';
+import { removesLibraryItems } from './operator-library.js';
+import { Operator } from './operator.js';
+import { checkOperatorGroup, isOperatorRequest, operatorPermissions } from './operator-tools.js';
 import { GenerationCoordinator } from './coordinator.js';
 import { contextPlan } from '../core/context-plan.js';
 import { inspectPreparation, replayChangesSelection } from '../core/context-replay.js';
-import { importLorebook, exportLorebook } from '../core/lorebook-formats.js';
+import { importLorebook } from '../core/lorebook-formats.js';
 import { resolveRequestLore } from './lore-resolution.js';
 import { LanAccess } from './lan.js';
 import type { PublishLanHostname } from './lan-publication.js';
@@ -79,34 +92,20 @@ import { faviconLinks, installIconLinks } from '../shared/favicon.js';
 import { ChatBehaviorSettings } from './chat-behavior.js';
 import { Languages } from './languages.js';
 import { dirname } from 'node:path';
-import { languageLimits, localeSchema, MessageError } from '../shared/localization.js';
+import { languageLimits, localeSchema } from '../shared/localization.js';
+import { ImportValidationError, parseImport } from '../core/import-validation.js';
 import { validationMessage } from '../shared/localization-validation.js';
 import { summaryFileBytes, summaryFileSchema, summaryImportCommandSchema, summaryUploadBytes } from '../shared/summary-file.js';
 import { portableDownloadFilename } from '../shared/downloads.js';
 
 const contentSecurityPolicy = (styleNonce?: string, startupScriptHash?: string) => `default-src 'self'; script-src 'self'${startupScriptHash ? ` 'sha256-${startupScriptHash}'` : ''}; style-src 'self'${styleNonce ? ` 'nonce-${styleNonce}'` : ''}; connect-src 'self'; img-src 'self' data: https: http:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`;
-function loreImport<T>(parse: () => T): T {
-  try { return parse(); }
-  catch (error) {
-    if (error instanceof ZodError || error instanceof AppError) throw error;
-    throw new AppError(400, 'invalid_lorebook', error instanceof MessageError ? error.localized : error instanceof Error ? error.message : message("errors.the_lorebook_could_not_be_read"));
-  }
-}
-
 const isBinaryUpload = (request: FastifyRequest) => request.headers['content-type'] === 'application/octet-stream';
-const characterImportCommand = z.object({ revision: revisionSchema, requestId: z.string().uuid().optional(), tagPolicy: tagPolicySchema.optional() });
-const binaryCardCommand = characterImportCommand.extend({
-  revision: z.string().regex(/^\d+$/).transform(Number).pipe(revisionSchema),
-  requestId: z.string().uuid(),
-  digest: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
-const binaryRoutes = new Set(['/api/data/stages', '/api/library/characters/preview', '/api/library/import']);
-const sessionCommands = new Set(['/api/setup', '/api/login', '/api/logout']);
+const binaryRoutes = new Set([turnPicturesRoute, '/api/data/stages', '/api/library/characters/preview', '/api/library/import']);
+const sessionCommands = new Set(['/api/session', '/api/setup', '/api/login', '/api/logout']);
 function isApiMutation(method: string, route: string) {
   return route.startsWith('/api/') && method !== 'GET' && method !== 'HEAD'
     && !(method === 'POST' && sessionCommands.has(route));
 }
-const librarySaveRequestLimit = 30_000_000;
 const characterSaveRequestLimit = characterCardLimits.recordBytes + pictureBase64Limit + 100_000;
 
 export async function createApp(options: {
@@ -118,7 +117,8 @@ export async function createApp(options: {
 }) {
   const launcherUpdates = options.launcherUpdate && new LauncherUpdateObserver(options.launcherUpdate);
   const pictures = new PictureProcessor();
-  const cardUploadShutdown = new AbortController();
+  const uploadShutdown = new AbortController();
+  const turnUploads = new TurnPictureUploads(pictures, uploadShutdown.signal);
   let processingCard = false;
   async function withCardProcessing<T>(run: () => Promise<T>): Promise<T> {
     if (processingCard) throw new AppError(429, 'card_processing_busy', message('errors.character_card_processing_busy'));
@@ -126,7 +126,28 @@ export async function createApp(options: {
     try { return await run(); }
     finally { processingCard = false; }
   }
-  const provider = options.provider ?? new OpenAICompatibleProvider();
+  let registration: ChatGPTAuth | undefined;
+  // The owner is created after startup on a fresh installation.
+  const chatGPT = () => registration ??= new ChatGPTAuth(options.database, auth.ownerIdentity());
+  async function withChatGPTToken<T>(accountId: string, signal: AbortSignal, run: (token: string) => Promise<T>) {
+    const session = chatGPT();
+    const token = await session.token(accountId, signal);
+    signal.throwIfAborted();
+    try { return await run(token); }
+    catch (error) {
+      if (error instanceof AppError && error.localized?.key === 'chatgpt.access_rejected') session.invalidate(accountId, token);
+      throw error;
+    }
+  }
+  const compatible = new OpenAICompatibleProvider();
+  const plan = new ChatGPTProvider();
+  const provider: Provider = options.provider ?? {
+    async stream(request, apiKey, signal, ...callbacks) {
+      if (!request.chatgptAccountId) return compatible.stream(request, apiKey, signal, ...callbacks);
+      if (apiKey || request.endpoint !== chatGPTResponsesUrl) throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
+      return withChatGPTToken(request.chatgptAccountId, signal, token => plan.stream(request, token, signal, ...callbacks));
+    },
+  };
   const chatBehavior = new ChatBehaviorSettings(`${options.database}.chat-behavior.json`);
   const chatDefaults = new ChatDefaultsSettings(`${options.database}.chat-defaults.json`);
   function openDatabaseServices() {
@@ -147,7 +168,7 @@ export async function createApp(options: {
   function publicSnapshot(id: string): ChatSnapshot {
     const { loreState: _state, loreResolution: _resolution, ...snapshot } = store.snapshot(id);
     return { ...snapshot, promptDiagnostics: promptDiagnostics(snapshot.sources, snapshot.settings, snapshot.turns.some(turn => turn.pinned)), sources: { ...snapshot.sources, lorebook: undefined }, generations: snapshot.generations.map(generation => ({ ...generation,
-      ...(generation.status === 'running' ? { partialText: coordinator.partialText(generation.id), reasoningText: coordinator.reasoningText(generation.id).slice(-2000), reasoningLength: coordinator.reasoningText(generation.id).length } : {}),
+      ...(generation.status === 'running' ? coordinator.liveGeneration(generation.id) : {}),
       request: generation.request?.lore ? { ...generation.request, lore: { ...generation.request.lore, detailsAvailable: true, outcomes: [], diagnostics: [], scan: [], stateBefore: {}, stateDelta: {} } } : generation.request,
     })) };
   }
@@ -163,7 +184,35 @@ export async function createApp(options: {
   const languages = new Languages(options.languagesDirectory ?? join(dirname(options.database), 'languages'));
   const legacyHttps = Boolean(options.https);
   const app = Fastify({ logger: false, bodyLimit: 1_000_000, ...(options.https ? { https: options.https } : {}) });
+  const operator = new Operator(options.database, {
+    epoch: () => backups.persistence.epoch,
+    writeResult: (args, output, library) => writeResult(store, args, output, library),
+    removesPictures: (chat, turn, part, input) => {
+      const command = turnEditCommandSchema.safeParse(input);
+      return command.success && !store.guidance.editReceipt(chat, command.data.requestId)
+        && store.turnPictures.removesPictures(chat, turn, part, command.data.text);
+    },
+    removesItems: (id, input) => removesLibraryItems(store, id, input),
+    bookmarked: (kind, id) => chatDefaults.status().settings[kind] === id,
+    local: async command => {
+      chatDefaults.recoverReplacement(store);
+      return executeLocal(store, coordinator, regexSearch, command);
+    },
+    library: (name, input) => libraryResult(store, name, input),
+    execute: async command => app.inject({
+      ...command,
+      headers: {
+        ...command.headers, host: 'localhost', origin: legacyHttps ? 'https://localhost' : 'http://localhost',
+        ...(command.method === 'GET' ? {} : { 'content-type': Buffer.isBuffer(command.payload) ? 'application/octet-stream' : 'application/json' }),
+      },
+    }),
+  });
   const lan = new LanAccess(options.lan?.settingsFile ?? `${options.database}.lan.json`, (request, response) => app.routing(request, response), {
+    // LAN startup runs after database initialization, including on the bound-listener path.
+    passwordStatus: () => {
+      if (!services) throw new Error('Owner storage is unavailable.');
+      return services.auth.passwordStatus();
+    },
     interfaces: options.lan?.interfaces, hostname: options.lan?.hostname, publishHostname: options.lan?.publishHostname,
     unavailable: legacyHttps ? message('lan_settings.legacy_https') : undefined,
   });
@@ -202,8 +251,14 @@ export async function createApp(options: {
     route.handler = async function(request,reply) {
       if (!isApiMutation(request.method, route.url)) return handler.call(this,request,reply);
       chatDefaults.recoverReplacement(store);
+      // A password change can revoke a remote session during body parsing.
+      if (!isDesktopRequest(request) && !auth.authenticated(request.cookies.session)) {
+        throw new AppError(401, 'login_required', message('errors.sign_in_to_continue'));
+      }
       // Recheck after body parsing/prehandlers, including interrupted ingress.
       checkEpoch(request);
+      // Use the routed target before any command receipt, write or provider work.
+      checkOperatorGroup(store, request.raw, request.params);
       executingMutations.add(request.id);
       mutations.add(request.id);
       try { return await handler.call(this,request,reply); }
@@ -239,9 +294,14 @@ export async function createApp(options: {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Content-Security-Policy', contentSecurityPolicy());
-    const hostname = request.hostname;
-    if (!legacyHttps && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(hostname) && !lan.isLanRequest(request.raw)) {
+    if (!legacyHttps && !localHost(request) && !lan.isLanRequest(request.raw)) {
       throw new AppError(403, 'lan_access_denied', message("errors.open_the_local_address_on_the_server_computer"));
+    }
+    // A desktop cookie must never authenticate on a phone listener, even when
+    // a browser sends it on a request to another port on the same host.
+    const cookie = request.cookies.session;
+    if (cookie && !isDesktopRequest(request) && (isLocalSession(cookie) || !auth.passwordStatus().passwordSet)) {
+      delete request.cookies.session;
     }
     // The router normalizes the wire URL before dispatch. Access rules must
     // follow the registered handler, including when URL spellings differ.
@@ -260,9 +320,14 @@ export async function createApp(options: {
     if (publicLanguageRead || publicSessionCommand) return;
     const token = request.cookies.session;
     const logout = request.method === 'POST' && path === '/api/logout';
-    if (token && (logout ? auth.authenticated(token) : auth.renewSession(token))) {
+    if (isOperatorRequest(request.raw, path)) {
+      if (!auth.hasOwner()) throw new AppError(401, 'login_required', message('errors.sign_in_to_continue'));
+    } else if (path === '/api/session' && request.method === 'POST' && isDesktopRequest(request)) {
+      // The handler opens or renews a desktop session after validating the body.
+      return;
+    } else if (token && (logout ? auth.authenticated(token) : auth.renewSession(token))) {
       if (!logout) renewedSessions.set(request, token);
-    } else if (path !== '/api/session' || !['GET', 'HEAD'].includes(request.method)) {
+    } else if (path !== '/api/session' || !['GET', 'HEAD', 'POST'].includes(request.method)) {
       throw new AppError(401, 'login_required', message("errors.sign_in_to_continue"));
     }
     if (isApiMutation(request.method, path)) {
@@ -271,6 +336,7 @@ export async function createApp(options: {
     }
   });
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof ImportValidationError) return reply.code(error.status).send({ code: error.code, message: error.message, issues: error.issues });
     if (error instanceof AppError) return reply.code(error.status).send({ code: error.code, message: error.message, ...(error.localized ? { localized: error.localized } : {}), ...(error instanceof BackupValidationError ? { details: error.details } : {}) });
     if (error instanceof ZodError) return reply.code(400).send({ code: 'invalid_input', message: error.issues.map((issue) => `${issue.path.join('.') || 'Input'}: ${issue.message}`).join('; '), issues: error.issues.slice(0, 100).map(issue => ({ path: issue.path.join('.'), localized: validationMessage(issue) })) });
     const status = (error as { statusCode?: number }).statusCode;
@@ -312,10 +378,45 @@ export async function createApp(options: {
     coordinator.changed({ kind: 'settings', setting: 'appearance' });
     return result;
   });
-  const isDesktopRequest = (request: FastifyRequest) => isLoopback(request.ip) && !lan.isLanRequest(request.raw);
+  const localHost = (request: FastifyRequest) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(request.hostname);
+  const isDesktopRequest = (request: FastifyRequest) => isLoopback(request.ip) && localHost(request) && !lan.isLanRequest(request.raw);
   function requireDesktop(request: FastifyRequest) {
     if (!isDesktopRequest(request)) throw new AppError(403, 'desktop_required', message('errors.desktop_required'));
   }
+  app.get('/api/chatgpt/accounts', async request => {
+    requireDesktop(request);
+    return { accounts: chatGPT().accounts(), ...chatGPT().status() };
+  });
+  app.post('/api/chatgpt/start', async request => {
+    requireDesktop(request);
+    const { accountId } = z.strictObject({ accountId: z.uuid().optional() }).parse(request.body);
+    return chatGPT().start(accountId);
+  });
+  app.post('/api/chatgpt/cancel', async request => {
+    requireDesktop(request);
+    const { attemptId } = z.strictObject({ attemptId: z.uuid() }).parse(request.body);
+    chatGPT().cancel(attemptId);
+    return { ok: true };
+  });
+  app.post('/api/chatgpt/sign-out', async request => {
+    requireDesktop(request);
+    const { accountId } = z.strictObject({ accountId: z.uuid() }).parse(request.body);
+    await chatGPT().signOut(accountId);
+    return { ok: true };
+  });
+  app.get('/api/application/operator', async request => {
+    requireDesktop(request);
+    return operator.status();
+  });
+  app.put('/api/application/operator', async request => {
+    requireDesktop(request);
+    return operator.save(request.body);
+  });
+  app.post('/api/application/operator/clear', async request => {
+    requireDesktop(request);
+    z.strictObject({}).parse(request.body);
+    return operator.clear();
+  });
   app.get('/api/application/lan', async request => lan.status(isDesktopRequest(request)));
   app.get('/api/application/lan/certificate', async (request, reply) => {
     requireDesktop(request);
@@ -336,15 +437,36 @@ export async function createApp(options: {
   });
   app.put('/api/application/lan', async request => {
     if (!isDesktopRequest(request)) throw new AppError(403, 'local_settings_only', message("errors.change_lan_settings_from_the_local_address_on"));
-    if (auth.setupRequired()) throw new AppError(409, 'owner_required', message("errors.create_the_owner_account_locally_before_enabling_lan"));
     return lan.save(request.body);
   });
-  app.get('/api/session', async (request) => ({ setupRequired: auth.setupRequired(), authenticated: auth.authenticated(request.cookies.session), desktop: isDesktopRequest(request) }));
+  function initializeDefaults() {
+    // Retry a failed preferences write before establishing a new owner identity.
+    if (options.database !== ':memory:' && !auth.hasOwner()) chatDefaults.initialize();
+  }
+  function sessionStatus(request: FastifyRequest) {
+    return { authenticated: auth.authenticated(request.cookies.session), desktop: isDesktopRequest(request) };
+  }
+  app.get('/api/session', async request => sessionStatus(request));
+  app.post('/api/session', async (request, reply) => {
+    z.strictObject({}).parse(request.body);
+    if (!isDesktopRequest(request)) return sessionStatus(request);
+    initializeDefaults();
+    setSession(request, reply, auth.localSession(request.cookies.session));
+    return { authenticated: true, desktop: true };
+  });
+  app.put('/api/application/password', async request => {
+    requireDesktop(request);
+    if (operatorPermissions(request.raw)) throw new AppError(403, 'desktop_required', message('errors.desktop_required'));
+    const { password, passwordRevision } = passwordSchema.extend({ passwordRevision: z.uuid() }).parse(request.body);
+    await auth.setPassword(password, passwordRevision);
+    coordinator.changed();
+    return lan.status(true);
+  });
+  // Compatibility for clients that provision a first password together with a session.
   app.post('/api/setup', async (request, reply) => {
     if (!isDesktopRequest(request)) throw new AppError(403, 'local_setup_only', message("errors.create_the_owner_account_from_the_server_computer"));
     const { password } = passwordSchema.parse(request.body);
-    // Save the initial policy before committing the owner so a failed write can be retried through setup.
-    if (options.database !== ':memory:' && auth.setupRequired()) chatDefaults.initialize();
+    initializeDefaults();
     setSession(request, reply, await auth.setup(password));
     return { ok: true };
   });
@@ -471,32 +593,50 @@ export async function createApp(options: {
   const chatId = (params: unknown) => z.object({ chatId: identity.optional() }).parse(params ?? {}).chatId ?? 'main';
   const connectionKey = (input: { connectionId?: string; apiKey?: string }, url: string, resource: ProviderResource) =>
     input.apiKey ?? (input.connectionId ? store.keyForProviderRequest(input.connectionId, url, resource) : '');
-  const discoverModels = (endpoint: string, input: { connectionId?: string; apiKey?: string }) =>
-    fetchModels(endpoint, connectionKey(input, providerUrl(endpoint, 'models'), 'models'));
+  const discoverModels = async (endpoint: string, input: { connectionId?: string; apiKey?: string }, accountId?: string) => {
+    if (!accountId) return fetchModels(endpoint, connectionKey(input, providerUrl(endpoint, 'models'), 'models'));
+    if (endpoint !== chatGPTEndpoint || input.apiKey) throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
+    const signal = AbortSignal.timeout(30_000);
+    return withChatGPTToken(accountId, signal, token => discoverChatGPTModels(token, signal));
+  };
   app.post('/api/models', async request => {
-    const input = z.object({ endpoint: connectionSchema.shape.endpoint, connectionId: identity.optional(), apiKey: saveSettingsSchema.shape.apiKey }).strict().parse(request.body);
-    return { models: await discoverModels(input.endpoint, input) };
+    const input = commands.modelsCommand.parse(request.body);
+    return { models: await discoverModels(input.endpoint, input, input.chatgptAccountId) };
   });
   app.post('/api/connections/diagnose', async request => {
-    const input = z.object({ action: z.enum(['check', 'test']), connection: connectionSchema, connectionId: identity.optional(), apiKey: saveSettingsSchema.shape.apiKey }).strict().parse(request.body);
+    const input = operatorPermissions(request.raw) ? commands.operatorDiagnostic.parse(request.body)
+      : commands.diagnoseCommand.parse(request.body);
     if (input.action === 'check') {
-      await discoverModels(input.connection.endpoint, input);
+      await discoverModels(input.connection.endpoint, input, input.connection.chatgptAccountId);
       const localized = message('libraries.connection_check_completed');
       return { message: localized.fallback, localized };
     }
+    if ('requestId' in input && typeof input.requestId === 'string') {
+      return store.operatorRequests.diagnose(input.requestId, input, () => testConnection(input));
+    }
+    return testConnection(input);
+  });
+  async function testConnection(input: z.infer<typeof commands.diagnoseCommand>) {
     const connection = input.connection;
     const preview = assembleRequest(connection, { title: 'Connection test', instructions: '', character: '', persona: '', targetInputTokens: connection.contextWindow - connection.maxOutputTokens }, [{ id: 'test', position: 1, complete: false, user: { id: 'test-user', revision: 0, text: 'Hi' }, assistant: { id: 'test-assistant', revision: 0, text: '' } }]);
-    const apiKey = connectionKey(input, preview.endpoint, 'chat/completions');
+    if (connection.chatgptAccountId && input.apiKey) throw new AppError(422, 'invalid_connection', message('chatgpt.invalid_settings'));
+    const apiKey = connection.chatgptAccountId ? '' : connectionKey(input, preview.endpoint, 'chat/completions');
     let response = '';
     let completion;
+    const testSeconds = 30;
+    const deadline = AbortSignal.timeout(testSeconds * 1000);
     try {
-      completion = await provider.stream(preview, apiKey, AbortSignal.timeout(30_000), text => { response += text; });
+      completion = await provider.stream(preview, apiKey, deadline, text => { response += text; });
     } catch (error) {
       // Diagnostics have no saved turn to retry or delete.
+      const diagnostic = error instanceof ProviderResponseError ? error.compatibleDiagnostic : undefined;
       if (error instanceof ProviderResponseError && error.unexpected) {
-        throw new AppError(500, 'request_failed', message('errors.request_could_not_be_completed'));
+        if (diagnostic && error.code === 'timeout' && deadline.aborted) {
+          throw new AppError(500, 'request_failed', message('provider.test_timeout', { seconds: testSeconds }));
+        }
+        throw new AppError(500, 'request_failed', diagnostic ?? message('errors.request_could_not_be_completed'));
       }
-      if (error instanceof AppError) {
+      if (error instanceof AppError && !diagnostic) {
         if (error.code === 'incomplete_stream') throw new AppError(502, error.code, message('errors.connection_test_incomplete_stream'));
         if (error.code === 'empty_response') throw new AppError(502, error.code, message('errors.connection_test_empty_response'));
       }
@@ -504,7 +644,7 @@ export async function createApp(options: {
     }
     if (!response.trim()) throw new AppError(502, 'empty_response', message('errors.connection_test_empty_response'));
     return { ...diagnosticMessage(message('libraries.connection_test_completed')), request: preview, response, usage: completion?.usage ?? null };
-  });
+  }
   app.get('/api/library', async request => {
     const { knownRevision, knownBuiltinCatalog, includeLorebookUses } = z.object({
       knownRevision: z.coerce.number().int().nonnegative().optional(),
@@ -555,14 +695,14 @@ export async function createApp(options: {
     const result = await saveLibrary(request, id); coordinator.changed({ kind: 'library' }); return { ...result, libraryRevision: store.libraryRevision() };
   });
   app.post('/api/library/contexts/import', { bodyLimit: librarySaveRequestLimit }, async request => {
-    const { revision, data } = z.object({ revision: revisionSchema, data: z.unknown() }).strict().parse(request.body);
-    const result = store.importContextPreset(revision, contextPresetSchema.parse(data));
+    const { revision, data } = commands.contextPresetCommand.parse(request.body);
+    const result = store.importContextPreset(revision, data);
     coordinator.changed({ kind: 'library' });
     return result;
   });
   app.post('/api/library/contexts/:id/impact', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
-    const { revision, data } = z.object({ revision: revisionSchema, data: contextPresetSchema }).strict().parse(request.body);
+    const { revision, data } = commands.contextPresetCommand.parse(request.body);
     return { impact: store.contextPresetMemoryImpact(revision, id, data) };
   });
   async function previewPicture(bytes: Buffer, reply: FastifyReply) {
@@ -574,7 +714,7 @@ export async function createApp(options: {
     finally { reply.raw.removeListener('close', disconnected); }
   }
   app.post('/api/pictures/preview', { bodyLimit: pictureBase64Limit + 1000 }, async (request, reply) => {
-    const { base64 } = z.object({ base64: pictureBase64Schema }).strict().parse(request.body);
+    const { base64 } = commands.picturePreviewCommand.parse(request.body);
     return previewPicture(pictureBytes(base64), reply);
   });
   app.get('/api/library/characters/:id/picture/:key/:kind', async (request, reply) => {
@@ -601,14 +741,22 @@ export async function createApp(options: {
     const { id } = z.object({ id: identity }).parse(request.params);
     const { kind, replacementId, deleteLorebookId, interfaceLocale } = libraryDeletionQuerySchema.parse(request.query);
     const choice = replacementId === undefined ? { mode: 'clear' as const } : { mode: 'replace' as const, replacementId };
-    return store.reviewLibraryDeletion(kind, id, { ...choice, ...(deleteLorebookId && { deleteLorebookId }) },
+    const review = store.reviewLibraryDeletion(kind, id, { ...choice, ...(deleteLorebookId && { deleteLorebookId }) },
       () => chatDefaults.status().settings, coordinator.hasActiveWork(), interfaceLocale);
+    const move = presetBookmarkChange(kind, review);
+    return move && operatorPermissions(request.raw) ? { ...review, bookmarkChange: { ...move, requires: 'settings' } } : review;
   });
   app.post('/api/library/:id/deletion', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
     const command = libraryDeletionCommandSchema.parse(request.body);
     const { result, affectedBranches } = store.commitLibraryDeletion(id, command, () => chatDefaults.status().settings, () => coordinator.hasActiveWork(),
-      (kind, replacement, fingerprint) => chatDefaults.stageReplacement(kind, replacement, command.requestId, fingerprint));
+      (kind, replacement, fingerprint) => {
+        // Recheck the actual effect in the deletion transaction. The bookmark
+        // can change after MCP checks the proposed command.
+        const permissions = operatorPermissions(request.raw);
+        if (permissions && !permissions.settings) throw new AppError(403, 'permission_denied', message('errors.operator_bookmark_permission'));
+        chatDefaults.stageReplacement(kind, replacement, command.requestId, fingerprint);
+      });
     chatDefaults.recoverReplacement(store);
     coordinator.changed({ kind: 'settings', setting: 'chat-defaults' });
     coordinator.changed({ kind: 'library' });
@@ -617,14 +765,14 @@ export async function createApp(options: {
   });
   app.post('/api/library/builtin/:id/update', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
-    const { revision, catalog, confirmModified } = z.object({ revision: revisionSchema, catalog: z.string().length(64), confirmModified: z.boolean() }).strict().parse(request.body);
+    const { revision, catalog, confirmModified } = commands.updateBuiltinCommand.parse(request.body);
     requireExclusive(request.id);
     store.applyBuiltinPresets(revision, catalog, { id, confirmModified });
     coordinator.changed({ kind: 'library' });
     return { ok: true };
   });
   app.post('/api/library/builtin/restore', async request => {
-    const { revision, catalog } = z.object({ revision: revisionSchema, catalog: z.string().length(64) }).strict().parse(request.body);
+    const { revision, catalog } = commands.restoreBuiltinsCommand.parse(request.body);
     requireExclusive(request.id);
     store.applyBuiltinPresets(revision, catalog);
     coordinator.changed({ kind: 'library' });
@@ -643,7 +791,7 @@ export async function createApp(options: {
     store.applyBuiltinPresets(revision, builtinCatalogToken, { id: 'default-context', legacyReset: true });
     coordinator.changed({ kind: 'library' }); return { ok: true };
   });
-  async function importCharacterCard(input: z.infer<typeof characterImportCommand> & { pictureMode?: z.infer<typeof pictureModeSchema> }, parsed: ReturnType<typeof readCharacterCardFile> & { digest?: string }) {
+  async function importCharacterCard(input: z.infer<typeof commands.characterImportCommand>, parsed: ReturnType<typeof readCharacterCardFile> & { digest?: string }) {
     const requestId = input.requestId ?? randomUUID();
     const artwork = { mode: input.pictureMode ?? 'retain', digest: parsed.artwork ? parsed.digest ?? pictureDigest(parsed.artwork) : null };
     const replay = store.replayCard(requestId, parsed.value, input.tagPolicy ?? 'none', artwork);
@@ -654,14 +802,14 @@ export async function createApp(options: {
       store.previewCard(parsed.value);
       prepared = await pictures.process(parsed.artwork);
     }
-    const result = store.importCard(input.revision, requestId, parsed.value, input.tagPolicy, artwork, prepared);
+    const result = store.importCard(input.revision, requestId, parsed.value, input.tagPolicy, artwork, prepared, parsed.diagnostics);
     coordinator.changed({ kind: 'library' }); return result;
   }
   async function handleCardUpload<T>(request: FastifyRequest, reply: FastifyReply, action: (card: Awaited<ReturnType<typeof readCharacterCardUpload>>) => Promise<T>) {
     try {
       return await withCardProcessing(async () => {
         const stream = z.instanceof(Readable).parse(request.body);
-        const parsed = await readCharacterCardUpload(stream, request.headers['content-length'], cardUploadShutdown.signal);
+        const parsed = await readCharacterCardUpload(stream, request.headers['content-length'], uploadShutdown.signal);
         checkEpoch(request);
         return action(parsed);
       });
@@ -672,22 +820,20 @@ export async function createApp(options: {
   }
   app.post('/api/library/import', { bodyLimit: pictureBase64Limit + 2000 }, async (request, reply) => {
     if (isBinaryUpload(request)) {
-      const input = binaryCardCommand.parse(request.query);
+      const input = commands.binaryCardCommand.parse(request.query);
       return handleCardUpload(request, reply, parsed => {
         if (input.digest !== parsed.digest) throw new AppError(409, 'card_file_changed', message('errors.character_card_changed_since_review'));
         return importCharacterCard(input, parsed);
       });
     }
-    const input = characterImportCommand.extend({ kind: z.enum(['personas', 'characters']), pictureMode: pictureModeSchema.optional(), base64: pictureBase64Schema }).strict().parse(request.body);
+    const input = commands.characterImportCommand.extend({ kind: z.enum(['personas', 'characters']), base64: pictureBase64Schema }).strict().parse(request.body);
     if (input.kind === 'characters') return importCharacterCard(input, readCharacterCardFile(input.base64));
     const value = readCardFile(input.base64);
-    let items;
-    try { items = importPersonas(value); }
-    catch (error) { if (error instanceof ZodError) throw error; throw new AppError(400, 'invalid_card', error instanceof MessageError ? error.localized : error instanceof Error ? error.message : message("errors.invalid_card")); }
+    const items = parseImport('card', () => importPersonas(value));
     const ids = store.importLibrary(input.revision, input.kind, items); coordinator.changed({ kind: 'library' }); return { ids };
   });
   async function reviewCharacterCard(parsed: ReturnType<typeof readCharacterCardFile>, reply: FastifyReply) {
-    const review = store.previewCard(parsed.value);
+    const review = store.previewCard(parsed.value, parsed.diagnostics);
     if (!parsed.artwork) return { ...review, picture: { status: 'none' } };
     try { return { ...review, picture: { status: 'ready', image: await previewPicture(parsed.artwork, reply) } }; }
     catch (error) {
@@ -697,21 +843,21 @@ export async function createApp(options: {
   }
   app.post('/api/library/characters/preview', { bodyLimit: pictureBase64Limit + 1000 }, async (request, reply) => {
     if (isBinaryUpload(request)) return handleCardUpload(request, reply, async parsed => ({ ...await reviewCharacterCard(parsed, reply), digest: parsed.digest }));
-    const { base64 } = z.object({ base64: pictureBase64Schema }).strict().parse(request.body);
+    const { base64 } = commands.picturePreviewCommand.parse(request.body);
     return reviewCharacterCard(readCharacterCardFile(base64), reply);
   });
   app.post('/api/library/tags', async request => {
-    const input = z.object({ revision: revisionSchema, name: tagNameSchema }).strict().parse(request.body);
+    const input = commands.tagNameCommand.parse(request.body);
     const id = store.tags.create(input.revision, input.name); coordinator.changed({ kind: 'library' });
     return { id, revision: store.libraryRevision() };
   });
   app.put('/api/library/tags/:id', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
-    const input = z.object({ revision: revisionSchema, name: tagNameSchema }).strict().parse(request.body);
+    const input = commands.tagNameCommand.parse(request.body);
     store.tags.rename(input.revision, id, input.name); coordinator.changed({ kind: 'library' }); return { revision: store.libraryRevision() };
   });
   app.post('/api/library/tags/delete', async request => {
-    const { revision, tagIds } = z.object({ revision: revisionSchema, tagIds: catalogDeletionIdsSchema }).strict().parse(request.body);
+    const { revision, tagIds } = commands.deleteTagsCommand.parse(request.body);
     store.tags.deleteMany(revision, tagIds); coordinator.changed({ kind: 'library' });
     return { revision: store.libraryRevision() };
   });
@@ -722,7 +868,7 @@ export async function createApp(options: {
   });
   app.put('/api/library/characters/:id/tags', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
-    const input = z.object({ revision: revisionSchema, tagIds: tagIdsSchema }).strict().parse(request.body);
+    const input = commands.setTagsCommand.parse(request.body);
     store.tags.setAssignments(input.revision, id, input.tagIds); coordinator.changed({ kind: 'library' }); return { ok: true };
   });
   app.get('/api/library/characters/:id/tags/preview', async request => {
@@ -731,16 +877,27 @@ export async function createApp(options: {
   });
   app.post('/api/library/characters/:id/tags/apply', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
-    const input = z.object({ revision: revisionSchema, tagPolicy: tagPolicySchema }).strict().parse(request.body);
+    const input = commands.applyTagsCommand.parse(request.body);
     const tags = store.tags.applyEmbedded(input.revision, id, input.tagPolicy); coordinator.changed({ kind: 'library' });
     return { tags, revision: store.libraryRevision() };
+  });
+  app.get('/api/library/connections/:id/cache-statistics', async request => {
+    const { id } = z.object({ id: identity }).parse(request.params);
+    return cacheStatistics(store, id);
+  });
+  app.post('/api/library/connections/:id/cache-statistics/reset', async request => {
+    const { id } = z.object({ id: identity }).parse(request.params);
+    const { token } = resetCacheStatisticsSchema.parse(request.body);
+    const statistics = resetCacheStatistics(store, id, token, () => coordinator.hasActiveWork());
+    coordinator.changed({ kind: 'library' });
+    return statistics;
   });
   app.post('/api/library/connections/:id/export', async (request, reply) => {
     const { id } = z.object({ id: identity }).parse(request.params);
     const { password, includeApiKey } = connectionExportSchema.parse(request.body);
     if (includeApiKey) requireDesktop(request);
     const connection = store.connection(id);
-    const bytes = await exportConnection(connection, includeApiKey ? store.connectionApiKey(id) : undefined, password);
+    const bytes = await exportConnection(connection, includeApiKey && !connection.chatgptAccountId ? store.connectionApiKey(id) : undefined, password);
     if (request.headers.accept === 'application/json') {
       const filename = `${connection.name.replace(/[^a-z0-9_-]/gi, '_')}.oreconnection`;
       return downloads.add(owner(request.cookies.session), filename, { bytes }, includeApiKey ? 'desktop' : 'session');
@@ -768,12 +925,16 @@ export async function createApp(options: {
     const copied = store.duplicateCharacter(revision, id); coordinator.changed({ kind: 'library' }); return { id: copied };
   });
   app.post('/api/library/lorebooks/preview', { bodyLimit: 5_100_000 }, async request => {
-    const { value } = z.object({ value: z.unknown() }).strict().parse(request.body);
-    return loreImport(() => importLorebook(value, randomUUID));
+    const { value } = commands.lorebookPreviewCommand.parse(request.body);
+    return parseImport('lorebook', () => importLorebook(value, randomUUID));
   });
   app.post('/api/library/lorebooks/import', { bodyLimit: 5_100_000 }, async request => {
-    const input = z.object({ revision: revisionSchema, requestId: z.string().uuid(), value: z.unknown() }).strict().parse(request.body);
+    const input = commands.lorebookImportCommand.parse(request.body);
     const result = store.importBook(input.revision, input.requestId, input.value); coordinator.changed({ kind: 'library' }); return result;
+  });
+  app.get('/api/library/characters/:id/extract', async request => {
+    const { id } = z.object({ id: identity }).parse(request.params);
+    return store.previewExtraction(id);
   });
   app.post('/api/library/characters/:id/extract', async request => {
     const { id } = z.object({ id: identity }).parse(request.params);
@@ -781,19 +942,9 @@ export async function createApp(options: {
     const result = store.extractBook(input.revision, input.requestId, id); coordinator.changed({ kind: 'library' }); return result;
   });
   app.get('/api/library/:kind/:id/export', async request => {
-    const { kind, id } = z.object({ kind: z.enum(['personas', 'characters', 'prompts', 'contexts', 'lorebooks']), id: identity }).parse(request.params);
-    const item = store.libraries()[kind].find(item => item.id === id);
-    if (!item) throw new AppError(404, 'item_not_found', message("errors.library_item_not_found"));
-    const { id: _id, revision: _revision, ...data } = item;
-    if (kind === 'characters') {
-      const card = data as Parameters<typeof exportCharacter>[0];
-      const savedBook = store.libraries().lorebooks.find(book => book.id === card.lorebookId);
-      const linkedBook = card.lorebookId === undefined ? undefined : savedBook ? (({ id: _bookId, revision: _bookRevision, ...book }) => book)(savedBook) : null;
-      return exportCharacter(card, linkedBook);
-    }
-    if (kind === 'lorebooks') return exportLorebook(data as Parameters<typeof exportLorebook>[0]);
-    if (kind === 'personas') return exportPersona(data as Parameters<typeof exportPersona>[0]);
-    return data;
+    const { kind, id } = z.object({ kind: exportKind, id: identity }).parse(request.params);
+    const { review } = exportQuery.parse(request.query);
+    return libraryExport(store.libraries(), kind, id, review);
   });
   function newChatSettings({ interfaceLocale, ...input }: z.infer<typeof createChatSchema>) {
     const defaults = store.newChatDefaults(chatDefaults.status().settings, interfaceLocale);
@@ -802,24 +953,46 @@ export async function createApp(options: {
     return {
       ...input,
       targetInputTokens: input.targetInputTokens ?? defaults.targetInputTokens,
-      memoryMode: input.memoryMode ?? (defaults.memoryMode === 'maximum' ? 'maximum' as const : undefined),
+      memoryMode: input.memoryMode ?? (defaults.memoryMode === 'target' ? undefined : defaults.memoryMode),
+      cacheInputLimit: input.cacheInputLimit ?? (input.memoryMode === undefined ? defaults.cacheInputLimit : undefined),
       promptId,
       connectionId: input.connectionId === undefined ? defaults.connectionId : input.connectionId,
       contextPresetId: input.contextPresetId === undefined ? defaults.contextPresetId : input.contextPresetId,
     };
   }
   app.post('/api/chats', async request => {
+    if (operatorPermissions(request.raw)) {
+      const { requestId, ...input } = commands.operatorCreateChat.parse(request.body);
+      const { created, result } = store.operatorRequests.createChat(requestId, input, () => newChatSettings(input));
+      if (created) coordinator.changed({ kind: 'chat', chatId: result.id, detail: 'state' });
+      return { ...result, chatId: result.id, requestId };
+    }
     const settings = newChatSettings(createChatSchema.parse(request.body));
     const id = store.createChat(settings);
     coordinator.changed({ kind: 'chat', chatId: id, detail: 'state' });
     return { id, connectionId: settings.connectionId };
   });
-  app.get('/api/chats/:chatId/draft', async request => store.drafts.read(chatId(request.params)));
-  app.put('/api/chats/:chatId/draft', async request => {
+  app.get('/api/chats/:chatId/regeneration-draft', async request => store.regenerationDrafts.read(chatId(request.params)));
+  app.put('/api/chats/:chatId/regeneration-draft', async request => {
     const id = chatId(request.params);
-    const { draft, changed, suggestionDismissed } = store.saveComposerDraft(id, composerDraftSaveSchema.parse(request.body));
+    const { draft, changed } = store.regenerationDrafts.save(id, regenerationDraftSaveSchema.parse(request.body));
+    if (changed) coordinator.changed({ kind: 'regeneration-draft', chatId: id, revision: draft.revision });
+    return draft;
+  });
+  app.get('/api/chats/:chatId/draft', async request => store.drafts.read(chatId(request.params)));
+  app.put('/api/chats/:chatId/draft', async (request, reply) => {
+    const id = chatId(request.params);
+    const replacement = isOperatorRequest(request.raw, '/api/chats/:chatId/draft');
+    const input = composerDraftSaveSchema.parse(request.body);
+    const { draft, changed, suggestionDismissed } = store.saveComposerDraft(id, input, replacement ? 'replace' : 'autosave');
     if (changed) coordinator.changed({ kind: 'draft', chatId: id, revision: draft.revision });
     if (suggestionDismissed) coordinator.changed({ kind: 'chat', chatId: id, detail: 'state' });
+    if (replacement) {
+      const matches = sameComposerEdit(draft.edit, input.edit) && draft.text === input.text;
+      if (!matches) return reply.code(409).send({ code: 'draft_superseded', outcome: 'superseded', revision: draft.revision,
+        chatId: id, ...diagnosticMessage(message('impersonate.draft_changed')) });
+      return { revision: draft.revision, outcome: changed ? 'applied' : 'already_saved' };
+    }
     return draft;
   });
   app.post('/api/chats/import', { bodyLimit: transcriptRequestLimit }, async request => {
@@ -836,15 +1009,15 @@ export async function createApp(options: {
     return { id: result.id };
   });
   app.put('/api/chats/:chatId/selections', async request => {
-    const input = z.object({ revision: revisionSchema, settings: editSelectionsSchema, memoryImpactToken: memoryImpactTokenSchema.optional() }).strict().parse(request.body);
+    const input = commands.selectionCommand.parse(request.body);
     store.updateChat(input.revision, chatId(request.params), input.settings, input.memoryImpactToken); coordinator.changed({ kind: 'library' }); return mutationSnapshot(request);
   });
   app.post('/api/chats/:chatId/settings/memory-impact', async request => {
-    const input = z.object({ revision: revisionSchema, contextPresetId: identity.nullable() }).strict().parse(request.body);
+    const input = commands.selectionImpactCommand.parse(request.body);
     return { impact: store.contextSelectionMemoryImpact(input.revision, chatId(request.params), input.contextPresetId) };
   });
   app.post('/api/chats/:chatId/prompt-diagnostics', async request => {
-    const input = z.object({ revision: revisionSchema, settings: editSelectionsSchema }).strict().parse(request.body);
+    const input = commands.promptDiagnosticsCommand.parse(request.body);
     const id = chatId(request.params);
     store.checkRevision(input.revision, id);
     return promptDiagnostics(store.promptSources(id, input.settings), { authorNote: store.authorNote(id).settings }, store.pinCount(id) > 0);
@@ -865,7 +1038,7 @@ export async function createApp(options: {
     return { ok: true };
   });
   app.get('/api/chats/:chatId/guidance/versions', async request => {
-    const { before } = z.object({ before: z.coerce.number().int().positive().default(Number.MAX_SAFE_INTEGER) }).strict().parse(request.query);
+    const { before } = commands.guidanceHistoryQuery.parse(request.query);
     return store.guidance.history(chatId(request.params), before);
   });
   const guideVersionParams = z.object({ version: z.coerce.number().int().nonnegative() });
@@ -885,9 +1058,16 @@ export async function createApp(options: {
     coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' });
     return result;
   });
+  app.post('/api/chats/:chatId/deletion-impact', async request => {
+    const input = commands.chatDeletionReview.parse(request.body);
+    return storyDeletionImpact(store.reviewChatDeletion(chatId(request.params), input));
+  });
   app.delete('/api/chats/:chatId', async request => {
-    const { revision, branches } = deleteChatSchema.parse(request.body);
-    store.deleteChat(revision, chatId(request.params), branches); coordinator.changed({ kind: 'library' }); return { ok: true };
+    const operator = operatorPermissions(request.raw);
+    const { revision, branches, token } = (operator ? commands.chatDeletionCommand : commands.browserDeleteChat).parse(request.body);
+    const result = store.deleteChat(revision, chatId(request.params), branches, token);
+    coordinator.changed({ kind: 'library' });
+    return operator ? { ok: true, ...result } : { ok: true };
   });
   app.post('/api/chats/:chatId/branches', async request => {
     const sourceId = chatId(request.params);
@@ -917,9 +1097,14 @@ export async function createApp(options: {
     coordinator.changed({ kind: 'library' });
     return { ok: true };
   });
+  app.post('/api/chats/:chatId/branch/deletion-impact', async request => {
+    const { revision } = commands.revisionCommand.parse(request.body);
+    return storyDeletionImpact(store.reviewBranchDeletion(chatId(request.params), revision));
+  });
   app.delete('/api/chats/:chatId/branch', async request => {
-    const { revision } = z.object({ revision: revisionSchema }).strict().parse(request.body);
-    const id = store.deleteBranch(chatId(request.params), revision);
+    const schema = operatorPermissions(request.raw) ? commands.branchDeletionCommand : commands.browserDeleteBranch;
+    const { revision, token } = schema.parse(request.body);
+    const id = store.deleteBranch(chatId(request.params), revision, token);
     coordinator.changed({ kind: 'library' });
     return { id };
   });
@@ -931,7 +1116,7 @@ export async function createApp(options: {
   function readStory(id: string, query: unknown) {
     const snapshot = storyReader.read(id, transcriptQuerySchema.parse(query));
     const live = (generation: NonNullable<typeof snapshot.latestGeneration>) => generation.status === 'running'
-      ? { ...generation, partialText: coordinator.partialText(generation.id), reasoningText: coordinator.reasoningText(generation.id).slice(-2000), reasoningLength: coordinator.reasoningText(generation.id).length }
+      ? { ...generation, ...coordinator.liveGeneration(generation.id) }
       : generation;
     const preparation = snapshot.preparation?.status === 'running'
       ? { ...snapshot.preparation, ...coordinator.context.liveProgress(snapshot.preparation.id) }
@@ -956,9 +1141,7 @@ export async function createApp(options: {
   });
   app.get('/api/chats/:chatId/suggestions/:sessionId', async request => {
     const { sessionId } = z.object({ sessionId: z.string().uuid() }).parse(request.params);
-    const { selected, version } = z.object({
-      selected: generationIdentitySchema.optional(), version: z.coerce.number().int().positive().optional(),
-    }).strict().refine(query => query.selected === undefined || query.version === undefined).parse(request.query);
+    const { selected, version } = commands.suggestionQuery.parse(request.query);
     return storyReader.suggestion(chatId(request.params), sessionId, version ?? selected);
   });
   app.post('/api/chats/:chatId/suggestions/:attemptId/dismiss', async request => {
@@ -969,6 +1152,31 @@ export async function createApp(options: {
     return { dismissed };
   });
   app.get('/api/chats/:chatId/pins', async request => storyReader.pins(chatId(request.params)));
+  app.post(turnPicturesRoute, async (request, reply) => {
+    const branch = chatId(request.params);
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    try {
+      const result = await turnUploads.save(store, branch, id, request.query, request.body, request.headers['content-length']);
+      coordinator.changed({ kind: 'chat', chatId: branch, detail: 'state' });
+      return result;
+    } catch (error) {
+      if (!request.raw.complete) reply.header('Connection', 'close');
+      throw error;
+    }
+  });
+  app.get(turnPicturesRoute, async request => {
+    const { id } = z.object({ id: z.uuid() }).parse(request.params);
+    return { pictures: store.turnPictures.list(chatId(request.params), id) };
+  });
+  app.get(turnPicturesRoute + '/:key', async (request, reply) => {
+    const { id, key } = z.object({ id: z.uuid(), key: z.uuid() }).parse(request.params);
+    const { variantId } = turnPictureQuery.parse(request.query);
+    const preview = store.turnPictures.preview(chatId(request.params), id, variantId ?? null, key);
+    const etag = `"${key}-preview-${backups.persistence.epoch}"`;
+    reply.type('image/png').header('Cache-Control', 'private, no-cache').header('ETag', etag);
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+    return reply.send(preview);
+  });
   app.put('/api/chats/:chatId/turns/:id/pin', async request => {
     const branch = chatId(request.params);
     const { id } = z.object({ id: identity }).parse(request.params);
@@ -1023,9 +1231,10 @@ export async function createApp(options: {
     const checkpoint = contextPlan(resolved);
     if (!resolved.context.preset || !hasPromptMarker(resolved.sources.prompt, 'summary')
       || resolved.context.jobs.some(job => job.mode === 'prepare' && job.status === 'running')) return checkpoint;
-    const frame = inspectPreparation(resolved);
+    const cacheForecast = coordinator.context.forecast(resolved);
+    const frame = inspectPreparation(resolved, cacheForecast?.chosen);
     const { inputTokens, next, ready, blocked, blockedMessage } = frame.plan;
-    return { ...checkpoint, preparation: { inputTokens, next, ready, blocked, blockedMessage, selectionChanged: replayChangesSelection(frame, resolved.context) } };
+    return { ...checkpoint, cacheForecast, preparation: { inputTokens, next, ready, blocked, blockedMessage, selectionChanged: replayChangesSelection(frame, resolved.context) } };
   });
   app.get('/api/chats/:chatId/generations/:id/request', async request => {
     const { id } = z.object({ id: generationIdentitySchema }).parse(request.params);
@@ -1057,15 +1266,17 @@ export async function createApp(options: {
     return { text: generation.status === 'running' ? coordinator.reasoningText(id) : generation.reasoningText };
   });
   app.post('/api/chats/:chatId/context/prepare', async (request, reply) => {
-    const input = z.object({ revision: revisionSchema, requestId: z.string().uuid(), mode: z.enum(['prepare', 'step', 'repair']), retry: summaryRetrySchema.optional() }).strict().refine(input => input.mode !== 'repair' || !input.retry, 'Retry controls apply to preparation only').parse(request.body);
+    const input = commands.prepareCommand.parse(request.body);
     return reply.code(202).send(await coordinator.context.startResolved(chatId(request.params), input.revision, input.requestId, input.mode, input.retry));
   });
   app.post('/api/chats/:chatId/context/clear', async request => {
-    const { revision } = z.object({ revision: revisionSchema }).strict().parse(request.body);
-    store.contexts.clearMemory(chatId(request.params), revision); coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' }); return { ok: true };
+    const { revision, token } = operatorPermissions(request.raw) ? commands.clearMemoryCommand.parse(request.body)
+      : { ...commands.revisionCommand.parse(request.body), token: undefined };
+    store.contexts.clearMemory(chatId(request.params), revision, token);
+    coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' }); return { ok: true };
   });
   app.post('/api/chats/:chatId/context/summaries/export', async request => {
-    const { revision, format } = z.strictObject({ revision: revisionSchema, format: z.enum(['json', 'text']).default('json') }).parse(request.body);
+    const { revision, format } = commands.exportSummariesCommand.parse(request.body);
     const id = chatId(request.params);
     const exported = format === 'text' ? store.contexts.exportSummaryText(id, revision) : store.contexts.exportSummaries(id, revision);
     const bytes = Buffer.from('text' in exported ? exported.text : `${JSON.stringify(exported.file, null, 2)}\n`);
@@ -1083,11 +1294,9 @@ export async function createApp(options: {
     return result;
   });
   app.post('/api/chats/:chatId/context/refusals', async request => {
-    const input = z.object({ revision: revisionSchema, filterVersion: z.number().int().positive(),
-      summaries: z.array(z.object({ id: z.string().uuid(), revision: revisionSchema }).strict()).min(1).max(50_000),
-      action: z.enum(['keep', 'regenerate', 'delete']),
-    }).strict().parse(request.body);
-    const result = store.contexts.resolveRefusals(chatId(request.params), input.revision, input.filterVersion, input.summaries, input.action);
+    const input: z.infer<typeof commands.refusalCommand> & { token?: string } = operatorPermissions(request.raw) ? commands.operatorRefusalCommand.parse(request.body)
+      : commands.refusalCommand.parse(request.body);
+    const result = store.contexts.resolveRefusals(chatId(request.params), input.revision, input.filterVersion, input.summaries, input.action, input.token);
     coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' }); return result;
   });
   app.post('/api/chats/:chatId/context/refresh', async request => {
@@ -1105,13 +1314,14 @@ export async function createApp(options: {
   });
   app.delete('/api/chats/:chatId/context/summaries/:id', async request => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const input = z.object({ revision: revisionSchema, summaryRevision: revisionSchema }).strict().parse(request.body);
-    const result = store.contexts.deleteSummary(chatId(request.params), input.revision, { id, revision: input.summaryRevision });
+    const { revision, summaryRevision, token } = operatorPermissions(request.raw) ? commands.deleteSummaryCommand.parse(request.body)
+      : { ...commands.summaryCommand.parse(request.body), token: undefined };
+    const result = store.contexts.deleteSummary(chatId(request.params), revision, { id, revision: summaryRevision }, token);
     coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' }); return result;
   });
   app.patch('/api/chats/:chatId/context/summaries/:id', { bodyLimit: 1_100_000 }, async request => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const input = z.object({ revision: revisionSchema, summaryRevision: revisionSchema, text: z.string().max(1_000_000) }).strict().parse(request.body);
+    const input = commands.editSummaryCommand.parse(request.body);
     const ref = store.contexts.editSummary(chatId(request.params), input.revision, { id, revision: input.summaryRevision }, input.text);
     coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' }); return ref;
   });
@@ -1129,7 +1339,7 @@ export async function createApp(options: {
   });
   app.post('/api/context/jobs/:id/deletion', async request => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const { token } = z.object({ token: z.string().uuid() }).strict().parse(request.body);
+    const { token } = commands.jobDeletionCommand.parse(request.body);
     coordinator.context.confirmDeletion(id, token);
     return { ok: true };
   });
@@ -1145,7 +1355,7 @@ export async function createApp(options: {
   });
   app.post('/api/context/jobs/:id/repair', { bodyLimit: 1_100_000 }, async request => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    const input = z.object({ revision: revisionSchema, requestId: z.string().uuid(), action: z.enum(['approve', 'regenerate', 'close']), text: z.string().max(1_000_000).optional() }).strict().parse(request.body);
+    const input = commands.repairCommand.parse(request.body);
     return coordinator.context.repairActionResolved(id, input.revision, input.requestId, input.action, input.text);
   });
   for (const prefix of ['/api', '/api/chats/:chatId']) {
@@ -1156,42 +1366,13 @@ export async function createApp(options: {
       coordinator.changed({ kind: 'library' }); return mutationSnapshot(request);
     });
     app.post(prefix + '/preview', async (request, reply) => {
-      const input = z.object({ revision: revisionSchema, text: z.string().max(100_000).optional(), continuationTurnId: identity.optional(), opening: z.literal(true).optional(),
-        inspection: z.boolean().optional(), detail: z.enum(['estimate', 'full']).default('full') }).strict().parse(request.body);
-      if (input.text !== undefined) input.text = trimBoundaryNewlines(input.text);
-      const snapshot = store.engineSnapshot(chatId(request.params));
-      if (snapshot.revision !== input.revision) throw new AppError(409, 'revision_conflict', message("errors.the_chat_changed_refresh_the_preview"));
-      if (!snapshot.connection) throw new AppError(422, 'connection_required', message("errors.save_a_connection_first"));
-      let turnInstruction: TurnInstruction | undefined;
-      if (input.opening) {
-        if (snapshot.turns.length || input.text?.trim() || input.continuationTurnId) {
-          throw new AppError(409, 'chat_not_empty', message('opening.empty_chat_required'));
-        }
-        turnInstruction = { kind: 'opening' };
-      }
-      if (input.continuationTurnId) {
-        if (input.text?.trim()) throw new AppError(400, 'continuation_with_draft', message('continue.empty_composer_required'));
-        continuationTarget(snapshot, input.continuationTurnId);
-        turnInstruction = { kind: 'continuation', turnId: input.continuationTurnId };
-      }
-      let turns = snapshot.turns;
-      if (!turnInstruction && input.text) {
-        if (turns.at(-1)?.complete === false) throw new AppError(409, 'pending_turn', message("errors.resolve_the_pending_turn_before_previewing_a_new"));
-        turns = withDraftInput(turns, input.text);
-      }
-      if (!turnInstruction && snapshot.turns.at(-1)?.complete === false && isOpeningTurn(snapshot.turns)) {
-        turnInstruction = { kind: 'opening' };
-      }
+      const input = previewCommand.parse(request.body);
       const controller = new AbortController();
       const disconnect = () => controller.abort();
       request.raw.once('aborted', disconnect); reply.raw.once('close', disconnect);
       try {
-        const lore = await resolveRequestLore({ ...snapshot, turns, turnInstruction }, coordinator.loreRegex, controller.signal);
-        store.checkRevision(input.revision, snapshot.id);
-        const assembled = assembleRequest(snapshot.connection, snapshot.settings, turns, snapshot.sources, snapshot.context,
-          { ...(input.inspection ? { validateLimits: false, allowStale: true } : {}), lore, turnInstruction });
-        if (input.detail === 'full') return assembled;
-        return requestEstimate(assembled);
+        const assembled = await previewStory(store, coordinator, chatId(request.params), input, controller.signal, input.detail === 'full');
+        return input.detail === 'full' ? assembled : requestEstimate(assembled);
       } finally { request.raw.removeListener('aborted', disconnect); reply.raw.removeListener('close', disconnect); }
     });
     app.post(prefix + '/turns', async (request, reply) => {
@@ -1222,6 +1403,19 @@ export async function createApp(options: {
       const input = retrySchema.parse(request.body);
       return reply.code(202).send(coordinator.continueResponse(input.revision, input.requestId, id, chatId(request.params)));
     });
+    app.post(prefix + '/turns/:id/variants', async request => {
+      const branch = chatId(request.params);
+      const { id } = z.object({ id: z.uuid() }).parse(request.params);
+      const result = store.writeManual(branch, { ...manualVariantSchema.parse(request.body), turnId: id });
+      coordinator.changed({ kind: 'chat', chatId: branch, detail: 'state' });
+      return result;
+    });
+    app.post(prefix + '/manual-turns', { bodyLimit: 1_300_000 }, async request => {
+      const branch = chatId(request.params);
+      const result = store.writeManual(branch, manualTurnSchema.parse(request.body));
+      coordinator.changed({ kind: 'chat', chatId: branch, detail: 'state' });
+      return result;
+    });
     app.post(prefix + '/turns/:id/variants/:variantId/select', async request => {
       const { id, variantId } = z.object({ id: z.string().uuid(), variantId: z.string().min(1).max(100) }).parse(request.params);
       const { revision } = z.object({ revision: revisionSchema }).strict().parse(request.body);
@@ -1234,7 +1428,10 @@ export async function createApp(options: {
       const { storyWindow, ...input } = turnEditCommandSchema.partial({ requestId: true })
         .extend({ storyWindow: storyWindowSchema.optional() }).parse(request.body);
       const branch = chatId(request.params);
-      coordinator.guidance.editTurn(branch, id, part, { ...input, requestId: input.requestId ?? randomUUID() });
+      const permissions = operatorPermissions(request.raw);
+      const requestId = input.requestId ?? randomUUID();
+      const result = coordinator.guidance.editTurn(branch, id, part, { ...input, requestId }, permissions?.api, permissions?.delete);
+      if (permissions) return { ok: true, ...result, ...store.guidance.editReceipt(branch, requestId) };
       if (storyWindow) {
         try { return readStory(branch, storyWindow); }
         catch (error) {
@@ -1252,7 +1449,7 @@ export async function createApp(options: {
     });
     app.delete(prefix + '/turns/:id', async request => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-      const { revision, memoryImpactToken } = z.object({ revision: revisionSchema, memoryImpactToken: memoryImpactTokenSchema.optional() }).strict().parse(request.body);
+      const { revision, memoryImpactToken } = commands.turnDeletionCommand.parse(request.body);
       store.deleteTurn(revision, id, chatId(request.params), memoryImpactToken); coordinator.changed({ kind: 'chat', chatId: chatId(request.params), detail: 'state' }); return mutationSnapshot(request);
     });
   }
@@ -1328,7 +1525,15 @@ export async function createApp(options: {
     app.get('/index.html', async (request, reply) => sendIndex(request, reply));
     app.setNotFoundHandler(sendIndex);
   }
-  app.addHook('preClose', async () => { cardUploadShutdown.abort(); regexSearch.close(); await lan.close(); await pictures.close(); await services?.coordinator.shutdown(); });
+  app.addHook('preClose', async () => {
+    uploadShutdown.abort();
+    registration?.close();
+    regexSearch.close();
+    await operator.close();
+    await lan.close();
+    await pictures.close();
+    await services?.coordinator.shutdown();
+  });
   app.addHook('onClose', async () => { try { downloads.close(); await services?.backups.close(); } finally { services?.store.close(); } });
   try {
     if (options.listen) {
@@ -1345,6 +1550,7 @@ export async function createApp(options: {
     throw error;
   }
   const { store, storyReader, auth, coordinator, backups } = services;
+  await operator.start(auth.hasOwner());
   if (!options.listen?.signal.aborted) {
     try { prunePreUpgradeSnapshots(options.database); }
     catch (error) { console.warn('Pre-upgrade backup cleanup deferred.', error); }

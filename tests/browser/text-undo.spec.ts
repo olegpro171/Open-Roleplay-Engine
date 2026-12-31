@@ -63,6 +63,41 @@ for (const browserName of ['chromium', 'webkit'] as const) {
       await expect.poll(async () => (await page.request.get(`/api/chats/${chatId}/draft`).then(response => response.json())).text).toBe(text);
     });
 
+    test('undoes Suggested turn Edit as one draft change and saves the restored text', async ({ page }) => {
+      const f = await setupScene(page, 'Mira waits.');
+      const composer = page.getByLabel('Your next turn');
+      const panel = page.getByRole('region', { name: 'Suggested turn' });
+      const original = 'Ask Mira about the ferry.\nKeep it brief';
+      const suggestion = 'The lantern flickers. 🕯';
+      await composer.fill(original);
+      await page.getByRole('button', { name: 'Composer actions' }).click();
+      await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+      await expect(panel).toContainText(suggestion);
+      await select(composer, original.length);
+      await composer.press('.');
+      await select(composer, 4, 8);
+      await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(composer).toBeFocused();
+      await expect(composer).toHaveValue(suggestion);
+
+      await page.keyboard.press('Control+z');
+      await expect(composer).toHaveValue(original + '.');
+      expect(await composer.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd])).toEqual([4, 8]);
+      await expect.poll(async () => (await page.request.get(`/api/chats/${f.chatId}/draft`).then(response => response.json())).text).toBe(original + '.');
+      await page.keyboard.press('Meta+z');
+      await expect(composer).toHaveValue(original);
+      await page.keyboard.press('Meta+Shift+z');
+      await expect(composer).toHaveValue(original + '.');
+      await page.keyboard.press('Control+Shift+z');
+      await expect(composer).toHaveValue(suggestion);
+      await page.keyboard.press('!');
+      await expect(composer).toHaveValue(suggestion + '!');
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect(composer).toHaveValue(suggestion);
+      await expect(panel).toBeHidden();
+      expect(await f.calls()).toHaveLength(1);
+    });
+
     test('keeps Undo separate across composer documents and ordinary form fields', async ({ page }) => {
       const greeting = 'A bell rings.';
       await setupScene(page, greeting);

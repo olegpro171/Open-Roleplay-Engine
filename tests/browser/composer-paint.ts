@@ -1,17 +1,28 @@
 import { expect, type Locator } from '@playwright/test';
 import sharp from 'sharp';
 
+export type MeasurableTextarea = HTMLTextAreaElement & {
+  createValueRange?(start: number, end: number): { getBoundingClientRect(): DOMRect; disconnect(): void };
+};
+
 /** Runs in the page. A quote may wrap or sit inside a scrolled textarea. */
-export function composerTextBounds(field: Element, phrase: string) {
-  const text = field.parentElement?.querySelector('.composer-speech-text')?.firstChild;
-  if (!(text instanceof Text)) throw new Error('Expected highlighted composer text');
-  const start = text.data.lastIndexOf(phrase);
+export function composerTextBounds(field: MeasurableTextarea, phrase: string) {
+  const start = field.value.lastIndexOf(phrase);
   if (start < 0) throw new Error(`Missing composer text: ${phrase}`);
-  const range = document.createRange();
-  range.setStart(text, start);
-  range.setEnd(text, start + phrase.length);
-  const bounds = range.getBoundingClientRect();
-  const port = (field.closest('.composer-scrollport') ?? field).getBoundingClientRect();
+  let bounds: DOMRect;
+  if (field.createValueRange) {
+    const range = field.createValueRange(start, start + phrase.length);
+    bounds = range.getBoundingClientRect();
+    range.disconnect();
+  } else {
+    const text = field.parentElement?.querySelector('.composer-speech-text')?.firstChild;
+    if (!(text instanceof Text) || text.data !== field.value) throw new Error('Expected matching composer text');
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, start + phrase.length);
+    bounds = range.getBoundingClientRect();
+  }
+  const port = field.getBoundingClientRect();
   return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
     visible: bounds.top >= port.top && bounds.bottom <= port.bottom };
 }

@@ -23,8 +23,6 @@ test('dismissing an interrupted swipe survives reload and reopening, and a new i
   store.contexts.begin('main', store.snapshot().revision, randomUUID(), 'prepare');
   store.recoverInterrupted();
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const message = 'The server stopped during generation of the last swipe.';
   const warning = page.getByRole('status').filter({ hasText: message });
   const preparation = page.getByRole('status').filter({ hasText: 'The server stopped during preparation.' });
@@ -69,8 +67,6 @@ test('a collapsed Continue warning follows its cause through typing, reload and 
   setMessages(false);
   seedTranscript(store, store.snapshot().revision, 'main', [{ user: 'I wait.', assistant: 'The rain stops.', complete: true }]);
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   const warning = page.getByRole('status').filter({ hasText: 'Enable the Messages marker' });
   const composer = page.getByRole('textbox', { name: 'Your next turn' });
   const more = page.getByRole('button', { name: 'Composer actions' });
@@ -107,12 +103,8 @@ test('dismissing a guidance update reaches another client and survives reopening
   const observer = await browser.newContext({ baseURL: url, viewport: { width: 390, height: 844 } });
   try {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     const other = await observer.newPage();
     await other.goto('/');
-    await other.getByLabel('Owner password').fill('browser-synthetic-password');
-    await other.getByRole('button', { name: 'Sign in', exact: true }).click();
 
     const updateNotice = (client: typeof page) => client.getByRole('status').filter({ hasText: 'Automatic guidance updated' });
     await expect(updateNotice(other)).toBeVisible();

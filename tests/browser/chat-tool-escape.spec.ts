@@ -8,8 +8,6 @@ for (const width of [1280, 390]) {
   test(`Escape returns from chat tools in dismissal order at ${width}px`, async ({ page, browserApp }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     const composer = page.getByLabel('Your next turn');
     const draft = 'Keep this draft in the same chat.';
     await composer.fill(draft);

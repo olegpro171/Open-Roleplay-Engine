@@ -20,7 +20,7 @@ export function refreshContext(snapshot: EngineSnapshot, options: { allowOverflo
   if (!config) throw new AppError(422, 'context_required', message("errors.select_a_context_preset_before_refreshing_memory"));
   if (!connection) throw new AppError(422, 'connection_required', message("errors.select_a_roleplay_connection_before_refreshing_memory"));
   const current = selectedContext(turns, original); // Repair comes before restoration.
-  const limit = memoryInputBudget(settings.targetInputTokens, connection.contextWindow - connection.maxOutputTokens, settings.memoryMode).limit;
+  const limit = memoryInputBudget(settings.targetInputTokens, connection.contextWindow - connection.maxOutputTokens, settings.memoryMode, settings.cacheInputLimit).limit;
   const measure = (state: ContextState) => assembleRequest(connection, settings, turns, sources, state,
     { validateLimits: false, allowStale: true, lore: snapshot.loreResolution }).budget.inputTokens;
   const inputBefore = measure(original);
@@ -55,6 +55,10 @@ export function refreshContext(snapshot: EngineSnapshot, options: { allowOverflo
   const available = savedSummaries(turns, original);
   const { tailInput, summaryFrame } = managedInputCosts(connection, settings, turns, sources, snapshot.loreResolution);
   const originalValid = original.archivedTurnIds.length <= lastCutoff && hasChronologicalLevels(current.summaries);
+  if (settings.memoryMode === 'cache' && originalValid && inputBefore <= limit) {
+    return { state: original, report: { before, after: before, inputBefore, inputAfter: inputBefore, verbatimBefore: current.verbatim.length,
+      verbatimAfter: current.verbatim.length, changed: false, protectedSummaries: 0, limited: false } };
+  }
   const candidateFor = (nodes: SummaryNode[] | null) => {
     if (!nodes) return null;
     const state = { ...original, selected: nodes.map(({ id, revision }) => ({ id, revision })),
@@ -62,19 +66,19 @@ export function refreshContext(snapshot: EngineSnapshot, options: { allowOverflo
     return { state, input: measure(state) };
   };
   const chooseSaved = (maxCutoff: number, preferredCutoff?: number) => candidateFor(
-    planSavedSelection(turns, available, original.selected, firstCutoff, maxCutoff, tailInput, summaryFrame, limit, preferredCutoff),
+    planSavedSelection(turns, available, original.selected, config.retainedPerLevel, firstCutoff, maxCutoff, tailInput, summaryFrame, limit, preferredCutoff),
   );
   const baseline = summaryOnly
     ? originalValid ? current.summaries : null
     : [];
   const replay = baseline && candidateFor(
-    replaySavedPressure(turns, available, baseline, lastCutoff, tailInput, summaryFrame, limit),
+    replaySavedPressure(turns, available, baseline, config.retainedPerLevel, lastCutoff, tailInput, summaryFrame, limit),
   );
   // An alternative tiling can reach a fit when incremental reuse hits crossing
   // boundaries. It is a fallback, not a reason to replace a fitting replay.
   const planned = replay && replay.input <= limit ? replay
     : originalValid && inputBefore <= limit ? { state: original, input: inputBefore }
-    : chooseSaved(lastCutoff, replay?.state.archivedTurnIds.length);
+    : chooseSaved(lastCutoff, replay?.state.archivedTurnIds.length) ?? replay;
   let state = original, inputAfter = inputBefore;
   if (planned && (planned.input <= limit || options.allowOverflowFallback && (!originalValid || planned.input < inputBefore))) {
     state = planned.state;
@@ -90,10 +94,15 @@ export function refreshContext(snapshot: EngineSnapshot, options: { allowOverflo
       const batchCutoff = lastCutoff - config.batchSize;
       const shorter = !summaryOnly && batchCutoff >= firstCutoff && state.archivedTurnIds.length > batchCutoff
         ? chooseSaved(batchCutoff) : null;
-      if (shorter && (!originalValid || shorter.input < inputBefore) && contextPlan({ ...snapshot, context: shorter.state }).next) {
+      // Stepping back only to replay the same saved batch cannot relieve pressure.
+      const canAdvance = (context: EngineSnapshot['context']) => {
+        const plan = contextPlan({ ...snapshot, context });
+        return plan.next && !plan.reusable;
+      };
+      if (shorter && (!originalValid || shorter.input < inputBefore) && canAdvance(shorter.state)) {
         state = shorter.state;
         inputAfter = shorter.input;
-      } else if (originalValid && contextPlan(snapshot).next) {
+      } else if (originalValid && canAdvance(original)) {
         state = original;
         inputAfter = inputBefore;
       }

@@ -4,7 +4,7 @@ import { seedTranscript } from './support/transcript-fixture.js';
 import { compactPrompt } from './support/compact-prompt.js';
 import { validateContent } from '../src/persistence/backup-validation.js';
 import { legacyContextPreset } from '../src/persistence/context-prompt-upgrade.js';
-import { legacyRows, removeVariantSchema } from './support/legacy-variants.js';
+import { legacyRows, restorePromptUpgradeSchema } from './support/legacy-variants.js';
 import legacyContextPrompts from './fixtures/legacy-context-prompts.json';
 import { assembleRequest } from '../src/core/prompt.js';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -36,7 +36,7 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
   let store = openStoryStore(filename);
   store.saveLibrary(store.libraryRevision(), 'prompts', compactPrompt, 'default');
   const calls: { request: RequestPreview; apiKey: string }[] = [];
-  type OutputMode = 'normal' | 'uniform' | 'unchanged' | 'near' | 'placeholder' | 'refusal' | 'russian-refusal' | 'length' | 'huge' | 'transport';
+  type OutputMode = 'normal' | 'uniform' | 'unchanged' | 'near' | 'placeholder' | 'image' | 'refusal' | 'russian-refusal' | 'length' | 'huge' | 'transport';
   let mode: OutputMode = 'normal';
   let emitReasoning = false;
   let storyReply = 'Leon pockets the brass key.';
@@ -54,6 +54,10 @@ function fixture(count = 48, target = 500, builtInContext = false, openingGreeti
     let old: string | undefined;
     try { old = JSON.parse(request.body.messages.at(-1)!.content).previous_summary; } catch { /* Roleplay input is plain text. */ }
     if (summary && calls.length === holdAt) await new Promise<void>(resolve => { release = resolve; });
+    if (summary && outcome === 'image') {
+      onText('![map](https://example.test/map.png)');
+      return { finishReason: 'stop' };
+    }
     if (summary && outcome === 'russian-refusal') {
       onText('К сожалению, я не могу составить сводку по этому тексту.');
       return { finishReason: 'stop' };
@@ -141,6 +145,8 @@ it('uses English for extraction and promotion, and keeps the existing language w
   f.store.editPart(f.state().revision, old.turns[0].id, 'user', 'Мира оставила ключ дома.', f.chatId);
   const repair = await f.idle(f.start('repair'));
   expect(repair.status).toBe('awaiting_review');
+  expect(f.store.sqlite.prepare('SELECT kind,connection_id,finished FROM cache_events ORDER BY sequence DESC LIMIT 1').get())
+    .toEqual({ kind: 'repair', connection_id: summaryConnection.id, finished: expect.any(Number) });
   const request = f.calls.at(-1)!.request;
   expect(request.body.messages[0].content).toContain('Preserve all unaffected wording, sentence order, formatting, language');
   expect(JSON.parse(request.body.messages.at(-1)!.content)).toMatchObject({
@@ -166,11 +172,13 @@ it('pages Story and memory attempts together without showing reused steps or loa
   expect(first).toMatchObject({
     totalPages: expect.any(Number),
     items: [{ source: 'generation', kind: 'response', requestAvailable: true }],
-    selected: { requestId: step.id, kind: 'extract', status: 'succeeded' },
+    selected: { requestId: step.id, kind: 'extract', status: 'succeeded', summaryRange: { level: 1, first: 1, last: 2 } },
   });
   const second = f.store.requestHistory(f.chatId, { page: 2, limit: 1 });
   expect(second.items).toMatchObject([{ id: `memory:${step.id}`, source: 'memory' }]);
   expect(second.items[0]).not.toHaveProperty('request');
+  expect(second.items[0].summaryRange).toEqual(first.selected?.summaryRange);
+  expect(first.items[0].summaryRange).toBeUndefined();
   for (const attempt of [first.items[0], second.items[0]]) {
     expect(attempt.resultStatus).toBe('saved');
     expect(inspectedReasoning(f.store.sqlite, f.chatId, attempt.source, attempt.requestId)).toBe('Considering … privately.');
@@ -721,12 +729,10 @@ describe('durable imported-session preparation', () => {
     f.store.contexts.editSummary(f.chatId, f.state().revision, node, node.text + ' Author correction: Mira kept a duplicate.');
     const { id: _, revision: presetRevision, ...preset } = f.store.contextPreset(f.contextId)!;
     f.store.sqlite.prepare('UPDATE library SET data = ? WHERE id = ?').run(JSON.stringify({ ...preset, ...legacyContextPrompts }), f.contextId);
-    f.store.sqlite.exec('DROP TABLE character_pictures; DROP TABLE picture_assets; DROP TRIGGER tagged_character_kind; DROP TABLE character_tags; DROP TABLE tags');
-    f.store.sqlite.pragma('user_version = 5');
     const before = f.state();
     const records = () => ['summaries', 'context_states', 'context_jobs', 'context_steps', 'generations', 'credentials'].map(table => legacyRows(f.store.sqlite, table));
     const saved = records(), calls = f.calls.length;
-    removeVariantSchema(f.store.sqlite);
+    restorePromptUpgradeSchema(f.store.sqlite, 5);
     await f.resume();
     expect(records()).toEqual(saved);
     expect(f.calls).toHaveLength(calls);
@@ -843,7 +849,7 @@ describe('durable imported-session preparation', () => {
     expect((await f.idle(f.start())).error).toContain('out of date');
   });
 
-  it.each(['placeholder', 'refusal', 'length', 'huge'] as const)('keeps sources selected after %s output and retries only explicitly', async mode => {
+  it.each(['placeholder', 'image', 'refusal', 'length', 'huge'] as const)('keeps sources selected after %s output and retries only explicitly', async mode => {
     const f = fixture(); f.setMode(mode);
     const failed = await f.idle(f.start());
     expect(failed.status).toBe('failed'); expect(failed.error).toBeTruthy();
@@ -1255,6 +1261,37 @@ describe('durable imported-session preparation', () => {
 });
 
 describe('targeted repair with review', () => {
+  it('restores the whole suffix when deleting a summary between two archived-deletion reviews', async () => {
+    const f = fixture(8, 100);
+    for (let i = 0; i < 3; i++) expect(await f.idle(f.start('step'))).toMatchObject({ status: 'succeeded' });
+    const before = f.state();
+    const [one, two, three, four, five, six] = before.turns;
+    expect(before.context.selected).toHaveLength(3);
+    for (const turn of [three, one]) f.store.deleteTurn(f.state().revision, turn.id, f.chatId);
+
+    const repair = f.start('repair');
+    expect((await f.idle(repair)).status).toBe('awaiting_review');
+    f.coordinator.context.repairAction(repair, f.state().revision, randomUUID(), 'approve');
+    expect(await f.idle(repair)).toMatchObject({ status: 'awaiting_review', reviewedCount: 1 });
+    f.coordinator.context.repairAction(repair, f.state().revision, randomUUID(), 'close');
+    const result = f.store.contexts.deleteSummary(f.chatId, f.state().revision, before.context.selected[2]);
+    expect(result.restoredTurnIds).toEqual([five.id, six.id]);
+    validateContent(f.store.sqlite);
+
+    const resumed = f.start('repair');
+    expect((await f.idle(resumed)).status).toBe('awaiting_review');
+    f.coordinator.context.repairAction(resumed, f.state().revision, randomUUID(), 'approve');
+    expect((await f.idle(resumed)).status).toBe('succeeded');
+    const calls = f.calls.length;
+    await f.resume();
+    expect(f.calls).toHaveLength(calls);
+    const after = f.state();
+    expect(after.context.archivedTurnIds).toEqual([two.id, four.id]);
+    expect(selectedContext(after.turns, after.context).verbatim).toEqual(before.turns.slice(4));
+    expect(repairQueue(after.turns, after.context)).toEqual([]);
+    validateContent(f.store.sqlite);
+  });
+
   it('repairs retained summaries after a greeting edit and reuses them without rebuilding', async () => {
     const f = fixture(8, 50_000, false, 'Leon greets Mira and accepts the brass key. ' + 'The room remains quiet. '.repeat(15));
     const setMode = (memoryMode: 'maximum' | 'target') => {
@@ -1768,6 +1805,15 @@ describe('opt-in summary request retries', () => {
     const steps = f.store.contexts.steps(id);
     expect(steps).toHaveLength(3);
     expect(steps.every(step => step.status === 'failed' && step.error?.includes('refused'))).toBe(true);
+    const attempts = f.store.requestHistory(f.chatId, { page: 1, limit: 3 }).items;
+    expect(attempts.map(item => item.attemptNumber)).toEqual([3, 2, undefined]);
+    expect(attempts.every(item => item.summaryRange?.first === 1 && item.summaryRange.last === 2)).toBe(true);
+    const copy = { name: 'Another ending', revision: f.state().revision, requestId: randomUUID() };
+    const source = f.store.forkSource(f.chatId, copy);
+    const branch = f.store.commitBranch(f.chatId, copy, source, source.snapshot.context);
+    const duplicated = f.store.requestHistory(branch, { page: 1, limit: 3 }).items;
+    expect(duplicated.map(item => item.attemptNumber)).toEqual([3, 2, undefined]);
+    expect(duplicated.map(item => item.summaryRange)).toEqual(attempts.map(item => item.summaryRange));
     expect(steps.map(step => step.request)).toEqual([steps[0].request, steps[0].request, steps[0].request]);
     expect(JSON.stringify(steps)).not.toContain('summary-secret');
   });

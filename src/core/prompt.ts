@@ -1,4 +1,4 @@
-import { usesMaximumCompression } from '../shared/memory-mode.js';
+import { activeMemoryMode } from '../shared/memory-mode.js';
 import { activeAutomaticGuidance } from '../shared/author-note.js';
 import { chatCompletionRequest } from './chat-completion.js';
 import { message, promptLabel } from '../shared/localization.js';
@@ -9,12 +9,12 @@ import { emptyContextState, type ContextState, type SummaryNode } from '../share
 import { selectedContext, sourceOf } from './context.js';
 import { countInput, countText, messageFramingTokens } from './tokens.js';
 import { replaceNameMacros } from './names.js';
-import type { LoreOutcome, LorePlacement, LoreResolution } from '../shared/lorebook.js';
+import { atAuthorNote, type LoreOutcome, type LorePlacement, type LoreResolution } from '../shared/lorebook.js';
 import { characterParts, characterProfile, personaProfile } from './character-prompt.js';
 import { readCharacterDepthPrompt } from '../shared/card-instructions.js';
 import { resolveCardInstruction } from './card-instructions.js';
 import { injectHistory } from './history-injections.js';
-import { modelText } from './model-text.js';
+import { historyText, modelText } from './model-text.js';
 import { inlineSettingsPrompt } from './inline-prompt.js';
 import { fitsInputTarget, type InputOvershoot } from './input-target.js';
 import { pinnedBlock } from './pinned-turns.js';
@@ -44,8 +44,12 @@ export function withDraftInput(turns: Turn[], text: string): Turn[] {
   }];
 }
 
+export function summaryRangeHeader(level: number, first?: number, last?: number): string {
+  return `[Memory L${level}, turns ${first ?? '?'}–${last ?? '?'}]`;
+}
+
 export function summaryHeader(node: SummaryNode, positions: ReadonlyMap<string, number>): string {
-  return `[Memory L${node.level}, turns ${positions.get(node.turns[0]?.turnId) ?? '?'}–${positions.get(node.turns.at(-1)?.turnId ?? '') ?? '?'}]`;
+  return summaryRangeHeader(node.level, positions.get(node.turns[0]?.turnId), positions.get(node.turns.at(-1)?.turnId ?? ''));
 }
 
 export function summaryText(node: SummaryNode, positions: ReadonlyMap<string, number>): string {
@@ -55,11 +59,11 @@ export function summaryText(node: SummaryNode, positions: ReadonlyMap<string, nu
 export const summarySeparator = '\n\n';
 
 function historyMessages(turn: Turn): Message[] {
-  const user = modelText(turn.user.text);
-  const assistant = turn.complete ? modelText(turn.assistant.text) : '';
+  const user = historyText(turn.user.text);
+  const assistant = turn.complete ? historyText(turn.assistant.text) : '';
   const messages: Message[] = [];
-  if (user.trim()) messages.push({ role: 'user', content: user });
-  if (assistant.trim()) messages.push({ role: 'assistant', content: assistant });
+  if (user) messages.push({ role: 'user', content: user });
+  if (assistant) messages.push({ role: 'assistant', content: assistant });
   return messages;
 }
 
@@ -152,7 +156,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     includeImpersonateInstruction: sources.prompt.includeImpersonateInstruction, regenerationInstructions: sources.prompt.regenerationInstructions,
   }) : inlineSettingsPrompt(settings.instructions);
   const summariesEnabled = hasPromptMarker(preset, 'summary');
-  const maximum = usesMaximumCompression(settings.memoryMode, summariesEnabled, Boolean(settings.contextPresetId));
+  const mode = activeMemoryMode(settings.memoryMode, summariesEnabled, Boolean(settings.contextPresetId));
   const resolved = summariesEnabled && context ? selectedContext(turns, context, options.allowStale) : { summaries: [], verbatim: turns };
   const positions = new Map(turns.map((turn, index) => [turn.id, index + 1]));
   const summary = resolved.summaries.map(node => summaryText(node, positions)).join(summarySeparator);
@@ -207,8 +211,9 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   }
   if (sources?.lorebook && !options.lore) throw new AppError(422, 'lore_unresolved', message("errors.resolve_the_selected_lorebook_from_the_original_transcript"));
   const admitted = options.lore?.outcomes.filter(outcome => outcome.status === 'admitted') ?? [];
-  const historyLore = admitted.filter(entry => entry.destination?.placement === 'history');
-  const anchored = admitted.filter(entry => entry.destination?.placement !== 'history');
+  const injectedLore = (placement: 'history' | 'before_note' | 'after_note') => admitted.flatMap(entry =>
+    entry.destination?.placement === placement ? [{ depth: entry.destination.depth, entry: loreEntry(entry) }] : []);
+  const anchored = admitted.filter(({ destination }) => destination && destination.placement !== 'history' && !atAuthorNote(destination.placement));
   for (const block of preset.blocks) {
     if (!block.enabled) continue;
     if (block.kind === 'marker' && block.marker === 'messages') { historyIndex = entries.length; continue; }
@@ -256,7 +261,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   if (historyIndex !== null) historyIndex = entries.slice(0, historyIndex).filter(entry => entry.message.content.trim()).length;
   entries = entries.filter(entry => entry.message.content.trim());
   const historyInjections = [
-    ...historyLore.map(entry => ({ depth: entry.destination?.depth ?? 0, entry: loreEntry(entry) })),
+    ...injectedLore('history'),
     ...(depthNote ? [depthNote] : []),
     ...(authorNote && guideText.trim() ? [{
       depth: authorNote.depth,
@@ -265,6 +270,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
         kind: 'prompt' as const, ...promptLabel(message('guidance.title')),
       },
     }] : []),
+    ...injectedLore('before_note'),
     ...(authorNote?.prompt.trim() ? [{
       depth: authorNote.depth,
       entry: {
@@ -272,6 +278,7 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
         ...promptLabel(message('author_note.inspection', { depth: authorNote.depth })),
       },
     }] : []),
+    ...injectedLore('after_note'),
   ].filter(injection => injection.entry.message.content.trim());
   const impersonating = instruction?.kind === 'impersonate' && nextInput !== null;
   let placeholderIndex = historyIndex ?? entries.length;
@@ -327,11 +334,15 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
   const { inputTokens } = measurement;
   layout.forEach((part, index) => { part.tokens = contentTokens[index]; });
   const hasPinnedBlock = layout.some(entry => entry.kind === 'pinned');
-  if (options.validateLimits !== false && !maximum && !fitsInputTarget(inputTokens, settings.targetInputTokens, options.overshoot)) {
-    throw new AppError(422, 'input_budget_exceeded', message(hasPinnedBlock ? "pins.input_budget" : "errors.the_estimated_input_exceeds_your_target_prepare_context"));
+  if (options.validateLimits !== false && (
+    mode === 'target' && !fitsInputTarget(inputTokens, settings.targetInputTokens, options.overshoot)
+    || mode === 'cache' && settings.cacheInputLimit !== undefined && inputTokens > settings.cacheInputLimit)) {
+    throw new AppError(422, 'input_budget_exceeded', message(hasPinnedBlock ? "pins.input_budget"
+      : mode === 'cache' ? "memory.cache_over_limit" : "errors.the_estimated_input_exceeds_your_target_prepare_context"));
   }
   if (options.validateLimits !== false && inputTokens + connection.maxOutputTokens > connection.contextWindow) {
-    throw new AppError(422, 'context_window_exceeded', message(hasPinnedBlock ? "pins.physical_budget" : "errors.the_estimated_input_plus_reserved_output_exceeds_the"));
+    throw new AppError(422, 'context_window_exceeded', message(hasPinnedBlock ? "pins.physical_budget"
+      : connection.chatgptAccountId ? "chatgpt.overflow" : "errors.the_estimated_input_plus_reserved_output_exceeds_the"));
   }
   return {
     warnings: warningMessages.map(warning => warning.fallback), warningMessages, layout,
@@ -341,7 +352,8 @@ export function assembleRequest(connection: Connection, settings: ChatSettings, 
     ...(context ? { context: { selected: summariesEnabled ? context.selected : [], archivedTurnIds: summariesEnabled ? context.archivedTurnIds : [] } } : {}),
     history: { mode: summariesEnabled ? 'managed' : 'recent', verbatimTurnIds: verbatim.map(turn => turn.id) },
     budget: {
-      ...(maximum ? { memoryMode: 'maximum' as const } : {}),
+      ...(mode !== 'target' ? { memoryMode: mode } : {}),
+      ...(mode === 'cache' && settings.cacheInputLimit !== undefined ? { cacheInputLimit: settings.cacheInputLimit } : {}),
       ...measurement, targetInputTokens: settings.targetInputTokens,
       reservedOutputTokens: connection.maxOutputTokens, contextWindow: connection.contextWindow,
     },

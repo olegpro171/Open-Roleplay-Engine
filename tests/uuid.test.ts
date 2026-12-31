@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { newId } from '../src/web/uuid.js';
+import { newId } from '../src/web/platform/uuid.js';
 
 afterEach(() => vi.unstubAllGlobals());
 

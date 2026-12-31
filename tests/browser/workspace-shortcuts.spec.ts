@@ -1,5 +1,6 @@
 import { devices, expect } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
+import { newLorebook } from '../../src/shared/lorebook';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
 import { openChatTool } from './chat-tools';
@@ -108,8 +109,6 @@ test.describe('with no selected chat', () => {
   test('number shortcuts return to New chat from compact navigation', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 840 });
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account' }).click();
     const newChat = page.getByRole('main', { name: 'New chat', exact: true });
     await expect(newChat).toBeVisible();
     await page.getByRole('button', { name: 'Workspace', exact: true }).click();
@@ -142,6 +141,50 @@ test('Impersonate shortcut acts on the Story draft without submitting it or repe
   expect(await f.calls()).toHaveLength(1);
   expect((await f.state()).turns).toHaveLength(1);
   await expect(input).toHaveValue('Let Mira go first.');
+});
+
+test('Impersonate appends variants to the open panel until dismissal', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const input = page.getByLabel('Your next turn');
+  const panel = page.getByRole('region', { name: 'Suggested turn' });
+  const version = panel.getByLabel('Suggestion version', { exact: true });
+  const previous = panel.getByRole('button', { name: 'Previous suggestion' });
+  const first = panel.getByText('The lantern flickers. 🕯', { exact: true });
+  await input.press('Meta+i');
+  await expect(first).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+
+  await f.setMode('placeholder');
+  await input.fill('Ask about the ferry.');
+  await input.press('Meta+i');
+  await expect(panel.getByText('placeholder', { exact: true })).toBeVisible();
+  await expect(version).toHaveValue('2');
+  expect((await f.calls())[1].body.messages.at(-1)?.content).toContain('Ask about the ferry.');
+
+  await previous.click();
+  await expect(first).toBeVisible();
+  await f.setMode('normal');
+  await page.keyboard.press('Control+i');
+  await expect(version).toHaveValue('3');
+  await expect(previous).toBeEnabled();
+  await page.reload();
+  await previous.click();
+  await expect(panel.getByText('placeholder', { exact: true })).toBeVisible();
+  await previous.click();
+  await expect(first).toBeVisible();
+
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  await expect(version).toHaveValue('4');
+  await panel.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(panel).toBeHidden();
+  await input.press('Control+i');
+  await expect(first).toBeVisible();
+  await expect(version).toBeEnabled();
+  await expect(version).toHaveValue('1');
+  await expect(previous).toBeDisabled();
+  expect(await f.calls()).toHaveLength(5);
+  expect((await f.state()).turns).toHaveLength(1);
 });
 
 test('Impersonate shortcut works off the composer only on the active Story page', async ({ page }) => {
@@ -208,12 +251,10 @@ test('compact Chat details blocks the Impersonate shortcut until dismissed', asy
 test('a focused closed dropdown lets Save through and still accepts typed letters', async ({ page }) => {
   const f = await setupScene(page, 'Mira waits.');
   const library: LibrarySnapshot = await page.request.get('/api/library').then(response => response.json());
-  await f.write('/api/library', { revision: library.revision, kind: 'characters', data: {
-    name: 'Scout', description: 'A scout.', personality: '', scenario: '', mes_example: '', first_mes: '',
-  } });
+  await f.write('/api/library', { revision: library.revision, kind: 'lorebooks', data: { ...newLorebook(), name: 'Scout' } });
   await openChatTool(page, 'Chat settings');
   const title = page.getByLabel('Chat title', { exact: true });
-  const picker = page.getByRole('combobox', { name: 'Character', exact: true });
+  const picker = page.getByRole('combobox', { name: 'Lorebook', exact: true });
   await title.fill('Saved from picker');
   await picker.press('Meta+s');
   await expect(picker).toHaveAttribute('aria-expanded', 'false');

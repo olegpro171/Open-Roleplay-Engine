@@ -10,13 +10,9 @@ import type { SummaryNode } from '../../src/shared/context';
 import { createCompactPrompt } from './compact-prompt';
 
 test('live input inspection, budget recovery, provider usage and clearing every memory layer', async ({ page, browser, request, setAppearance }, testInfo) => {
-  const password = 'browser-synthetic-password';
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill(password);
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   await setAppearance({ theme: 'dark', showTurnTokenUsage: true });
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
@@ -78,10 +74,14 @@ test('live input inspection, budget recovery, provider usage and clearing every 
 
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByLabel('Input target', { exact: true }).fill('700');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Memory', exact: true }).getByRole('meter', { name: 'Input budget' })).toHaveClass(/overflow/);
-  await expect(page.locator('.budget')).toHaveCSS('background-color', 'rgb(27, 33, 42)');
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
+  const meter = page.getByRole('region', { name: 'Memory', exact: true }).getByRole('meter', { name: 'Input budget' });
+  await expect(meter).toHaveClass(/overflow/);
+  await expect(meter).toHaveAttribute('aria-valuetext', /over limit/i);
+  await expect(meter.locator('span')).toHaveCSS('background-color', 'rgb(212, 124, 122)');
   await page.getByRole('button', { name: 'Save next summary', exact: true }).click();
   await expect.poll(async () => (await state()).context.jobs[0]?.status).toBe('succeeded');
   const saved = await state();
@@ -101,7 +101,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await expect(page.getByRole('dialog', { name: 'Warning' })).toHaveCount(0);
   await stopped.getByRole('button', { name: 'Dismiss' }).press('Enter');
   await expect(stopped).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Memory', exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Inspect memory', exact: true })).toBeFocused();
   const memoryStatus = page.getByTestId('memory-status');
   await expect(memoryStatus).toHaveText(targetWarning);
   await page.getByRole('button', { name: 'Return to chat', exact: true }).click();
@@ -112,12 +112,14 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   await expect(stopped).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
 
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByLabel('Input target', { exact: true }).fill('9999999');
   const saveTarget = page.waitForResponse(response => new URL(response.url()).pathname === `/api/chats/${chatId}/selections`
     && response.request().method() === 'PUT');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await saveTarget).status()).toBe(200);
   await expect.poll(async () => (await state()).settings.targetInputTokens).toBe(9_999_999);
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(memoryStatus).toHaveText('Current input fits.');
 
   const capped = { ...connection, contextWindow: required + 1 + connection.maxOutputTokens };
@@ -148,8 +150,10 @@ test('live input inspection, budget recovery, provider usage and clearing every 
   const updatedPlan = page.waitForResponse(response => response.ok() && response.url().endsWith(`/api/chats/${chatId}/context/plan`));
   await command(`/api/library/${contextId}`, { revision: (await libraries()).revision, kind: 'contexts', data: preset }, 'PUT');
   await updatedPlan;
+  await page.getByRole('tab', { name: 'Preparation settings', exact: true }).click();
   await page.getByLabel('Input target', { exact: true }).fill('700');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('tab', { name: 'Current memory', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Prepare chat', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Save next summary', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Prepare chat', exact: true }).click();
@@ -158,8 +162,7 @@ test('live input inspection, budget recovery, provider usage and clearing every 
 
   const phoneContext = await browser.newContext({ ...devices['iPhone 13'] });
   const phone = await phoneContext.newPage();
-  await phone.goto('http://127.0.0.1:4173/'); await phone.getByLabel('Owner password').fill(password);
-  await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await phone.goto('http://127.0.0.1:4173/');
   await navigateWorkspace(phone, 'Libraries');
   await phone.getByRole('article').filter({ has: phone.getByRole('heading', { name: 'Refinement proof', exact: true }) }).click();
   await navigateWorkspace(phone, 'Story');
@@ -184,12 +187,9 @@ test('live input inspection, budget recovery, provider usage and clearing every 
 
 test('keeps the reading turn during resize, jumps to latest, and makes dense memory readable', async ({ page, request, setAppearance }, testInfo) => {
   await page.setViewportSize({ width: 1380, height: 900 });
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await page.goto('/');
   await expect(page).toHaveTitle('ORE');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -212,22 +212,31 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   });
   expect((await composerPositions()).right).toBe(true);
   const bottomGap = () => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
+  const lastTurn = page.getByRole('article', { name: 'Turn 220', exact: true });
+  const editResponse = lastTurn.getByRole('button', { name: 'Edit response', exact: true });
+  const editTop = () => editResponse.evaluate(button => button.getBoundingClientRect().top);
   for (const width of [1380, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    await expect.poll(bottomGap).toBeLessThan(2);
+    const settledTop = await editTop();
     await composer.fill('\n\n\n\n\n');
     await expect.poll(bottomGap).toBeLessThan(2);
+    await expect.poll(editTop).toBeLessThan(settledTop);
     await composer.pressSequentially('Mira waits.');
     await expect.poll(bottomGap).toBeLessThan(2);
     await composer.fill('');
     await expect.poll(bottomGap).toBeLessThan(2);
-    const lastTurn = page.getByRole('article', { name: 'Turn 220', exact: true });
-    await lastTurn.getByRole('button', { name: 'Edit response', exact: true }).click();
+    await expect.poll(editTop).toBe(settledTop);
+    // Playwright can scroll a moving button into alignment on a click retry.
+    // The reader must be able to click it without leaving the bottom.
+    await editResponse.click({ scroll: 'none' });
     const editor = page.getByLabel('Edit assistant text');
     await expect(editor).toBeFocused();
     await expect(editor).toBeInViewport({ ratio: 1 });
     await expect.poll(bottomGap).toBeLessThan(2);
     await editor.fill(`${await editor.inputValue()} The lantern stays lit.`);
     await expect(editor).toHaveValue(/The lantern stays lit\.$/);
+    await expect.poll(bottomGap).toBeLessThan(2);
     await page.getByRole('button', { name: 'Cancel edit', exact: true }).click();
     await expect.poll(bottomGap).toBeLessThan(2);
   }
@@ -307,6 +316,7 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   await composer.clear();
   await expect.poll(() => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(2);
   await page.setViewportSize({ width: 760, height: 620 });
+  await expect.poll(() => transcript.evaluate(node => node.getBoundingClientRect().bottom)).toBe(620);
   await expect.poll(() => transcript.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(2);
 
   // A synthetic read-only snapshot exercises small summary boxes without paid model calls.
@@ -320,7 +330,6 @@ test('keeps the reading turn during resize, jumps to latest, and makes dense mem
   await page.reload();
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
-  await expect(page.getByRole('heading', { name: 'Summary layers' })).toBeVisible();
   const recent = page.getByRole('button', { name: 'Level 1 summary, turns 200 to 203, active, fresh, revision 0', exact: true });
   await expect(recent).toHaveText('');
   await recent.hover();

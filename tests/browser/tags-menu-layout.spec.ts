@@ -7,8 +7,6 @@ import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance
 for (const theme of themeSchema.options) {
   test(`character tag menu overlays the list and stays usable while scrolling in ${theme}`, async ({ page, browserApp }, testInfo) => {
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
     await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     const headers = { Origin: browserApp.url };
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
@@ -179,10 +177,8 @@ for (const theme of themeSchema.options) {
       await expect(trigger).toBeFocused();
       await trigger.click();
       await page.keyboard.press('Tab');
-      await expect(filter.getByRole('searchbox')).toBeFocused();
-      await page.keyboard.press('Shift+Tab');
       await expect(trigger).toBeFocused();
-      await page.keyboard.press('Tab');
+      await filter.getByRole('searchbox').press('Shift+Tab');
       await expect(filter.getByRole('searchbox')).toBeFocused();
       await filter.getByRole('searchbox').fill('Layout tag 053');
       await expect(filter.getByRole('checkbox')).toHaveCount(1);

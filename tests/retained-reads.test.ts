@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { RecentReads } from '../src/web/retained-reads';
+import { RecentReads } from '../src/web/workspace/sync/retained-reads';
 
 test('recent reads bound entry count and drop superseded values that exceed the retention budget', () => {
   const cache = new RecentReads<{ text: string }>(2, 60);

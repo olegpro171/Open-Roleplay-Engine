@@ -17,8 +17,6 @@ const reply = 'The lantern flickers. 🕯';
 
 async function setup(page: Page, theme: typeof themeSchema.options[number], withMemory = false) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const headers = { Origin: new URL(page.url()).origin };
   const read = async (path: string) => page.request.get(path).then(response => response.json());
@@ -71,6 +69,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     const send = page.getByRole('button', { name: 'Send', exact: true });
     const turn = page.getByRole('article', { name: 'Turn 1', exact: true });
     const prose = turn.locator('.part.assistant > .prose');
+    const caret = prose.getByLabel('Generating', { exact: true });
     const preview = turn.getByLabel('Latest model reasoning');
     const cancel = turn.getByRole('button', { name: 'Cancel', exact: true });
 
@@ -90,14 +89,30 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
       await navigateWorkspace(page, 'Story');
     }
 
-    await mode('hold-first-token');
+    await mode('hidden-reasoning');
     if (device === 'desktop') await composer.press('Control+Enter');
     else await extend.tap();
     await expect(prose.getByText(original, { exact: true })).toBeVisible();
     await expect(prose.getByRole('status')).toHaveText('Connecting…');
+    await expect(caret).toHaveCount(0);
     await expect(extend).toBeDisabled();
     await expect(cancel).toBeEnabled();
     await expect.poll(calls).toHaveLength(1);
+    await advance();
+    await expect(prose.getByRole('status')).toHaveText('Processing…');
+    await expect(caret).toHaveCount(0);
+    await prose.screenshot({ path: testInfo.outputPath('processing.png') });
+    await advance();
+    await expect(prose.getByRole('status')).toHaveText('Reasoning…');
+    await expect(caret).toBeVisible();
+    await expect(preview).toHaveCount(0);
+    await prose.screenshot({ path: testInfo.outputPath('hidden-reasoning.png') });
+    if (theme === 'dark') {
+      await page.reload();
+      await expect(prose.getByRole('status')).toHaveText('Reasoning…');
+      await expect(preview).toHaveCount(0);
+      expect(await calls()).toHaveLength(1);
+    }
     if (previewedBody) expect((await calls())[0].body).toEqual(previewedBody);
     if (previewedBody) {
       await advance();
@@ -106,6 +121,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     await cancel.click();
     await expect(extend).toBeEnabled();
     await expect(turn.getByRole('status')).toHaveCount(0);
+    await expect(caret).toHaveCount(0);
     const cancelled = await state();
     expect(cancelled.turns[0].variants?.map(item => item.text)).toEqual([original]);
     expect(cancelled.generations[0]).toMatchObject({ status: 'cancelled', partialText: '' });
@@ -121,6 +137,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     await mode('reasoning');
     await extend.click();
     await expect(prose.getByRole('status')).toHaveText('Reasoning…');
+    await expect(caret).toBeVisible();
     await expect(preview).toContainText('Reasoning line 80');
     const saved = await prose.getByText(original, { exact: true }).boundingBox();
     const reason = await preview.boundingBox();
@@ -135,10 +152,12 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     expect((await preview.boundingBox())?.height).toBe(reason?.height);
     await advance();
     await expect(prose.locator('p')).toHaveText([original, 'The lantern']);
+    await expect(caret).toBeVisible();
     await expect(preview).toHaveCount(0);
     expect((await state()).turns[0].assistant.text).toBe(original);
     await advance();
     await expect(prose.locator('p')).toHaveText([original, reply]);
+    await expect(caret).toHaveCount(0);
     await expect(turn.getByRole('textbox', { name: 'Response version', exact: true })).toHaveValue('2');
     const after = await state();
     expect(after.turns).toHaveLength(1);
@@ -321,6 +340,30 @@ test('replays the same continuation after losing its acknowledgement and reloadi
   expect((await state()).turns[0].variants?.map(item => item.text)).toEqual([original, `${original}\n\n${reply}`]);
   await extend.click();
   await expect.poll(calls).toHaveLength(2);
+});
+
+test('a lost Continue acknowledgement cannot redirect Continue on a later turn', async ({ page }) => {
+  const { state, calls } = await setup(page, 'dark');
+  const extend = page.getByRole('button', { name: 'Continue', exact: true });
+  const path = '**/api/chats/*/turns/*/continue';
+  await page.route(path, async route => {
+    expect((await route.fetch()).status()).toBe(202);
+    await route.abort('failed');
+  }, { times: 1 });
+  await extend.click();
+  await expect.poll(async () => (await state()).turns[0].variants?.length).toBe(2);
+  await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
+
+  await page.getByRole('textbox', { name: 'Your next turn' }).fill('What is outside?');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(async () => (await state()).turns[1]?.complete).toBe(true);
+  const latest = (await state()).turns[1];
+  const response = page.waitForResponse(path);
+  await extend.click();
+  expect(new URL((await response).url()).pathname).toContain('/turns/' + latest.id + '/continue');
+  await expect.poll(async () => (await state()).turns[1].variants?.length).toBe(2);
+  expect((await state()).turns[0].assistant.text).toBe(original + '\n\n' + reply);
+  expect(await calls()).toHaveLength(3);
 });
 
 test('shows memory preparation beneath the reply and stops before the story request', async ({ page }, testInfo) => {

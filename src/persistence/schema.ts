@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { blob, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { ChatSettings, ConnectionRecord, Generation, GenerationStatus, RequestPreview, TokenUsage } from '../shared/contracts.js';
 import type { LibraryCharacter, Persona, PromptPreset } from '../shared/library.js';
 import type { ContextPreset } from '../shared/context.js';
@@ -28,6 +28,12 @@ export const composerDrafts = sqliteTable('composer_drafts', {
   sentRevision: integer('sent_revision').notNull(),
   text: text('text').notNull(),
   edit: text('edit', { mode: 'json' }).$type<ComposerEdit>(),
+});
+export const regenerationDrafts = sqliteTable('regeneration_drafts', {
+  chatId: text('chat_id').primaryKey().notNull().references(() => chats.id, { onDelete: 'cascade' }),
+  revision: integer('revision').notNull(),
+  targetRevision: integer('target_revision').notNull(),
+  text: text('text').notNull(),
 });
 export const connections = sqliteTable('connections', {
   ...libraryDates(),
@@ -62,7 +68,11 @@ export const responseVariants = sqliteTable('response_variants', {
   id: text('id').primaryKey(), turnId: text('turn_id').notNull().references(() => turns.id, { onDelete: 'cascade' }),
   text: text('text').notNull(), sourceRevision: integer('source_revision').notNull(),
   generationId: text('generation_id').references(() => generations.id, { onDelete: 'set null' }), createdAt: text('created_at').notNull(),
-}, table => [index('response_variants_turn').on(table.turnId)]);
+}, table => [
+  index('response_variants_turn').on(table.turnId),
+  index('response_variants_generation').on(table.generationId),
+  uniqueIndex('response_variants_owner').on(table.id, table.turnId),
+]);
 export const generations = sqliteTable('generations', {
   chatId: text('chat_id').notNull(),
   id: text('id').primaryKey(), requestId: text('request_id').notNull(), command: text('command').notNull(),
@@ -76,10 +86,13 @@ export const generations = sqliteTable('generations', {
   partialText: text('partial_text').notNull(), reasoningText: text('reasoning_text').notNull().default(''), error: text('error'),
   errorMessage: text('error_message', { mode: 'json' }).$type<import('../shared/localization.js').LocalizedMessage | null>(),
   createdAt: text('created_at').notNull(), updatedAt: text('updated_at').notNull(),
-});
+}, table => [
+  index('generations_turn').on(table.turnId),
+  index('generation_request_history').on(table.chatId, sql`coalesce(json_extract(${table.request}, '$.recordedAt'), ${table.createdAt})`),
+]);
 export const composerSuggestionSessions = sqliteTable('composer_suggestion_sessions', {
   chatId: text('chat_id').primaryKey(), generationId: text('generation_id').notNull(),
-});
+}, table => [index('suggestion_sessions_generation').on(table.generationId)]);
 export const generationKind = sql<NonNullable<Generation['kind']>>`CASE WHEN ${generations.suggestionSession} IS NOT NULL THEN 'impersonate' WHEN ${generations.continuationVariantId} IS NOT NULL THEN 'continuation' ELSE ${generations.kind} END`;
 
 export const tags = sqliteTable('tags', {
@@ -95,7 +108,18 @@ export const pictureAssets = sqliteTable('picture_assets', {
   id: text('id').primaryKey(), digest: text('digest').notNull(), mime: text('mime').notNull(),
   width: integer('width').notNull(), height: integer('height').notNull(), orientation: integer('orientation').notNull(), firstFrame: integer('first_frame', { mode: 'boolean' }).notNull(),
   original: blob('original', { mode: 'buffer' }).notNull(), preview: blob('preview', { mode: 'buffer' }).notNull(), renditionVersion: integer('rendition_version').notNull(),
-});
+}, table => [index('picture_assets_digest').on(table.digest)]);
+export const turnPictureRefs = sqliteTable('turn_picture_refs', {
+  turnId: text('turn_id').notNull().references(() => turns.id, { onDelete: 'cascade' }),
+  variantId: text('variant_id'),
+  key: text('key').notNull(),
+  assetId: text('asset_id').notNull().references(() => pictureAssets.id),
+}, table => [
+  foreignKey({ columns: [table.variantId, table.turnId], foreignColumns: [responseVariants.id, responseVariants.turnId] }).onDelete('cascade'),
+  uniqueIndex('turn_picture_owner').on(table.turnId, table.variantId, table.key),
+  uniqueIndex('turn_picture_player').on(table.turnId, table.key).where(sql`${table.variantId} IS NULL`),
+  index('turn_picture_asset').on(table.assetId),
+]);
 export const characterPictures = sqliteTable('character_pictures', {
   characterId: text('character_id').primaryKey().references(() => library.id, { onDelete: 'cascade' }),
   assetId: text('asset_id').notNull().references(() => pictureAssets.id), key: text('key').notNull(), revision: integer('revision').notNull(),

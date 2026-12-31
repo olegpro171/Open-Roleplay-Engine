@@ -1,7 +1,7 @@
 import { minimumVerbatimTurns } from './memory-tail.js';
 import { message } from '../shared/localization.js';
 import { defaultRegenerationInstructions } from '../shared/default-prompt.js';
-import type { PromptPreset } from '../shared/library.js';
+import { hasPromptMarker, type PromptPreset } from '../shared/library.js';
 import { modelText } from './model-text.js';
 import { expandActionMacros, replaceNameMacros } from './names.js';
 import { isOpeningTurn } from './opening.js';
@@ -36,7 +36,9 @@ export function regenerationView(snapshot: EngineSnapshot, { guidance = '', incl
   // Triggered preparation replays from the originals in this view.
   const selected = [];
   const archivedTurnIds: string[] = [];
-  const minimum = snapshot.context.preset ? minimumVerbatimTurns(snapshot.context.preset, turns) : 0;
+  // Summary-only prompts cannot return a safe summary's turns to Messages.
+  const minimum = snapshot.context.preset && hasPromptMarker(snapshot.sources.prompt, 'messages')
+    ? minimumVerbatimTurns(snapshot.context.preset, turns) : 0;
   for (const ref of snapshot.context.selected) {
     const node = nodes.get(refKey(ref));
     if (!node || !safe(refKey(ref))) break;

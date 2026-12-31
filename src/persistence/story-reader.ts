@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { message } from '../shared/localization.js';
+import type { SuggestionChoice } from '../shared/contracts.js';
+import { responseUsageSchema } from '../shared/request-response.js';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { AppError } from '../core/errors.js';
 import { promptDiagnostics } from '../core/prompt-diagnostics.js';
@@ -27,22 +29,29 @@ export class StoryReader {
     return { user: turn.user.text, assistant: turn.assistant.text };
   }
 
+  // Transcript positions can have gaps after deletions. Both Story and
+  // operator reads use ordinals of surviving turns on this branch.
+  window(chatId: string, input: Pick<TranscriptQuery, 'anchor' | 'shift' | 'limit'>) {
+    const count = (position?: number) => this.store.db.select({ value: sql<number>`count(*)` }).from(schema.turns)
+      .where(and(eq(schema.turns.chatId, chatId), position === undefined ? undefined : sql`${schema.turns.position} < ${position}`)).get()?.value ?? 0;
+    const totalTurns = count();
+    let start = Math.max(0, totalTurns - input.limit);
+    if (input.anchor) {
+      const anchor = this.store.db.select({ position: schema.turns.position }).from(schema.turns)
+        .where(and(eq(schema.turns.chatId, chatId), eq(schema.turns.id, input.anchor))).get();
+      if (!anchor) throw new AppError(409, 'transcript_changed', message("errors.the_displayed_history_changed_reload_the_transcript_to"));
+      start = Math.min(Math.max(0, count(anchor.position) + input.shift), Math.max(0, totalTurns - input.limit));
+    }
+    return { totalTurns, start };
+  }
+
   read(chatId: string, query: TranscriptQuery): StorySnapshot {
     const input = transcriptQuerySchema.parse(query);
     return this.store.sqlite.transaction(() => {
       const header = this.store.chatHeader(chatId);
       if (input.revision !== undefined) this.store.checkRevision(input.revision, chatId);
-      const count = (position?: number) => this.store.db.select({ value: sql<number>`count(*)` }).from(schema.turns)
-        .where(and(eq(schema.turns.chatId, chatId), position === undefined ? undefined : sql`${schema.turns.position} < ${position}`)).get()?.value ?? 0;
-      const totalTurns = count();
+      const { totalTurns, start } = this.window(chatId, input);
       const pinCount = this.store.pinCount(chatId);
-      let start = Math.max(0, totalTurns - input.limit);
-      if (input.anchor) {
-        const anchor = this.store.db.select({ position: schema.turns.position }).from(schema.turns)
-          .where(and(eq(schema.turns.chatId, chatId), eq(schema.turns.id, input.anchor))).get();
-        if (!anchor) throw new AppError(409, 'transcript_changed', message("errors.the_displayed_history_changed_reload_the_transcript_to"));
-        start = Math.min(Math.max(0, count(anchor.position) + input.shift), Math.max(0, totalTurns - input.limit));
-      }
       const positions = this.store.db.select({ position: schema.turns.position }).from(schema.turns)
         .where(eq(schema.turns.chatId, chatId)).orderBy(asc(schema.turns.position)).limit(input.limit).offset(start).all();
       const first = positions[0], last = positions.at(-1);
@@ -74,9 +83,9 @@ export class StoryReader {
       const latestPreparation = activePreparation ?? context.jobs[0];
       let preparation: StoryPreparation | null = null;
       if (latestPreparation && (activePreparation || latestPreparation.sourceRevision === header.revision)) {
-        const { id, generationId, mode, status, error, errorMessage, working } = latestPreparation;
+        const { id, generationId, automatic, mode, status, error, errorMessage, working } = latestPreparation;
         preparation = {
-          id, generationId, mode, status, error, errorMessage,
+          id, generationId, automatic, mode, status, error, errorMessage,
           completedSteps: (latestPreparation.reusedCount ?? 0) + (latestPreparation.generatedCount ?? 0),
           ...(working ? { working: { inputTokens: working.inputTokens, targetInputTokens: working.targetInputTokens, level: working.operation?.level ?? null } } : {}),
         };
@@ -112,7 +121,7 @@ export class StoryReader {
     })();
   }
 
-  suggestion(chatId: string, sessionId: string, selected?: string | number) {
+  suggestion(chatId: string, sessionId: string, selected?: string | number): SuggestionChoice | null {
     const rows = this.store.sqlite;
     const filter = "chat_id = ? AND suggestion_session = ? AND status = 'succeeded'";
     return rows.transaction(() => {
@@ -121,8 +130,8 @@ export class StoryReader {
       const selection = byNumber ? 'ORDER BY rowid LIMIT 1 OFFSET ?'
         : selected ? 'AND id = ?' : 'ORDER BY rowid DESC LIMIT 1';
       const args = byNumber ? [selected - 1] : selected ? [selected] : [];
-      const choice = z.object({ id: z.string(), ordinal: z.number(), text: z.string() }).optional().parse(
-        rows.prepare(`SELECT rowid AS ordinal, id, partial_text AS text FROM generations WHERE ${filter} ${selection}`)
+      const choice = z.object({ id: z.string(), ordinal: z.number(), text: z.string(), usage: z.string().nullable() }).optional().parse(
+        rows.prepare(`SELECT rowid AS ordinal, id, partial_text AS text, usage FROM generations WHERE ${filter} ${selection}`)
           .get(chatId, sessionId, ...args));
       if (!choice) return null;
       const neighbor = (previous: boolean) => z.string().optional().parse(rows.prepare(
@@ -131,7 +140,8 @@ export class StoryReader {
       const number = byNumber ? selected : z.number().parse(rows.prepare(
         `SELECT count(*) FROM generations WHERE ${filter} AND rowid <= ?`
       ).pluck().get(chatId, sessionId, choice.ordinal));
-      return { id: choice.id, text: choice.text, number, previous: neighbor(true), next: neighbor(false) };
+      const usage = choice.usage === null ? null : responseUsageSchema.strip().parse(JSON.parse(choice.usage));
+      return { id: choice.id, text: choice.text, usage, number, previous: neighbor(true), next: neighbor(false) };
     })();
   }
 
@@ -160,6 +170,10 @@ export class StoryReader {
   }
 
   private generations(chatId: string, turnIds: string[] | undefined): StoryGeneration[] {
+    // Combining the turn filter with the branch and ORDER BY lets SQLite walk
+    // the entire branch in rowid order. Resolve the visible rowids by turn first.
+    const visible = turnIds && this.store.db.select({ rowid: sql<number>`rowid` }).from(schema.generations)
+      .where(inArray(schema.generations.turnId, turnIds));
     const selection = this.store.db.select({
       id: schema.generations.id, turnId: schema.generations.turnId, status: schema.generations.status,
       sourceRevision: schema.generations.sourceRevision, kind: schema.generationKind,
@@ -167,7 +181,7 @@ export class StoryReader {
       partialText: sql<string>`CASE WHEN ${schema.generations.status} = 'succeeded' OR ${schema.generations.suggestionSession} IS NOT NULL THEN '' ELSE ${schema.generations.partialText} END`,
       reasoningText: sql<string>`substr(${schema.generations.reasoningText}, -2000)`,
       error: schema.generations.error, errorMessage: schema.generations.errorMessage, createdAt: schema.generations.createdAt, updatedAt: schema.generations.updatedAt,
-    }).from(schema.generations).where(and(eq(schema.generations.chatId, chatId), turnIds ? inArray(schema.generations.turnId, turnIds) : undefined))
+    }).from(schema.generations).where(and(eq(schema.generations.chatId, chatId), visible && inArray(sql<number>`rowid`, visible)))
       .orderBy(desc(sql`${schema.generations}.rowid`));
     const rows = turnIds ? selection.all() : selection.limit(1).all();
     return rows.map(row => ({ ...row, requestAvailable: Boolean(row.requestAvailable) }));

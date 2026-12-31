@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { openChatTool } from './chat-tools';
+import { openMemorySection, openChatTool } from './chat-tools';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 import type { ChatSnapshot } from '../../src/shared/contracts';
@@ -12,8 +12,6 @@ test('inspects alternate identities and old versions without timeline collisions
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (url: string, data: unknown, method = 'POST') => {
     const response = await page.request.fetch(url, { method, headers: { Origin: browserApp.url }, data });
@@ -63,8 +61,9 @@ test('inspects alternate identities and old versions without timeline collisions
     if (new URL(request.url()).pathname.endsWith('/token-count')) countRequests++;
   });
   await openChatTool(page, 'Inspect memory');
-  await expect(page.getByRole('combobox', { name: 'Inspect saved summary' })).toBeVisible();
-  expect(countRequests).toBe(0);
+  await expect(page.getByRole('region', { name: 'Summary layers' })).toBeVisible();
+  // The first current summary is read by default on desktop. Alternatives load on selection.
+  await expect.poll(() => countRequests).toBe(1);
   const oldBox = page.locator(`.summary-span[data-summary-id="${old.id}"]`);
   const newBox = page.locator(`.summary-span[data-summary-id="${alternative.id}"]`);
   for (const width of [1280, 390]) {
@@ -75,13 +74,16 @@ test('inspects alternate identities and old versions without timeline collisions
     expect(Math.abs(before!.y - after!.y)).toBeGreaterThanOrEqual(before!.height);
     await oldBox.focus(); await oldBox.press('Enter');
     const dependencies = page.locator('.summary-inspection').getByText('Source turns and dependencies', { exact: true });
-    await dependencies.click();
+    await openMemorySection(page, 'Source turns and dependencies');
+    await openMemorySection(page, 'Technical details');
     await expect(page.locator('.summary-inspection pre')).toContainText(old.id);
     await expect(page.locator('.summary-inspection')).toContainText(`${countText(old.text).toLocaleString()} estimated text tokens`);
     await expect(page.locator('.summary-inspection')).toContainText('Stale');
     await expect(oldBox).toHaveAttribute('aria-pressed', 'true');
     await expect(newBox).toHaveAttribute('aria-pressed', 'false');
     await newBox.click();
+    await openMemorySection(page, 'Source turns and dependencies');
+    await openMemorySection(page, 'Technical details');
     await expect(page.locator('.summary-inspection pre')).toContainText(alternative.id);
     await expect(page.locator('.summary-inspection')).toContainText('Fresh');
     await expect(oldBox).toHaveAttribute('aria-pressed', 'false');
@@ -157,7 +159,7 @@ test('inspects alternate identities and old versions without timeline collisions
   }
   await review.getByRole('button', { name: 'Approve & Finish', exact: true }).click();
   await expect(review).toHaveCount(0);
-  await expect(repair).toBeDisabled();
+  await expect(repair).toHaveCount(0);
   const afterRepair = await state();
   expect(afterRepair.context.selected).toEqual(beforeRepair.context.selected);
   expect(afterRepair.context.archivedTurnIds).toEqual(beforeRepair.context.archivedTurnIds);

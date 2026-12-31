@@ -107,7 +107,8 @@ it.each(['legacy', 'chara_card_v2', 'chara_card_v3'])('excludes the local title 
   expect(exported).not.toHaveProperty('titleComment');
   expect(exported.data).not.toHaveProperty('titleComment');
   expect(JSON.stringify(exported)).not.toContain('LOCAL ONLY');
-  expect(exported.data).toMatchObject({ name: 'Alice', ...extras });
+  expect(exported.data).toMatchObject({ name: 'Alice', creator_notes: extras.creator_notes, nickname: extras.nickname });
+  expect(JSON.stringify(exported)).not.toContain('preserved');
   expect(importCharacter(exported)).not.toHaveProperty('titleComment');
 });
 
@@ -152,5 +153,8 @@ it('keeps titles out of actual provider requests, greeting substitution and API 
     expect(exported.body).not.toContain('titleComment');
     expect(exported.body).not.toContain('Medieval version');
     expect(exported.body).not.toContain('synthetic-title-secret');
+    const review = await app.inject({ url: `/api/library/characters/${id}/export?review=true`, headers: { host: 'localhost', cookie } });
+    expect(review.json()).toMatchObject({ diagnostics: [{ code: 'local_metadata_omitted' }], value: exported.json() });
+    expect(review.body).not.toContain('Medieval version');
   } finally { mock.finishAll(); await app.close(); await mock.close(); }
 });

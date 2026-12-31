@@ -20,7 +20,9 @@ Set `ROLEPLAY_DATABASE` to a separate SQLite file for development, especially wh
 
 | Command | Purpose |
 | --- | --- |
-| `npm run build` | Typecheck and build the client and server |
+| `npm run build` | Typecheck and build the client, server and knowledge indexes |
+| `npm run knowledge:check` | Validate technical facts and [guide materials](docs/guide/AUTHORING.md) without building the app |
+| `npm run knowledge:search -- "Lorebooks"` | Preview MCP search from the working tree. See [search review](docs/guide/AUTHORING.md#local-checks) for editorial commands |
 | `npm test` | Run the Vitest suite |
 | `npx playwright install chromium webkit` | Install the browsers used by Playwright |
 | `npm run test:e2e` | Run browser workflows after building |

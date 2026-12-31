@@ -73,7 +73,9 @@ export class ChatDefaultsSettings {
       if (settings[input.kind] === input.id) return current;
       settings[input.kind] = input.id;
     } else {
-      if (settings.targetInputTokens === input.policy.targetInputTokens && settings.memoryMode === input.policy.memoryMode) return current;
+      if (settings.targetInputTokens === input.policy.targetInputTokens && settings.memoryMode === input.policy.memoryMode
+        && settings.cacheInputLimit === input.policy.cacheInputLimit) return current;
+      settings.cacheInputLimit = input.policy.cacheInputLimit;
       Object.assign(settings, input.policy);
     }
     const next = { revision: current.revision + 1, settings };
@@ -86,7 +88,7 @@ export class ChatDefaultsSettings {
     const { memoryMode, targetInputTokens, ...bookmarks } = settings;
     // The original policy needs no new storage fields. Bookmark-only changes
     // should remain readable by an installation rolling back to version 1.
-    const saveLegacy = memoryMode === legacyChatPolicy.memoryMode && targetInputTokens === legacyChatPolicy.targetInputTokens;
+    const saveLegacy = settings.cacheInputLimit === undefined && memoryMode === legacyChatPolicy.memoryMode && targetInputTokens === legacyChatPolicy.targetInputTokens;
     const automatic = bookmarks.prompts === undefined || bookmarks.contexts === undefined;
     const saved = automatic ? { version: 3, ...next } : saveLegacy
       ? { version: 1, revision: next.revision, settings: bookmarks } : { version: 2, ...next };

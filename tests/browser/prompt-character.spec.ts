@@ -14,10 +14,7 @@ async function choose(page: Page, label: string, value: string) {
 }
 
 test('selects Character fields, inspects a flat prompt with remembered lore disclosure and sends exact lore placement', async ({ page, setAppearance }, testInfo) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown) => {
@@ -99,7 +96,10 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
   await expect(lore).not.toHaveAttribute('open');
   await expect(lore.getByRole('region', { name: 'Resolved lore' })).not.toBeVisible();
   await lore.locator(':scope > summary').click();
-  await expect(peek).toContainText('Absent personality lore, excluded');
+  const excluded = lore.getByRole('group', { name: 'Excluded (1)', exact: true });
+  await expect(excluded.getByText('Absent personality lore')).toBeHidden();
+  await excluded.locator(':scope > summary').click();
+  await expect(excluded.getByText('Absent personality lore')).toBeVisible();
   await expect(lore.getByRole('region', { name: 'Resolved lore' })).toBeVisible();
   await lore.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/character-peek-lore-desktop.png', fullPage: true });
@@ -152,9 +152,7 @@ test('selects Character fields, inspects a flat prompt with remembered lore disc
 });
 
 test('imports older prompt exports with retired lore controls as selectable fields', async ({ page }) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await expect(page.getByRole('button', { name: 'Libraries', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
   await selectLibraryCategory(page, 'Prompts');

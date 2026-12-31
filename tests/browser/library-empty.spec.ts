@@ -6,8 +6,6 @@ import { navigateWorkspace } from './workspace-navigation';
 
 test('offers first-record actions and keeps browsing available through a search with no matches', async ({ page }) => {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await navigateWorkspace(page, 'Libraries');
 
   for (const [category, create, importLabel, guide] of [

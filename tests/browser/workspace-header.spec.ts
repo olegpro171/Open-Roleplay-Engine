@@ -3,11 +3,82 @@ import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance
 import { test } from './isolated-app';
 import { navigateWorkspace } from './workspace-navigation';
 
+for (const [language, view] of [['en', 'story'], ['ru', 'story'], ['ru', 'new-chat']] as const) {
+  test(`loading preserves ${language} ${view} workspace tab and menu positions`, async ({ page, browserApp }) => {
+    const setup = await page.request.post('/api/setup', {
+      headers: { Origin: browserApp.url }, data: { password: 'browser-synthetic-password' },
+    });
+    expect(setup.ok(), await setup.text()).toBe(true);
+    await page.addInitScript(({ language, view }) => {
+      localStorage.setItem('ore-interface-language', language);
+      if (view === 'new-chat') localStorage.removeItem('roleplay-chat');
+    }, { language, view });
+    const content = page.locator(view === 'story' ? '.story-sidebar-control button' : 'main.story-home');
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    await expect(content).toBeVisible();
+    const header = page.locator('.topbar');
+    const positions = async () => {
+      const sizes = [];
+      for (const width of [1440, 801, 800, 600, 599, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        const controls = header.locator(width < 600
+          ? '.compact-navigation, .compact-navigation :is(.story-skeleton-line, .ui-icon)'
+          : '.tabs > *, .story-sidebar-control:visible');
+        sizes.push(await controls.evaluateAll(items => items.map(item => {
+          const { x, y, width, height } = item.getBoundingClientRect();
+          return [x, y, width, height].map(Math.round);
+        })));
+      }
+      return sizes;
+    };
+    const ready = await positions();
+    const entry = await page.locator('script[type="module"][src]').first().getAttribute('src');
+    if (!entry) throw new Error('Missing client entry script');
+    const client = new URL(entry, page.url()).href;
+    const block = async (path: string) => {
+      let release = () => {};
+      const held = new Promise<void>(resolve => { release = resolve; });
+      await page.route(path, async route => { await held; await route.continue(); });
+      return release;
+    };
+    const releaseClient = await block(client);
+    const releaseLanguage = await block('**/api/localization');
+    const releaseSession = await block('**/api/session');
+    try {
+      await page.reload({ waitUntil: 'commit' });
+      await expect(header.locator('.story-skeleton-brand')).toBeAttached();
+      await expect(header.locator('.workspace-nav')).toHaveCSS('display', 'flex');
+      expect(await positions(), 'first paint').toEqual(ready);
+      const session = page.waitForRequest('**/api/session');
+      releaseClient();
+      await session;
+      await expect(header.getByRole('button')).toHaveCount(0);
+      expect(await positions(), 'waiting for language').toEqual(ready);
+      if (view === 'new-chat') {
+        releaseSession();
+        await expect(content).toBeVisible();
+        expect(await positions(), 'workspace ready before language').toEqual(ready);
+      } else {
+        releaseLanguage();
+        await expect(page.locator('html')).toHaveAttribute('lang', language);
+        expect(await positions(), 'waiting for session').toEqual(ready);
+      }
+    } finally {
+      releaseClient();
+      releaseLanguage();
+      releaseSession();
+    }
+    await expect(header.getByRole('navigation')).toBeVisible();
+    await expect(content).toBeAttached();
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    expect(await positions()).toEqual(ready);
+  });
+}
+
 test('header fits workspace navigation beside the chat title and keeps chat details accessible at each width', async ({ page, browserApp }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account' }).click();
   const header = page.getByRole('banner');
   const short = header.getByRole('button', { name: 'A new story — Chat details', exact: true });
   await expect(short).toBeVisible();
@@ -147,8 +218,8 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
           await page.screenshot({ path: testInfo.outputPath(theme + '-mobile-settings.png') });
         } else await expect(settingsEyebrow).toBeVisible();
         await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Access', exact: true }).click();
-        const session = page.getByRole('region', { name: 'Session', exact: true });
-        await expect(session.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
+        const session = page.getByRole('region', { name: 'Owner password', exact: true });
+        await expect(session.getByRole('button', { name: 'Set password' })).toBeInViewport({ ratio: 1 });
         if (width <= 800) expect((await session.getByRole('button').boundingBox())!.height).toBeGreaterThanOrEqual(44);
         await session.screenshot({ path: testInfo.outputPath(theme + '-session-' + width + '.png') });
         await navigateWorkspace(page, 'Story');
@@ -188,8 +259,6 @@ test('header fits workspace navigation beside the chat title and keeps chat deta
 test('remembers the desktop Story sidebar while mobile details and chat tools stay accessible', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: 'Create owner account' }).click();
   const header = page.getByRole('banner');
   const hide = header.getByRole('button', { name: 'Hide chat sidebar' });
   const show = header.getByRole('button', { name: 'Show chat sidebar' });

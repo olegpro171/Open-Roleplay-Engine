@@ -12,13 +12,11 @@ for (const saved of ['absent', 'deleted'] as const) {
       if (new URL(request.url()).pathname.endsWith('/story')) storyReads.push(request.url());
     });
     await page.goto('/');
-    await expect(page.getByLabel('Owner password')).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
     if (saved === 'deleted') {
       await page.evaluate(() => localStorage.setItem('roleplay-chat', 'deleted-chat'));
       await page.reload();
     }
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: 'Create owner account' }).click();
     const home = page.getByRole('main', { name: 'New chat' });
     await expect(home).toBeVisible();
     await page.reload();

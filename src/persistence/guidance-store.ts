@@ -1,10 +1,19 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { modelText } from '../core/model-text.js';
+import { turnPictureKeys } from '../core/turn-pictures.js';
+import { trimBoundaryNewlines } from '../shared/text.js';
 import { AppError } from '../core/errors.js';
 import { message, type LocalizedMessage } from '../shared/localization.js';
 import { guideTextSchema, guidanceOutcomeSchema, guideVersionSchema, type EditedPart, type TurnEditCommand, type GuidanceOutcome } from '../shared/guidance.js';
 import type { RequestPreview, TokenUsage } from '../shared/contracts.js';
 import type { Store } from './store.js';
+
+export function skippedEditReceipt(row: { command: string; result: string }) {
+  if (!row.command.startsWith('turn-edit:')) return null;
+  const [chatId] = z.tuple([z.string(), z.string()]).parse(JSON.parse(row.command.slice('turn-edit:'.length)));
+  return { chatId, acceptedRevision: z.coerce.number().int().nonnegative().parse(row.result), guidanceStarted: false, guidanceId: null };
+}
 
 export class GuidanceStore {
   constructor(private store: Store) {}
@@ -68,7 +77,16 @@ export class GuidanceStore {
     return Boolean(chat ? this.db.prepare("SELECT 1 FROM guidance_operations WHERE status='running' AND chat_id=?").get(chat)
       : this.db.prepare("SELECT 1 FROM guidance_operations WHERE status='running'").get());
   }
-  editTurn(chat: string, turnId: string, part: EditedPart, input: TurnEditCommand) {
+  editReceipt(chat: string, requestId: string) {
+    const operation = this.db.prepare<[string, string], { acceptedRevision: number }>(
+      'SELECT source_revision AS acceptedRevision FROM guidance_operations WHERE chat_id=? AND id=?').get(chat, requestId);
+    if (operation) return { ...operation, guidanceStarted: true, guidanceId: requestId };
+    const row = this.db.prepare<[string], { command: string; result: string }>(
+      'SELECT command, result FROM branch_commands WHERE id=?').get(requestId);
+    const receipt = row && skippedEditReceipt(row);
+    return receipt?.chatId === chat ? receipt : null;
+  }
+  editTurn(chat: string, turnId: string, part: EditedPart, input: TurnEditCommand, allowLearning = true, allowDelete = true) {
     // Keep existing assistant command receipts replayable across the change to automatic learning.
     const command = [turnId, input.revision, input.text];
     if (part === 'user') command.push(part);
@@ -81,10 +99,22 @@ export class GuidanceStore {
         if (prior !== fingerprint) throw new AppError(409, 'request_id_conflict', message('errors.that_request_identity_was_already_used_for_a'));
         return null;
       }
+      // Edits without a learning attempt need their own receipt, without creating a guidance notice.
+      const receipt = 'turn-edit:' + JSON.stringify([chat, fingerprint]);
+      if (this.store.branchReceipt(input.requestId, receipt) !== null) return null;
+      if (!allowDelete && this.store.turnPictures.removesPictures(chat, turnId, part, input.text)) {
+        throw new AppError(403, 'permission_denied', message('turn_pictures.permission'));
+      }
       const saved = this.store.editPart(input.revision, turnId, part, input.text, chat, input.partRevision);
-      if (input.skipGuidance || saved.original === saved.text) return { revision: saved.revision };
-      const { automaticGuidanceEnabled } = this.store.authorNote(chat).settings;
-      if (!automaticGuidanceEnabled) return { revision: saved.revision };
+      const unchanged = saved.original === saved.text;
+      const learn = !unchanged && allowLearning && !input.skipGuidance && this.store.authorNote(chat).settings.automaticGuidanceEnabled;
+      // Picture-only edits advance source revisions but offer no new prose to learn from.
+      if (!learn || (turnPictureKeys(saved.original).size > 0
+          && trimBoundaryNewlines(modelText(saved.original)) === trimBoundaryNewlines(modelText(saved.text)))) {
+        this.db.prepare('INSERT INTO branch_commands (id,command,result) VALUES (?,?,?)')
+          .run(input.requestId, receipt, String(saved.revision));
+        return unchanged ? null : { revision: saved.revision };
+      }
       const guide = this.latest(chat);
       const ordinal = z.number().int().positive().parse(this.db.prepare(
         'SELECT COUNT(*) FROM turns WHERE chat_id=? AND position<=?').pluck().get(chat, saved.position));
@@ -113,7 +143,7 @@ export class GuidanceStore {
         }
       }
       const diagnostic = requestError ? JSON.stringify(requestError) : null;
-      this.db.prepare(`UPDATE guidance_operations SET status=@outcome,result_version=@version,usage=@usage,
+      this.db.prepare(`UPDATE guidance_operations SET status=@outcome,result_version=@version,usage=COALESCE(@usage,usage),
         request=CASE WHEN @diagnostic IS NULL THEN request ELSE json_insert(request,'$.requestError',json(@diagnostic)) END
         WHERE chat_id=@chat AND id=@id`)
         .run({ outcome, version, usage: usage ? JSON.stringify(usage) : null, diagnostic, chat, id });

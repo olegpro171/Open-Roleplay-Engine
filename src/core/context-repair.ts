@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { message } from '../shared/localization.js';
 import type { EngineSnapshot, RequestPreview } from '../shared/contracts.js';
 import { refKey, type ContextOperation, type RepairChange, type SummaryRef } from '../shared/context.js';
@@ -5,6 +6,20 @@ import { AppError } from './errors.js';
 import { modelText } from './model-text.js';
 import { nodeFor, sourceOf, staleSummaries } from './context.js';
 import { assertCleanSummaryInput, unresolvedRefusal } from './summary-refusals.js';
+
+const extractionPayload = z.object({ sources: z.array(z.object({ user: z.string(), assistant: z.string() })) });
+
+/** Saved repair and inspection share the same historical baseline. A newer
+ * version of the story is never evidence of what an older request consumed. */
+export function retainedTurnSources(request: RequestPreview | null): RequestPreview['summarySources'] {
+  if (!request || request.summarySources) return request?.summarySources;
+  let value: unknown;
+  try { value = JSON.parse(request.body.messages.at(-1)?.content ?? '{}'); }
+  catch { return undefined; }
+  const payload = extractionPayload.safeParse(value);
+  if (!payload.success || payload.data.sources.length !== request.coverage.length) return undefined;
+  return payload.data.sources.map((source, index) => ({ ...source, turnId: request.coverage[index].turnId }));
+}
 
 /** Compare effective incorporated inputs, rather than treating all provenance edits as content changes. */
 export function repairInputs(snapshot: EngineSnapshot, operation: ContextOperation, previousRequest: RequestPreview | null) {
@@ -29,15 +44,7 @@ export function repairInputs(snapshot: EngineSnapshot, operation: ContextOperati
   };
   const currentSources = snapshot.turns.filter(turn => operation.turnIds.includes(turn.id)).map(turn => ({ turnId: turn.id, user: turn.user.text, assistant: turn.assistant.text }));
   if (old.level === 1) {
-    let previousSources = previousRequest?.summarySources;
-    if (!previousSources) {
-      try {
-        const payload = JSON.parse(previousRequest?.body.messages.at(-1)?.content ?? '{}');
-        if (Array.isArray(payload.sources) && payload.sources.length === previousRequest?.coverage.length && payload.sources.every((source: { user?: unknown; assistant?: unknown }) => typeof source.user === 'string' && typeof source.assistant === 'string')) {
-          previousSources = payload.sources.map((source: { user: string; assistant: string }, i: number) => ({ turnId: previousRequest!.coverage[i].turnId, user: source.user, assistant: source.assistant }));
-        }
-      } catch { /* Missing older baselines require model review rather than automatic reuse. */ }
-    }
+    const previousSources = retainedTurnSources(previousRequest);
     for (const source of old.turns) {
       const before = previousSources?.find(turn => turn.turnId === source.turnId);
       const after = snapshot.turns.find(turn => turn.id === source.turnId);

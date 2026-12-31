@@ -49,6 +49,31 @@ Use the sections relevant to the task:
 - Use temporary databases and synthetic or copied fixtures for destructive tests. Live SQLite backups must include committed WAL data. Verify restoration before claiming restore safety. Use the local mock provider for routine tests and synthetic keys for credential checks. Real-provider use requires authorization.
 - Validate imports, provider responses and commands at the trust boundary. Preserve authentication, origin, LAN admission, TLS and credential-forwarding rules. Map public fields explicitly and exclude credentials from ordinary responses, logs, errors and previews. Only documented protected exports may carry saved keys. Keep untrusted HTML, instructions and unsupported metadata inert.
 
+## MCP coverage for user-facing features
+
+When adding, changing, renaming or removing a user-facing feature, complete the following steps in the same development task. The task is complete only when MCP supports all applicable reads and actions and the technical knowledge base is current.
+
+1. Start from the feature. Check whether an agent can inspect its state and perform each applicable action through MCP within existing permissions. Check existing operations first, then extend them or add operations as needed. For renamed or removed features, check for obsolete operations and references. Catalog checks alone cannot detect a feature missing from MCP.
+2. Verify the workflow through MCP. Check allowed and denied operations, data integrity and consistency with application behavior, including indirect effects.
+3. Update technical topics, marked facts in their owning contracts, action bindings and factory definitions as needed. Run `npm run knowledge:check` and review `npm run knowledge:impact` against the task's starting revision. If HEAD has moved, pass the starting commit after `--`.
+4. Tell Oleg which practical articles, agent instructions and search bindings need to be added or reviewed. Leave their content to the guide authors and approval to Oleg.
+
+If a feature is display-only or security, privacy or an owner decision limits MCP access, document the exception and its reason in the technical knowledge base and the final report. Keep enough information for the agent to explain the feature and its limitations.
+
+Internal refactoring that preserves observable behavior requires no changes to MCP or the knowledge base.
+
+## Frontend architecture
+
+Before changing `src/web/`, read the [browser architecture](IMPLEMENTATION.md#browser-architecture) and identify which module owns the workflow and how long its state must survive.
+
+- Keep the application shell focused on composing screens and coordinating interactions between features.
+- Keep feature-specific behavior in its owning directory under `features/`. Never import a sibling feature, even for types. Connect features through `app/`.
+- Put shared application workflows in `workspace/` and reusable controls in `ui/`. Keep shared modules independent of their consumers.
+- When a component takes on a distinct responsibility, extract a focused component, hook or module. Avoid accumulating unrelated behavior in large screens or the shell.
+- Keep unsaved drafts separate from confirmed server state. Preserve pending work and recovery actions across navigation. Check ownership before applying late results so they cannot overwrite newer edits or affect another branch.
+- Keep composer keystrokes and changing input estimates from rerendering every loaded turn. Use the [frontend benchmark](tests/measure-frontend.ts) to verify performance claims.
+- When changing module boundaries or imports, run `npm test -- tests/web-architecture.test.ts`. Fix dependency direction, sibling imports and eager import cycles at their source. Never weaken or bypass the [architecture checks](tests/web-architecture.test.ts) to accommodate a feature.
+
 ## Interface changes
 
 - Read the [localization contract](docs/LOCALIZATION.md) before changing application text. Maintain English and Russian together, including accessibility text. Carry core and server diagnostics as `LocalizedMessage` descriptors with English fallbacks and translate them at presentation time. Remove unused keys after checking consumers and retained historical diagnostics. Keep model-bound text and user content literal.
@@ -104,7 +129,17 @@ The final report should state the outcome, relevant checks actually run and thei
 
 ## What belongs in documentation
 
-Document a fact when a future maintainer needs it to make a product decision, preserve a user-visible or safety guarantee, or perform an installation, release or recovery procedure. Record the rationale when the implementation alone leaves it unclear. For example, “restart requires explicit retry before another paid model call” should survive a different implementation. The coordinator and its tests can answer how interruption is detected. A feature change can be complete with code and tests alone when the documented contract still holds.
+### Shared documentation and MCP knowledge
+
+Write all ORE knowledge documents, editorial search phrases and relevance queries in English. The MCP agent searches the knowledge base in English, searches saved user content in its original language and explains results in the user's language. Preserve automatic indexing of localized feature names and the application's separate interface localization contract.
+
+Development agents own technical contracts, their published fact boundaries, feature and action names, the MCP protocol, indexing, ranking, catalog validation and builds. Follow the [MCP coverage requirements](#mcp-coverage-for-user-facing-features) when behavior changes. Technical tests may check actual identifiers and localized feature labels. Test ranking and phrase matching with isolated fixtures.
+
+Guide authors own practical articles, additional MCP instructions and the complete editorial search catalog, including queries, synonyms, problem-to-topic mappings, search recommendations and relevance checks. This includes bindings to technical topics without articles. Obtain the project owner's explicit approval for the exact changes before creating, editing, moving, publishing, withdrawing or deleting any of these materials, including review entries, examples and links. A development task alone grants no editorial authority. Keep practical associations out of code, technical facts and technical test expectations. Follow [guide ownership](docs/guide/AGENTS.md) and the [authoring reference](docs/guide/AUTHORING.md). Developer instructions, authoring documentation, unapproved mappings and relevance checks stay outside both published indexes.
+
+### Maintaining the contracts
+
+Document a fact when a future maintainer needs it to make a product decision, preserve a user-visible or safety guarantee, or perform an installation, release or recovery procedure. Record the rationale when the implementation alone leaves it unclear. For example, “restart requires explicit retry before another paid model call” should survive a different implementation. The coordinator and its tests can answer how interruption is detected. Leave accurate documentation unchanged after verifying that it still covers the feature and its MCP limitations.
 
 Give each rule one home. Use CONCEPTS.md for accepted behavior and open decisions, IMPLEMENTATION.md for module ownership and cross-module workflows, README.md for contributor setup, and the existing focused contract for detailed policy. If one module, schema or test answers the question, inspect it directly. Link to it when it would be hard to find. Keep current defaults, preset names, field inventories and screen layouts in their owning sources. Include an exact value or UI step when someone needs it for compatibility or to carry out a procedure.
 

@@ -49,7 +49,8 @@ test('sharing uses the last accepted autosave, preserves exact text, and stays i
     expect(store.drafts.read(sibling).text).toBe('');
     const branchRevision = store.snapshot(sibling).revision;
     store.drafts.save(sibling, { baseRevision: 0, edit: editFrom(), text: 'Different branch.' });
-    store.deleteBranch(sibling, branchRevision);
+    expect(() => store.deleteBranch(sibling, branchRevision)).toThrow(expect.objectContaining({ code: 'deletion_review_changed' }));
+    store.deleteBranch(sibling, branchRevision, store.reviewBranchDeletion(sibling, branchRevision).token);
     expect(store.sqlite.prepare('SELECT chat_id FROM composer_drafts').all()).toEqual([{ chat_id: 'main' }]);
     expect(store.snapshot()).toEqual(before);
     expect(calls).toBe(0);

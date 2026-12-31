@@ -38,7 +38,7 @@ export function promptDiagnostics(sources: PromptSources, settings: Partial<Pick
     }
   }
   if (sources.lorebook) {
-    const destination = loreDestinationResolver(sources, settings.character);
+    const destination = loreDestinationResolver(sources, settings.character, settings.authorNote);
     const unavailable = sources.lorebook.entries.filter(entry => {
       if (!entry.enabled) return false;
       const layout = loreEntryLayout(entry, destination);

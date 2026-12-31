@@ -1,12 +1,14 @@
-import { expectComposerInk } from './composer-paint';
+import { expectComposerInk, type MeasurableTextarea } from './composer-paint';
 import { navigateWorkspace } from './workspace-navigation';
 import { devices, expect, type Page } from '@playwright/test';
 import { themeSchema } from '../../src/shared/appearance';
 import type { EnterKeyBehavior } from '../../src/shared/chat-behavior';
+import type { RequestBody } from '../../src/shared/contracts';
 import { markdownReplyStart, markdownReplyEnd } from '../support/mock-provider';
 import { defaultPrompt } from '../../src/shared/library';
 import { test } from './isolated-app';
 import { setupScene } from './scene-fixture';
+import { openChatTool, openSidebarPromptPeek, revealRequestJson } from './chat-tools';
 import { selectLibraryCategory } from './library-card-helpers';
 
 async function setSendMode(page: Page, f: Awaited<ReturnType<typeof setupScene>>, mode: EnterKeyBehavior) {
@@ -50,6 +52,16 @@ test('drafts, retries with edited guidance, replaces the draft and sends exactly
   await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect(panel.getByText('The model returned an empty suggestion.')).toBeVisible();
   await expect(panel.getByText(reply, { exact: true })).toBeVisible();
+  // A failed retry leaves the last saved suggestion selected for both Send buttons.
+  const originalSize = page.viewportSize()!;
+  for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    await expect(panel.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await expect(panel.getByText(reply, { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole('status')).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize(originalSize);
   await f.setMode('markdown');
   await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect(panel.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
@@ -333,7 +345,7 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
   const panel = page.getByRole('region', { name: 'Suggested turn' });
   const draft = page.getByRole('textbox', { name: 'Your next turn' });
-  const mirror = page.locator('.composer-speech');
+  const editor = page.locator('.composer-text');
   await expect(panel).toContainText(markdownReplyStart);
   await expect(panel.locator('.direct-speech')).toHaveCount(0);
   await f.write('/__test/finish', {});
@@ -347,22 +359,22 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(spoken).toHaveText('Stay close');
-      await expect(mirror).toHaveText(editable);
       const speechColor = await spoken.evaluate(el => getComputedStyle(el).color);
       await expectComposerInk(draft, '"Wait here."', speechColor);
       await expectComposerInk(draft, '— Да,', speechColor);
-      await expectComposerInk(draft, 'сказала она.', await mirror.evaluate(el => getComputedStyle(el).color));
+      await expectComposerInk(draft, 'сказала она.', await editor.evaluate(el => getComputedStyle(el).color));
       await expect(draft).toHaveValue(editable);
       await page.screenshot({ path: info.outputPath(`speech-${theme}-${width}.png`) });
     }
   }
 
+  const speechColor = await spoken.evaluate(el => getComputedStyle(el).color);
   await panel.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(panel).toBeHidden();
   await expect(draft).toBeFocused();
   await expect(draft).toHaveValue(markdownReplyStart + markdownReplyEnd);
-  await expect(mirror).toHaveText(markdownReplyStart + markdownReplyEnd);
-  await expect(mirror.locator('em, img')).toHaveCount(0);
+  await expect(editor.locator('em, img')).toHaveCount(0);
+  await expectComposerInk(draft, 'Stay close', speechColor);
 
   const long = ('*I pause.* "One more step." '.repeat(6) + '\n').repeat(24);
   await draft.fill(long);
@@ -371,12 +383,11 @@ test('renders suggested Markdown and keeps the highlighted composer source edita
     field.scrollTop = field.scrollHeight;
   });
   await expect.poll(() => draft.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  const speechColor = await mirror.evaluate(el => getComputedStyle(el.querySelector('.composer-speech-text')!).color);
   await expectComposerInk(draft, '"One more step."', speechColor);
   await draft.pressSequentially('"Done."');
   await expectComposerInk(draft, '"Done."', speechColor);
   await draft.press('Backspace');
-  await expectComposerInk(draft, '"Done.', await mirror.evaluate(el => getComputedStyle(el).color));
+  await expectComposerInk(draft, '"Done.', await editor.evaluate(el => getComputedStyle(el).color));
   await expect(draft).toHaveValue(long + '"Done.');
 });
 
@@ -590,6 +601,79 @@ test('edits the action instruction and displays the suggestion in every theme an
   await expect.poll(async () => (await f.calls()).at(-1)?.body.messages.at(-1)).toEqual({ role: 'system', content: 'Player You. I stay.' });
 });
 
+test('replays an unsent Impersonate command only while its guidance is unchanged', async ({ page }) => {
+  const f = await setupScene(page, 'Mira waits.');
+  const composer = page.getByRole('textbox', { name: 'Your next turn' });
+  const request = async () => {
+    await page.getByRole('button', { name: 'Composer actions' }).click();
+    await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+  };
+  const commands: { requestId: string; draft: string }[] = [];
+  await page.route('**/api/chats/*/impersonate', route => {
+    commands.push(route.request().postDataJSON());
+    return commands.length < 3 ? route.abort('failed') : route.continue();
+  });
+  const original = 'Reveal the secret.';
+  const revised = 'Ask for tea.';
+  await composer.fill(original);
+  for (let i = 0; i < 2; i++) {
+    await request();
+    await page.getByRole('dialog', { name: 'Warning' }).getByRole('button', { name: 'Dismiss' }).click();
+  }
+  expect(commands[1]).toEqual(commands[0]);
+  expect(await f.calls()).toHaveLength(0);
+  await composer.fill(revised);
+  await request();
+  await expect(page.getByRole('region', { name: 'Suggested turn' })).toContainText('The lantern flickers.');
+  const calls = await f.calls();
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body.messages.at(-1)?.content).toContain(revised);
+  expect(calls[0].body.messages.some(message => message.content.includes(original))).toBe(false);
+  expect(commands[2].requestId).not.toBe(commands[0].requestId);
+});
+
+for (const empty of [true, false]) {
+  test('Prompt peek and Inspector match Send for a suggestion ' + (empty ? 'in an empty chat' : 'after switching versions'), async ({ page }) => {
+    const f = await setupScene(page, empty ? '' : 'Mira waits.');
+    const panel = page.getByRole('region', { name: 'Suggested turn' });
+    const suggestion = 'The lantern flickers. 🕯';
+    if (!empty) await page.getByRole('textbox', { name: 'Your next turn' }).fill('Ask about the ferry.');
+    await page.getByRole('button', { name: 'Composer actions' }).click();
+    await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+    await expect(panel).toContainText(suggestion);
+    if (!empty) {
+      await f.setMode('placeholder');
+      await panel.getByRole('button', { name: 'Next suggestion' }).click();
+      await expect(panel).toContainText('placeholder');
+      await panel.getByRole('button', { name: 'Previous suggestion' }).click();
+      await expect(panel).toContainText(suggestion);
+    }
+    await expect(panel.getByRole('button', { name: 'Send' })).toBeEnabled();
+    await openSidebarPromptPeek(page);
+    const peek = page.getByRole('dialog', { name: 'Prompt peek' });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async (text: string) => sessionStorage.setItem('copied-prompt', text),
+      } });
+    });
+    await peek.getByRole('button', { name: 'Copy prompt', exact: true }).click();
+    await expect(peek.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+    const copied = await page.evaluate(() => sessionStorage.getItem('copied-prompt'));
+    await peek.getByRole('button', { name: 'Close peek' }).click();
+    await openChatTool(page, 'Request inspector');
+    await page.getByRole('tab', { name: 'Request', exact: true }).click();
+    const inspected: RequestBody = JSON.parse(await (await revealRequestJson(page)).inputValue());
+    await navigateWorkspace(page, 'Story');
+    const sendFrom = empty ? panel : page.locator('.composer');
+    await sendFrom.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(f.calls).toHaveLength(empty ? 2 : 3);
+    const messages = (await f.calls()).at(-1)!.body.messages;
+    expect(messages.filter(message => message.role === 'user').at(-1)?.content).toBe(suggestion);
+    expect(copied).toBe(messages.map(part => `[${part.role}]\n${part.content}`).join('\n\n'));
+    expect(inspected.messages).toEqual(messages);
+  });
+}
+
 test('reconciles a lost acknowledgement and keeps the last successful draft after an incomplete stream', async ({ page }) => {
   const f = await setupScene(page, 'Mira opens the door.');
   await page.route('**/api/chats/*/impersonate', async route => {
@@ -614,6 +698,37 @@ test('reconciles a lost acknowledgement and keeps the last successful draft afte
   expect((await f.state()).turns).toHaveLength(1);
 });
 
+test('fits suggestion actions beside the version selector using the translated label widths', async ({ page }) => {
+  await setupScene(page, 'Mira waits.');
+  await page.getByRole('button', { name: 'Composer actions' }).click();
+  await page.getByRole('menuitem', { name: 'Impersonate' }).click();
+
+  async function checkLayout(title: string, actions: string[], width: number, showLabels: boolean) {
+    await page.setViewportSize({ width, height: 844 });
+    const panel = page.getByRole('region', { name: title, exact: true });
+    const version = panel.getByRole('textbox');
+    await expect(version).toHaveValue('1');
+    for (const name of actions) {
+      const button = panel.getByRole('button', { name, exact: true });
+      await expect(button).toBeEnabled();
+      await expect(button.getByText(name, { exact: true })).toBeVisible({ visible: showLabels });
+      const number = (await version.boundingBox())!;
+      const action = (await button.boundingBox())!;
+      expect(Math.abs(number.y + number.height / 2 - action.y - action.height / 2)).toBeLessThan(2);
+    }
+  }
+
+  const english = ['Send', 'Edit', 'Dismiss'];
+  await checkLayout('Suggested turn', english, 500, false);
+  await checkLayout('Suggested turn', english, 650, true);
+  await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
+  await page.reload();
+  const russian = ['Отправить', 'Редактировать', 'Закрыть'];
+  await checkLayout('Предложенный ход', russian, 650, false);
+  await checkLayout('Предложенный ход', russian, 390, false);
+  await checkLayout('Предложенный ход', russian, 800, true);
+});
+
 for (const width of [1440, 390]) test(`keeps suggestion controls anchored through reasoning, streaming and cancellation at ${width}px`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 844 });
   const f = await setupScene(page, 'Mira waits.');
@@ -634,8 +749,8 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   await f.setMode('hold-first-token');
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
-  await expect(panel.getByRole('status')).toHaveText('Connecting…');
-  await expect(panel.getByLabel('Generating', { exact: true })).toHaveCount(1);
+  await expect(panel.getByRole('status')).toHaveText('Processing…');
+  await expect(panel.getByLabel('Generating', { exact: true })).toHaveCount(0);
   await expect(cancel).toBeEnabled();
   await expect(version).toHaveValue('1');
   await expect(next).toBeDisabled();
@@ -659,13 +774,14 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
   expect(await positions()).toEqual(fixed);
   await send.focus();
   await page.keyboard.press('Tab');
-  await expect(composer).toBeFocused();
+  await expect(send).toBeFocused();
   await composer.fill('Give Mira a moment.');
   await expect(edit).toBeEnabled();
   expect(await positions()).toEqual(fixed);
   await f.setMode('reasoning');
   await next.click();
   await expect(panel.getByRole('status')).toHaveText('Reasoning…');
+  await expect(panel.getByLabel('Generating', { exact: true })).toBeVisible();
   await expect(preview).toHaveCount(0);
   await expect(version).toHaveValue('2');
   const appearance = await page.request.get('/api/application/appearance').then(response => response.json());
@@ -698,6 +814,7 @@ for (const width of [1440, 390]) test(`keeps suggestion controls anchored throug
 });
 
 test('recovers a failed version read through the selector without generating another suggestion', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
   const f = await setupScene(page, 'Mira waits.');
   const panel = page.getByRole('region', { name: 'Suggested turn' });
   await page.route('**/suggestions/*?version=1', route => route.fulfill({
@@ -706,6 +823,7 @@ test('recovers a failed version read through the selector without generating ano
   await page.getByRole('button', { name: 'Composer actions' }).click();
   await page.getByRole('menuitem', { name: 'Impersonate' }).click();
   await expect(panel.getByRole('alert')).toContainText('Suggestion read unavailable.');
+  await expect(panel.getByRole('alert')).toBeInViewport({ ratio: 1 });
   await expect(panel.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
   await panel.getByRole('button', { name: 'Next suggestion' }).click();
   await expect(panel.getByText('The lantern flickers. 🕯', { exact: true })).toBeVisible();
@@ -738,6 +856,9 @@ test('keeps the suggestion open after a failed draft save and closes it after a 
   await expect(composer).toHaveValue('The lantern flickers. 🕯');
   const saved = await page.request.get(`/api/chats/${f.chatId}/draft`).then(response => response.json());
   expect(saved.text).toBe('The lantern flickers. 🕯');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(composer).toHaveValue('');
+  await expect(panel).toBeHidden();
   expect((await f.state()).turns).toHaveLength(1);
   expect(await f.calls()).toHaveLength(1);
 });
@@ -784,6 +905,10 @@ test('keeps the previous draft visible during Edit confirmation and preserves ne
   await expect(composer).toHaveValue(replacement);
   expect(await composer.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd])).toEqual([2, 6]);
   await expect.poll(async () => (await readDraft()).text).toBe(replacement);
+  await composer.press('ControlOrMeta+z');
+  await expect(composer).toHaveValue(guidance);
+  await composer.press('ControlOrMeta+Shift+z');
+  await expect(composer).toHaveValue(replacement);
 });
 
 test('opens a long suggestion at its editable end in one frame even when Story refresh is delayed', async ({ page }) => {
@@ -804,29 +929,35 @@ test('opens a long suggestion at its editable end in one frame even when Story r
   let releaseStory!: () => void;
   const storyGate = new Promise<void>(resolve => { releaseStory = resolve; });
   await page.route(`**/api/chats/${f.chatId}/story*`, async route => { await storyGate; await route.continue(); });
-  const transition = await composer.evaluateHandle((field: HTMLTextAreaElement) => {
+  const transition = await composer.evaluateHandle((field: MeasurableTextarea) => {
     const observed = { overlap: false, focused: false, caretAtEnd: false, lastQuoteVisible: false, distanceFromEnd: -1, overflow: 0 };
     const sample = () => {
       if (document.querySelector('.suggestion-panel')) {
         if (field.value) observed.overlap = true;
         requestAnimationFrame(sample);
       } else {
-        const port = field.closest('.composer-scrollport') ?? field;
-        const text = field.parentElement?.querySelector('.composer-speech-text')?.firstChild;
         const phrase = '"Right this way."';
-        const start = text instanceof Text ? text.data.lastIndexOf(phrase) : -1;
-        const range = document.createRange();
-        if (text && start >= 0) {
-          range.setStart(text, start);
-          range.setEnd(text, start + phrase.length);
+        const start = field.value.lastIndexOf(phrase);
+        let quote: DOMRect | undefined;
+        if (start >= 0 && field.createValueRange) {
+          const range = field.createValueRange(start, start + phrase.length);
+          quote = range.getBoundingClientRect();
+          range.disconnect();
+        } else if (start >= 0) {
+          const text = field.parentElement?.querySelector('.composer-speech-text')?.firstChild;
+          if (text instanceof Text && text.data === field.value) {
+            const range = document.createRange();
+            range.setStart(text, start);
+            range.setEnd(text, start + phrase.length);
+            quote = range.getBoundingClientRect();
+          }
         }
-        const quote = start >= 0 && range.getBoundingClientRect();
-        const bounds = port.getBoundingClientRect();
+        const bounds = field.getBoundingClientRect();
         observed.lastQuoteVisible = Boolean(quote && quote.top >= bounds.top && quote.bottom <= bounds.bottom);
         observed.focused = document.activeElement === field;
         observed.caretAtEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
-        observed.overflow = port.scrollHeight - port.clientHeight;
-        observed.distanceFromEnd = observed.overflow - port.scrollTop;
+        observed.overflow = field.scrollHeight - field.clientHeight;
+        observed.distanceFromEnd = observed.overflow - field.scrollTop;
       }
     };
     requestAnimationFrame(sample);

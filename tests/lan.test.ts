@@ -136,6 +136,12 @@ it('starts off, requires owner authentication, and applies saved LAN settings wi
   expect(logout.headers['set-cookie']?.join(';')).toContain('Secure');
   const remoteStatus = await phone('/api/application/lan', { authenticated: true });
   expect(lanStatusSchema.parse(JSON.parse(remoteStatus.body))).toMatchObject({ canConfigure: false, firewallHelp: null });
+  // Even a loopback peer on the managed phone listener is not the desktop.
+  for (const [method, path] of [['GET', '/api/application/operator'], ['PUT', '/api/application/operator'], ['POST', '/api/application/operator/clear']]) {
+    const access = await phone(path, { method, authenticated: true, origin: `https://127.0.0.1:${port}`, body: method === 'GET' ? undefined : {} });
+    expect(access.status).toBe(403);
+    expect(JSON.parse(access.body)).toMatchObject({ code: 'desktop_required' });
+  }
   expect((await save({ enabled: false })).statusCode).toBe(200);
   await expect(phone()).rejects.toThrow();
   expect((await status()).runtime.state).toBe('off');
@@ -354,6 +360,8 @@ it('retains the last committed listener and settings on bind/write failure and r
   const previousPort = await unusedPort();
   const newPort = await unusedPort();
   try {
+    const owner = await other.app.inject({ method: 'POST', url: '/api/setup', headers: { host: 'localhost', origin: 'http://localhost' }, payload: { password: 'synthetic-lan-password' } });
+    expect(owner.statusCode).toBe(200);
     await other.lan.save({ revision: 0, enabled: true, automatic: false, interfaceId: syntheticInterface.id, port: previousPort });
     const committed = other.lan.status(true);
     renameSync(blockedFile, `${blockedFile}.retained`);
@@ -427,7 +435,7 @@ it('serves a non-cacheable 503 until saved LAN settings finish loading on the bo
   }
   const ready = await session();
   expect(ready.status).toBe(200);
-  expect(await ready.json()).toMatchObject({ setupRequired: false });
+  expect(await ready.json()).toMatchObject({ desktop: true });
 });
 
 it('restores enabled settings on restart, fails closed on network change, and allows recovery from local settings', async () => {
@@ -579,4 +587,40 @@ it('admits only the selected IPv4 when hostname metadata is unavailable', () => 
   for (const host of ['192.168.5.11:3000', '192.168.5.10:3001', 'ore.local:3000', 'null:3000', 'undefined:3000', undefined]) {
     expect(allowedLanHost(host, selected, 3000, null)).toBe(false);
   }
+});
+
+it('confines passwordless sessions to the desktop and revokes every phone login when the password changes', async () => {
+  const local = await command('/api/session', {}, 'POST');
+  cookie = 'session=' + local.cookies[0].value;
+  expect((await save()).statusCode).toBe(200);
+  const origin = 'https://127.0.0.1:' + port;
+  const session = await phone('/api/session', { method: 'POST', origin, body: {}, token: cookie });
+  expect(JSON.parse(session.body)).toEqual({ authenticated: false, desktop: false });
+  expect((await phone('/api/chat', { token: cookie })).status).toBe(401);
+  const login = (password: string) => phone('/api/login', { method: 'POST', origin, body: { password } });
+  const old = 'synthetic-lan-password';
+  const tokens = await Promise.all([login(old), login(old)]).then(results => results.map(result => result.headers['set-cookie']![0].split(';')[0]));
+  const body = { password: 'new-lan-password', passwordRevision: (await status()).passwordRevision };
+  expect((await phone('/api/application/password', { method: 'PUT', origin, body, token: tokens[0] })).status).toBe(403);
+  for (const token of tokens) expect((await phone('/api/chat', { token })).status).toBe(200);
+  expect((await command('/api/application/password', body)).statusCode).toBe(200);
+  for (const token of tokens) expect((await phone('/api/chat', { token })).status).toBe(401);
+  expect((await login(old)).status).toBe(401);
+  expect((await login(body.password)).status).toBe(200);
+  expect((await status()).runtime.state).toBe('listening');
+});
+
+it('does not inherit enabled phone access beside a fresh passwordless database', async () => {
+  expect((await save()).statusCode).toBe(200);
+  await instance.app.close();
+  instance = await createApp({ database: join(directory, 'new.sqlite'), lan: { settingsFile: join(directory, 'chat.sqlite.lan.json'),
+    interfaces: () => available, hostname, publishHostname: null } });
+  await instance.app.listen({ host: '127.0.0.1', port: 0 });
+  const local = await command('/api/session', {}, 'POST');
+  cookie = 'session=' + local.cookies[0].value;
+  const before = await status();
+  expect(before).toMatchObject({ settings: { enabled: false }, runtime: { state: 'off' }, passwordSet: false });
+  expect((await command('/api/application/password', { password: 'new-password', passwordRevision: before.passwordRevision })).statusCode).toBe(200);
+  await expect(phone()).rejects.toThrow();
+  expect((await status()).settings.enabled).toBe(false);
 });

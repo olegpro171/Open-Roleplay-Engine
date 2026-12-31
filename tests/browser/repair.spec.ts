@@ -12,11 +12,9 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   test.setTimeout(60_000);
   const securityErrors: string[] = [];
   page.on('console', message => { if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) securityErrors.push(message.text()); });
-  const session = await request.get('/api/session').then(response => response.json());
   const { endpoint } = await request.get('/__test/endpoint').then(response => response.json());
   await request.post('/__test/mode', { data: { mode: 'normal' } });
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const libraries = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   const command = async (url: string, data: unknown, method = 'POST') => {
@@ -43,14 +41,33 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Continuous repair proof', exact: true }) }).click();
   await navigateWorkspace(page, 'Story');
   await openChatTool(page, 'Inspect memory');
-  await request.post('/__test/mode', { data: { mode: 'hold-first-token' } });
+  const beforeRepair = (await requests()).length;
+  await request.post('/__test/mode', { data: { mode: 'hidden-reasoning' } });
   const repair = page.getByRole('button', { name: 'Repair summaries', exact: true });
   await repair.click();
   const dialog = page.getByRole('dialog', { name: 'Review the proposed replacement' });
   await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
+  await expect.poll(requests).toHaveLength(beforeRepair + 1);
   await expect(dialog.getByTestId('repair-phase')).toHaveText('Connecting…');
+  const expectCenteredProgress = async () => {
+    const offset = await dialog.locator('.repair-body').evaluate(body => {
+      const bounds = body.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(body.querySelector('[role="status"]')!);
+      const label = text.getBoundingClientRect();
+      return Math.max(Math.abs(label.left + label.width / 2 - bounds.left - bounds.width / 2),
+        Math.abs(label.top + label.height / 2 - bounds.top - bounds.height / 2));
+    });
+    expect(offset).toBeLessThan(12);
+  };
   const connectingBounds = await dialog.boundingBox();
-  await dialog.screenshot({ path: testInfo.outputPath('repair-connecting.png') });
+  await request.post('/__test/finish');
+  await expect(dialog.getByTestId('repair-phase')).toHaveText('Processing…');
+  await expectCenteredProgress();
+  expect(await dialog.boundingBox()).toEqual(connectingBounds);
+  await dialog.screenshot({ path: testInfo.outputPath('repair-processing.png') });
+  await request.post('/__test/finish');
+  await expect(dialog.getByTestId('repair-phase')).toHaveText('Reasoning…');
   await request.post('/__test/finish');
   await expect(dialog.getByTestId('repair-phase')).toHaveText('Generating…');
   await request.post('/__test/finish');
@@ -138,7 +155,40 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
     await page.setViewportSize(initialSize);
   }
   await page.unroute(jobDetails);
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route(jobDetails, async route => { await delayed; await route.continue(); }, { times: 1 });
   await retryRead.click();
+  await expect(dialog.getByText('Opening repair review…')).toBeVisible();
+  const reviewBounds = async (loading: boolean) => {
+    const bounds = [];
+    for (const [width, height] of [[1280, 844], [390, 844], [320, 568], [844, 390], [568, 320]]) {
+      await page.setViewportSize({ width, height });
+      if (loading) await expectCenteredProgress();
+      const buttons = await dialog.locator('.repair-footer button').all();
+      expect(buttons).toHaveLength(3);
+      const actions = await Promise.all(buttons.map(button => button.boundingBox()));
+      expect(new Set(actions.map(button => button?.y)).size).toBe(1);
+      if (!loading) {
+        await expect(dialog.getByLabel('Proposed summary', { exact: true })).toBeVisible();
+        const visibleLines = await dialog.evaluate(node => {
+          const body = node.querySelector('.repair-body')!.getBoundingClientRect();
+          const editor = node.querySelector('.comparison-editors')!.getBoundingClientRect();
+          return Math.min(editor.bottom, body.bottom) - Math.max(editor.top, body.top);
+        });
+        expect(visibleLines, 'read the proposed correction before approving at ' + width).toBeGreaterThan(90);
+        const close = (await dialog.getByRole('button', { name: 'Close', exact: true }).boundingBox())!;
+        const approve = (await dialog.getByRole('button', { name: /^Approve &/ }).boundingBox())!;
+        expect(approve.x).toBeGreaterThan(close.x + close.width);
+      }
+      bounds.push(await dialog.boundingBox(), ...actions);
+    }
+    return bounds;
+  };
+  const loadingBounds = await reviewBounds(true).finally(release);
+  await expect(proposal()).toHaveAttribute('contenteditable', 'true');
+  expect(await reviewBounds(false)).toEqual(loadingBounds);
+  await page.setViewportSize(initialSize);
   await proposal().press('ControlOrMeta+End');
   await expect(proposal()).toContainText(savedCandidate.text.split('\n').at(-1)!);
   await expect(proposal()).toHaveAttribute('contenteditable', 'true');
@@ -175,7 +225,7 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
     if ((await state()).context.jobs[0].status === 'succeeded') await expect(dialog).toHaveCount(0);
   }
   expect(approved).toBeGreaterThan(1); expect(approved).toBeLessThan(50);
-  await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Repair summaries', exact: true })).toHaveCount(0);
   expect((await state()).context.summaries.filter(node => !node.approved)).toEqual([]);
   // A fresh source edit can be closed while its provider request is still in progress.
   await command(`/api/chats/${chat.id}/turns/${(await state()).turns[0].id}/user`, { revision: (await state()).revision, text: 'Mira hid the brass key.' }, 'PATCH');
@@ -194,8 +244,8 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   await dialog.screenshot({ path: testInfo.outputPath('repair-refusal-phone.png') });
   await request.post('/__test/mode', { data: { mode: 'hold-first-token' } });
   await dialog.getByRole('button', { name: 'Regenerate', exact: true }).click();
-  await expect(dialog.getByTestId('repair-phase')).toHaveText('Connecting…');
-  await dialog.screenshot({ path: testInfo.outputPath('repair-connecting-phone.png') });
+  await expect(dialog.getByTestId('repair-phase')).toHaveText('Processing…');
+  await dialog.screenshot({ path: testInfo.outputPath('repair-processing-phone.png') });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await request.post('/__test/finish');
@@ -216,12 +266,13 @@ test('reviews a repair queue with source diffs, regeneration and dismissal on de
   expect(latestText(automatic)).toEqual(latestText(beforeAutomatic));
   const autoDetails = await page.request.get(`/api/context/jobs/${automatic.context.jobs[0].id}`).then(response => response.json() as Promise<ContextJobDetails>);
   expect(autoDetails.steps.every(step => step.status === 'saved' && step.repairOutcome)).toBe(true);
+  await page.getByRole('tab', { name: 'Preparation history', exact: true }).click();
   await page.getByRole('combobox', { name: 'Saved preparation', exact: true }).click();
   await page.getByRole('option', { name: /repair, succeeded/ }).first().click();
   // A model check is an ordinary successful request even when its output changed nothing.
   const lastModelCheck = autoDetails.steps.filter(step => step.request).at(-1);
   expect(lastModelCheck?.repairOutcome).toBe('model_unchanged');
-  await page.getByRole('button', { name: 'Open in Request inspector', exact: true }).click();
+  await page.getByRole('button', { name: /Open (last request )?in Request inspector/i }).click();
   const inspector = page.getByRole('region', { name: 'Request inspector', exact: true });
   await expect(inspector.getByRole('button', { name: 'Inspect request', exact: true }))
     .toHaveAttribute('aria-description', /Repair summary.*succeeded/i);

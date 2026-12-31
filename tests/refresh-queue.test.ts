@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { RefreshQueue, scopeForChange, type RefreshRequest, type RefreshScope } from '../src/web/refresh-queue';
+import { RefreshQueue, scopeForChange, type RefreshRequest, type RefreshScope } from '../src/web/workspace/sync/refresh-queue';
 
 it('serializes reads and merges notifications without losing a changed domain', async () => {
   let release: () => void = () => {};

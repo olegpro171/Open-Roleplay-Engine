@@ -57,12 +57,29 @@ it('keeps whole PNG artwork, JSON bytes and expanded/base64 metadata limits inde
     const compressed = pngChunk(type, Buffer.concat([Buffer.from('chara\0'), type === 'zTXt' ? Buffer.from([0]) : Buffer.from([1,0,0,0]), deflateSync(expanded)]));
     const png = Buffer.concat([image.subarray(0,-12), compressed, image.subarray(-12)]);
     expect(() => readCharacterCardFile(png.toString('base64'))).toThrow('could not be decoded');
+    const duplicate = Buffer.concat([original.subarray(0, -12), compressed, original.subarray(-12)]);
+    expect(readCharacterCardFile(duplicate.toString('base64'))).toMatchObject({ value: source, diagnostics: [{ code: 'duplicate_card_metadata' }] });
   }
   expect(() => readCharacterCardFile(Buffer.from(' '.repeat(2_000_001)).toString('base64'))).toThrow('JSON cards');
   expect(() => readCharacterCardFile(Buffer.alloc(10_000_001).toString('base64'))).toThrow('10 MB');
   const excessiveChunks = Buffer.concat([image.subarray(0,8), ...Array.from({ length: 20_001 }, () => pngChunk('tEXt', Buffer.from('unrelated\0x')))]);
   expect(() => readCharacterCardFile(excessiveChunks.toString('base64'))).toThrow('too many chunks');
 }, 15000);
+
+it('matches SillyTavern PNG keywords case-insensitively without merging records or silently changing base64', async () => {
+  const image = await quadrantPicture();
+  const chosen = cardPng(cardPng(image, { name: 'Legacy' }), source, 'CCV3');
+  const parsed = readCharacterCardFile(cardPng(chosen, { name: 'Other' }, 'ccv3').toString('base64'));
+  expect(parsed.value).toEqual(source);
+  expect(parsed.diagnostics).toMatchObject([{ code: 'duplicate_card_metadata' }]);
+  const text = Buffer.from(JSON.stringify(source)).toString('base64');
+  const read = (payload: string) => readCharacterCardFile(Buffer.concat([
+    image.subarray(0, -12), pngChunk('tEXt', Buffer.from(payload, 'latin1')), image.subarray(-12),
+  ]).toString('base64'));
+  expect(read('Chara\0' + text.slice(0, 8) + '\r\n' + text.slice(8)).value).toEqual(source);
+  expect(() => read('chara\0!' + text)).toThrow(expect.objectContaining({ code: 'invalid_png' }));
+  expect(() => read('\xe3hara\0' + text)).toThrow(expect.objectContaining({ code: 'missing_card' }));
+});
 
 it('bounds raw uploads by signature and releases partial or stopped reads', async () => {
   const shutdown = new AbortController();

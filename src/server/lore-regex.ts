@@ -4,10 +4,13 @@ import { AppError } from '../core/errors.js';
 import type { RegexMatcher } from '../core/lorebook.js';
 import { z } from 'zod';
 
-const responseSchema = z.object({ matched: z.boolean(), invalid: z.string().optional() }).strict();
+const responseSchema = z.strictObject({
+  matched: z.boolean(), invalid: z.string().optional(),
+  keyIndex: z.number().int().nonnegative().optional(), textIndex: z.number().int().nonnegative().optional(),
+});
 const workerCode = `
 const { parentPort } = require('node:worker_threads');
-parentPort.on('message', ({patterns,texts,caseSensitive}) => {
+parentPort.on('message', ({patterns,texts,caseSensitive,trace}) => {
   try {
     const compiled = patterns.map(value => {
       const end = value.lastIndexOf('/');
@@ -17,12 +20,18 @@ parentPort.on('message', ({patterns,texts,caseSensitive}) => {
       if (!/^[dgimsuvy]*$/.test(flags)) throw new Error('Invalid regular expression flags.');
       return new RegExp(source,flags);
     });
-    const matched = compiled.some(pattern => texts.some(text => { pattern.lastIndex=0; return pattern.test(text); }));
-    parentPort.postMessage({matched});
+    for (const [keyIndex, pattern] of compiled.entries()) {
+      const textIndex = texts.findIndex(text => { pattern.lastIndex=0; return pattern.test(text); });
+      if (textIndex !== -1) {
+        parentPort.postMessage(trace ? { matched:true, keyIndex, textIndex } : { matched:true });
+        return;
+      }
+    }
+    parentPort.postMessage({matched:false});
   } catch { parentPort.postMessage({matched:false,invalid:'Invalid regular expression pattern or flags.'}); }
 });`;
 
-type Work = { patterns: string[]; texts: string[]; caseSensitive: boolean; deadline: number; signal?: AbortSignal; queuedAbort?: () => void; queuedTimer?: ReturnType<typeof setTimeout>; resolve: (result: z.infer<typeof responseSchema>) => void; reject: (error: unknown) => void };
+type Work = { patterns: string[]; texts: string[]; caseSensitive: boolean; trace: boolean; deadline: number; signal?: AbortSignal; queuedAbort?: () => void; queuedTimer?: ReturnType<typeof setTimeout>; resolve: (result: z.infer<typeof responseSchema>) => void; reject: (error: unknown) => void };
 /** Two isolated workers; catastrophic backtracking never runs on the server loop. */
 export class LoreRegexPool {
   private workers = new Set<Worker>();
@@ -32,11 +41,11 @@ export class LoreRegexPool {
   private closed = false;
   matcher(signal?: AbortSignal): RegexMatcher {
     const deadline = Date.now() + 5000;
-    return (patterns, texts, caseSensitive) => new Promise((resolve, reject) => {
+    return (patterns, texts, caseSensitive, trace = false) => new Promise((resolve, reject) => {
       if (this.closed || signal?.aborted) { reject(new AppError(409, 'lore_cancelled', message("errors.lore_resolution_was_cancelled"))); return; }
       if (Date.now() > deadline) { reject(new AppError(422, 'lore_regex_timeout', message("errors.lore_matching_exceeded_its_total_time_limit_simplify"))); return; }
       if (this.queue.length >= 32) { reject(new AppError(503, 'lore_busy', message("errors.lore_matching_is_busy_try_again_when_the"))); return; }
-      const work: Work = { patterns, texts, caseSensitive, deadline, signal, resolve, reject };
+      const work: Work = { patterns, texts, caseSensitive, trace, deadline, signal, resolve, reject };
       work.queuedAbort = () => {
         const index = this.queue.indexOf(work);
         if (index >= 0) this.queue.splice(index, 1);
@@ -104,7 +113,7 @@ export class LoreRegexPool {
       const send = () => {
         clearTimeout(timer);
         timer = setTimeout(() => finish(new AppError(422, 'lore_regex_timeout', message("errors.lore_pattern_matching_timed_out_simplify_the_selected"))), Math.max(1, Math.min(500, work.deadline - Date.now())));
-        worker.postMessage({ patterns: work.patterns, texts: work.texts, caseSensitive: work.caseSensitive });
+        worker.postMessage({ patterns: work.patterns, texts: work.texts, caseSensitive: work.caseSensitive, trace: work.trace });
       };
       timer = setTimeout(() => finish(new AppError(422, 'lore_regex_failed', message("errors.lore_matching_could_not_start_its_isolated_worker"))), 2000);
       if (fresh) worker.once('online', send); else send();

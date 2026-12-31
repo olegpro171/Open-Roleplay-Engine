@@ -57,12 +57,12 @@ export async function verifyStartup(application, executable, cache, launcher = j
       // reservation race accidentally probing an unrelated listening process.
       if (ownedReady) {
         try {
-          const session = await fetch(`${url}/api/session`, { signal: AbortSignal.timeout(1000) });
+          const session = await fetch(`${url}/api/session`, { method: 'POST', headers: { Origin: url, 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(1000) });
           const body = await session.json();
           const page = await fetch(url, { signal: AbortSignal.timeout(1000) });
           const interfaceLoaded = (await page.text()).includes('<title>ORE</title>');
-          probeResult = `Session HTTP ${session.status}; setupRequired=${body.setupRequired === true}; interface HTTP ${page.status}; interface title present=${interfaceLoaded}.`;
-          if (session.ok && body.setupRequired === true && page.ok && interfaceLoaded) { ready = true; break; }
+          probeResult = `Session HTTP ${session.status}; desktop=${body.desktop === true && body.authenticated === true}; interface HTTP ${page.status}; interface title present=${interfaceLoaded}.`;
+          if (session.ok && body.desktop === true && body.authenticated === true && page.ok && interfaceLoaded) { ready = true; break; }
         } catch (error) { probeResult = `HTTP probe failed: ${error.message}`; }
       }
       await delay(25);

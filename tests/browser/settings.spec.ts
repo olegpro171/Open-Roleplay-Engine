@@ -7,10 +7,7 @@ const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).
 
 for (const theme of themeSchema.options) for (const width of [1440, 390]) test(`settings save feedback stays quiet until one second and recovers in ${theme} at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 850 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   const path = '/api/application/appearance';
   const read = async () => appearanceStatusSchema.parse(await page.request.get(path).then(response => response.json()));
@@ -110,10 +107,7 @@ for (const theme of themeSchema.options) for (const width of [1440, 390]) test(`
 for (const width of [1440, 801, 800, 390, 320]) {
   test(`application settings shares the workspace and scrolls categories at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 700 });
-    const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     const navigation = page.getByRole('navigation', { name: 'Workspace' });
     await navigateWorkspace(page, 'Libraries');
     const librarySidebar = width > 800 ? await page.locator('.library-sidebar').boundingBox() : null;
@@ -237,10 +231,7 @@ for (const width of [1440, 801, 800, 390, 320]) {
 }
 
 test('rapid settings edits survive delayed saves and leaving or reopening Settings', async ({ page }) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Libraries', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Chats', exact: true }).getByRole('button', { name: 'New chat', exact: true })).toBeVisible();
@@ -294,10 +285,7 @@ test('rapid settings edits survive delayed saves and leaving or reopening Settin
 
 for (const width of [1440, 390]) test(`app color choices save while the picker is open and invalid hex stays local at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 850 });
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
   await navigateWorkspace(page, 'Libraries');
   await expect(page.getByRole('region', { name: 'Chats', exact: true }).getByRole('button', { name: 'New chat', exact: true })).toBeVisible();

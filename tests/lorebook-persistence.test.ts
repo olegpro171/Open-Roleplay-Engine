@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { Store } from '../src/persistence/store.js';
 import { exportCharacter, importCharacter } from '../src/core/cards.js';
 import { exportLorebook } from '../src/core/lorebook-formats.js';
+import { newLorebook, newLoreEntry } from '../src/shared/lorebook.js';
 import { assembleRequest } from '../src/core/prompt.js';
 import { defaultPrompt, selectionsSchema, type Character } from '../src/shared/library.js';
 import { defaultContextPreset, type ContextJob, type ContextStep, type SummaryNode } from '../src/shared/context.js';
@@ -76,6 +77,41 @@ function savedRows(database: Database.Database, legacy = false): Record<string, 
 }
 
 describe('durable lorebook imports', () => {
+  it('rejects excessive control lines on creation and edits without changing saved data', () => {
+    const store = open();
+    const entry = { ...newLoreEntry('one'), content: '@@dont_activate\n'.repeat(257) + 'Secret.' };
+    const invalid = { ...newLorebook(), entries: [entry] };
+    const before = store.libraries();
+    const error = expect.objectContaining({ code: 'lore_directive_limit', status: 422 });
+    expect(() => store.saveLibrary(before.revision, 'lorebooks', invalid)).toThrow(error);
+    expect(store.libraries()).toEqual(before);
+    const id = store.saveLibrary(before.revision, 'lorebooks', newLorebook());
+    const saved = store.libraries();
+    expect(() => store.saveLibrary(saved.revision, 'lorebooks', invalid, id)).toThrow(error);
+    expect(store.libraries()).toEqual(saved);
+  });
+
+  it.each(['', '@@depth 2\n'])('repairs an over-limit legacy entry after reopening without losing its identity (%j)', control => {
+    const filename = path();
+    const original = open(filename);
+    const id = original.saveLibrary(original.libraryRevision(), 'lorebooks', { ...newLorebook(), entries: [newLoreEntry('one'), newLoreEntry('two')] });
+    const saved = withoutIdentity(book(original, id));
+    const broken = { ...saved, entries: saved.entries.map(entry => ({ ...entry, content: control + '@@dont_activate\n'.repeat(257) + 'Secret.' })) };
+    original.sqlite.prepare('UPDATE library SET data = ? WHERE id = ?').run(JSON.stringify(broken), id);
+    original.close();
+    const store = reopen(filename);
+    const prior = book(store, id);
+    for (const index of [0, 1]) {
+      const repaired = withoutIdentity(book(store, id));
+      repaired.entries[index].content = '@@dont_activate\nSecret.';
+      store.saveLibrary(store.libraryRevision(), 'lorebooks', repaired, id);
+    }
+    const after = book(store, id);
+    expect(after.entries).toMatchObject(saved.entries.map(({ id }) => ({ id, content: '@@dont_activate\nSecret.', activationRevision: 1 })));
+    expect(after.revision).toBe(prior.revision + 2);
+    expect(exportLorebook(withoutIdentity(after))).toMatchObject({ entries: { 0: { content: 'Secret.' }, 1: { content: 'Secret.' } } });
+  });
+
   it('keeps separately imported books independent until an explicit selection', () => {
     const store = open();
     const characterId = store.saveLibrary(store.libraries().revision, 'characters', cardFields);
@@ -139,7 +175,11 @@ describe('durable lorebook imports', () => {
     expect(imported.name).toBe("Synthetic keeper's lorebook");
     expect(result.books).toEqual([{ id: imported.id, name: imported.name, entries: imported.entries.length }]);
     expect(imported.source?.raw).toEqual(source.data.character_book);
-    expect(exportCharacter(withoutIdentity(card), withoutIdentity(imported))).toMatchObject({ data: { character_book: { ...source.data.character_book, name: "Synthetic keeper's lorebook" } } });
+    const output = exportCharacter(withoutIdentity(card), withoutIdentity(imported));
+    expect(output).toMatchObject({ spec: 'chara_card_v2', data: { character_book: {
+      name: "Synthetic keeper's lorebook", entries: imported.entries.map((entry, id) => ({ id, keys: entry.keys, enabled: entry.enabled })),
+    } } });
+    expect(JSON.stringify(output)).not.toContain('foreign_entry_setting');
     const savedIds = new Set(imported.entries.map(entry => entry.id));
     expect(result.diagnostics.every(diagnostic => !diagnostic.entryId || savedIds.has(diagnostic.entryId))).toBe(true);
     const before = store.libraries();
@@ -157,7 +197,8 @@ describe('durable lorebook imports', () => {
       const fields = { ...cardFields, name: 'Ирис {{user}}', character_book: embedded };
       const source = spec === 'legacy' ? fields : { spec, data: fields };
       const before = store.libraries();
-      expect(store.previewCard(source).book).toEqual({ name: "Ирис {{user}}'s lorebook", entries: 0 });
+      expect(store.previewCard(source).book).toEqual({ name: "Ирис {{user}}'s lorebook", entries: 0, enabled: 0,
+        format: spec === 'chara_card_v3' ? 'v3' : 'v2', scanDepth: 4, tokenBudget: 2048, recursiveScanning: false });
       expect(store.libraries()).toEqual(before);
       const result = store.importCard(before.revision, randomUUID(), source);
       expect(required(result.books[0]).name).toBe("Ирис {{user}}'s lorebook");
@@ -203,7 +244,7 @@ describe('durable lorebook imports', () => {
     expect(store.libraries().lorebooks).toEqual([]);
     const committed = store.libraries();
     expect(store.importCard(before.revision, requestId, source)).toEqual(result);
-    expect(() => store.extractBook(committed.revision, randomUUID(), saved.id)).toThrow('no preserved embedded lorebook');
+    expect(() => store.extractBook(committed.revision, randomUUID(), saved.id)).toThrow(expect.objectContaining({ code: 'no_embedded_book', status: 422 }));
     expect(store.libraries()).toEqual(committed);
     expect(commandRows(store)).toHaveLength(1);
     expect(exportCharacter(withoutIdentity(saved), null).data).not.toHaveProperty('character_book');
@@ -314,7 +355,9 @@ describe('lorebook selection and ownership', () => {
     const copied = book(store, duplicateBook);
     expect(copied.id).not.toBe(linked.id);
     expect(copied.entries.map(entry => entry.id).some(id => linked.entries.some(entry => entry.id === id))).toBe(false);
-    expect(exportLorebook(withoutIdentity(copied))).toMatchObject({ name: 'Copied book', entries: fixtures.v2.entries });
+    expect(exportLorebook(withoutIdentity(copied))).toMatchObject({ name: 'Copied book', entries: {
+      0: { key: fixtures.v2.entries[0].keys, content: fixtures.v2.entries[0].content, order: fixtures.v2.entries[0].insertion_order },
+    } });
     const current = book(store, linked.id);
     store.saveLibrary(store.libraries().revision, 'lorebooks', { ...withoutIdentity(current), entries: current.entries.map(entry => ({ ...entry, content: 'Changed shared lore' })) }, linked.id);
     expect(book(store, copied.id).entries[0]?.content).toBe(fixtures.v2.entries[0].content);
@@ -346,7 +389,7 @@ describe('lorebook selection and ownership', () => {
     expect(store.snapshot(chatId).sources.lorebook?.id).toBe(override.id);
     const card = character(store, cardId);
     expect(card.lorebookId).toBe(defaultId);
-    expect(exportCharacter(withoutIdentity(card), withoutIdentity(book(store, defaultId)))).toMatchObject({ data: { character_book: { ...fixtures.v2, name: "Synthetic keeper's lorebook" } } });
+    expect(exportCharacter(withoutIdentity(card), withoutIdentity(book(store, defaultId)))).toMatchObject({ data: { character_book: { name: "Synthetic keeper's lorebook", entries: [{ content: fixtures.v2.entries[0].content, keys: fixtures.v2.entries[0].keys }] } } });
     expect(store.libraries().lorebookUses.find(use => use.bookId === defaultId)?.characters).toEqual([{ id: card.id, name: card.name }]);
     expect(store.libraries().lorebookUses.find(use => use.bookId === override.id)?.chats).toEqual([{ id: chatId, title: 'Synthetic chat' }]);
   });

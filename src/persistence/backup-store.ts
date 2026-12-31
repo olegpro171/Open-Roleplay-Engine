@@ -12,6 +12,7 @@ import { AppError } from '../core/errors.js';
 import { backupTables, type BackupTable, type BackupPlan, type BackupUnit, type DataOutcome, type ReportBackupProgress } from '../shared/backups.js';
 import { standardPresets } from '../shared/standard-presets.js';
 import { insertBuiltin } from './builtin-presets.js';
+import { cleanupPictures } from './picture-store.js';
 import { portableRowCount, rows, str, json, rowSchema, validateContent, type BackupRow } from './backup-validation.js';
 import { z } from 'zod';
 
@@ -44,7 +45,8 @@ export function sanitizePortable(db: Database.Database, report?: ReportBackupPro
   let done = 0;
   report?.('sanitize', done, total);
   db.transaction(() => {
-    db.exec('DELETE FROM sessions; DELETE FROM owners; DELETE FROM runtime_owner; DELETE FROM lore_commands; DELETE FROM data_commands; DELETE FROM branch_commands; DELETE FROM composer_drafts; DELETE FROM composer_suggestion_sessions;');
+    db.exec('DELETE FROM cache_events; DELETE FROM cache_resets');
+    db.exec('DELETE FROM sessions; DELETE FROM owners; DELETE FROM runtime_owner; DELETE FROM lore_commands; DELETE FROM data_commands; DELETE FROM branch_commands; DELETE FROM composer_drafts; DELETE FROM regeneration_drafts; DELETE FROM composer_suggestion_sessions;');
     db.prepare("UPDATE dataset_state SET epoch = 'initial' WHERE id = 1").run();
     db.exec("UPDATE guidance_operations SET status='interrupted' WHERE status='running'; UPDATE guidance_versions SET session=NULL");
     const rotateGuidance = db.prepare('UPDATE guidance_operations SET id=?, fingerprint=? WHERE chat_id=? AND id=?');
@@ -81,6 +83,7 @@ export function sanitizePortable(db: Database.Database, report?: ReportBackupPro
 function childCount(db: Database.Database, chatId: string): number {
   return ['turns','guidance_versions','guidance_operations','generations','summaries','context_jobs','lore_states','lore_operations'].reduce((sum,table) => sum + z.object({ n: z.number() }).parse(db.prepare(`SELECT count(*) n FROM ${table} WHERE chat_id = ?`).get(chatId)).n,0)
     + z.object({ n: z.number() }).parse(db.prepare('SELECT count(*) n FROM response_variants JOIN turns ON turns.id = response_variants.turn_id WHERE turns.chat_id = ?').get(chatId)).n
+    + z.object({ n: z.number() }).parse(db.prepare('SELECT count(*) n FROM turn_picture_refs JOIN turns ON turns.id = turn_picture_refs.turn_id WHERE turns.chat_id = ?').get(chatId)).n
     + z.object({ n: z.number() }).parse(db.prepare('SELECT count(*) n FROM context_steps JOIN context_jobs ON context_jobs.id = context_steps.job_id WHERE context_jobs.chat_id = ?').get(chatId)).n;
 }
 function groupChildCount(db: Database.Database, groupId: string): number {
@@ -231,11 +234,12 @@ export function mergeContent(destination: Database.Database, incoming: Database.
   for (const table of backupTables) {
     if (table === 'picture_assets') continue;
     for (const row of rows(incoming,table)) {
-      const mapped = table === 'character_pictures' ? { ...row, asset_id: assetMap.get(str(row,'asset_id')) ?? null } : row;
+      const mapped = table === 'character_pictures' || table === 'turn_picture_refs'
+        ? { ...row, asset_id: assetMap.get(str(row,'asset_id')) ?? null } : row;
       insertRow(destination,table,mapped,table === 'connections' || table === 'library' || table === 'builtin_presets' || table === 'tags');
     }
   }
-  destination.exec('DELETE FROM picture_assets WHERE NOT EXISTS (SELECT 1 FROM character_pictures WHERE asset_id = picture_assets.id)');
+  cleanupPictures(destination);
   destination.exec('UPDATE library_state SET revision = revision + 1 WHERE id = 1');
   return retainedEffects;
 }
@@ -314,6 +318,7 @@ export class BackupStore {
       this.store.ensureIdle();
       if (input.token !== this.token) throw new AppError(409,'stale_backup_review',message("errors.saved_data_changed_since_review_refresh_the_preview"));
       this.store.sqlite.pragma('defer_foreign_keys = ON');
+      this.store.sqlite.exec('DELETE FROM cache_events; DELETE FROM cache_resets');
       if (incoming) {
         if (!input.overwrite && importUnits(this.store.sqlite,incoming).some(unit => unit.overlap)) throw new AppError(409,'overwrite_required',message("errors.explicit_overwrite_approval_is_required_for_overlapping_identities"));
         mergeContent(this.store.sqlite,incoming,this.protectedPresets());

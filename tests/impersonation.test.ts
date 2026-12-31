@@ -251,7 +251,9 @@ test('retains alternatives across blank output, cancellation and restart and rej
   const reader = new StoryReader(f.store);
   expect(reader.suggestion(f.chatId, f.session)).toMatchObject({ id: next?.id, text: 'I wait.', number: 2, previous: initial?.id, next: null });
   expect(reader.suggestion(f.chatId, f.session, initial?.id)).toMatchObject({ next: next?.id, previous: null });
-  expect(reader.suggestion(f.chatId, f.session, 1)).toMatchObject({ id: initial?.id, number: 1 });
+  expect(reader.suggestion(f.chatId, f.session, 1)).toMatchObject({
+    id: initial?.id, number: 1, usage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
+  });
   expect(reader.suggestion(f.chatId, f.session, 3)).toBeNull();
   expect(reader.read(f.chatId, { shift: 0, limit: 15 }).suggestion?.completedCount).toBe(2);
   expect(reader.suggestion('another-branch', f.session)).toBeNull();

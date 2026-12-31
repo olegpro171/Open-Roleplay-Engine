@@ -17,8 +17,8 @@ import { emptyContextState, defaultContextPreset } from '../src/shared/context.j
 import type { PromptBlock, PromptSources } from '../src/shared/library.js';
 import type { RequestPreview, Turn } from '../src/shared/contracts.js';
 import { newLorebook, newLoreEntry } from '../src/shared/lorebook.js';
-import { SettingsAutosave } from '../src/web/settings-autosave.js';
-import { authorNoteRequest } from '../src/web/useAuthorNote.js';
+import { SettingsAutosave } from '../src/web/workspace/sync/settings-autosave.js';
+import { authorNoteRequest } from '../src/web/features/story/useAuthorNote.js';
 
 const connection = { name: 'Synthetic', endpoint: 'http://localhost/v1', model: 'synthetic', contextWindow: 10000, maxOutputTokens: 100, customParameters: {} };
 const settings = { title: 'Story', instructions: '', character: '', persona: '', targetInputTokens: 5000 };
@@ -216,7 +216,7 @@ it('times out an unresponsive note save and clears its timer for recovery', asyn
     init.signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
   })));
   const request = authorNoteRequest('/chats/main/author-note', { revision: 0, settings: note });
-  const assertion = expect(request).rejects.toThrow('timed out');
+  const assertion = expect(request).rejects.toMatchObject({ localized: { key: 'author_note.timeout' } });
   await vi.advanceTimersByTimeAsync(15000);
   await assertion;
   expect(vi.getTimerCount()).toBe(0);

@@ -1,7 +1,7 @@
 import { navigateWorkspace } from './workspace-navigation';
 import { enterModel } from './model-picker-helpers';
 import { chooseNewMarker, confirmLeaveEditor, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
-import { openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
+import { chooseParticipant, openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter, openBlankChatFixture } from './chat-tools';
 import { expect, devices, type Page } from '@playwright/test';
 import { test as isolatedTest } from './isolated-app';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
@@ -14,17 +14,14 @@ const test = isolatedTest.extend<{ phone: Page }>({
   },
 });
 
-const password = 'browser-synthetic-password';
 
 async function choose(page: Page, label: string, option: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
-async function createOwner(page: Page) {
+async function openWorkspace(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Owner password').fill(password);
-  await page.getByRole('button', { name: 'Create owner account' }).click();
   await expect(page.getByRole('region', { name: 'Conversation', exact: true }).getByRole('button', { name: 'Open chat settings', exact: true })).toBeVisible();
 }
 
@@ -41,7 +38,7 @@ async function createTowerConnection(page: Page) {
 }
 
 test('desktop and phone share streaming, recovery, edits, and inspectable requests', async ({ page, phone, request }) => {
-  await createOwner(page);
+  await openWorkspace(page);
   await createTowerConnection(page);
   await selectLibraryCategory(page, 'Characters');
   await page.getByRole('button', { name: 'New character', exact: true }).click();
@@ -57,14 +54,12 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await openChatTool(page, 'Chat settings');
   await page.getByLabel('Chat title').fill('The Lantern Tower');
   await choose(page, 'Connection', 'Tower model');
-  await choose(page, 'Character', 'Keeper');
-  await choose(page, 'Persona', 'Traveller');
+  await chooseParticipant(page, 'Character', 'Keeper');
+  await chooseParticipant(page, 'Persona', 'Traveller');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'The Lantern Tower' })).toBeVisible();
 
   await phone.goto('/');
-  await phone.getByLabel('Owner password').fill(password);
-  await phone.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(phone.getByLabel('Your next turn')).toBeVisible();
 
   await request.post('/__test/mode', { data: { mode: 'hold-first-token' } });
@@ -80,7 +75,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await navigateWorkspace(page, 'Story');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const firstTurn = page.getByRole('article', { name: 'Turn 1', exact: true });
-  await expect(firstTurn.locator('.part.assistant .prose')).toHaveText('Connecting…');
+  await expect(firstTurn.locator('.part.assistant .prose')).toHaveText('Processing…');
   await expect(firstTurn.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
   await expect(firstTurn.getByRole('textbox', { name: 'Response version', exact: true })).toHaveValue('1');
   await expect(firstTurn.getByRole('textbox', { name: 'Response version', exact: true })).toBeDisabled();
@@ -132,7 +127,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const pendingTurn = page.getByRole('article', { name: 'Turn 2', exact: true });
   const phonePendingTurn = phone.getByRole('article', { name: 'Turn 2', exact: true });
-  await expect(pendingTurn.locator('.part.assistant .prose')).toHaveText('Connecting…');
+  await expect(pendingTurn.locator('.part.assistant .prose')).toHaveText('Processing…');
   await expect(pendingTurn.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
   await expect(phonePendingTurn.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
   for (const visibleTurn of [pendingTurn, phonePendingTurn]) {
@@ -199,7 +194,7 @@ test('desktop and phone share streaming, recovery, edits, and inspectable reques
 });
 
 test('libraries, name substitution, greetings, prompt restoration and reviewed JSONL chat import', async ({ page }) => {
-  await createOwner(page);
+  await openWorkspace(page);
   await createTowerConnection(page);
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Personas');
@@ -229,7 +224,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await selectLibraryCategory(page, 'Chats');
   await openChatCreation(page);
   await chooseNewChatCharacter(page, 'Moon');
-  await choose(page, 'Persona', 'Visitor');
+  await chooseParticipant(page, 'Persona', 'Visitor');
   await page.getByRole('button', { name: 'Start chat', exact: true }).click();
   await openNewChatSettings(page);
   await expect(page.getByLabel('Chat title')).toHaveValue('Moon');
@@ -273,14 +268,14 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
   await expect(review.getByText('The final user turn will await a response.')).toBeVisible();
   await expect(review.getByText('1 separate turn', { exact: false })).toBeVisible();
   await expect(review.getByLabel('Chat title')).toHaveValue('story');
-  await expect(review.getByRole('combobox', { name: 'Character' }).getByText('Moon', { exact: true })).toBeVisible();
-  await expect(review.getByRole('combobox', { name: 'Persona' })).toHaveText('Visitor');
+  await expect(review.getByRole('button', { name: 'Character', exact: true }).getByText('Moon', { exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Persona', exact: true })).toHaveText('Visitor');
   await review.getByLabel('Chat title').fill('Imported Observatory');
-  await choose(page, 'Persona', 'None selected');
+  await chooseParticipant(page, 'Persona', null);
   await review.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.getByLabel('Chat title')).toHaveValue('Imported Observatory');
-  await expect(page.getByRole('combobox', { name: 'Character', exact: true }).getByText('Moon', { exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Persona', exact: true })).toHaveText('None selected');
+  await expect(page.getByRole('button', { name: 'Character', exact: true }).getByText('Moon', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Persona', exact: true })).toHaveText('None selected');
   await expect(page.getByRole('combobox', { name: 'Lorebook' })).toContainText('Moon');
   await expect(page.getByLabel('Chat JSONL file')).toHaveCount(0);
   await navigateWorkspace(page, 'Story');
@@ -330,7 +325,7 @@ test('libraries, name substitution, greetings, prompt restoration and reviewed J
 
 
 test('UI controls, prompt collapse and drop position, model completion, and repeated chat deletion', async ({ page }) => {
-  await createOwner(page);
+  await openWorkspace(page);
   await createTowerConnection(page);
   await expect(page.getByRole('combobox', { name: 'Current chat', exact: true })).toHaveCount(0);
   await expect(page.locator('.topbar .tabs button')).toHaveText(['Story', 'Libraries', 'Settings']);
@@ -349,7 +344,7 @@ test('UI controls, prompt collapse and drop position, model completion, and repe
   const model = page.getByRole('button', { name: 'Model identifier', exact: true });
   await model.click();
   const picker = page.getByRole('dialog', { name: 'Select model', exact: true });
-  await picker.getByRole('textbox').fill('roleplay');
+  await picker.getByRole('searchbox').fill('roleplay');
   await expect(picker.locator('[data-model]')).toHaveCount(1);
   await picker.getByRole('button', { name: 'synthetic-roleplay', exact: true }).click();
   await expect(model).toHaveText('synthetic-roleplay');

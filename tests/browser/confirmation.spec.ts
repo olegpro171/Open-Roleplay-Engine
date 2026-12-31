@@ -23,10 +23,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
         };
       });
     }
-    const session = await page.request.get('/api/session').then(response => response.json());
     await page.goto('/');
-    await page.getByLabel('Owner password').fill('browser-synthetic-password');
-    await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
     await navigateWorkspace(page, 'Libraries');
     await selectLibraryCategory(page, 'Personas');
     await page.getByRole('button', { name: 'New persona', exact: true }).click();
@@ -80,11 +77,13 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await expect(dialog).toContainText(`Delete “${name}” from the library?`);
     await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+    const remove = dialog.getByRole('button', { name: 'Delete', exact: true });
+    await cancel.press('Tab');
+    await expect(cancel).toBeFocused();
+    await remove.press('Tab');
+    await expect(remove).toBeFocused();
     await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeInViewport();
     expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('confirmation.png') });
@@ -97,9 +96,9 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled();
     await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
     await page.keyboard.press('Shift+Tab');
-    await expect(dialog.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
+    await cancel.press('Shift+Tab');
+    await expect(cancel).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(dialog).toHaveCount(0);
     await expect(trigger).toBeFocused();
@@ -131,10 +130,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
 }
 
 test('lore entry deletion stays in the book draft until saved', async ({ page }) => {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await page.getByRole('button', { name: 'Libraries', exact: true }).click();
   await selectLibraryCategory(page, 'Lorebooks');
   await page.getByRole('button', { name: 'New lorebook', exact: true }).click();

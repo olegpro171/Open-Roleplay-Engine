@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const directories: string[] = [];
+const knowledgeInputs = ['CONCEPTS.md', 'docs/COMPATIBILITY.md', 'docs/CONTEXT.md', 'docs/DATA.md', 'docs/guide/example.md'];
 afterEach(() => { for (const directory of directories.splice(0)) { chmodSync(directory, 0o700); rmSync(directory, { recursive: true, force: true }); } });
 function fixture(developmentLauncher = false, runtime = `node-v24.19.0-${process.platform}-${process.arch}`) {
   const root = mkdtempSync(join(tmpdir(), 'ORE bootstrap-история-')); directories.push(root);
@@ -12,9 +13,10 @@ function fixture(developmentLauncher = false, runtime = `node-v24.19.0-${process
   mkdirSync(source); mkdirSync(home); mkdirSync(bin);
   cpSync(resolve('ORE-source-launcher.sh'), join(source, 'ORE-source-launcher.sh'));
   cpSync(resolve('scripts/release'), join(source, 'scripts/release'), { recursive: true });
-  for (const directory of ['src', 'public', 'migrations', 'docs']) mkdirSync(join(source, directory));
+  for (const directory of ['src', 'public', 'migrations', 'docs/guide']) mkdirSync(join(source, directory), { recursive: true });
   cpSync(resolve('tests/support/starter-chat-storage.ts'), join(source, 'tests/support/starter-chat-storage.ts'));
   for (const file of ['package.json', 'package-lock.json', 'tsconfig.json', 'tsconfig.server.json', 'vite.config.ts', 'vitest.config.ts', 'playwright.config.ts', 'index.html', 'LICENSE', 'docs/RELEASES.md']) writeFileSync(join(source, file), '{}');
+  for (const file of knowledgeInputs) writeFileSync(join(source, file), 'Synthetic topic');
   const git = (args: string[]) => execFileSync('git', ['-C', source, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git(['init', '-b', 'main']); git(['add', '.']); git(['-c', 'user.name=Synthetic', '-c', 'user.email=synthetic@example.invalid', 'commit', '-m', 'Synthetic release fixture']);
   writeFileSync(join(home, 'current'), 'previous-app\nprevious-runtime\n');
@@ -35,7 +37,12 @@ function controlledBuild(f: ReturnType<typeof fixture>, buildStatus = 0) {
   mkdirSync(join(runtime, 'bin'), { recursive: true });
   mkdirSync(join(runtime, 'lib/node_modules/npm/bin'), { recursive: true });
   writeFileSync(join(runtime, 'bin/node'), `#!/bin/bash\nif [ "$1" = --version ]; then echo v24.19.0; else exec '${process.execPath.replaceAll("'", "'\\''")}' "$@"; fi\n`, { mode: 0o755 });
-  writeFileSync(join(runtime, 'lib/node_modules/npm/bin/npm-cli.js'), `process.exit(process.argv.includes('build') ? ${buildStatus} : 0);`);
+  writeFileSync(join(runtime, 'lib/node_modules/npm/bin/npm-cli.js'), `
+    if (process.argv.includes('build')) {
+      for (const file of ${JSON.stringify(knowledgeInputs)}) require('node:fs').accessSync(file);
+      process.exit(${buildStatus});
+    }
+  `);
   writeFileSync(join(f.source, 'scripts/release/native-smoke.mjs'), '');
   writeFileSync(join(f.source, 'scripts/release/installed-entries/start.command.in'), 'exec /bin/bash "$2/ore-development/start.command"\n');
   // Only build/activation are synthetic; the builder's EXIT trap and development
@@ -149,12 +156,34 @@ esac
     expect(readFileSync(join(f.home, 'data/sentinel'), 'utf8')).toBe('saved user data');
     expect(readFileSync(join(f.home, 'languages/sentinel'), 'utf8')).toBe('saved language pack');
   });
-  it('leaves a legacy running development snapshot in place', () => {
+  it('rebuilds the local tree with desktop bridges still running for multiple databases', () => {
+    const f = fixture(true);
+    controlledBuild(f);
+    writeFileSync(join(f.home, 'start.command'), '#!/bin/bash\nexit 99\n');
+    const home = realpathSync(f.home);
+    const node = `${home}/runtime/${f.runtime}/bin/node`;
+    writeFileSync(join(f.bin, 'ps'), `#!/bin/bash
+cat <<'PROCESSES'
+  ${node} ${home}/data/roleplay.sqlite.operator/ore.mjs
+${node} /other folder/Архив #2.db.operator/ore.mjs
+PROCESSES
+`, { mode: 0o755 });
+    const result = spawnSync(join(f.source, 'ORE-source-launcher.sh'), {
+      encoding: 'utf8', timeout: 15000,
+      env: { ...process.env, ORE_SKIP_UPDATE: '0', PATH: `${f.bin}:/usr/bin:/bin:/usr/sbin:/sbin` },
+    });
+    const logs = join(f.home, 'logs');
+    const report = readdirSync(logs).find(name => name.startsWith('source-build.'));
+    expect(result.status, result.stdout + result.stderr + (report ? readFileSync(join(logs, report), 'utf8') : '')).toBe(0);
+    expect(readFileSync(join(f.home, 'started'), 'utf8')).toBe('started');
+  }, 20_000);
+  it('leaves a legacy running development snapshot in place even alongside a bridge', () => {
     const f = fixture(true);
     writeFileSync(join(f.home, 'start.command'), '#!/bin/bash\nexit 99\n');
     const home = realpathSync(f.home);
     const command = `${home}/runtime/${f.runtime}/bin/node ${home}/app/dev-example/scripts/release/portable-launch.mjs`;
-    writeFileSync(join(f.bin, 'ps'), `#!/bin/bash\nprintf '%s\\n' '${command}'\n`, { mode: 0o755 });
+    const bridge = `${home}/runtime/${f.runtime}/bin/node /data/story.sqlite.operator/ore.mjs`;
+    writeFileSync(join(f.bin, 'ps'), `#!/bin/bash\nprintf '%s\\n' '${bridge}' '${command}' '${bridge}'\n`, { mode: 0o755 });
     const result = f.run(['--local-development', f.home]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Stop the running development session before rebuilding.');

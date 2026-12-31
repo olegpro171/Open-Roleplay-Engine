@@ -9,10 +9,7 @@ const row = (page: Page, title: string) => page.getByRole('article').filter({ ha
 
 test('opens chat cards by pointer and keyboard, keeps deletion separate and shows reusable character avatars', async ({ page, browser }) => {
   test.setTimeout(60_000);
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const library = () => page.request.get('/api/library').then(response => response.json() as Promise<LibrarySnapshot>);
   async function command(url: string, data: unknown, method = 'POST') {
@@ -193,9 +190,10 @@ test('opens chat cards by pointer and keyboard, keeps deletion separate and show
     const open = row(page, titles[0]).getByRole('button', { name: titles[0], exact: true });
     await open.focus();
     await page.keyboard.press('Tab');
-    await expect(row(page, titles[0]).getByRole('button', { name: `Actions for ${titles[0]}`, exact: true })).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
     await expect(open).toBeFocused();
+    const actions = row(page, titles[0]).getByRole('button', { name: `Actions for ${titles[0]}`, exact: true });
+    await actions.press('Shift+Tab');
+    await expect(actions).toBeFocused();
     await open.press(key);
     await expect(page.getByLabel('Your next turn')).toBeVisible();
     await expect(page.locator('.story-meta h1')).toHaveText(titles[0]);

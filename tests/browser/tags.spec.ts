@@ -5,10 +5,8 @@ import { test, expect, type Page } from '@playwright/test';
 import type { LibrarySnapshot } from '../../src/shared/library';
 
 async function login(page: Page) {
-  const session = await page.request.get('/api/session').then(response => response.json());
   await page.request.post('/__test/mode', { data: { mode: 'normal' } });
-  await page.goto('/'); await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
+  await page.goto('/');
   await navigateWorkspace(page, 'Libraries');
   await selectLibraryCategory(page, 'Characters');
 }
@@ -295,7 +293,12 @@ test('requires a fresh review after library changes and allows existing tags whe
   const stale = page.getByRole('dialog', { name: 'Warning', exact: true });
   await expect(stale).toContainText('Cancel and select the card again');
   await stale.getByRole('button', { name: 'Dismiss' }).click();
-  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  const importButton = page.getByRole('button', { name: 'Import', exact: true });
+  await expect(importButton).toBeDisabled();
+  await expect(importButton).toHaveAccessibleDescription(/Cancel and select the card again/);
+  await page.getByRole('radio', { name: 'Skip tags', exact: true }).check();
+  await expect(importButton).toBeDisabled();
+  await expect(page.locator('.character-import-review').getByRole('status')).toContainText('Cancel and select the card again');
   const changed = await library(page);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await library(page)).revision).toBe(changed.revision);
@@ -481,7 +484,7 @@ test('keeps tag tools optional, dismisses the picker, and retains visible remova
     await openFilters(page);
     await expect(page.getByRole('button', { name: /^Tags/ })).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(filters(page).getByRole('searchbox')).toBeFocused();
+    await expect(page.getByRole('button', { name: /^Tags/ })).toBeFocused();
     await filters(page).getByRole('searchbox').fill('quiet-ui');
     await filters(page).getByRole('checkbox', { name: /quiet-ui-tag/ }).check();
     await expect(row(page, 'Quiet untagged card')).toHaveCount(0);

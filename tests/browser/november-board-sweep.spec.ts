@@ -1,3 +1,4 @@
+import { phoneUrl } from './phone-access';
 import { navigateWorkspace } from './workspace-navigation';
 import { selectLibraryCategory } from './library-card-helpers';
 import { expect, type Page } from '@playwright/test';
@@ -8,21 +9,22 @@ import { defaultContextPreset } from '../../src/shared/context';
 import { defaultPrompt, type LibrarySnapshot } from '../../src/shared/library';
 import { openChatTool, openNewChatSettings, openChatCreation, addChatModel } from './chat-tools';
 
+test.use({ ignoreHTTPSErrors: true });
 const password = 'synthetic-password-ноябрь';
 async function register(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Owner password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Create owner account', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
 }
 
 for (const theme of ['dark', 'light', 'midnight-black'] as const) {
   test(`password visibility preserves authentication and fits in ${theme}`, async ({ page, browserApp }, testInfo) => {
     await page.goto('/');
-    const input = page.getByLabel('Owner password', { exact: true });
+    await navigateWorkspace(page, 'Settings');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    const input = page.getByLabel(/^(New|Owner) password$/).and(page.locator('input'));
     const show = page.getByRole('button', { name: 'Show password', exact: true });
     let submissions = 0;
-    page.on('request', request => { if (/\/api\/(setup|login)$/.test(request.url())) submissions++; });
+    page.on('request', request => { if (request.url().endsWith('/api/application/password')) submissions++; });
     await expect(input).toHaveAttribute('type', 'password');
     await expect(input).toHaveAttribute('autocomplete', 'new-password');
     await expect(input).toHaveAttribute('minlength', '8');
@@ -36,13 +38,14 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await expect(input).toHaveValue(password);
     await expect(input).toHaveAttribute('type', 'password');
     expect(submissions).toBe(0);
+    await page.getByLabel('Confirm password').fill(password);
     await input.press('Enter');
-    await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible();
     expect(submissions).toBe(1);
     const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
     expect((await page.request.put('/api/application/appearance', { headers: { Origin: browserApp.url }, data: { revision: appearance.revision, settings: { ...appearance.settings, theme } } })).ok()).toBe(true);
-    await navigateWorkspace(page, 'Settings');
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.context().clearCookies();
+    await page.goto(await phoneUrl(browserApp.url));
     await expect(input).toHaveAttribute('type', 'password');
     await expect(input).toHaveAttribute('autocomplete', 'current-password');
     await expect(input).toHaveValue('');
@@ -130,27 +133,24 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
         const stop = status.getByRole('button', { name: 'Stop', exact: true });
         await expect(stop).toBeEnabled();
         expect((await stop.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-        const notice = await status.boundingBox(), scrollArea = await transcript.boundingBox();
-        if (!notice || !scrollArea) throw new Error('Missing preparation notice or transcript');
-        expect(notice.y).toBeGreaterThan(scrollArea.y);
-        expect(notice.y + notice.height).toBeLessThan(scrollArea.y + scrollArea.height / 2);
-        expect(await status.evaluate(element => {
-          const transcript = element.closest('.transcript-frame')?.querySelector('.transcript');
-          if (!transcript) throw new Error('Missing transcript beside preparation notice');
-          element.style.display = 'none';
-          const { x, y, width, height } = transcript.getBoundingClientRect();
-          element.style.removeProperty('display');
-          return { x, y, width, height };
-        })).toEqual(scrollArea);
+        const notice = await status.boundingBox(), composer = await page.locator('.composer-surface').boundingBox();
+        if (!notice || !composer) throw new Error('Missing preparation notice or composer');
+        expect(notice.x).toBeCloseTo(composer.x);
+        expect(notice.width).toBeCloseTo(composer.width);
+        expect(composer.y - (notice.y + notice.height)).toBeGreaterThanOrEqual(0);
+        expect(composer.y - (notice.y + notice.height)).toBeLessThan(24);
         expect(await status.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
         await transcript.evaluate(element => { element.scrollTop = 0; });
         await expect(latest).toBeVisible();
+        const jump = await latest.boundingBox();
+        expect(jump && jump.y + jump.height <= notice.y).toBe(true);
         expect(await status.boundingBox()).toEqual(notice);
         await latest.click();
         await expect(latest).toHaveCount(0);
         const lastReply = transcript.locator('.part.assistant').last();
         await expect(lastReply).toBeInViewport();
-        expect((await lastReply.boundingBox())?.y).toBeGreaterThan(notice.y + notice.height);
+        const reply = await lastReply.boundingBox();
+        expect(reply && reply.y + reply.height <= notice.y).toBe(true);
         await page.screenshot({ path: testInfo.outputPath(`${theme}-${width}-preparation-notice.png`) });
         const trigger = page.getByRole('button', { name: /Chat details$/ });
         if (await trigger.isVisible() && await trigger.getAttribute('aria-expanded') === 'false') await trigger.click();
@@ -178,8 +178,13 @@ test('shows the empty example dialogue directly after Scenario on the Character 
   await page.getByRole('button', { name: 'New character', exact: true }).click();
   const profile = page.getByRole('tabpanel', { name: 'Profile', exact: true });
   const example = profile.getByRole('textbox', { name: 'Example dialogue', exact: true });
-  await profile.getByRole('textbox', { name: 'Scenario', exact: true }).press('Tab');
-  await expect(example).toBeFocused();
+  const scenario = profile.getByRole('textbox', { name: 'Scenario', exact: true });
+  await scenario.press('Tab');
+  await expect(scenario).toBeFocused();
+  const top = (await example.boundingBox())!.y;
+  const preceding = (await scenario.boundingBox())!;
+  expect(top).toBeGreaterThanOrEqual(preceding.y + preceding.height);
+  await example.focus();
   await expect(example).toHaveValue('');
   await expect(example).toHaveAttribute('placeholder', '<START>\n{{user}}: \n{{char}}:');
   await expect(example).toHaveAccessibleDescription('Show how the character sounds in a short exchange. Start each new example with <START>. ≈ 0 tok.');
@@ -217,20 +222,22 @@ test('Character and Persona choices follow each Library sort in new and existing
   }
   await selectLibraryCategory(page, 'Chats');
   await openChatCreation(page);
-  const check = async () => {
-    for (const [label, names] of [['Character', ['None selected', 'Zulu', 'Alpha']], ['Persona', ['None selected', 'Alpha', 'Zulu']]] as const) {
-      await page.getByRole('combobox', { name: label, exact: true }).click();
-      const options = page.getByRole('listbox').getByRole('option');
+  const check = async (newChat: boolean) => {
+    for (const [label, names] of [['Character', ['Zulu', 'Alpha']], ['Persona', ['Alpha', 'Zulu']]] as const) {
+      await page.getByRole('button', { name: label, exact: true }).click();
+      const picker = page.getByRole('dialog', { name: `Select ${label.toLowerCase()}`, exact: true });
+      await expect(picker.getByRole('button', { name: newChat && label === 'Character' ? 'Clear selection' : `No ${label.toLowerCase()}`, exact: true })).toBeVisible();
+      const options = picker.getByRole('region', { name: 'Search results' }).getByRole('button');
       await expect(options).toHaveCount(names.length);
       for (const [index, name] of names.entries()) await expect(options.nth(index)).toHaveAccessibleName(name);
-      await page.getByRole('option', { name: 'Alpha', exact: true }).click();
+      await picker.getByRole('button', { name: 'Alpha', exact: true }).click();
     }
   };
-  await check();
+  await check(true);
   await page.getByRole('button', { name: 'Start chat', exact: true }).click();
   await openNewChatSettings(page);
   await expect(page.getByRole('region', { name: 'Chat settings', exact: true })).toBeVisible();
-  await check();
+  await check(false);
 });
 
 test('reuses the file drop box and fits the Russian editing controls across themes', async ({ page, browserApp }, testInfo) => {

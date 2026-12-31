@@ -18,10 +18,7 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
     await page.addInitScript(userAgent => Object.defineProperty(navigator, 'userAgent', { get: () => userAgent }),
       devices['iPhone 13'].userAgent);
   }
-  const session = await request.get('/api/session').then(response => response.json());
   await page.goto('/');
-  await page.getByLabel('Owner password').fill('browser-synthetic-password');
-  await page.getByRole('button', { name: session.setupRequired ? 'Create owner account' : 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace', exact: true })).toBeVisible();
   const command = async (url: string, data: unknown) => {
     const response = await page.request.post(url, { headers: { Origin: 'http://127.0.0.1:4173' }, data });
@@ -177,7 +174,8 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
   const replyBottom = await reply.boundingBox();
   if (!selectorBox || !replyBottom) throw new Error('Missing turn footer');
   expect(selectorBox.y).toBeGreaterThanOrEqual(replyBottom.y + replyBottom.height);
-  for (const name of ['Edit input', 'Edit response', 'Regenerate…', 'Pin', 'More turn actions']) {
+  const compact = width <= 390;
+  for (const name of ['Edit input', 'Edit response', 'Regenerate…', ...(compact ? [] : ['Pin']), 'More turn actions']) {
     const action = controls.getByRole('button', { name, exact: true });
     await expect(action).toBeEnabled();
     const box = await action.boundingBox();
@@ -186,14 +184,13 @@ for (const theme of themeSchema.options) for (const width of (theme === 'dark' ?
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
-    if (width >= 1280) {
-      expect(Math.abs(box.y + box.height / 2 - selectorBox.y - selectorBox.height / 2)).toBeLessThan(2);
-    }
+    expect(Math.abs(box.y + box.height / 2 - selectorBox.y - selectorBox.height / 2)).toBeLessThan(2);
   }
   await expect(turn.locator('.turn-heading button, .part-heading button')).toHaveCount(0);
   await page.screenshot({ path: `test-results/turn-controls-${theme}-${width}.png`, fullPage: true });
   await openMenu();
-  await expect(menu.getByRole('menuitem')).toHaveText(['Reasoning', 'Branch', 'Delete turn']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Reasoning', ...(compact ? ['Pin'] : []), 'Branch', 'Add response variant',
+    'Attach picture to input', 'Attach picture to response', 'Delete turn']);
   const menuBox = await menu.boundingBox();
   if (!menuBox) throw new Error('Missing turn menu');
   expect(menuBox.x).toBeGreaterThanOrEqual(0);

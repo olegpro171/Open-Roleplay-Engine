@@ -87,8 +87,7 @@ async function rejectedStart(message: RegExp, extra: NodeJS.ProcessEnv = {}) {
 try {
   child = await launch();
   const html = await fetch(origin).then(response => response.text()); assert.match(html, /<title>ORE<\/title>/);
-  const session = await request<{ setupRequired: boolean }>('/api/session');
-  await request(session.setupRequired ? '/api/setup' : '/api/login', 'POST', { password: process.env.ORE_ACCEPTANCE_PASSWORD ?? 'synthetic-portable-password' });
+  await request('/api/session', 'POST', {});
   const about = await request<{ kind: string; node: string; commit: string }>('/api/about'); assert.equal(about.node, '24.19.0'); assert(about.commit.length === 40);
   const libraries = () => request<LibrarySnapshot>('/api/library');
   async function save(kind: string, data: unknown) { return request<{ id: string }>('/api/library', 'POST', { revision: (await libraries()).revision, kind, data, ...(kind === 'connections' ? { apiKey: 'synthetic-portable-secret' } : {}) }); }
