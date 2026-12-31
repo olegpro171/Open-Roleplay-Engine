@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { navigateWorkspace } from './workspace-navigation';
 import { dismissWarning } from './warning-dialog';
-import { confirmLeaveEditor, openLibraryActions, libraryImportInput, selectLibraryCategory } from './library-card-helpers';
+import { confirmLeaveEditor, openLibraryActions, libraryImportInput, libraryGutter, selectLibraryCategory } from './library-card-helpers';
 import { chooseParticipant, openChatTool, revealRequestJson, openNewChatSettings, openChatCreation, chooseNewChatCharacter } from './chat-tools';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import type { ChatSnapshot, RequestPreview } from '../../src/shared/contracts';
@@ -681,7 +681,8 @@ test('keeps the entry navigator readable and independent of the writing area', a
       const appearance = appearanceStatusSchema.parse(await page.request.get('/api/application/appearance').then(response => response.json()));
       await command(page, '/api/application/appearance', { revision: appearance.revision, settings: { ...appearance.settings, theme } }, 'PUT');
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      for (const width of [1440, 801, 800, 776, 775, 477, 476, 390, 320]) {
+      const gutter = await libraryGutter(page);
+      for (const width of [1440, 801, 800, 776 + gutter, 775 + gutter, 477 + gutter, 476 + gutter, 390, 320]) {
         await page.setViewportSize({ width, height: 844 });
         await search.fill('');
         await search.scrollIntoViewIfNeeded();
@@ -692,7 +693,7 @@ test('keeps the entry navigator readable and independent of the writing area', a
         expect(initial.scrollHeight).toBeGreaterThan(initial.clientHeight);
         const entryBox = await editor.boundingBox();
         expect(initial.box.width).toBeGreaterThan(220);
-        if ([1440, 800, 776].includes(width)) expect(initial.box.right).toBeLessThan(entryBox!.x);
+        if ([1440, 800, 776 + gutter].includes(width)) expect(initial.box.right).toBeLessThan(entryBox!.x);
         else expect(initial.box.bottom).toBeLessThan(entryBox!.y);
         await list.getByRole('button', { name: /^Scroll record 49 / }).click();
         expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);

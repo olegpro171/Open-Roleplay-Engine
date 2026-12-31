@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { selectLibraryCategory } from './library-card-helpers';
+import { libraryGutter, selectLibraryCategory } from './library-card-helpers';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
@@ -191,7 +191,8 @@ test('block layout follows the editor pane and editable names follow the form ty
   const firstBlock = page.getByRole('region', { name: 'Prompt block 1', exact: true });
   const blockName = firstBlock.getByRole('textbox', { name: 'Block name', exact: true });
 
-  for (const [width, compact] of [[390, true], [696, true], [697, false], [800, false], [801, true], [1014, true], [1015, false]] as const) {
+  const gutter = await libraryGutter(page);
+  for (const [width, compact] of [[390, true], [696 + gutter, true], [697 + gutter, false], [800, false], [801, true], [1014 + gutter, true], [1015 + gutter, false]] as const) {
     await page.setViewportSize({ width, height: 900 });
     const expand = firstBlock.getByRole('button', { name: /\bExpand block 1$/ });
     await expect(expand, `Block controls at ${width}px`).toHaveAccessibleName(compact ? 'Pre-history instructions Expand block 1' : 'Expand block 1');

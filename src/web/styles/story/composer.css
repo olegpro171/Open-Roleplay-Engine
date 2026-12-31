@@ -1,5 +1,6 @@
 .conversation,.chat-column-preview { --transcript-side-padding: 42px; }
 .conversation {
+  container-type: inline-size;
   --story-side-gutter: max(0px, calc((100vw - var(--workspace-max-width)) / 2));
   --story-scrollbar-clearance: max(0px, calc(20px - var(--story-side-gutter)));
   --transcript-end-padding: 20px;

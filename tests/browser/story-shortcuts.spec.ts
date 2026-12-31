@@ -371,7 +371,7 @@ test('Linux Story hints stay aligned in every theme on desktop and compact layou
   await f.write('/api/__test/transcripts/' + f.chatId, { revision: (await f.state()).revision, turns }, 'PUT');
   for (const theme of ['dark', 'light', 'midnight-black', 'porcelain'] as const) {
     await f.setTheme(theme);
-    for (const width of [1280, 390]) {
+    for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       const latest = page.getByRole('article', { name: 'Turn 2', exact: true });
       const edit = latest.getByRole('button', { name: 'Edit response' });
@@ -387,7 +387,7 @@ test('Linux Story hints stay aligned in every theme on desktop and compact layou
       expect(await edit.boundingBox()).toEqual(bounds);
       expect(await hint(page.getByRole('article', { name: 'Turn 1', exact: true }).getByRole('button', { name: 'Edit response' }))).toBe('');
       await latest.locator('.turn-controls').screenshot({ path: info.outputPath(theme + '-' + width + '-turn.png') });
-      if (width === 390) {
+      if (width <= 390) {
         await page.keyboard.up('Alt');
         await page.getByRole('button', { name: /Chat details$/ }).click();
         await page.keyboard.down('Alt');
@@ -395,7 +395,7 @@ test('Linux Story hints stay aligned in every theme on desktop and compact layou
       const sidebar = page.locator('.chat-page-actions');
       expect(await hint(sidebar.getByRole('button', { name: 'Chat settings' }))).toContain('S');
       await sidebar.screenshot({ path: info.outputPath(theme + '-' + width + '-chat.png') });
-      if (width === 390) await page.keyboard.press('Escape');
+      if (width <= 390) await page.keyboard.press('Escape');
       await page.keyboard.up('Alt');
       expect(await hint(edit)).toBe('');
     }
@@ -443,7 +443,7 @@ test('two-digit version counts keep turn actions on one line as pinning and labe
   const version = turn.getByRole('textbox', { name: 'Response version', exact: true });
   const more = turn.getByRole('button', { name: 'More turn actions' });
   await expect(version).toHaveValue('10');
-  for (const width of [320, 390, 461, 475, 600, 610, 615, 620, 625, 735, 745, 755, 800]) {
+  for (const width of [320, 325, 326, 330, 340, 341, 390, 461, 475, 600, 610, 615, 620, 625, 735, 745, 755, 800]) {
     await page.setViewportSize({ width, height: 760 });
     await expect.poll(async () => {
       const [number, menu] = await Promise.all([version.boundingBox(), more.boundingBox()]);

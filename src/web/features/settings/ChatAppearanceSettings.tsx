@@ -125,7 +125,7 @@ export function ChatAppearanceSettings({ autosave, update, feedbackField }: Appe
         </div>
         {feedbackField === 'chatColumnWidth' && feedback}
         <div className="chat-column-preview" style={{ '--preview-column-width': `${draft.chatColumnWidth}px` } as CSSProperties}>
-          <ChatTextPreview {...draft} readingSample />
+          <div className="chat-sample-column"><ChatTextPreview {...draft} readingSample /></div>
         </div>
       </div>
       <div className="settings-row">

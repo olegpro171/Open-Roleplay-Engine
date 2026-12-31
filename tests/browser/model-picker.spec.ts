@@ -1,5 +1,5 @@
 import { navigateWorkspace } from './workspace-navigation';
-import { selectLibraryCategory } from './library-card-helpers';
+import { libraryGutter, selectLibraryCategory } from './library-card-helpers';
 import { expect, type Page } from '@playwright/test';
 import { test } from './isolated-app';
 import { appearanceStatusSchema, themeSchema } from '../../src/shared/appearance';
@@ -714,7 +714,8 @@ for (const language of ['en', 'ru']) {
       });
       expect(saved.ok()).toBe(true);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      for (const width of [1280, 1160, 1148, 801, 800, 390, 320]) {
+      const gutter = await libraryGutter(page);
+      for (const width of [1280, 1160 + gutter, 1148 + gutter, 801, 800, 390, 320]) {
         await page.setViewportSize({ width, height: 844 });
         for (const control of [trigger, window, reserve, apply]) {
           const bounds = await control.boundingBox();
@@ -737,7 +738,7 @@ for (const language of ['en', 'ru']) {
           };
         })));
         expect(pairs[0].left).toBe(pairs[1].left);
-        if (width >= 1160) {
+        if (width >= 1160 + gutter) {
           expect(Math.min(...pairs.map(pair => pair.gap))).toBeLessThanOrEqual(16);
         } else {
           for (const pair of pairs) expect(Math.abs(pair.rightInset)).toBeLessThan(1);

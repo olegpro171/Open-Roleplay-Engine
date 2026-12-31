@@ -523,6 +523,15 @@ test('selects adjacent and separated hits in the same small area on a long branc
   await page.keyboard.press('Escape');
   await expect(secondRange).toBeFocused();
   await choices.getByRole('button', { name: /^Turns 1–/ }).click();
+  // A narrower map groups more matches per bin and can add another level.
+  const ranges = choices.getByRole('button', { name: /^Turns / });
+  for (const label of await ranges.allInnerTexts()) {
+    const [start, end] = label.split('–').map(Number);
+    if (start <= 4 && end >= 4) {
+      await choices.getByRole('button', { name: 'Turns ' + label, exact: true }).click();
+      break;
+    }
+  }
   await choices.getByRole('button', { name: 'Turn 4', exact: true }).click();
   await expect(dialog.locator('li[aria-current="true"]')).toContainText('At the quay 4');
   expect(await page.request.get('/__test/requests').then(response => response.json())).toEqual([]);

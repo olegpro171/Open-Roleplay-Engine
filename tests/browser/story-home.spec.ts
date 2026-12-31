@@ -431,6 +431,8 @@ test('edits selected cards from New chat and returns there after saving and reco
   const [priorPersona] = before.personas;
   if (!priorCharacter || !priorPersona) throw new Error('Missing selected records');
 
+  // Compare the shared card styles above the Library-only portrait shrink threshold.
+  await page.setViewportSize({ width: 420, height: 844 });
   const renderedStyle = (card: Locator) => card.evaluate(element => {
     const body = element.querySelector('.library-card-body');
     const title = element.querySelector('.library-card-title');
@@ -468,6 +470,7 @@ test('edits selected cards from New chat and returns there after saving and reco
     const sharedStyle = category === 'Personas' ? participantCardStyle : libraryStyle;
     await expect.poll(() => renderedStyle(preview), { message: `${category} preview uses Library card styling` }).toMatchObject(sharedStyle);
   }
+  await page.setViewportSize({ width: 390, height: 844 });
 
   await character.getByRole('article').click({ position: { x: 30, y: 80 } });
   await expect(name).toHaveValue('Forest guide');

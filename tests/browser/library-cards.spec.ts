@@ -4,7 +4,7 @@ import { themeSchema } from '../../src/shared/appearance';
 import type { LibrarySnapshot, PromptPreset } from '../../src/shared/library';
 import { newLorebook, newLoreEntry } from '../../src/shared/lorebook';
 import { test } from './appearance-test';
-import { openLibraryActions, selectLibraryCategory } from './library-card-helpers';
+import { openLibraryActions, libraryGutter, selectLibraryCategory } from './library-card-helpers';
 
 async function login(page: Page) {
   await page.goto('/');
@@ -82,7 +82,8 @@ test('prompt editor estimates draft blocks and the Library card counts enabled t
   await firstExpand.click();
   const blockText = first.getByRole('textbox', { name: 'Block text', exact: true });
   await expect(blockText).toHaveAccessibleDescription('≈ 3 tok.');
-  for (const width of [1014, 1015, 1101, 1440]) {
+  const gutter = await libraryGutter(page);
+  for (const width of [1014 + gutter, 1015 + gutter, 1101, 1440]) {
     await page.setViewportSize({ width, height: 860 });
     const name = first.getByRole('textbox', { name: 'Block name', exact: true });
     await name.fill('The night of the storm — At the top of the tower');
@@ -110,7 +111,7 @@ test('prompt editor estimates draft blocks and the Library card counts enabled t
   const longExpand = longBlock.getByRole('button', { name: /Expand block 4$/ });
   for (const theme of themeSchema.options) {
     await setAppearance({ theme });
-    const widths = theme === 'dark' ? [1280, 1015, 1014, 390, 320] : [1280, 390, 320];
+    const widths = theme === 'dark' ? [1280, 1015 + gutter, 1014 + gutter, 390, 320] : [1280, 390, 320];
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       await firstExpand.scrollIntoViewIfNeeded();
@@ -120,7 +121,7 @@ test('prompt editor estimates draft blocks and the Library card counts enabled t
       const estimate = first.getByText('≈ 11 tok.', { exact: true }).filter({ visible: true });
       const longEstimate = longBlock.getByText('≈ 1,200 tok.', { exact: true }).filter({ visible: true });
       await expect(estimate).toHaveCount(1);
-      const wide = width >= 1015;
+      const wide = width >= 1015 + gutter;
       const name = wide ? first.getByRole('textbox', { name: 'Block name', exact: true }) : first.getByText('Greeting', { exact: true });
       const longTitle = wide ? longBlock.getByRole('textbox', { name: 'Block name', exact: true }) : longBlock.getByText(longName, { exact: true });
       const nameBounds = await name.boundingBox();
