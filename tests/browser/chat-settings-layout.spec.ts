@@ -102,11 +102,18 @@ test('Chat settings keeps the saved input preview in Chat Details while editing 
   await expect(usage).toContainText(`${targetShare} of input target (${savedTarget})`);
   await expect(peek.getByRole('region', { name: 'Assembled prompt', exact: true })).toBeVisible();
   await expect(peek.locator('.prompt-message.draft')).toHaveCount(0);
-  for (const width of [580, 560]) {
+  // Both scrollbar gutters reduce the space available to the summary. Keep the
+  // original viewports and exercise both sides of the 504px two-column minimum.
+  const inputSummary = peek.locator('.peek-input-summary');
+  await page.setViewportSize({ width: 580, height: 900 });
+  const inset = await inputSummary.evaluate(node => innerWidth - node.clientWidth);
+  for (const width of [580, 560, inset + 503, inset + 504]) {
     await page.setViewportSize({ width, height: 900 });
+    const available = await inputSummary.evaluate(node => node.clientWidth);
+    expect(available).toBe(width - inset);
     const usageBox = (await usage.boundingBox())!;
     const breakdownBox = (await breakdown.boundingBox())!;
-    if (width === 560) {
+    if (available < 504) {
       expect(breakdownBox.y).toBeGreaterThan(usageBox.y + usageBox.height);
       expect(breakdownBox.x).toBeCloseTo(usageBox.x);
     } else {
