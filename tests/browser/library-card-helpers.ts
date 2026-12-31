@@ -1,5 +1,14 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+/** The scroll owner changes at 800px, but both reserve the native gutter. */
+export async function libraryGutter(page: Page) {
+  return page.locator('.library-panel').evaluate(panel => {
+    const layout = panel.closest('main')!;
+    return layout.getBoundingClientRect().width - layout.clientWidth
+      + panel.getBoundingClientRect().width - panel.clientWidth;
+  });
+}
+
 export function libraryImportInput(page: Page, label: string): Locator {
   return page.locator('input[type="file"]').and(page.getByLabel(label, { exact: true }));
 }

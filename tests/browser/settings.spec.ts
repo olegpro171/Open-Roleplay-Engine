@@ -125,7 +125,10 @@ for (const width of [1440, 801, 800, 390, 320]) {
     const contentBox = await content.boundingBox();
     if (!libraryContent || !sidebarBox || !contentBox) throw new Error('Missing workspace bounds');
     expect(contentBox.x).toBe(libraryContent.x);
-    expect(contentBox.width).toBe(libraryContent.width);
+    // Compact Library scrolls the entire layout. Settings scrolls only its panel.
+    const settingsWidth = await content.evaluate(panel => panel.clientWidth);
+    if (width > 800) expect(contentBox.width).toBe(libraryContent.width);
+    else expect(settingsWidth).toBe(libraryContent.width);
     if (width > 800) {
       if (!librarySidebar) throw new Error('Missing desktop Library sidebar');
       expect(sidebarBox.x).toBe(librarySidebar.x);
@@ -133,7 +136,7 @@ for (const width of [1440, 801, 800, 390, 320]) {
       expect(contentBox.x).toBeGreaterThanOrEqual(sidebarBox.x + sidebarBox.width);
     } else {
       expect(sidebarBox.x).toBe(libraryContent.x);
-      expect(sidebarBox.width).toBe(libraryContent.width);
+      expect(sidebarBox.width).toBe(contentBox.width);
       expect(contentBox.y).toBeGreaterThanOrEqual(sidebarBox.y + sidebarBox.height);
     }
 

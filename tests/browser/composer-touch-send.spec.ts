@@ -94,8 +94,14 @@ for (const [theme, width] of [['light', 390], ['porcelain', 844]] as const) {
       }, { index, scrollTo });
       // Tap a line close to the top of an already-scrolled, wrapped draft.
       const offset = lines.slice(0, 25).join('\n').length + 9;
-      const tap = await geometry(offset, 30);
+      // WebKit can deliver the scroll event to the speech layer after scrollTop is set.
+      // Wait for the displayed line before measuring the actual tap coordinates.
+      await geometry(offset, 30);
+      await expect.poll(async () => Math.abs((await geometry(offset)).localY - 30)).toBeLessThan(3);
+      const tap = await geometry(offset);
+      expect(tap.localY).toBeLessThan(tap.height);
       await page.touchscreen.tap(tap.x, tap.y);
+      await expect(draft).toBeFocused();
       const before = await geometry('caret');
       expect(Math.abs(before.localY - tap.localY)).toBeLessThan(3);
       const keyboardLoss = (loss: number) => page.evaluate(loss => {

@@ -156,6 +156,12 @@ button.turn-action, .turn-actions > .action-menu-trigger {
   .turn-actions { padding-inline: 0; }
 }
 
+/* A classic scrollbar leaves less than 300px for the whole row on a 320px screen. */
+@container (max-width: 285px) {
+  .turn-controls .variant-arrow { width: 30px; }
+  .turn-controls .variant-number { width: 30px; }
+}
+
 .speech-color-label { font-size: 14px; font-weight: 550; }
 .speech-color-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-block-start: 6px; }
 .speech-color-controls button { min-height: 44px; }

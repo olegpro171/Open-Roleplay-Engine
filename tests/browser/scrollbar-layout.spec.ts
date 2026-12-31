@@ -5,7 +5,7 @@ import { setupScene } from './scene-fixture';
 import { navigateWorkspace } from './workspace-navigation';
 
 // Headless Chromium normally hides scrollbars, masking layout changes on overflow.
-test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'], args: ['--disable-features=OverlayScrollbar'] } });
 
 test('vertical overflow preserves chat actions and Library header positions', async ({ page, browserApp: { store } }) => {
   // Trigger overflow without switching to short-screen navigation.

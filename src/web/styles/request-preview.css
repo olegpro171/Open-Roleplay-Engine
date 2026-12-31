@@ -228,7 +228,7 @@
 .prompt-copy-label>span { grid-area: 1/1; }
 .prompt-copy-label>[aria-hidden="true"] { visibility: hidden; }
 :root:is([data-theme="light"],[data-theme="porcelain"]) .peek-lore>summary { color: var(--info-text); }
-.prompt-peek-dialog { height: 100dvh; }
+.prompt-peek-dialog { height: 100dvh; scrollbar-gutter: stable both-edges; }
 .peek-counting { min-height: 100%; display: grid; grid-template-rows: auto 1fr; padding-bottom: 0; }
 .peek-counting > .peek-heading { margin-bottom: 0; }
 .peek-counting > [role="status"] { align-self: center; margin: 0; text-align: center; }

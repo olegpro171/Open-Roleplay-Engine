@@ -1,18 +1,22 @@
 .composer-notices {
-  --notice-end-margin: min(var(--composer-end-inset), var(--story-scrollbar-clearance));
+  --notice-end-margin: max(0px, var(--composer-end-inset) - 16px);
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-inline-end: var(--notice-end-margin);
-  padding-inline: var(--composer-start-inset) calc(var(--composer-end-inset) - var(--notice-end-margin));
+  padding-inline-start: var(--composer-start-inset);
   padding-block: 4px;
   min-block-size: 0;
   max-block-size: 50%;
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
+}
+/* Size notices against the conversation, leaving the trailing inset for the scrollbar. */
+.composer-notices > * {
+  max-inline-size: calc(100cqi - var(--composer-start-inset) - var(--composer-end-inset));
 }
 .composer-notices:empty { display: none; }
 .inline-notice,.guidance-progress {

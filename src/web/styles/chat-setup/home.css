@@ -75,6 +75,9 @@
 }
 .story-home-chat-actions {
   flex: none;
+  /* Match the adjacent scrolling panel even with a classic scrollbar. */
+  overflow: hidden;
+  scrollbar-gutter: stable;
   justify-content: flex-end;
   padding: 4px var(--home-inset) max(18px,env(safe-area-inset-bottom));
   font-size: 14px;

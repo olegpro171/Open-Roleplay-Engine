@@ -6,17 +6,26 @@
   --column: min(var(--preview-column-width), calc(100vw - var(--preview-sidebar)));
   inline-size: calc(100cqi + 2 * var(--frame-inset));
   margin-inline: calc(-1 * var(--frame-inset));
-  overflow-x: auto;
+  overflow-x: clip;
 }
-[data-story-sidebar-hidden] .chat-column-preview { --preview-sidebar: 0px; }
+
+/* Only a hidden Story sidebar can make the sample wider than the Settings pane. */
+@media (min-width:801px) {
+  [data-story-sidebar-hidden] .chat-column-preview { --preview-sidebar: 0px; overflow-x: auto; }
+}
 
 @media (max-width:800px) {
   .chat-column-preview { --preview-sidebar: 0px; }
 }
 
-.chat-column-preview > .chat-text-preview {
+/* Reserve the same native scrollbar space as the Story transcript outside the frame. */
+.chat-sample-column {
+  overflow: hidden;
+  scrollbar-gutter: stable;
   inline-size: calc(var(--column) - 2 * var(--transcript-side-padding) + 2 * var(--frame-inset));
   margin-inline: auto;
+}
+.chat-column-preview .chat-text-preview {
   padding-inline: calc(var(--frame-inset) - 1px);
 }
 .chat-column-preview .chat-markdown p { max-inline-size: none; }
