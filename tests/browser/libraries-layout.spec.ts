@@ -178,9 +178,10 @@ test('Libraries reopens the last category and new Connections reserve 8,196 outp
   await expect(page.getByRole('navigation', { name: 'Library categories' }).getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-for (const width of [1280, 820, 800, 390, 320]) {
-  test(`keeps Save and Cancel available while scrolling every library editor at ${width}px`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: width === 820 ? 500 : 900 });
+for (const [width, height] of [[1280, 900], [820, 501], [820, 500], [800, 900], [390, 900], [320, 900]] as const) {
+  const sidebarLayout = width > 800 && height > 500;
+  test(`keeps Save and Cancel available while scrolling every library editor at ${width}x${height}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height });
     await login(page);
     const { endpoint } = await page.request.get('/__test/endpoint').then(response => response.json());
     const fixtures: { kind: LibraryKind; category: string; data: object }[] = [
@@ -192,7 +193,7 @@ for (const width of [1280, 820, 800, 390, 320]) {
       { kind: 'contexts', category: 'Memory presets', data: defaultContextPreset },
     ];
     for (const fixture of fixtures) {
-      const name = `Sidebar editor ${fixture.kind} ${width}`;
+      const name = `Sidebar editor ${fixture.kind} ${width}x${height}`;
       await addRecord(page, fixture.kind, { ...fixture.data, name });
       await selectLibraryCategory(page, fixture.category);
       const content = page.getByRole('region', { name: fixture.category, exact: true });
@@ -205,7 +206,7 @@ for (const width of [1280, 820, 800, 390, 320]) {
       await expect(close).toBeInViewport();
       const saveBounds = await save.boundingBox(), closeBounds = await close.boundingBox();
       if (!saveBounds || !closeBounds) throw new Error('Missing editor actions');
-      if (width > 800) {
+      if (sidebarLayout) {
         const sidebar = await page.locator('.library-sidebar').boundingBox();
         if (!sidebar) throw new Error('Missing library sidebar');
         expect(saveBounds.x).toBeGreaterThanOrEqual(sidebar.x);
@@ -230,14 +231,14 @@ for (const width of [1280, 820, 800, 390, 320]) {
         await expect(close.locator('span')).toBeHidden();
       }
       // Phone actions travel from the heading row to the top, then stay reachable.
-      const scroller = width > 800 ? content : page.locator('main.library-layout');
+      const scroller = sidebarLayout ? content : page.locator('main.library-layout');
       await scroller.evaluate(element => element.scrollTo(0, element.scrollHeight));
       if (fixture.kind === 'characters') expect(await scroller.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
       await expect(save).toBeInViewport();
       await expect(close).toBeInViewport();
       const scrolledBounds = await save.boundingBox();
       if (!scrolledBounds) throw new Error('Missing scrolled Save action');
-      if (width > 800) {
+      if (sidebarLayout) {
         expect(scrolledBounds).toEqual(saveBounds);
       } else {
         expect(scrolledBounds.y).toBeLessThanOrEqual(saveBounds.y);

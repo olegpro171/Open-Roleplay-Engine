@@ -22,7 +22,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     const check = page.getByRole('checkbox', { name: 'Display character picture in chat.', exact: true });
     await check.setChecked(!initial.settings.displayCharacterPicture);
     const alert = page.getByRole('region', { name: /^(Chat appearance|Оформление чата)$/ }).getByRole('alert');
-    await expect(alert).toContainText('Could not reach the server. Check your connection and try again.');
+    await expect(alert).toContainText('Couldn’t apply settings. No connection to ORE.');
     await expect(check).toBeChecked({ checked: !initial.settings.displayCharacterPicture });
     expect(writes).toBe(1);
     expect((await read()).settings.displayCharacterPicture).toBe(initial.settings.displayCharacterPicture);
@@ -32,7 +32,7 @@ for (const theme of ['dark', 'light', 'midnight-black'] as const) {
     await expect(page.getByText('Удалить все чаты, память, библиотеки, API-ключи, теги и остальные данные. Учётная запись владельца сохранится.', { exact: true })).toHaveCount(1);
     await navigateWorkspace(page, 'Библиотека');
     await navigateWorkspace(page, 'Настройки');
-    await expect(alert).toContainText('Нет связи с сервером ORE. Проверьте сетевое соединение и повторите попытку.');
+    await expect(alert).toContainText('Не удалось сохранить. Нет связи с ORE.');
     await expect(alert).not.toContainText('Load failed');
     for (const width of [1280, 801, 800, 390, 320]) {
       await page.setViewportSize({ width, height: 850 });

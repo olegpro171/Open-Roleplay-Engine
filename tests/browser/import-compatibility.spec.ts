@@ -49,7 +49,7 @@ test('reviews missing V3 fields before importing the PNG, a standalone book and 
 
 const invalidBook = { entries: Array.from({ length: 150 }, (_, id) => ({
   id, keys: [false], content: false, enabled: 'true', insertion_order: '0', case_sensitive: 'false',
-  priority: '1', selective: 'true', secondary_keys: [false], constant: 'false', position: 99, use_regex: 'false',
+  priority: '1', selective: 'true', secondary_keys: [false], constant: 'false', comment: false, use_regex: 'false',
 })) };
 
 test('keeps the Library usable while a rejected import has many errors', async ({ page }) => {
@@ -70,7 +70,7 @@ test('keeps the Library usable while a rejected import has many errors', async (
   const dialog = page.getByRole('dialog', { name: 'Import errors' });
   const issues = dialog.getByRole('listitem');
   await expect(issues).toHaveCount(11);
-  await expect(issues.filter({ hasText: 'position' })).toContainText('1–150');
+  await expect(issues.filter({ hasText: 'comment' })).toContainText('1–150');
   await expect(issues.last()).not.toBeInViewport();
   await page.keyboard.press('Tab');
   await expect(dialog.getByRole('heading')).toBeFocused();
@@ -132,7 +132,7 @@ test('reviews field errors for standalone lorebooks and memory presets independe
   await selectLibraryCategory(page, 'Lorebooks');
   await libraryImportInput(page, 'Lorebook JSON file').setInputFiles(json(invalidBook));
   await details.click();
-  await expect(dialog).toContainText('1–150 — position');
+  await expect(dialog).toContainText('1–150 — comment');
   await dialog.getByRole('button', { name: 'Dismiss' }).click();
   await selectLibraryCategory(page, 'Memory presets');
   await expect(details).toHaveCount(0);
@@ -140,7 +140,7 @@ test('reviews field errors for standalone lorebooks and memory presets independe
   await details.click();
   await expect(dialog).toContainText('minTail');
   await expect(dialog).toContainText('batchSize');
-  await expect(dialog).not.toContainText('position');
+  await expect(dialog).not.toContainText('comment');
   expect((await library(page)).revision).toBe(before.revision);
 });
 
@@ -180,7 +180,7 @@ test('groups repeated validation failures and shows Russian compatibility notice
       await details.focus();
       await page.screenshot({ path: testInfo.outputPath(`${theme}-summary-${width}.png`) });
       await details.press('Enter');
-      await expect(errors).toContainText('Записи лорбука 1–150 — position');
+      await expect(errors).toContainText('Записи лорбука 1–150 — comment');
       await expect(errors.getByRole('button', { name: 'Закрыть' })).toBeInViewport({ ratio: 1 });
       await errors.screenshot({ path: testInfo.outputPath(`${theme}-errors-${width}.png`) });
       await page.keyboard.press('Escape');

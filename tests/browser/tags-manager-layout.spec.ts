@@ -1,3 +1,4 @@
+import { addChatCharacter } from './chat-tools';
 import { navigateWorkspace } from './workspace-navigation';
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
@@ -25,6 +26,7 @@ for (const browserName of ['chromium', 'webkit'] as const) {
         for (let index = 0; index < 54; index++) {
           expect((await page.request.post('/api/library/tags', { headers, data: { revision: (await readLibrary()).revision, name: `Sweep tag ${String(index).padStart(2, '0')}` } })).ok()).toBe(true);
         }
+        await addChatCharacter(page, 'Tag filter fixture');
         await navigateWorkspace(page, 'Libraries');
         await page.getByRole('button', { name: 'Characters', exact: true }).click();
         await page.getByRole('button', { name: /^Tags/ }).click();
@@ -130,6 +132,8 @@ for (const browserName of ['chromium', 'webkit'] as const) {
     engineTest('keeps an empty catalog tall while fitting short viewports', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 844 });
       await page.goto('/');
+      await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+      await addChatCharacter(page, 'Untagged character');
       await navigateWorkspace(page, 'Libraries');
       await page.getByRole('button', { name: 'Characters', exact: true }).click();
       await page.getByRole('button', { name: /^Tags/ }).click();

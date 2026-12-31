@@ -151,7 +151,7 @@ button.turn-action, .turn-actions > .action-menu-trigger {
 /* Borrow only the prose margin needed for the counter and four actions.
    Keep the same hit areas when the number of variants reaches two digits. */
 @container (max-width: 332px) {
-  .turn-controls { margin-inline: max(-16px, 50cqi - 166px); column-gap: 2px; }
+  .turn-controls { margin-inline: max(-1 * var(--turn-inline-padding, 16px), 50cqi - 166px); column-gap: 2px; }
   .turn-controls .variant-selector { gap: 1px; }
   .turn-actions { padding-inline: 0; }
 }

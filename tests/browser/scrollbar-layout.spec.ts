@@ -1,12 +1,17 @@
 import { expect } from '@playwright/test';
 import { test } from './isolated-app';
+import { defaultContextPreset } from '../../src/shared/context';
 import { setupScene } from './scene-fixture';
 import { navigateWorkspace } from './workspace-navigation';
 
 // Headless Chromium normally hides scrollbars, masking layout changes on overflow.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-test('vertical overflow preserves chat actions and Library header positions', async ({ page }) => {
+test('vertical overflow preserves chat actions and Library header positions', async ({ page, browserApp: { store } }) => {
+  // Trigger overflow without switching to short-screen navigation.
+  for (let i = 0; i < 4; i++) {
+    store.saveLibrary(store.libraryRevision(), 'contexts', { ...defaultContextPreset, name: `Overflow preset ${i}` });
+  }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await setupScene(page);
   await page.evaluate(() => localStorage.setItem('ore-interface-language', 'ru'));
@@ -36,7 +41,7 @@ test('vertical overflow preserves chat actions and Library header positions', as
   await expect(importButton).toBeVisible();
   expect(await panel.evaluate(overflows)).toBe(false);
   const position = await importButton.boundingBox();
-  await page.setViewportSize({ width: 1440, height: 260 });
+  await page.setViewportSize({ width: 1440, height: 501 });
   expect(await panel.evaluate(overflows)).toBe(true);
   expect(await importButton.boundingBox()).toEqual(position);
 });

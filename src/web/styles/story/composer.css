@@ -225,7 +225,8 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
-  padding: 10px 14px;
+  --turn-inline-padding: 14px;
+  padding: 10px var(--turn-inline-padding);
 }
 .suggestion-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
 

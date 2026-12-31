@@ -239,7 +239,12 @@ for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]
       await libraryImportInput(page, input).setInputFiles({
         name: 'sample.json', mimeType: 'application/json', buffer: Buffer.from(source),
       });
-      await expect(page.getByRole('alert')).toHaveText(explanation);
+      const alert = page.getByRole('alert');
+      if (input === labels['language.import']) await expect(alert).toHaveText(explanation);
+      else {
+        await expect(alert).toContainText('sample.json');
+        await expect(alert.getByRole('paragraph')).toHaveText(explanation);
+      }
       await expect(page.getByRole('dialog', { name: labels['warning.title'] })).toHaveCount(0);
     }
     for (const [category, input, source, explanation] of [
@@ -247,7 +252,7 @@ for (const [locale, labels] of [['ru', russianMessages], ['en', englishMessages]
       ['labels.library.prompts', prompt, 'null', labels['library_import.invalid_prompt']],
       ['labels.library.prompts', prompt, '{"name":', labels['library_import.invalid_json']],
       ['labels.library.contexts', memory, '{', labels['library_import.invalid_json']],
-      ['labels.library.contexts', memory, JSON.stringify({ ...defaultContextPreset, minTail: 'bad' }), `minTail: ${numberError}`],
+      ['labels.library.contexts', memory, JSON.stringify({ ...defaultContextPreset, minTail: 'bad' }), `data.minTail: ${numberError}`],
       ['labels.library.lorebooks', lorebook, '{"name":', labels['library_import.invalid_json']],
       ['labels.library.lorebooks', lorebook, '{"name":"Sample"}', labels['importErrors.lorebook_entries']],
       ['labels.library.lorebooks', lorebook, '{"spec":"lorebook_v3"}', labels['importErrors.lorebook_v3_data']],
