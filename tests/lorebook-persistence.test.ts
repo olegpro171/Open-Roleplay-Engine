@@ -244,7 +244,7 @@ describe('durable lorebook imports', () => {
     expect(store.libraries().lorebooks).toEqual([]);
     const committed = store.libraries();
     expect(store.importCard(before.revision, requestId, source)).toEqual(result);
-    expect(() => store.extractBook(committed.revision, randomUUID(), saved.id)).toThrow('no preserved embedded lorebook');
+    expect(() => store.extractBook(committed.revision, randomUUID(), saved.id)).toThrow(expect.objectContaining({ code: 'no_embedded_book', status: 422 }));
     expect(store.libraries()).toEqual(committed);
     expect(commandRows(store)).toHaveLength(1);
     expect(exportCharacter(withoutIdentity(saved), null).data).not.toHaveProperty('character_book');

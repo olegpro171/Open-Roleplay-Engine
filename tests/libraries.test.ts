@@ -1,7 +1,7 @@
 import { openStoryStore, createStoryApp } from './support/story-fixture.js';
 import { seedTranscript } from './support/transcript-fixture.js';
 import { databaseSchemaVersion } from '../src/shared/build-info.js';
-import { legacyRows, removeVariantSchema } from './support/legacy-variants.js';
+import { legacyRows, restorePromptUpgradeSchema } from './support/legacy-variants.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createReadStream, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -378,9 +378,7 @@ describe('prompt template upgrade', () => {
     const customId = store.saveLibrary(store.libraries().revision, 'prompts', { ...upgradePrompt(legacy), name: 'Custom legacy prompt' });
     store.sqlite.prepare('UPDATE library SET data = ? WHERE id = ?').run(JSON.stringify({ ...legacy, name: 'Custom legacy prompt' }), customId);
     const before = store.snapshot(), library = store.libraries();
-    store.sqlite.exec('DROP TABLE character_pictures; DROP TABLE picture_assets; DROP TRIGGER tagged_character_kind; DROP TABLE character_tags; DROP TABLE tags');
-    store.sqlite.pragma('user_version = 4');
-    removeVariantSchema(store.sqlite);
+    restorePromptUpgradeSchema(store.sqlite, 4);
     store.close(); store = new Store(path);
     try {
       const builtIn = store.libraries().prompts.find(prompt => prompt.id === 'default')!;
@@ -408,9 +406,7 @@ describe('continuity prompt upgrade', () => {
     seedTranscript(store, store.snapshot(chatId).revision, chatId, [{ user: 'Mira kept the key.', assistant: 'Leon promised to return.', complete: true }]);
     const before = store.snapshot(chatId), unrelated = store.snapshot(), library = store.libraries();
     const changed = customized !== 'both';
-    store.sqlite.exec('DROP TABLE character_pictures; DROP TABLE picture_assets; DROP TRIGGER tagged_character_kind; DROP TABLE character_tags; DROP TABLE tags');
-    store.sqlite.pragma('user_version = 5');
-    removeVariantSchema(store.sqlite);
+    restorePromptUpgradeSchema(store.sqlite, 5);
     store.close(); store = new Store(path);
     try {
       expect(store.contextPreset(id)).toEqual({ ...preset, id,
@@ -437,9 +433,7 @@ describe('continuity prompt upgrade', () => {
     const before = legacyRows(store.sqlite, 'library');
     const libraryRevision = store.libraries().revision;
     store.sqlite.exec("CREATE TRIGGER reject_prompt_upgrade BEFORE UPDATE ON library_state BEGIN SELECT RAISE(ABORT, 'synthetic upgrade failure'); END");
-    store.sqlite.exec('DROP TABLE character_pictures; DROP TABLE picture_assets; DROP TRIGGER tagged_character_kind; DROP TABLE character_tags; DROP TABLE tags');
-    store.sqlite.pragma('user_version = 5');
-    removeVariantSchema(store.sqlite);
+    restorePromptUpgradeSchema(store.sqlite, 5);
     store.close();
     expect(() => new Store(path)).toThrow('synthetic upgrade failure');
     const db = new Database(path);
