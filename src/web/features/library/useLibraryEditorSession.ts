@@ -4,13 +4,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler } 
 import { libraryScroller } from './LibraryHeader';
 import type { LibrarySaveReceipt } from './LibraryDraft';
 import { message as msg } from '../../localization/localization';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import type { LeaveEditor } from '../../ui/editors/EditorLeaveGuard';
 import { datasetEpoch } from '../../platform/api';
 import type { LibraryDraft } from './library-draft';
 
 type Options = {
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   section: LibraryCategory;
   setSection: (section: LibraryCategory) => void;
   initialTarget?: LibraryDestination | null;
@@ -69,6 +69,7 @@ export function useLibraryEditorSession({
     setRecovery(null);
     setEditing(null);
     setKeptSave(null);
+    setPendingBook(null);
   }
   function finishEditor(participant?: SetupParticipant) {
     if (!mounted.current) return;
@@ -111,21 +112,14 @@ export function useLibraryEditorSession({
 
   const [pendingBook, setPendingBook] = useState<string | null>(null);
   useEffect(() => {
-    if (!pendingBook) return;
+    if (!pendingBook || section !== 'lorebooks' || !library.records.lorebooks) return;
     const book = savedEditor(library, 'lorebooks', pendingBook);
-    if (!book) return;
-    setSection('lorebooks');
-    setEditing(book);
+    if (book) setEditing(book);
+    else setWarning({ message: msg("libraries.the_lorebook_is_not_yet_loaded_reopen") });
     setPendingBook(null);
-  }, [pendingBook, library, setSection]);
+  }, [pendingBook, library, section, setWarning]);
   function openBook(id: string, returnFocus: HTMLElement) {
-    const book = savedEditor(library, 'lorebooks', id);
-    if (!book) { setWarning({ message: msg("libraries.the_lorebook_is_not_yet_loaded_reopen") }); return; }
-    leaveEditor(() => {
-      setRecovery(null);
-      setSection('lorebooks');
-      setEditing(book);
-    }, { returnFocus });
+    leaveEditor(() => extracted(id), { returnFocus });
   }
   function create() {
     if (section !== 'chats') setEditing(newEditor(section, library.revision));

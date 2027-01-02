@@ -4,18 +4,19 @@ import { appearanceStatusSchema } from '../../../shared/appearance';
 import { chatDefaultsStatusSchema } from '../../../shared/chat-defaults';
 import { api, ApiError } from '../../platform/api';
 import { fullRefresh, type RefreshScope } from './refresh-queue';
-import type { LibrarySnapshot, UnchangedLibrary } from '../../../shared/library';
+import type { LibraryView, WorkspaceLibrary, UnchangedLibrary } from '../../../shared/library';
 import { transcriptInitialSize, type StorySnapshot } from '../../../shared/transcript';
 
-export function storyHasPicture(library: LibrarySnapshot, chatId: string | null) {
+export function storyHasPicture(library: WorkspaceLibrary, chatId: string | null) {
   const characterId = library.chats.find(chat => chat.id === chatId)?.characterId;
   return Boolean(characterId && library.characterPictures.some(picture => picture.characterId === characterId));
 }
 
-// All reads in one refresh share a deadline. Track blocking reads by endpoint so
-// cached data and unrelated successes cannot clear an earlier timeout.
-export function workspaceLoad() {
-  const signal = AbortSignal.timeout(15_000);
+// The parallel metadata batch and each subsequent transcript read get
+// independent deadlines. Only the active phase can report a timeout.
+export function workspaceLoad(view: LibraryView, cancellation: AbortSignal) {
+  const deadline = () => AbortSignal.any([cancellation, AbortSignal.timeout(15_000)]);
+  let signal = deadline();
   const requiredReads = new Map<string, boolean>();
   const read = <T>(path: string) => api<T>(path, 'GET', undefined, signal);
   const readRequired = async <T>(path: string, query = '') => {
@@ -25,17 +26,20 @@ export function workspaceLoad() {
     return value;
   };
 
-  async function loadMetadata(cached: LibrarySnapshot | null, requested: RefreshScope, requestedChat: string | null) {
+  async function loadMetadata(cached: WorkspaceLibrary | null, requested: RefreshScope, requestedChat: string | null) {
     const scope = cached ? requested : fullRefresh;
+    // Every category includes the index. Never send a known revision for
+    // missing records, even if a different category has the same revision.
+    const compatible = cached && (view === 'index' || cached.view === view);
     // Creation and import can select a branch before a queued refresh sees it in the library.
-    const readLibrary = scope.library || (requestedChat && !cached?.chats.some(branch => branch.id === requestedChat));
-    const libraryQuery = new URLSearchParams({ includeLorebookUses: 'false' });
-    if (cached?.builtinPresetCatalog) {
+    const readLibrary = !compatible || scope.library || (requestedChat && !cached?.chats.some(branch => branch.id === requestedChat));
+    const libraryQuery = new URLSearchParams({ view });
+    if (compatible && cached.builtinPresetCatalog) {
       libraryQuery.set('knownRevision', String(cached.revision));
       libraryQuery.set('knownBuiltinCatalog', cached.builtinPresetCatalog);
     }
     const [update, appearanceResult, defaults, behaviorResult] = await Promise.all([
-      readLibrary ? readRequired<LibrarySnapshot | UnchangedLibrary>('/library', `?${libraryQuery}`) : null,
+      readLibrary ? readRequired<WorkspaceLibrary | UnchangedLibrary>('/library', `?${libraryQuery}`) : null,
       scope.appearance ? read<unknown>('/application/appearance')
         .then(value => ({ value: appearanceStatusSchema.parse(value), error: null }))
         .catch(error => ({ value: null, error: errorText(error, msg("app.chat_appearance_could_not_be_loaded")) })) : null,
@@ -44,12 +48,12 @@ export function workspaceLoad() {
         .then(value => ({ value: chatBehaviorStatusSchema.parse(value), error: null }))
         .catch(error => ({ value: null, error: errorText(error, msg('chat_behavior.read_failed')) })) : null,
     ]);
-    let items: LibrarySnapshot;
+    let items: WorkspaceLibrary;
     if (!update) {
       if (!cached) throw new LocalizedError(msg('app.library_refresh_has_no_matching_saved_version'));
       items = cached;
     } else if ('unchanged' in update) {
-      if (!cached || cached.revision !== update.revision) throw new LocalizedError(msg("app.library_refresh_has_no_matching_saved_version"));
+      if (!compatible || cached.revision !== update.revision) throw new LocalizedError(msg("app.library_refresh_has_no_matching_saved_version"));
       items = { ...cached, chats: update.chats };
     } else items = update;
     const selected = items.chats.find(branch => branch.id === requestedChat)?.id ?? null;
@@ -57,6 +61,7 @@ export function workspaceLoad() {
   }
 
   async function loadStory(path: string, parameters: URLSearchParams, isCurrent: () => boolean) {
+    signal = deadline();
     try {
       const story = await readRequired<StorySnapshot>(path, `?${parameters}`);
       return { story, windowReset: false };
@@ -65,12 +70,13 @@ export function workspaceLoad() {
       // The anchor disappeared. Keep the draft and edit revisions on the fallback read.
       parameters.delete('anchor');
       parameters.delete('limit');
+      signal = deadline();
       const story = await readRequired<StorySnapshot>(path, `?${parameters}`);
       return { story, windowReset: true };
     }
   }
 
-  return { signal, requiredReads, loadMetadata, loadStory };
+  return { timedOut: () => signal.aborted && !cancellation.aborted, requiredReads, loadMetadata, loadStory };
 }
 
 export function storyParameters(

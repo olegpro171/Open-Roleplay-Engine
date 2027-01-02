@@ -15,7 +15,7 @@ import { EditorTokenEstimates } from '../../ui/editors/EditorTokenEstimate';
 
 type EditorKind = 'contexts' | 'prompts' | 'personas';
 type Props = RecordEditorProps<EditorKind> & {
-  connections: Saved<Connection>[];
+  connections: Pick<Saved<Connection>, 'id' | 'name' | 'model'>[];
   appearance: ChatPreviewAppearance;
 };
 

@@ -10,7 +10,7 @@ import { LibraryImport, LibraryImportError, useLibraryImportSource } from '../..
 import { type MessageText, LocalizedError, errorText, t, message as msg, useLocale } from '../../localization/localization';
 import { newLibraryLabel } from '../../localization/localization-labels';
 import { newId } from '../../platform/uuid';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import { TranscriptImport } from '../../workspace/TranscriptImport';
 import { CharacterImport } from './characters/CharacterImport';
 import type { ConnectionFileAction } from './connections/ConnectionFileDialog';
@@ -21,7 +21,7 @@ import { LorebookImport } from './lorebooks/LorebookEditor';
 
 type Props = {
   section: LibraryCategory;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   editorOpen: boolean;
   busy: boolean;
   run: RunCommand;

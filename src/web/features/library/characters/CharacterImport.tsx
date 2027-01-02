@@ -8,7 +8,7 @@ import { newId } from '../../../platform/uuid';
 import { CroppedPicture, PictureSquare } from '../../../ui/files/Pictures';
 import { characterCardLimits } from '../../../../shared/character-card-limits';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { LibrarySnapshot } from '../../../../shared/library';
+import type { WorkspaceLibrary } from '../../../../shared/library';
 import type { CharacterImportResult, CharacterImportReview, TagPolicy } from '../../../../shared/tags';
 import { ApiError, api } from '../../../platform/api';
 import { TagImportActions, TagImportOptions } from './Tags';
@@ -42,7 +42,7 @@ export function CharacterImport({ revision, busy, run, imported, leadingAction, 
         const query = new URLSearchParams({ revision: String(captured.review.revision), requestId: captured.requestId, tagPolicy: captured.policy, digest: captured.review.digest });
         const result = await api<CharacterImportResult>(`/library/import?${query}`, 'POST', captured.file);
         acknowledged = true;
-        const snapshot = await api<LibrarySnapshot>('/library');
+        const snapshot = await api<WorkspaceLibrary>('/library?view=index');
         if (current !== attempt.current) return;
         setPending(null); imported(result, result.ids.some(id => !snapshot.characters.some(character => character.id === id)));
       } catch (error) {

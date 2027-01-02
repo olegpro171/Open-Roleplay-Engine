@@ -46,16 +46,16 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { ServerOptions } from 'node:https';
 import { exportKind, exportQuery, libraryExport } from './library-export.js';
 import { importPersonas } from '../core/cards.js';
-import { hasPromptMarker, librarySaveRequestLimit, libraryCommandSchema, libraryKindSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
+import { hasPromptMarker, librarySaveRequestLimit, libraryCommandSchema, libraryKindSchema, libraryViewSchema, createChatSchema, importChatSchema, importBranchSchema, transcriptRequestLimit } from '../shared/library.js';
 import { libraryDeletionCommandSchema, libraryDeletionQuerySchema, presetBookmarkChange } from '../shared/library-deletion.js';
 import { ChatDefaultsSettings } from './chat-defaults.js';
 import { readCardFile, readCharacterCardFile, readCharacterCardUpload } from './card-import.js';
 import { characterCardLimits } from '../shared/character-card-limits.js';
 import { AppError, BackupValidationError } from '../core/errors.js';
-import { assembleRequest, estimatePromptTextTokens } from '../core/prompt.js';
-import { estimateCharacterTextTokens } from '../core/character-prompt.js';
-import { modelText } from '../core/model-text.js';
-import { countNonblankText, countText, withRequestMessageTokens } from '../core/tokens.js';
+import { compressWorkspace } from './workspace-compression.js';
+import { libraryResponse } from './workspace-library.js';
+import { assembleRequest } from '../core/prompt.js';
+import { countText, withRequestMessageTokens } from '../core/tokens.js';
 import type { SummaryTokenCount } from '../shared/context.js';
 import { previewCommand, previewStory } from './story-preview.js';
 import { prunePreUpgradeSnapshots } from '../persistence/schema-backup.js';
@@ -285,6 +285,7 @@ export async function createApp(options: {
     const seconds = auth.remainingSessionSeconds(token);
     if (seconds > 0) setSession(request, reply, token, seconds);
   };
+  app.addHook('onSend', compressWorkspace);
   app.addHook('onSend', (request, reply, payload, done) => {
     sendRenewedSession(request, reply);
     done(null, payload);
@@ -646,22 +647,15 @@ export async function createApp(options: {
     return { ...diagnosticMessage(message('libraries.connection_test_completed')), request: preview, response, usage: completion?.usage ?? null };
   }
   app.get('/api/library', async request => {
-    const { knownRevision, knownBuiltinCatalog, includeLorebookUses } = z.object({
+    const { knownRevision, knownBuiltinCatalog, includeLorebookUses, view } = z.object({
+      view: libraryViewSchema.optional(),
       knownRevision: z.coerce.number().int().nonnegative().optional(),
       knownBuiltinCatalog: z.string().regex(/^[0-9a-f]{64}$/).optional(),
       includeLorebookUses: z.enum(['true', 'false']).optional(),
     }).strict().parse(request.query);
     const catalogChanged = knownBuiltinCatalog !== undefined && knownBuiltinCatalog !== builtinCatalogToken;
-    const snapshot = store.libraryUpdate(catalogChanged ? undefined : knownRevision, includeLorebookUses !== 'false');
-    if ('unchanged' in snapshot) return snapshot;
-    return {
-      ...snapshot,
-      promptTextTokens: Object.fromEntries(snapshot.prompts.map(preset => [preset.id, estimatePromptTextTokens(preset)])),
-      participantTextTokens: Object.fromEntries([
-        ...snapshot.characters.map(card => [card.id, estimateCharacterTextTokens(card)] as const),
-        ...snapshot.personas.map(persona => [persona.id, countNonblankText(modelText(persona.name)) + countNonblankText(modelText(persona.description))] as const),
-      ]),
-    };
+    const snapshot = store.libraryUpdate(catalogChanged ? undefined : knownRevision, includeLorebookUses !== 'false', view);
+    return 'unchanged' in snapshot ? snapshot : libraryResponse(snapshot);
   });
   async function saveLibrary(request: FastifyRequest, id?: string) {
     const input = libraryCommandSchema.parse(request.body);

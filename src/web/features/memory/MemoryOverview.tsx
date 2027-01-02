@@ -6,7 +6,7 @@ import { cacheSetup, memoryModeLabels } from '../../workspace/context/MemoryMode
 import { CacheForecastPanel } from '../../workspace/context/CacheForecastPanel';
 import { formatMessage, t, useLocale, locale } from '../../localization/localization';
 import type { MemorySnapshot } from '../../../shared/contracts';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import type { ContextInspection } from '../../../shared/context';
 import { api } from '../../platform/api';
 import { Icon } from '../../ui/Icon';
@@ -72,7 +72,7 @@ export function MemoryOverview({
 }: {
   comparedInput: ComparedInput | null;
   snapshot: MemorySnapshot;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   measurement: ReturnType<typeof useMemoryPlan>;
   stoppedMessage: string;
   pricingDisabled: boolean;

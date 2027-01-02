@@ -23,7 +23,7 @@ import { EditorTabs } from '../../../ui/editors/EditorTabs';
 import { EditorActions } from '../../../ui/editors/EditorActions';
 import { CopyLibraryDraft, LibraryDraftNotice, useLibraryEditorDraft } from '../LibraryDraft';
 import type { DraftOf } from '../library-draft';
-import { readCharacterAlternateGreetings, characterLabel, maxAlternateGreetings, type LibraryCharacter, type LibrarySnapshot } from '../../../../shared/library';
+import { readCharacterAlternateGreetings, characterLabel, maxAlternateGreetings, type LibraryCharacter, type WorkspaceLibrary } from '../../../../shared/library';
 import type { TagPolicy, TagReview } from '../../../../shared/tags';
 import { ApiError, api } from '../../../platform/api';
 import { Dropdown } from '../../../ui/controls/Dropdown';
@@ -52,7 +52,7 @@ function editableCharacter(data: LibraryCharacter): LibraryCharacter {
   if (note.success) editable.depth_prompt = note.data;
   return editable;
 }
-export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: LibrarySnapshot; appearance: ChatPreviewAppearance; busy: boolean; run: RunCommand; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (receipt: LibrarySaveReceipt, keepOpen: boolean, tab: CharacterTab, savedTags: readonly string[]) => void }) {
+export function CharacterEditor({ initial, recovered, library, appearance, busy, run, close, openBook, extracted, saved }: { initial: Initial; recovered?: DraftOf<'characters'>; library: WorkspaceLibrary; appearance: ChatPreviewAppearance; busy: boolean; run: RunCommand; close: MouseEventHandler<HTMLButtonElement>; openBook: (id: string, returnFocus: HTMLElement) => void; extracted: (id: string) => void; saved: (receipt: LibrarySaveReceipt, keepOpen: boolean, tab: CharacterTab, savedTags: readonly string[]) => void }) {
   useLocale();
   const formId = useId();
   const [activeTab, setActiveTab] = useState<CharacterTab>(initial.startTab ?? 'profile');
@@ -66,7 +66,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
   const [tagIds, setTagIds] = useState(recovered?.tagIds ?? baseline), [manager, setManager] = useState(false);
   const [embedded, setEmbedded] = useState<{ revision: number; tags: TagReview } | null>(null), [policy, setPolicy] = useState<TagPolicy>('none');
   const [error, setError] = useTextState(''), [pending, setPending] = useState(false);
-  const originalRevision = useRef(library.characters.find(character => character.id === initial.id)?.revision);
+  const originalRevision = useRef(library.records.characters?.find(character => character.id === initial.id)?.revision);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const stale = revision !== library.revision;
@@ -104,7 +104,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     await run(async () => {
       try {
         const result = await api<{ revision: number }>(`/library/characters/${initial.id}/tags/apply`, 'POST', { revision: embedded.revision, tagPolicy: policy });
-        const snapshot = await api<LibrarySnapshot>('/library');
+        const snapshot = await api<WorkspaceLibrary>('/library?view=index');
         if (!alive.current || embedded.revision !== revision || snapshot.revision !== result.revision || snapshot.characters.find(card => card.id === initial.id)?.revision !== originalRevision.current || (snapshot.characters.find(card => card.id === initial.id)?.titleComment ?? '') !== (baselineData.titleComment ?? '') || snapshot.characters.find(card => card.id === initial.id)?.speechColor !== baselineData.speechColor || (snapshot.characterPictures.find(picture => picture.characterId === initial.id)?.key ?? null) !== (baselinePicture?.key ?? null)) return;
         const links = snapshot.characterTags.filter(link => link.characterId === initial.id).map(link => link.tagId);
         setTagIds(ids => [...new Set([...ids, ...links.filter(id => !baseline.includes(id))])]);
@@ -135,7 +135,7 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
     if (ok && receipt) { setUncertain(null); saved(receipt, keepOpenOnRetry.current, activeTab, command.tagIds); }
   }
   function reconcile() {
-    const current = library.characters.find(card => card.id === initial.id);
+    const current = library.records.characters?.find(card => card.id === initial.id);
     if (initial.id && !current) return;
     if (current) {
       const { id: _id, revision: savedRevision, ...fields } = current;
@@ -289,9 +289,9 @@ export function CharacterEditor({ initial, recovered, library, appearance, busy,
   </NumberDraftContext.Provider></EditorTokenEstimates>;
 }
 
-function CharacterReconciliation({ library, characterId, disabled, reconcile }: { library: LibrarySnapshot; characterId?: string; disabled: boolean; reconcile: () => void }) {
+function CharacterReconciliation({ library, characterId, disabled, reconcile }: { library: WorkspaceLibrary; characterId?: string; disabled: boolean; reconcile: () => void }) {
   useLocale();
-  const character = library.characters.find(card => card.id === characterId);
+  const character = library.records.characters?.find(card => card.id === characterId);
   const picture = library.characterPictures.find(picture => picture.characterId === characterId);
   const selectedTags = new Set(library.characterTags.filter(link => link.characterId === characterId).map(link => link.tagId));
   const greetings = character ? readCharacterAlternateGreetings(character) : null;

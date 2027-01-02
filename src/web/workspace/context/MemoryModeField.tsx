@@ -1,7 +1,7 @@
 import { NumberDraftContext, NumberInput } from '../../ui/controls/NumberInput';
 import { useContext, useId } from 'react';
 import { roleplayConnectionId } from '../../../shared/chat-defaults';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import type { MemoryMode } from '../../../shared/memory-mode';
 import { locale, t, useLocale } from '../../localization/localization';
 
@@ -13,10 +13,10 @@ export const memoryModeHelp = {
   target: 'memory.target_help', maximum: 'memory.cost', cache: 'memory.cache_help',
 } as const satisfies Record<MemoryMode, string>;
 
-export function cacheSetup(library: LibrarySnapshot, connectionId: string | null | undefined, presetId: string | null | undefined) {
+export function cacheSetup(library: WorkspaceLibrary, connectionId: string | null | undefined, presetId: string | null | undefined) {
   const story = library.connections.find(item => item.id === roleplayConnectionId(connectionId));
   const memoryId = library.contexts.find(item => item.id === presetId)?.connectionId;
-  const missing = library.connections.filter(item => !item.chatgptAccountId && !item.pricing && (item.id === story?.id || item.id === memoryId));
+  const missing = library.connections.filter(item => !item.chatgpt && !item.hasPricing && (item.id === story?.id || item.id === memoryId));
   return { story, missing };
 }
 
@@ -68,7 +68,7 @@ export function CacheInputLimit({ value, target, onChange, disabled, autosave, s
   const missing = setup?.missing ?? [];
   const limitHelp = capacity === undefined ? t('memory.cache_default_limit')
     : t(value !== undefined && value >= capacity ? 'memory.cache_limit_capped'
-      : setup?.story?.chatgptAccountId ? 'chatgpt.capacity' : 'memory.cache_capacity',
+      : setup?.story?.chatgpt ? 'chatgpt.capacity' : 'memory.cache_capacity',
       { tokens: capacity.toLocaleString(locale()) });
   return <div className="cache-limit">
     {setup && !setup.story ? <p className="memory-mode-note small">{t('memory.cache_connection')}</p>

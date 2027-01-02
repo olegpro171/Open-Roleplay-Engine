@@ -15,7 +15,7 @@ import { newId } from '../../platform/uuid';
 import { useConfirmation } from '../../ui/dialogs/Confirmation';
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MemorySnapshot } from '../../../shared/contracts';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import { refKey, type ContextJob, type SummaryNode } from '../../../shared/context';
 import type { StoryPreparation } from '../../../shared/transcript';
 import { staleSummarySources } from '../../../core/context';
@@ -42,7 +42,7 @@ type Props = {
   refreshId: number;
   snapshot: MemorySnapshot;
   comparedInput: ComparedInput | null;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   busy: boolean;
   run: RunCommand;
   editPreset: (id: string) => void;

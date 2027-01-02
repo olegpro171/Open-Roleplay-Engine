@@ -1,6 +1,6 @@
 import { StoryReadCoordinator, type PageRequest } from './story-read-coordinator';
 import { useCallback, useRef, useState } from 'react';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import type { StorySnapshot } from '../../../shared/transcript';
 
 // Commands and event callbacks must see an accepted snapshot immediately, even
@@ -9,8 +9,8 @@ export function useWorkspaceSnapshots() {
   const [loadingPage, setLoadingPage] = useState<PageRequest | null>(null);
   const [reads] = useState(() => new StoryReadCoordinator(setLoadingPage));
   const [toolRefresh, setToolRefresh] = useState(0);
-  const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
-  const libraryCache = useRef<LibrarySnapshot | null>(null);
+  const [library, setLibrary] = useState<WorkspaceLibrary | null>(null);
+  const libraryCache = useRef<WorkspaceLibrary | null>(null);
   const [liveStory, setSnapshot] = useState<StorySnapshot | null>(null);
   const [loadingStoryPicture, setLoadingStoryPicture] = useState<{ requestedChat: string; hasPicture: boolean } | null>(null);
   const snapshotRef = useRef(liveStory);
@@ -19,7 +19,7 @@ export function useWorkspaceSnapshots() {
     snapshotRef.current = story;
     setSnapshot(story);
   }
-  function acceptLibrary(items: LibrarySnapshot) {
+  function acceptLibrary(items: WorkspaceLibrary) {
     libraryCache.current = items;
     setLibrary(items);
   }

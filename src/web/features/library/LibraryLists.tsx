@@ -17,14 +17,14 @@ import type { ChatDefaultsStatus, ChatDefaultKind } from '../../../shared/chat-d
 import { useConfirmation } from '../../ui/dialogs/Confirmation';
 import type { LibraryDeletionTarget } from './LibraryDeletionDialog';
 import { CharacterAvatar, PictureSquare } from '../../ui/files/Pictures';
-import { characterLabel, type ChatSummary, type LibraryKind, type LibrarySnapshot, type Saved } from '../../../shared/library';
+import { characterLabel, type ChatSummary, type LibraryKind, type WorkspaceLibrary, type Saved } from '../../../shared/library';
 import type { ConnectionFileAction } from './connections/ConnectionFileDialog';
 import { TagChips } from './characters/Tags';
 import { characterTagIndex, matchesCharacterTags } from '../../../shared/tags';
 import { api } from '../../platform/api';
 
 type ListProps = {
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   browse: LibraryBrowse;
   busy: boolean;
   run: RunCommand;
@@ -69,7 +69,7 @@ function matchesLibraryRecord(record: LibraryRecord, query: string): boolean {
   return 'entries' in record && record.entries.some(entry => matches(entry.name) || matches(entry.comment) || matches(entry.content) || entry.keys.some(matches) || entry.secondaryKeys.some(matches));
 }
 
-function usePictures(library: LibrarySnapshot) {
+function usePictures(library: WorkspaceLibrary) {
   return useMemo(() => new Map(library.characterPictures.map(picture => [picture.characterId, picture])), [library.characterPictures]);
 }
 
@@ -161,7 +161,7 @@ export function LibraryRecords({
   const tagCatalog = useMemo(() => new Map(library.tags.map(tag => [tag.id, tag])), [library.tags]);
   const tagIndex = useMemo(() => characterTagIndex(library.characterTags), [library.characterTags]);
   const visibleRecords = useMemo<Saved<LibraryRecord>[]>(() => {
-    return sortLibraryItems(library[section].filter(record => matchesLibraryRecord(record, query)
+    return sortLibraryItems((library.records[section] ?? []).filter(record => matchesLibraryRecord(record, query)
       && (section !== 'characters' || matchesCharacterTags(tagIndex.get(record.id), filters))), sort, record => characterLabel(record), record => library.dates[record.id]);
   }, [section, library, query, tagIndex, filters, sort, displayLanguage]);
 

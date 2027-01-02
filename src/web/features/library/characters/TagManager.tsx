@@ -1,6 +1,6 @@
 import type { RunCommand } from '../../../workspace/sync/useWorkspaceCommands';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { LibrarySnapshot } from '../../../../shared/library';
+import type { WorkspaceLibrary } from '../../../../shared/library';
 import { canonicalTagName, normalizeTagName, tagLimits, type Tag } from '../../../../shared/tags';
 import { api, ApiError, datasetChanged, NetworkError } from '../../../platform/api';
 import { ConfirmationDialog } from '../../../ui/dialogs/Confirmation';
@@ -14,9 +14,9 @@ import { DialogActions } from '../../../ui/dialogs/DialogActions';
 import { popupInput } from '../../../platform/input/popup-input';
 import { TagPagination } from '../../../workspace/library/TagPagination';
 
-export type TagCommit = (before: number, after: number, snapshot: LibrarySnapshot, deletedIds?: ReadonlySet<string>) => void;
+export type TagCommit = (before: number, after: number, snapshot: WorkspaceLibrary, deletedIds?: ReadonlySet<string>) => void;
 type Props = {
-  library: LibrarySnapshot; busy: boolean; run: RunCommand;
+  library: WorkspaceLibrary; busy: boolean; run: RunCommand;
   committed?: TagCommit; close: () => void;
 };
 type NameDraft = { name: string; target?: { id: string; revision: number } };
@@ -103,14 +103,14 @@ export function TagManager({ library, busy, run, committed, close }: Props) {
         try {
           const result = await api<{ revision: number }>(path, method, body);
           if (committed) {
-            const snapshot = await api<LibrarySnapshot>('/library');
+            const snapshot = await api<WorkspaceLibrary>('/library?view=index');
             committed(body.revision, result.revision, snapshot, deletedIds);
           }
         } catch (cause) {
           if (deletedIds && (cause instanceof NetworkError || (cause instanceof ApiError && cause.status >= 500))) {
             // A lost response can follow a committed batch. Verify its complete effect
             // at the single expected revision before advancing an open character draft.
-            const snapshot = await api<LibrarySnapshot>('/library').catch(() => null);
+            const snapshot = await api<WorkspaceLibrary>('/library?view=index').catch(() => null);
             if (!datasetChanged() && snapshot?.revision === body.revision + 1
               && snapshot.tags.length === library.tags.length - deletedIds.size
               && snapshot.tags.every(tag => !deletedIds.has(tag.id))) {

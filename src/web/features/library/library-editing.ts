@@ -3,7 +3,7 @@ import { type MessageText, t } from '../../localization/localization';
 import type { PromptEditorTab } from './presets/PromptEditor';
 import { defaultConnection } from './connections/connection-form';
 import { newLibraryLabel } from '../../localization/localization-labels';
-import { defaultPrompt, markerLabel, type LibraryKind, type LibrarySnapshot, type PromptPreset } from '../../../shared/library';
+import { defaultPrompt, markerLabel, type LibraryKind, type LibrarySnapshot, type WorkspaceLibrary, type PromptPreset } from '../../../shared/library';
 import type { ConnectionTab } from './connections/ConnectionFields';
 import type { CharacterTab } from './characters/CharacterEditor';
 import { newContextPresetDefaults } from '../../../shared/default-context-preset';
@@ -45,9 +45,9 @@ function newPrompt(): PromptPreset {
   };
 }
 
-export function savedEditor<K extends LibraryKind>(library: LibrarySnapshot, kind: K, id: string, returnTo?: SetupReturn): LibraryEditing<K> | null {
-  const records: readonly SavedRecord<K>[] = library[kind];
-  const record = records.find(item => item.id === id);
+export function savedEditor<K extends LibraryKind>(library: WorkspaceLibrary, kind: K, id: string, returnTo?: SetupReturn): LibraryEditing<K> | null {
+  const records: readonly SavedRecord<K>[] | undefined = library.records[kind];
+  const record = records?.find(item => item.id === id);
   if (!record) return null;
   const { id: recordId, revision: recordRevision, hasApiKey, ...data } = record;
   return { kind, id: recordId, recordRevision, revision: library.revision, data, hasApiKey, returnTo };

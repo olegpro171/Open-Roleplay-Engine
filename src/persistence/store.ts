@@ -10,13 +10,13 @@ import { TurnPictureStore } from './turn-picture-store.js';
 import { appendTurnPictures } from '../core/turn-pictures.js';
 import type { PictureImportIntent } from '../shared/pictures.js';
 import type { PreparedPicture } from './picture-data.js';
-import type { CharacterSaveCommand, ImportBranch, ImportChat } from '../shared/library.js';
+import type { CharacterSaveCommand, ImportBranch, ImportChat, LibraryView, WorkspaceLibrary } from '../shared/library.js';
 import { defaultChatInputTarget, resolveChatDefaults, roleplayConnectionId, type ChatDefaultsStatus } from '../shared/chat-defaults.js';
 import { libraryDeletionResultSchema, presetBookmarkChange, type LibraryDeletionChoice, type LibraryDeletionCommand, type LibraryDeletionReview } from '../shared/library-deletion.js';
 import { hasLibraryDependencies, libraryItemLabels, resolveLibraryDependencies, selectionKeys } from './library-dependencies.js';
 import { datasetEpoch } from './backup-store.js';
 import { branchDeletionEffects, branchMemoryCounts, checkStoryDeletionReview, deletedVersions, deletionReview } from './deletion-review.js';
-import { lorebookUses, publicConnections, publicRecords } from './library-reads.js';
+import { lorebookUses, publicConnections, publicRecords, workspaceLibrary } from './library-reads.js';
 import { clearConnectionCache } from './cache-events.js';
 import Database from 'better-sqlite3';
 import databaseOwner from '#database-owner';
@@ -819,9 +819,11 @@ export class Store {
   }
   libraryUpdate(knownRevision?: number): (LibrarySnapshot & Required<Pick<LibrarySnapshot, 'lorebookUses'>>) | UnchangedLibrary;
   libraryUpdate(knownRevision: number | undefined, includeLorebookUses: boolean): LibrarySnapshot | UnchangedLibrary;
-  libraryUpdate(knownRevision?: number, includeLorebookUses = true): LibrarySnapshot | UnchangedLibrary {
+  libraryUpdate(knownRevision: number | undefined, includeLorebookUses: boolean, view: LibraryView | undefined): LibrarySnapshot | WorkspaceLibrary | UnchangedLibrary;
+  libraryUpdate(knownRevision?: number, includeLorebookUses = true, view?: LibraryView): LibrarySnapshot | WorkspaceLibrary | UnchangedLibrary {
     const revision = this.libraryRevision();
-    return knownRevision === revision ? { unchanged: true, revision, chats: this.chatSummaries() } : this.libraries(includeLorebookUses);
+    if (knownRevision === revision) return { unchanged: true, revision, chats: this.chatSummaries() };
+    return view ? workspaceLibrary(this, view, revision, this.chatSummaries()) : this.libraries(includeLorebookUses);
   }
   libraries(): LibrarySnapshot & Required<Pick<LibrarySnapshot, 'lorebookUses'>>;
   libraries(includeLorebookUses: boolean): LibrarySnapshot;

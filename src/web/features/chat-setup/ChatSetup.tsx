@@ -9,7 +9,7 @@ import { roleplayConnectionId } from '../../../shared/chat-defaults';
 import { activeMemoryMode } from '../../../shared/memory-mode';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { StorySnapshot } from '../../../shared/transcript';
-import type { LibraryKind, LibrarySnapshot, editSelectionsSchema } from '../../../shared/library';
+import type { LibraryKind, WorkspaceLibrary, editSelectionsSchema } from '../../../shared/library';
 import type { PromptDiagnostic } from '../../../shared/prompt-diagnostics';
 import { api } from '../../platform/api';
 import { ChatParticipants } from '../../workspace/ChatParticipants';
@@ -44,7 +44,7 @@ function selection(snapshot: StorySnapshot): Selection {
   };
 }
 
-function libraryDropdownOptions(library: LibrarySnapshot, kind: Exclude<LibraryKind, 'characters' | 'personas'>) {
+function libraryDropdownOptions(library: WorkspaceLibrary, kind: Exclude<LibraryKind, 'characters' | 'personas'>) {
   const records: readonly { id: string; name: string }[] = library[kind];
   const sorted = sortLibraryRecords(records, kind, library.dates);
   return [
@@ -55,7 +55,7 @@ function libraryDropdownOptions(library: LibrarySnapshot, kind: Exclude<LibraryK
 
 export function ChatSetup({ snapshot, library, busy, working, run, sidebar, returnToChat, openLibraryItem, addConnection, leaveGuard }: {
   snapshot: StorySnapshot;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   busy: boolean;
   working: boolean;
   run: RunCommand;
@@ -70,7 +70,7 @@ export function ChatSetup({ snapshot, library, busy, working, run, sidebar, retu
   const [value, setValue] = useState(baseline);
   const [revision, setRevision] = useState(snapshot.revision);
   const numberDraft = useNumberDraft();
-  const summariesEnabled = hasPromptMarker(library.prompts.find(prompt => prompt.id === value.promptId), 'summary');
+  const summariesEnabled = library.prompts.find(prompt => prompt.id === value.promptId)?.summariesEnabled ?? hasPromptMarker(null, 'summary');
   const mode = activeMemoryMode(value.memoryMode, summariesEnabled, Boolean(value.contextPresetId));
   const dirty = hasLimitDraft(mode, numberDraft.values) || !sameDraftValue(value, baseline);
   useWarnOnEditorLeave(leaveGuard, dirty);

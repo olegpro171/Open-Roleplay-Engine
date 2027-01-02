@@ -9,7 +9,7 @@ import { WarningDetails } from '../../../ui/dialogs/WarningDialog';
 import { popupInput, restorePopupFocusAfterEscape, type PopupInput } from '../../../platform/input/popup-input';
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import type { LibrarySnapshot } from '../../../../shared/library';
+import type { WorkspaceLibrary } from '../../../../shared/library';
 import { canonicalTagName, tagLimits, type Tag, type TagPolicy, type TagReview } from '../../../../shared/tags';
 
 
@@ -65,7 +65,7 @@ export function TagChooser({ tags, selected, change, label, disabled = false, sh
     ? <div className="tag-chooser" role="group" aria-label={label} aria-disabled={disabled || undefined}><div className="tag-chooser-title">{label}</div>{controls}</div>
     : <fieldset className="tag-chooser" disabled={disabled}><legend>{label}</legend>{controls}</fieldset>;
 }
-export function TagFilterMenu({ library, busy, run, selected, change }: { library: LibrarySnapshot; busy: boolean; run: RunCommand; selected: string[]; change: (ids: string[]) => void }) {
+export function TagFilterMenu({ library, busy, run, selected, change }: { library: WorkspaceLibrary; busy: boolean; run: RunCommand; selected: string[]; change: (ids: string[]) => void }) {
   useLocale();
   const [open, setOpen] = useState(false), [manager, setManager] = useState(false);
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);

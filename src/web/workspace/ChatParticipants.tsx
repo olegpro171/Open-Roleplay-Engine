@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { characterLabel, personaLabel, type LibrarySnapshot } from '../../shared/library';
+import { characterLabel, personaLabel, type WorkspaceLibrary } from '../../shared/library';
 import { t, useLocale } from '../localization/localization';
 import { FadingLabel } from '../ui/controls/FadingLabel';
 import { CharacterAvatar } from '../ui/files/Pictures';
@@ -11,7 +11,7 @@ export type ChatParticipantsValue = { characterId: string | null; personaId: str
 export function ParticipantField({ kind, library, value, change, disabled, newChat = false }: {
   kind: 'characters' | 'personas';
   newChat?: boolean;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   value: string | null;
   change: (id: string | null) => void;
   disabled: boolean;
@@ -52,7 +52,7 @@ export function ParticipantField({ kind, library, value, change, disabled, newCh
 }
 
 export function ChatParticipants({ library, value, change, disabled }: {
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   value: ChatParticipantsValue;
   change: (value: ChatParticipantsValue) => void;
   disabled: boolean;

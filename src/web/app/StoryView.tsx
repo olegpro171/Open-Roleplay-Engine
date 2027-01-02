@@ -1,5 +1,5 @@
 import type { StorySnapshot } from '../../shared/transcript';
-import type { LibrarySnapshot } from '../../shared/library';
+import type { WorkspaceLibrary } from '../../shared/library';
 import type { SessionAccess } from '../workspace/sync/useSession';
 import type { WorkspaceSync } from './useWorkspaceSync';
 import type { StoryEditor } from '../features/story/composer/useStoryEditor';
@@ -25,7 +25,7 @@ import { ChatWorkspace } from '../workspace/ChatWorkspace';
 type Props = {
   snapshot: StorySnapshot;
   chatId: string | null;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   sidebar: ReactNode;
   storySidebarVisible: boolean;
   appearance: Appearance;

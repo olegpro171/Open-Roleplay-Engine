@@ -146,6 +146,7 @@ button.participant-chip {
 .participant-row-tags { display: flex; gap: 6px; margin-top: 2px; font-size: 12.5px; }
 .participant-row-tags .ui-icon { width: 14px; height: 14px; margin-block-start: 2px; }
 .participant-row-tags b { color: var(--accent); font-weight: 600; }
+.participant-loading { display: grid; place-items: center; height: 100%; margin: 0; }
 .participant-empty { text-align: center; padding: 32px 10px; font-size: 14px; }
 .participant-empty p { margin-bottom: 6px; }
 .participant-empty button.quiet { color: var(--accent); min-height: 44px; }

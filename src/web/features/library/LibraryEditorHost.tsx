@@ -7,7 +7,7 @@ import { StaleLibraryDraft } from './LibraryDraft';
 import { t, message as msg, useLocale } from '../../localization/localization';
 import { sortLibraryRecords } from '../../workspace/library/library-sorting';
 import type { ChatPreviewAppearance } from '../../ui/text/ChatTextPreview';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import { CharacterEditor } from './characters/CharacterEditor';
 import { matchesCharacterTags } from '../../../shared/tags';
 import { LorebookEditor } from './lorebooks/LorebookEditor';
@@ -16,7 +16,7 @@ const ConnectionEditor = lazy(() => import('./connections/ConnectionEditor').the
 
 type Props = {
   session: LibraryEditorSession;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   desktop: boolean;
   appearance: ChatPreviewAppearance;
   filters: string[];

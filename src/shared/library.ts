@@ -209,3 +209,20 @@ export type ImportChat = z.infer<typeof importChatSchema>;
 export type ImportBranch = z.infer<typeof importBranchSchema>;
 
 export type CharacterSaveCommand = Extract<z.infer<typeof libraryCommandSchema>, { kind: 'characters' }>;
+
+// Browser views share a revision and a compact directory. Only the active
+// library category supplies records that may be edited or duplicated.
+export const libraryViewSchema = libraryKindSchema.or(z.enum(['index', 'participants']));
+export type LibraryView = z.infer<typeof libraryViewSchema>;
+type DirectoryEntry = Saved<{ name: string }>;
+type ParticipantEntry = Saved<Pick<LibraryPersona, 'name' | 'titleComment' | 'speechColor'> & { description?: string }>;
+export type WorkspaceLibrary = Omit<LibrarySnapshot, LibraryKind | 'lorebookUses'> & {
+  view: LibraryView;
+  records: Partial<Pick<LibrarySnapshot, LibraryKind>>;
+  characters: ParticipantEntry[];
+  personas: ParticipantEntry[];
+  lorebooks: DirectoryEntry[];
+  contexts: (DirectoryEntry & Pick<ContextPreset, 'connectionId'>)[];
+  prompts: (DirectoryEntry & { blockCount: number; summariesEnabled?: boolean })[];
+  connections: (DirectoryEntry & Pick<ConnectionRecord, 'model' | 'contextWindow' | 'maxOutputTokens'> & { chatgpt: boolean; hasPricing: boolean })[];
+};

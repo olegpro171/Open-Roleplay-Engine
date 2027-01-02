@@ -3,7 +3,7 @@ import { LibraryCard } from '../../workspace/library/LibraryCard';
 import type { LibraryDestination, SetupLibrary } from '../../workspace/library/library-navigation';
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { resolveChatDefaults, type ChatDefaultsStatus } from '../../../shared/chat-defaults';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import { ParticipantField, type ChatParticipantsValue } from '../../workspace/ChatParticipants';
 import { Dropdown } from '../../ui/controls/Dropdown';
 import { Icon } from '../../ui/Icon';
@@ -19,7 +19,7 @@ export type NewChatSelections = ChatParticipantsValue & { connectionId: string |
 export const emptyNewChatSelections: NewChatSelections = { characterId: null, personaId: null, connectionId: null, promptId: null };
 
 export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, openLibrary, openChat, selections, chooseSelection }: {
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   defaults: ChatDefaultsStatus;
   busy: boolean;
   pendingTurnEdit: boolean;
@@ -103,7 +103,7 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
         </div>
         {participant && renderLibraryShortcut(kind)}
       </header>
-      {participant && <LibraryCard title={participant} description={participant.description} heading="h3"
+      {participant && <LibraryCard title={participant} description={participant.description ?? ''} heading="h3"
         picture={isCharacter ? <PictureSquare url={picture?.thumbnailUrl} /> : undefined}
         disabled={busy} open={() => openLibrary({ kind, id: participant.id, action: 'edit', returnTo: 'story' })} />}
     </section>;
@@ -164,7 +164,7 @@ export function NewChatPage({ library, defaults, busy, pendingTurnEdit, run, ope
         {renderParticipantPanel('characters')}
         {renderParticipantPanel('personas')}
         {renderDefault('connections', connection, connection?.model ?? '')}
-        {renderDefault('prompts', prompt, prompt ? t('libraries.block_count', { count: prompt.blocks.length }) : '')}
+        {renderDefault('prompts', prompt, prompt ? t('libraries.block_count', { count: prompt.blockCount }) : '')}
       </div>
     </div>
     <footer className="story-home-chat-actions">

@@ -1,3 +1,4 @@
+import { ParticipantPickerContext } from '../workspace/library/ParticipantPicker';
 import { FadingLabel } from '../ui/controls/FadingLabel';
 import { storyHasPicture } from '../workspace/sync/workspace-load';
 import type { Navigation } from './useWorkspaceNavigation';
@@ -10,14 +11,14 @@ import { workspaceLabelKeys } from '../workspace/navigation';
 import { t, useLocale, useNavigationLabel } from '../localization/localization';
 import { Icon } from '../ui/Icon';
 import { LauncherUpdateNotice } from './LauncherUpdateNotice';
-import type { LibrarySnapshot } from '../../shared/library';
+import type { WorkspaceLibrary } from '../../shared/library';
 import { ChatDetailsTarget } from '../workspace/ChatWorkspace';
 import { StorySkeleton, WorkspaceNavigationSkeleton } from '../features/story/StorySkeleton';
 import { readStorySidebarLayout } from '../features/story/StorySidebarIdentity';
 import type { useComposerKeyboard } from '../features/story/composer/useComposerKeyboard';
 
 export function LoadingStory({ chatId, library, loadingStoryPicture, appearance, storySidebarVisible, ios }: {
-  chatId: string | null; library: LibrarySnapshot | null;
+  chatId: string | null; library: WorkspaceLibrary | null;
   loadingStoryPicture: { requestedChat: string; hasPicture: boolean } | null;
   appearance: Appearance; storySidebarVisible: boolean; ios: boolean;
 }) {
@@ -37,7 +38,7 @@ export function AppShell({
   navigation, library, busy, storyLoading, storyReady, storySidebarVisible, setStorySidebarVisible,
   connectionDismissed, launcherUpdate, columnWidth, keyboardViewport, children,
 }: {
-  navigation: Navigation; library: LibrarySnapshot | null; busy: boolean; storyLoading: boolean; storyReady: boolean;
+  navigation: Navigation; library: WorkspaceLibrary | null; busy: boolean; storyLoading: boolean; storyReady: boolean;
   storySidebarVisible: boolean; setStorySidebarVisible: (visible: boolean) => void; connectionDismissed: boolean;
   launcherUpdate: LauncherUpdate | null; columnWidth: number; keyboardViewport: ReturnType<typeof useComposerKeyboard>;
   children: ReactNode;
@@ -83,7 +84,7 @@ export function AppShell({
   return <ChatDetailsTarget.Provider value={chatDetailsTarget}>
     <div className="app" style={appStyle} data-story-sidebar-hidden={library && !storySidebarVisible || undefined}>
       {header}
-      {children}
+      <ParticipantPickerContext.Provider value={navigation.setPickingParticipant}>{children}</ParticipantPickerContext.Provider>
     </div>
   </ChatDetailsTarget.Provider>;
 }

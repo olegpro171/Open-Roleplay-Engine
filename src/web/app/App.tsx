@@ -47,7 +47,7 @@ export function App() {
   const selection = useBranchSelection();
   const { chatId, selectedChat, branchSelections } = selection;
   const confirmCloseChat = useConfirmation(chatId);
-  const navigation = useWorkspaceNavigation(selection, liveStory?.id, session?.authenticated === true);
+  const navigation = useWorkspaceNavigation(selection, liveStory?.id, session?.authenticated === true, library?.characters.length === 1);
   const { libraryLeave, tab, view, setTab, setPeek, openLibrary, openNewChat, chooseHomeSelection, returnToChat } = navigation;
   const preferences = useApplicationPreferences();
   const { appearance, appearanceError, chatBehaviorError, chatDefaults,
@@ -73,7 +73,9 @@ export function App() {
   });
   const { summaryTarget } = locations;
 
-  const chatToolsLoading = tab === 'settings' && chatId !== null && !snapshot
+  const waitingForLibrary = library && library.view !== navigation.libraryView &&
+    (view === 'settings' || (view === 'library' && navigation.libraryTarget !== null && 'id' in navigation.libraryTarget));
+  const chatToolsLoading = tab === 'settings' && chatId !== null && (!snapshot || waitingForLibrary)
     || tab === 'memory' && snapshot && (memory.toolSnapshot?.id !== snapshot.id || (summaryTarget && !memory.current));
   useEscapeAction(session?.authenticated && library && chatToolsLoading ? returnToChat : undefined);
 
@@ -181,6 +183,7 @@ export function App() {
             recovery={{ label: t('app.retry_loading'), run: memory.retry }} />}
           {chatToolsLoading && <main className="document-panel"><p role="status">{t("app.loading_chat_tools")}</p></main>}
           {storySkeleton}
+          {waitingForLibrary && !chatToolsLoading && <main className="document-panel"><p role="status">{t('application_settings.loading_records')}</p></main>}
           {view === 'new-chat' && <NewChatPage library={library} defaults={chatDefaults} busy={busy || dataChanged} pendingTurnEdit={Boolean(edit)}
             run={command} openLibrary={openLibrary} openChat={(id, destination) => {
               navigation.resetHomeSelections();
@@ -190,12 +193,13 @@ export function App() {
             storySidebarVisible={storySidebarVisible} appearance={appearance.settings} access={access} sync={sync}
             editor={editor} dialogs={dialogs} locations={locations} composer={composer} authorNotePending={authorNote.pending}
             scroll={scroll} loadingPage={loadingPage} keyboardViewport={keyboardViewport} closeChat={closeChat} closePeek={() => setPeek(false)} />}
-          {tab === 'library' && <LibraryDraftContext.Provider value={libraryLeave.drafts}>
-            <Libraries desktop={session.desktop} library={library} defaults={chatDefaults} appearance={appearance.settings} currentBranchId={snapshot?.id ?? null} branchSelections={branchSelections}
+          {!waitingForLibrary && tab === 'library' && <LibraryDraftContext.Provider value={libraryLeave.drafts}>
+            <Libraries section={navigation.section} setSection={navigation.changeSection}
+              desktop={session.desktop} library={library} defaults={chatDefaults} appearance={appearance.settings} currentBranchId={snapshot?.id ?? null} branchSelections={branchSelections}
               busy={busy} run={command} reconcileChange={sync.commands.reconcileChange} openChat={openChat} openNewChat={openNewChat} initialTarget={navigation.libraryTarget} recoveredDraft={libraryLeave.drafts.recovered()}
               leaveEditor={libraryLeave.leave} clearDraft={libraryLeave.drafts.clear} setupFinished={navigation.setupFinished} />
           </LibraryDraftContext.Provider>}
-          {snapshot && (tab === 'memory' || tab === 'request' || tab === 'settings') && <ChatTools snapshot={snapshot} library={library} navigation={navigation} sidebar={sidebar}
+          {!waitingForLibrary && snapshot && (tab === 'memory' || tab === 'request' || tab === 'settings') && <ChatTools snapshot={snapshot} library={library} navigation={navigation} sidebar={sidebar}
             inspection={inspection} memory={memory} locations={locations} commands={sync.commands} preferences={preferences}
             composerNotices={composer.composerNotices} toolRefresh={toolRefresh} />}
           <StoryDialogs snapshot={snapshot} chatId={chatId} library={library} navigation={navigation} dialogs={dialogs}

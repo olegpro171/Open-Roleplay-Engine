@@ -30,7 +30,7 @@ const summaryPercentAdvice: Record<keyof typeof defaultSummaryPercent, {
 };
 
 export function ContextPresetFields({ value, change, connections }: {
-  value: ContextPreset; change: (value: ContextPreset) => void; connections: Saved<Connection>[];
+  value: ContextPreset; change: (value: ContextPreset) => void; connections: Pick<Saved<Connection>, 'id' | 'name' | 'model'>[];
 }) {
   useLocale();
   const id = useId();

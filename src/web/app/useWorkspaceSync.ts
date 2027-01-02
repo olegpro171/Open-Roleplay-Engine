@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkspaceSnapshots } from '../workspace/sync/useWorkspaceSnapshots';
 import type { SessionAccess } from '../workspace/sync/useSession';
 import type { Navigation } from './useWorkspaceNavigation';
@@ -31,7 +31,7 @@ export function useWorkspaceSync({ snapshots, access, navigation, selection, pre
   const { libraryCache, snapshotRef, reads, setLoadingStoryPicture } = snapshots;
   const { session, dataChanged, refreshSession, reportServerError } = access;
   const { chatId, selectedChat } = selection;
-  const { view, visibleView } = navigation;
+  const { view, visibleView, libraryView } = navigation;
   const { preservePosition, followingLatest, scrollToLatest } = scroll;
   const pendingDraftSend = useRef<string | null>(null);
   const forceLatest = useRef(false);
@@ -42,6 +42,16 @@ export function useWorkspaceSync({ snapshots, access, navigation, selection, pre
   refreshReader.current = readWorkspace;
   const [refreshQueue] = useState(() => new RefreshQueue(request => refreshReader.current(request)));
   const refresh = useCallback((scope: RefreshScope = fullRefresh, resume?: ResumeRefresh) => refreshQueue.request(scope, resume), [refreshQueue]);
+  const activeLoad = useRef<{ view: typeof libraryView; controller: AbortController } | null>(null);
+  // Supersede an expensive category read immediately when leaving it.
+  // The queue replays any interrupted notification scopes for the new view.
+  useLayoutEffect(() => {
+    const active = activeLoad.current;
+    if (active && active.view !== libraryView) active.controller.abort();
+    if (session?.authenticated && libraryCache.current && libraryView !== 'index' && libraryCache.current.view !== libraryView) {
+      void refresh({ library: true });
+    }
+  }, [libraryView, session?.authenticated, refresh, libraryCache]);
   const commands = useWorkspaceCommands(refreshQueue, snapshots);
   const regeneration = useRegenerationDraft(snapshot?.id === chatId && session?.authenticated && !dataChanged ? chatId : null, snapshot?.latestTurn?.complete ? snapshot.latestTurn.id : null);
   const usesComposerDraft = view === 'story' || view === 'request' || view === 'memory';
@@ -98,8 +108,10 @@ export function useWorkspaceSync({ snapshots, access, navigation, selection, pre
     const id = reads.beginRefresh(request);
     if (!id) return;
     const requestedChat = selectedChat.current;
-    const isCurrent = () => reads.isCurrent(id) && requestedChat === selectedChat.current && !datasetChanged();
-    const { signal, requiredReads, loadMetadata, loadStory } = workspaceLoad();
+    const controller = new AbortController();
+    activeLoad.current = { view: libraryView, controller };
+    const isCurrent = () => !controller.signal.aborted && reads.isCurrent(id) && requestedChat === selectedChat.current && !datasetChanged();
+    const { timedOut, requiredReads, loadMetadata, loadStory } = workspaceLoad(libraryView, controller.signal);
     try {
       const { scope, items, changed, selected, appearanceResult, behaviorResult, defaults } =
         await loadMetadata(libraryCache.current, requested, requestedChat);
@@ -150,18 +162,19 @@ export function useWorkspaceSync({ snapshots, access, navigation, selection, pre
       // The selected branch may have been deleted between the library and story reads.
       else if (error instanceof ApiError && error.code === 'chat_not_found') void refresh(workspaceRefresh);
       else if (error instanceof ApiError) commands.reportLoadFailure(errorText(error));
-      else if (signal.aborted) {
+      else if (timedOut()) {
         if (await refreshSession() && isCurrent()) {
           if (refreshQueue.retryAfterResume(request)) return;
-          const timedOut = [...requiredReads].flatMap(([path, loaded]) => loaded ? [] : [path]);
-          commands.reportLoadFailure(msg('app.refresh_timed_out'), timedOut);
+          const stalledPaths = [...requiredReads].flatMap(([path, loaded]) => loaded ? [] : [path]);
+          commands.reportLoadFailure(msg('app.refresh_timed_out'), stalledPaths);
         }
       } else reportServerError();
     } finally {
+      activeLoad.current = null;
       // Page movement and chat switches invalidate reads already in flight.
       // Retain their scopes: without periodic polling, dropping a settings
       // notification here could leave its new value unseen indefinitely.
-      if (!datasetChanged() && !reads.isCurrent(id)) void refresh(requested, resume);
+      if (!datasetChanged() && (controller.signal.aborted || !reads.isCurrent(id))) void refresh(requested, resume);
     }
   }
 

@@ -1,6 +1,6 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { characterLabel, personaLabel, type LibrarySnapshot } from '../../../shared/library';
+import { characterLabel, personaLabel, type WorkspaceLibrary } from '../../../shared/library';
 import { characterTagIndex, matchesCharacterTags } from '../../../shared/tags';
 import { locale, t, useLocale } from '../../localization/localization';
 import { popupInput } from '../../platform/input/popup-input';
@@ -16,11 +16,14 @@ import { PersonaIcon } from '../../ui/PersonaIcon';
 import { sortLibraryRecords } from './library-sorting';
 import { ParticipantTags, RowTags } from './ParticipantTags';
 
+// Shared by New chat, settings and transcript import. A picker needs
+// descriptions for search even when the underlying screen only needs names.
+export const ParticipantPickerContext = createContext<((open: boolean) => void) | null>(null);
 const pageSize = 50;
 
 export function ParticipantPicker({ kind, library, value, initialSearch, opener, required, select, close }: {
   kind: 'characters' | 'personas';
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   value: string | null;
   initialSearch: string;
   required: boolean;
@@ -32,6 +35,12 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
   const language = locale();
   const title = useId();
   const character = kind === 'characters';
+  const setPicking = useContext(ParticipantPickerContext);
+  useLayoutEffect(() => {
+    setPicking?.(true);
+    return () => setPicking?.(false);
+  }, [setPicking]);
+  const loading = library.view !== 'participants';
   const records = library[kind];
   const label = character ? characterLabel : personaLabel;
   const sorted = useMemo(() => sortLibraryRecords(records, kind, library.dates, label),
@@ -51,7 +60,7 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
     if (!filtered) return sorted;
     const matches = (text: string) => text.normalize('NFC').toLowerCase().includes(query);
     return sorted.filter(item => matchesCharacterTags(assignments?.get(item.id), filters)
-      && (!query || matches(label(item)) || matches(item.description)));
+      && (!query || matches(label(item)) || matches(item.description ?? '')));
   }, [sorted, label, assignments, filters, filtered, query]);
   const [page, setPage] = useState(() => {
     const current = initialSearch ? -1 : sorted.findIndex(item => item.id === value);
@@ -59,7 +68,7 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
   });
   const total = Math.max(1, Math.ceil(results.length / pageSize));
   const shown = Math.min(page, total);
-  const rows = results.slice((shown - 1) * pageSize, shown * pageSize);
+  const rows = loading ? [] : results.slice((shown - 1) * pageSize, shown * pageSize);
   const list = useRef<HTMLDivElement>(null);
   const mainSearch = useRef<HTMLDivElement>(null);
   const disclosure = useRef<HTMLDetailsElement>(null);
@@ -73,11 +82,14 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
   }
   useLayoutEffect(() => {
     if (popupInput() === 'keyboard') focusSearch();
-    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
     const observer = new ResizeObserver(([entry]) => setShortPlaceholder(entry.contentRect.width < 330));
     if (mainSearch.current) observer.observe(mainSearch.current);
     return () => observer.disconnect();
   }, []);
+
+  useLayoutEffect(() => {
+    if (!loading) list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [loading]);
 
   function showPage(next: number) {
     setPage(next);
@@ -129,7 +141,7 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
     onDismiss={close} onKeyDown={navigate}>
     <div className="picker-content">
       <PickerHeading id={title} title={t(character ? 'participants.character' : 'participants.persona')}
-        count={filtered ? `${results.length} / ${records.length}` : records.length} close={close}
+        count={loading ? undefined : filtered ? `${results.length} / ${records.length}` : records.length} close={close}
         closeLabel={t(character ? 'participants.close_character' : 'participants.close_persona')} />
       <div className="picker-search participant-tools">
         <div ref={mainSearch} className="participant-search">
@@ -141,7 +153,7 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
       <div className="participant-results" ref={list} role="region" aria-label={t('search.results')}>
         {rows.map((item, index) => {
           const current = item.id === value;
-          const preview = item.description.trim().slice(0, 500);
+          const preview = (item.description ?? '').trim().slice(0, 500);
           const detail = `${title}-detail-${index}`;
           return <button type="button" key={item.id} className="quiet participant-row" aria-label={label(item)}
             aria-describedby={detail} aria-current={current} onClick={() => select(item.id)}>
@@ -158,7 +170,8 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
             {current && <PickerSymbol selected icon="Check" />}
           </button>;
         })}
-        {!rows.length && <div className="participant-empty muted">
+        {loading && <p className="participant-loading" role="status">{t('application_settings.loading_records')}</p>}
+        {!loading && !rows.length && <div className="participant-empty muted">
           <p role="status">{t(character ? 'participants.no_characters' : 'participants.no_personas')}</p>
           {filtered && <button type="button" className="quiet" onClick={() => {
             if (disclosure.current) disclosure.current.open = false;
@@ -168,7 +181,7 @@ export function ParticipantPicker({ kind, library, value, initialSearch, opener,
           }}>{t(character && catalog.size ? 'participants.reset' : 'interface.clear_search')}</button>}
         </div>}
       </div>
-      {total > 1 && <PageSelector page={shown} total={total} groupLabel={t('search.results')} pageLabel={t('search.page')}
+      {!loading && total > 1 && <PageSelector page={shown} total={total} groupLabel={t('search.results')} pageLabel={t('search.page')}
         selectionIdentity={JSON.stringify([query, filters])} choose={showPage} />}
       <footer className="participant-footer">
         <DialogActions cancel={<button className="quiet" type="button" onClick={close}>{t('reasoning.close')}</button>}>

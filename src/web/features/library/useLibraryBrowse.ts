@@ -2,11 +2,11 @@ import type { LibraryCategory } from '../../workspace/library/library-navigation
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { useWorkspaceReads } from '../../workspace/sync/retained-reads';
 import { librarySortSchema, readLibrarySort, sortOptions } from '../../workspace/library/library-sorting';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 
 // Keep each section's query and the character filters across editor and
 // workspace visits. Sort preferences also survive a browser restart.
-export function useLibraryBrowse(library: LibrarySnapshot, section: LibraryCategory) {
+export function useLibraryBrowse(library: WorkspaceLibrary, section: LibraryCategory) {
   const [sorts, setSorts] = useState(() => ({
     chats: readLibrarySort('chats'), personas: readLibrarySort('personas'), characters: readLibrarySort('characters'),
     lorebooks: readLibrarySort('lorebooks'), prompts: readLibrarySort('prompts'), connections: readLibrarySort('connections'), contexts: readLibrarySort('contexts'),

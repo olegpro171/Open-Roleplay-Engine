@@ -1,5 +1,5 @@
 import type { StorySnapshot } from '../../shared/transcript';
-import { type LibrarySnapshot, hasPromptMarker } from '../../shared/library';
+import { type WorkspaceLibrary, hasPromptMarker } from '../../shared/library';
 import type { WorkspaceSync } from './useWorkspaceSync';
 import type { Navigation } from './useWorkspaceNavigation';
 import type { ComposerActions } from '../features/story/composer/useComposerActions';
@@ -12,7 +12,7 @@ import { useRequestPreview } from '../workspace/context/useRequestPreview';
 
 type Options = {
   snapshot: StorySnapshot | null;
-  library: LibrarySnapshot | null;
+  library: WorkspaceLibrary | null;
   navigation: Navigation;
   branchReads: BranchReads;
   sync: Pick<WorkspaceSync, 'drafts' | 'usesComposerDraft'>;

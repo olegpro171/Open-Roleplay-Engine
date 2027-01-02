@@ -1,7 +1,7 @@
 import { FadingLabel } from '../../ui/controls/FadingLabel';
 import type { RunCommand } from '../../workspace/sync/useWorkspaceCommands';
 import { LoreDiagnostics } from '../../workspace/context/LoreDiagnostics';
-import type { LibraryCategory, LibraryDestination, SetupParticipant, SetupReturn } from '../../workspace/library/library-navigation';
+import { libraryCategories, type LibraryCategory, type LibraryDestination, type SetupParticipant, type SetupReturn } from '../../workspace/library/library-navigation';
 import { LibraryCreateActions } from './LibraryCreateActions';
 import { LibraryChats, LibraryRecords } from './LibraryLists';
 import { useLibraryBrowse } from './useLibraryBrowse';
@@ -21,7 +21,7 @@ import type { ChatDefaultsStatus } from '../../../shared/chat-defaults';
 import { LibraryDeletionDialog, readDeletionRetry, type LibraryDeletionTarget } from './LibraryDeletionDialog';
 import { WarningActions, WarningDialog } from '../../ui/dialogs/WarningDialog';
 import { PresetUpdateDot } from '../../ui/PresetUpdateDot';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import { ConnectionFileDialog, type ConnectionFileAction } from './connections/ConnectionFileDialog';
 import { EditorActionsTarget } from '../../ui/editors/EditorActions';
 import type { LeaveEditor } from '../../ui/editors/EditorLeaveGuard';
@@ -30,18 +30,11 @@ import { Dropdown } from '../../ui/controls/Dropdown';
 import type { LoreDiagnostic } from '../../../shared/lorebook';
 import type { LibraryDraft } from './library-draft';
 
-const libraryCategories = ['chats', 'characters', 'personas', 'lorebooks', 'prompts', 'connections', 'contexts'] as const satisfies readonly LibraryCategory[];
-
-function lastLibrarySection(): LibraryCategory {
-  try {
-    const value = localStorage.getItem('roleplay-library-section');
-    return libraryCategories.find(category => category === value) ?? 'chats';
-  } catch { return 'chats'; }
-}
-
-export function Libraries({ desktop, library, defaults, appearance, currentBranchId, branchSelections, busy, run, reconcileChange, openChat, openNewChat, initialTarget, recoveredDraft, leaveEditor, clearDraft, setupFinished }: {
+export function Libraries({ section, setSection, desktop, library, defaults, appearance, currentBranchId, branchSelections, busy, run, reconcileChange, openChat, openNewChat, initialTarget, recoveredDraft, leaveEditor, clearDraft, setupFinished }: {
+  section: LibraryCategory;
+  setSection: (section: LibraryCategory) => void;
   desktop: boolean;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   defaults: ChatDefaultsStatus;
   appearance: ChatPreviewAppearance;
   currentBranchId: string | null;
@@ -58,7 +51,6 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
   setupFinished: (destination: SetupReturn, participant?: SetupParticipant) => void;
 }) {
   useLocale();
-  const [section, setSection] = useState<LibraryCategory>(recoveredDraft?.editor.kind ?? initialTarget?.kind ?? lastLibrarySection);
   useEffect(() => {
     try { localStorage.setItem('roleplay-library-section', section); }
     catch { /* Navigation still works when browser storage is unavailable. */ }
@@ -92,6 +84,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
       description: hasUpdate ? t('builtin_presets.available') : undefined, trailing: hasUpdate ? <PresetUpdateDot /> : undefined };
   });
   const currentCategory = categoryOptions.find(option => option.value === section);
+  const ready = section === 'chats' || !!library.records[section];
   const emptyGuide = library[section].length === 0 &&
     (section === 'characters' || section === 'personas' || section === 'lorebooks' || section === 'connections')
     ? `libraries.empty_${section}` as const : null;
@@ -131,7 +124,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
                   if (kind && kind !== section) changeSection(kind, categoryTrigger.current ?? undefined);
                 }} />
             </h1>
-            <Fragment key={section}>
+            {ready && <Fragment key={section}>
               <LibraryCreateActions section={section} library={library} busy={busy} run={run} editorOpen={editorOpen}
                 create={create} openNewChat={openNewChat} openChat={openChat} setConnectionFile={setConnectionFile}
                 setDiagnostics={setDiagnostics} setWarning={setWarning} />
@@ -140,9 +133,9 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
                 {section === 'characters' && <TagFilterMenu library={library} busy={busy} run={run} selected={filters} change={setFilters} />}
                 <div className="library-sort"><Dropdown aria-label={sortLibraryLabel(section)} value={sort} onChange={changeSort} options={sortOptions(section)} fitOptionLabels compactIcon="SortDescending" /></div>
               </div>}
-            </Fragment>
+            </Fragment>}
           </LibraryHeader>
-          <Fragment key={section}>
+          {!ready ? <p role="status">{t('application_settings.loading_records')}</p> : <Fragment key={section}>
             {!editorOpen && emptyGuide && <p className="muted library-empty-guide">{t(emptyGuide)}</p>}
             <WarningActions><LoreDiagnostics diagnostics={diagnostics} /></WarningActions>
             {warning && <WarningDialog {...warning} close={() => setWarning(null)} />}
@@ -155,7 +148,7 @@ export function Libraries({ desktop, library, defaults, appearance, currentBranc
                 : <LibraryRecords library={library} browse={browse} busy={busy} run={run} section={section} defaults={defaults}
                     emptyGuide={Boolean(emptyGuide)} editRecord={editor.editRecord} setWarning={setWarning}
                     setDeletion={setDeletion} setConnectionFile={setConnectionFile} />}
-          </Fragment>
+          </Fragment>}
         </section>
       </main>
       {deletion && <LibraryDeletionDialog target={deletion}

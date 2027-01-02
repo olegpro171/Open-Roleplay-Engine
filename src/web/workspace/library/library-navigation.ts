@@ -13,3 +13,12 @@ export type LibraryDestination = LibraryTarget
   | { kind: SetupLibrary; action: 'create'; returnTo: SetupReturn }
   | { kind: 'connections'; id: string; action: 'pricing'; returnTo: 'memory' }
   | (SetupParticipant & { action: 'edit'; returnTo: 'story' });
+
+export const libraryCategories = ['chats', 'characters', 'personas', 'lorebooks', 'prompts', 'connections', 'contexts'] as const satisfies readonly LibraryCategory[];
+
+export function lastLibrarySection(): LibraryCategory {
+  try {
+    const value = localStorage.getItem('roleplay-library-section');
+    return libraryCategories.find(category => category === value) ?? 'chats';
+  } catch { return 'chats'; }
+}

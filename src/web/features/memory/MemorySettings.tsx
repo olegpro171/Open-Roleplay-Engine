@@ -10,7 +10,7 @@ import { t, useLocale } from '../../localization/localization';
 import { saveMemoryCleanupCopy, useMemoryCleanup } from '../../workspace/context/MemoryCleanupReview';
 import { useId, useRef, useState } from 'react';
 import type { MemorySnapshot } from '../../../shared/contracts';
-import type { LibrarySnapshot } from '../../../shared/library';
+import type { WorkspaceLibrary } from '../../../shared/library';
 import { api } from '../../platform/api';
 import { Dropdown } from '../../ui/controls/Dropdown';
 import { Icon } from '../../ui/Icon';
@@ -82,7 +82,7 @@ export function useMemorySettings(snapshot: MemorySnapshot, behavior: MemoryBeha
 
 export function MemorySettings({ settings, library, locked, editPreset }: {
   settings: ReturnType<typeof useMemorySettings>;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   locked: boolean;
   editPreset: (id: string) => void;
 }) {

@@ -1,4 +1,5 @@
-import type { SetupParticipant, LibraryDestination, SetupReturn } from '../workspace/library/library-navigation';
+import type { LibraryView } from '../../shared/library';
+import { lastLibrarySection, type LibraryCategory, type SetupParticipant, type LibraryDestination, type SetupReturn } from '../workspace/library/library-navigation';
 import type { useBranchSelection } from '../workspace/useBranchSelection';
 import type { WorkspaceTab, WorkspaceDestination, WorkspaceView } from '../workspace/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -7,7 +8,7 @@ import { emptyNewChatSelections, type NewChatSelections } from '../features/chat
 import { useLibraryLeaveGuard } from '../features/library/LibraryDraft';
 import { useEditorLeaveGuard } from '../ui/editors/EditorLeaveGuard';
 
-export function useWorkspaceNavigation({ chatId, selectedChat }: ReturnType<typeof useBranchSelection>, storyId: string | undefined, authenticated: boolean) {
+export function useWorkspaceNavigation({ chatId, selectedChat }: ReturnType<typeof useBranchSelection>, storyId: string | undefined, authenticated: boolean, soleCharacter: boolean) {
   const libraryLeave = useLibraryLeaveGuard(authenticated);
   const [tab, setTab] = useState<WorkspaceTab>(() => libraryLeave.drafts.recovered() ? 'library' : 'story');
   // Setup can take over the workspace tab while a saved chat stays selected.
@@ -17,13 +18,19 @@ export function useWorkspaceNavigation({ chatId, selectedChat }: ReturnType<type
   });
   const workspaceView: 'story' | 'new-chat' = chatId === null || newChatRequested ? 'new-chat' : 'story';
   const view: WorkspaceView = tab === 'story' ? workspaceView : tab;
+  const [section, setSection] = useState<LibraryCategory>(() => libraryLeave.drafts.recovered()?.editor.kind ?? lastLibrarySection());
+  const [homeSelections, setHomeSelections] = useState(emptyNewChatSelections);
+  const [pickingParticipant, setPickingParticipant] = useState(false);
+  const showPreview = view === 'new-chat' && (soleCharacter || homeSelections.characterId || homeSelections.personaId);
+  const needsParticipants = view === 'settings' || showPreview || pickingParticipant;
+  const libraryView: LibraryView = view === 'library' && section !== 'chats' ? section
+    : needsParticipants ? 'participants' : 'index';
   const visibleView = useRef<WorkspaceView>(view);
   visibleView.current = view;
   const memoryLeave = useEditorLeaveGuard(tab === 'memory' ? chatId : null);
   const chatSettingsLeave = useEditorLeaveGuard(authenticated && tab === 'settings' ? storyId ?? null : null);
   const leaveEditor = tab === 'settings' ? chatSettingsLeave.leave : tab === 'memory' ? memoryLeave.leave : libraryLeave.leave;
   const [libraryTarget, setLibraryTarget] = useState<LibraryDestination | null>(null);
-  const [homeSelections, setHomeSelections] = useState(emptyNewChatSelections);
   const [peek, setPeek] = useState(false);
   const [inspectorRequestId, setInspectorRequestId] = useState('');
   const [inspectorView, setInspectorView] = useState<InspectorView | null>(null);
@@ -39,7 +46,13 @@ export function useWorkspaceNavigation({ chatId, selectedChat }: ReturnType<type
     setNewChatRequested(true);
     setTab('story');
   }
+  const changeSection = useCallback((kind: LibraryCategory) => {
+    // A direct editor target applies only when entering Libraries.
+    setLibraryTarget(null);
+    setSection(kind);
+  }, []);
   function openLibrary(destination: LibraryDestination | null) {
+    if (destination) setSection(destination.kind);
     setLibraryTarget(destination);
     setTab('library');
   }
@@ -92,7 +105,7 @@ export function useWorkspaceNavigation({ chatId, selectedChat }: ReturnType<type
   }
 
   return {
-    tab, view, visibleView, workspaceView, setTab, navigateWorkspace, returnToChat, showChat, withoutChat, signedOut,
+    tab, view, visibleView, section, changeSection, libraryView, setPickingParticipant, workspaceView, setTab, navigateWorkspace, returnToChat, showChat, withoutChat, signedOut,
     libraryLeave, memoryLeave, chatSettingsLeave, libraryTarget, openLibrary, setupFinished, openNewChat,
     homeSelections, chooseHomeSelection, resetHomeSelections: () => setHomeSelections(emptyNewChatSelections),
     peek, setPeek, inspect, selectRequest, inspectorRequestId, inspectorView, setInspectorView,

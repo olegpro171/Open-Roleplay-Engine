@@ -1,5 +1,5 @@
 import type { StorySnapshot } from '../../shared/transcript';
-import type { LibrarySnapshot } from '../../shared/library';
+import type { WorkspaceLibrary } from '../../shared/library';
 import type { StoryPreview } from './useStoryPreview';
 import { DisclosureSummary } from '../ui/DisclosureSummary';
 import { t, useLocale, locale } from '../localization/localization';
@@ -9,7 +9,7 @@ import { StorySidebarIdentity } from '../features/story/StorySidebarIdentity';
 
 type Props = {
   snapshot: StorySnapshot;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   inspection: StoryPreview;
   rememberForChat: boolean;
   displayPortrait: boolean;

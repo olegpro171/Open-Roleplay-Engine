@@ -1,5 +1,5 @@
 import type { StorySnapshot } from '../../shared/transcript';
-import { type LibrarySnapshot, hasPromptMarker } from '../../shared/library';
+import { type WorkspaceLibrary, hasPromptMarker } from '../../shared/library';
 import type { WorkspaceSync } from './useWorkspaceSync';
 import type { Navigation } from './useWorkspaceNavigation';
 import type { WorkspaceTab } from '../workspace/navigation';
@@ -40,7 +40,7 @@ export type StoryDialogState = ReturnType<typeof useStoryDialogs>;
 type Props = {
   snapshot: StorySnapshot | null;
   chatId: string | null;
-  library: LibrarySnapshot;
+  library: WorkspaceLibrary;
   navigation: Navigation;
   dialogs: StoryDialogState;
   locations: ReturnType<typeof useStoryLocations>;
